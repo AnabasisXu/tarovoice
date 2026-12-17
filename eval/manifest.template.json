@@ -1,0 +1,30 @@
+{
+  "dataset_type": "REAL_USER_AUDIO",
+  "description": "请复制本文件到 eval/real_audio/manifest.json，并替换为真实麦克风录音（16kHz 单声道 WAV 或常见音频格式）。",
+  "samples": [
+    {
+      "id": "real_short_01",
+      "category": "short",
+      "scene": "chat",
+      "speaker": "speaker_a",
+      "environment": "quiet_desk",
+      "audio_path": "eval/real_audio/short_01.wav",
+      "reference": "明天下午三点半开产品评审会。",
+      "expected_terms": ["产品评审会"],
+      "expected_numbers": ["三点半"],
+      "expected_negations": []
+    },
+    {
+      "id": "real_noisy_01",
+      "category": "noisy",
+      "scene": "general",
+      "speaker": "speaker_a",
+      "environment": "cafe_or_keyboard",
+      "audio_path": "eval/real_audio/noisy_01.wav",
+      "reference": "今天不要急着上线，先等张总确认 3.14 版本的测试结果。",
+      "expected_terms": ["张总"],
+      "expected_numbers": ["3.14"],
+      "expected_negations": ["不要"]
+    }
+  ]
+}

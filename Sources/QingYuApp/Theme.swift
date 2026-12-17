@@ -1,0 +1,405 @@
+import SwiftUI
+import AppKit
+import QingYuCore
+
+/// TaroBird-aligned design tokens extracted directly from TaroBird's desktop palette system.
+/// Defaults to `monoWarmGray` (黑白 · 浅暖灰), matching TaroBird's default restrained look,
+/// while supporting `whiteOrange`, `whiteViolet`, and `whiteBlue` with WCAG-conscious contrast.
+@MainActor
+enum QingYuTheme {
+    @Observable @MainActor final class ThemeState {
+        var palette: AppPalette = .monoWarmGray
+    }
+    private static let state = ThemeState()
+    static var currentPalette: AppPalette {
+        get { state.palette }
+        set { if state.palette != newValue { state.palette = newValue } }
+    }
+
+    struct PaletteTokens {
+        let canvas: (UInt32, UInt32)
+        let sidebar: (UInt32, UInt32)
+        let surface: (UInt32, UInt32)
+        let surfaceSubtle: (UInt32, UInt32)
+        let hudBackground: (UInt32, UInt32)
+        let border: (UInt32, UInt32)
+        let borderStrong: (UInt32, UInt32)
+        let ink: (UInt32, UInt32)
+        let inkSecondary: (UInt32, UInt32)
+        let inkTertiary: (UInt32, UInt32)
+        let accent: (UInt32, UInt32)
+        let accentSoft: (UInt32, UInt32)
+        let accentBorder: (UInt32, UInt32)
+        let accentButtonBg: (UInt32, UInt32)
+        let accentButtonFg: (UInt32, UInt32)
+        let assoc: (UInt32, UInt32)
+        let assocSoft: (UInt32, UInt32)
+        let assocBorder: (UInt32, UInt32)
+    }
+
+    private static func tokens(for palette: AppPalette) -> PaletteTokens {
+        switch palette {
+        case .monoWarmGray:
+            // TaroBird `mono` + `warm-gray` (--data-soft-light: #f0ede9, --data-accent-light: #554c42)
+            return PaletteTokens(
+                canvas: (0xFAFAFA, 0x141414),
+                sidebar: (0xF0EDE9, 0x101010),
+                surface: (0xFFFFFF, 0x1C1C1C),
+                surfaceSubtle: (0xF2F2F2, 0x252525),
+                hudBackground: (0xFFFFFF, 0x1A1A1A),
+                border: (0xE4E4E4, 0x363636),
+                borderStrong: (0xC6C1BA, 0x59554F),
+                ink: (0x171717, 0xEEEEEE),
+                inkSecondary: (0x424242, 0xCCCCCC),
+                inkTertiary: (0x595959, 0xA8A49E),
+                accent: (0x554C42, 0xC4B8A8),
+                accentSoft: (0xF0EDE9, 0x2D2A27),
+                accentBorder: (0xCFC8BF, 0x524B43),
+                accentButtonBg: (0x554C42, 0xEAE5DF),
+                accentButtonFg: (0xFFFFFF, 0x171614),
+                assoc: (0x5C4C73, 0xC2B3D9),       // TaroBird `mauve` echoing the tiny taro feather
+                assocSoft: (0xF1EEF5, 0x2B2633),
+                assocBorder: (0xD4CCE0, 0x4E455C)
+            )
+        case .whiteOrange:
+            // TaroBird `white-orange` (--tone-accent-light: #b6530b, --tone-canvas-light: #f4f1f1)
+            return PaletteTokens(
+                canvas: (0xFCFCFC, 0x191C21),
+                sidebar: (0xF4F1F1, 0x14171B),
+                surface: (0xFFFFFF, 0x21252B),
+                surfaceSubtle: (0xF6F7F9, 0x252A31),
+                hudBackground: (0xFFFFFF, 0x1F2329),
+                border: (0xE8EAEE, 0x353C45),
+                borderStrong: (0xCDD2DA, 0x505B68),
+                ink: (0x20242B, 0xEDF0F5),
+                inkSecondary: (0x424A56, 0xC7CED8),
+                inkTertiary: (0x565F6D, 0xA4AEBB),
+                accent: (0xB6530B, 0xEDBA87),
+                accentSoft: (0xFFF5EA, 0x372B20),
+                accentBorder: (0xF1CFAA, 0x70583C),
+                accentButtonBg: (0xB6530B, 0xEDBA87),
+                accentButtonFg: (0xFFFFFF, 0x17202B),
+                assoc: (0x6B4A8E, 0xC6ADF3),
+                assocSoft: (0xF5F0FF, 0x30273F),
+                assocBorder: (0xD9C8F5, 0x655080)
+            )
+        case .whiteViolet:
+            // TaroBird `white-violet` (--tone-accent-light: #7550c4, --tone-canvas-light: #f2f1f6)
+            return PaletteTokens(
+                canvas: (0xFCFCFD, 0x191C21),
+                sidebar: (0xF2F1F6, 0x14171B),
+                surface: (0xFFFFFF, 0x21252B),
+                surfaceSubtle: (0xF6F7F9, 0x252A31),
+                hudBackground: (0xFFFFFF, 0x1F2329),
+                border: (0xE8EAEE, 0x353C45),
+                borderStrong: (0xCDD2DA, 0x505B68),
+                ink: (0x20242B, 0xEDF0F5),
+                inkSecondary: (0x424A56, 0xC7CED8),
+                inkTertiary: (0x565F6D, 0xA4AEBB),
+                accent: (0x6442B0, 0xC6ADF3),
+                accentSoft: (0xF5F0FF, 0x30273F),
+                accentBorder: (0xD9C8F5, 0x655080),
+                accentButtonBg: (0x6442B0, 0xC6ADF3),
+                accentButtonFg: (0xFFFFFF, 0x17202B),
+                assoc: (0x5B4B75, 0xD2C0F0),
+                assocSoft: (0xEEE6FC, 0x362C47),
+                assocBorder: (0xCFC0EA, 0x5F4D7B)
+            )
+        case .whiteBlue:
+            // TaroBird `white-blue` (--tone-accent-light: #2563eb, --tone-canvas-light: #f0f2f8)
+            return PaletteTokens(
+                canvas: (0xFCFCFD, 0x191C21),
+                sidebar: (0xF0F2F8, 0x14171B),
+                surface: (0xFFFFFF, 0x21252B),
+                surfaceSubtle: (0xF6F7F9, 0x252A31),
+                hudBackground: (0xFFFFFF, 0x1F2329),
+                border: (0xE8EAEE, 0x353C45),
+                borderStrong: (0xCDD2DA, 0x505B68),
+                ink: (0x20242B, 0xEDF0F5),
+                inkSecondary: (0x424A56, 0xC7CED8),
+                inkTertiary: (0x565F6D, 0xA4AEBB),
+                accent: (0x1D4ED8, 0x98BCFF),
+                accentSoft: (0xEFF5FF, 0x202C43),
+                accentBorder: (0xC4D8FF, 0x435A7E),
+                accentButtonBg: (0x1D4ED8, 0x98BCFF),
+                accentButtonFg: (0xFFFFFF, 0x17202B),
+                assoc: (0x5C4C73, 0xC6ADF3),
+                assocSoft: (0xF3F0FA, 0x2B253A),
+                assocBorder: (0xD6CCE8, 0x52466B)
+            )
+        }
+    }
+
+    private static func dynamic(_ pair: (UInt32, UInt32)) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            return nsColor(hex: isDark ? pair.1 : pair.0)
+        })
+    }
+
+    private static func dynamic(_ keyPath: KeyPath<PaletteTokens, (UInt32, UInt32)>) -> Color {
+        let active = currentPalette
+        let pair = tokens(for: active)[keyPath: keyPath]
+        return dynamic(pair)
+    }
+
+    nonisolated private static func nsColor(hex: UInt32, alpha: CGFloat = 1.0) -> NSColor {
+        let r = CGFloat((hex >> 16) & 0xFF) / 255.0
+        let g = CGFloat((hex >> 8) & 0xFF) / 255.0
+        let b = CGFloat(hex & 0xFF) / 255.0
+        return NSColor(srgbRed: r, green: g, blue: b, alpha: alpha)
+    }
+
+    // Swatch helper for palette picker cards
+    static func swatchPair(for palette: AppPalette) -> (rail: Color, accent: Color) {
+        let t = tokens(for: palette)
+        return (Color(nsColor: nsColor(hex: t.sidebar.0)), Color(nsColor: nsColor(hex: t.accent.0)))
+    }
+
+    // Surfaces
+    static var canvas: Color { dynamic(\.canvas) }
+    static var sidebar: Color { dynamic(\.sidebar) }
+    static var surface: Color { dynamic(\.surface) }
+    static var surfaceSubtle: Color { dynamic(\.surfaceSubtle) }
+    static var hudBackground: Color { dynamic(\.hudBackground) }
+    static var border: Color { dynamic(\.border) }
+    static var borderStrong: Color { dynamic(\.borderStrong) }
+
+    // Ink
+    static var ink: Color { dynamic(\.ink) }
+    static var inkSecondary: Color { dynamic(\.inkSecondary) }
+    static var inkTertiary: Color { dynamic(\.inkTertiary) }
+
+    // Primary & Accent
+    static var accent: Color { dynamic(\.accent) }
+    static var accentSoft: Color { dynamic(\.accentSoft) }
+    static var accentBorder: Color { dynamic(\.accentBorder) }
+    static var accentButtonBg: Color { dynamic(\.accentButtonBg) }
+    static var accentButtonFg: Color { dynamic(\.accentButtonFg) }
+
+    // Subtle TaroBird flame-orange highlight (used sparingly on live recording waveform)
+    static var birdFlame: Color { dynamic((0xD95816, 0xFF8C42)) }
+
+    // Semantic (TaroBird :root green/orange/red tuned for WCAG >= 5:1, always paired with icons + text)
+    static var success: Color { dynamic((0x217038, 0x7AD08E)) }
+    static var successSoft: Color { dynamic((0xEBF6EE, 0x182C1E)) }
+    static var successBorder: Color { dynamic((0xB4DEC0, 0x2E573A)) }
+
+    static var warning: Color { dynamic((0x9A5608, 0xF0B95B)) }
+    static var warningSoft: Color { dynamic((0xFEF5E7, 0x302614)) }
+    static var warningBorder: Color { dynamic((0xEED09D, 0x604B25)) }
+
+    static var danger: Color { dynamic((0xB8302C, 0xFF8A85)) }
+    static var dangerSoft: Color { dynamic((0xFDECEC, 0x341919)) }
+    static var dangerBorder: Color { dynamic((0xF0B9B7, 0x6B302F)) }
+
+    // Association pill (Taro-mauve / taro-violet accent)
+    static var indigo: Color { dynamic(\.assoc) }
+    static var indigoSoft: Color { dynamic(\.assocSoft) }
+    static var indigoBorder: Color { dynamic(\.assocBorder) }
+
+    static var diffDeleteBg: Color { dynamic((0xFDECEC, 0x3A1B1C)) }
+    static var diffInsertBg: Color { dynamic((0xEBF6EE, 0x173120)) }
+
+    static let cardRadius: CGFloat = 12
+    static let panelRadius: CGFloat = 14
+    static let chipRadius: CGFloat = 8
+}
+
+struct KeycapBadge: View {
+    let text: String
+    var highlighted: Bool = false
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 11, weight: .semibold, design: .rounded))
+            .monospacedDigit()
+            .foregroundStyle(highlighted ? QingYuTheme.accentButtonFg : QingYuTheme.inkSecondary)
+            .frame(minWidth: 20, minHeight: 20)
+            .padding(.horizontal, 5)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(highlighted ? QingYuTheme.accentButtonBg : QingYuTheme.surfaceSubtle)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .strokeBorder(highlighted ? QingYuTheme.accentButtonBg : QingYuTheme.border, lineWidth: 1)
+            )
+    }
+}
+
+struct SectionCard<Content: View>: View {
+    let padding: CGFloat
+    @ViewBuilder var content: () -> Content
+
+    init(padding: CGFloat = 16, @ViewBuilder content: @escaping () -> Content) {
+        self.padding = padding
+        self.content = content
+    }
+
+    var body: some View {
+        content()
+            .padding(padding)
+            .background(
+                RoundedRectangle(cornerRadius: QingYuTheme.cardRadius, style: .continuous)
+                    .fill(QingYuTheme.surface)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: QingYuTheme.cardRadius, style: .continuous)
+                    .strokeBorder(QingYuTheme.border, lineWidth: 1)
+            )
+    }
+}
+
+struct PillTag: View {
+    let text: String
+    var foreground: Color = QingYuTheme.inkSecondary
+    var background: Color = QingYuTheme.surfaceSubtle
+    var borderColor: Color = .clear
+    var icon: String? = nil
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if let icon {
+                Image(systemName: icon)
+                    .font(.system(size: 11, weight: .medium))
+            }
+            Text(text)
+                .font(.system(size: 11, weight: .medium))
+                .lineLimit(1)
+        }
+        .foregroundStyle(foreground)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3.5)
+        .background(Capsule().fill(background))
+        .overlay(Capsule().strokeBorder(borderColor, lineWidth: borderColor == .clear ? 0 : 1))
+        .fixedSize(horizontal: true, vertical: false)
+    }
+}
+
+/// Renders explicit local/cloud/simulated badge with both icon and text (never color-only).
+struct EngineLocationBadge: View {
+    let location: EngineLocation
+    var compact: Bool = false
+
+    private var fg: Color {
+        switch location {
+        case .local: return QingYuTheme.success
+        case .cloud: return QingYuTheme.warning
+        case .simulated: return QingYuTheme.inkSecondary
+        }
+    }
+
+    private var bg: Color {
+        switch location {
+        case .local: return QingYuTheme.successSoft
+        case .cloud: return QingYuTheme.warningSoft
+        case .simulated: return QingYuTheme.surfaceSubtle
+        }
+    }
+
+    var body: some View {
+        PillTag(
+            text: compact ? location.label : location.detailLabel,
+            foreground: fg,
+            background: bg,
+            icon: location.symbolName
+        )
+        .accessibilityLabel("识别位置：\(location.detailLabel)")
+    }
+}
+
+/// Renders token-level inline diff with strikethrough deletions and tinted/underlined insertions.
+struct InlineDiffView: View {
+    let segments: [DiffSegment]
+
+    private var composedText: Text {
+        var result = Text("")
+        for seg in segments {
+            let visible = seg.text.replacingOccurrences(of: "\n", with: " ↵\n")
+            switch seg.kind {
+            case .unchanged:
+                result = result + Text(visible)
+                    .foregroundColor(QingYuTheme.ink)
+            case .deleted:
+                result = result + Text(visible)
+                    .strikethrough(true, color: QingYuTheme.danger)
+                    .foregroundColor(QingYuTheme.danger)
+            case .inserted:
+                result = result + Text(visible)
+                    .underline(true, color: QingYuTheme.success)
+                    .fontWeight(.semibold)
+                    .foregroundColor(QingYuTheme.success)
+            }
+        }
+        return result
+    }
+
+    var body: some View {
+        composedText
+            .font(.system(size: 13))
+            .lineSpacing(4.5)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .textSelection(.enabled)
+            .accessibilityLabel("原文与当前结果差异对比")
+    }
+}
+
+/// Wrapping horizontal flow layout with vertical row centering.
+struct FlowLayout: Layout {
+    var spacing: CGFloat = 6
+    var lineSpacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxWidth = proposal.width ?? .infinity
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        var usedWidth: CGFloat = 0
+
+        for view in subviews {
+            let size = view.sizeThatFits(.unspecified)
+            if x > 0 && x + size.width > maxWidth {
+                x = 0
+                y += rowHeight + lineSpacing
+                rowHeight = 0
+            }
+            rowHeight = max(rowHeight, size.height)
+            x += size.width + spacing
+            usedWidth = max(usedWidth, min(x - spacing, maxWidth))
+        }
+        return CGSize(width: proposal.width ?? usedWidth, height: y + rowHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var rows: [[(LayoutSubview, CGSize)]] = []
+        var currentRow: [(LayoutSubview, CGSize)] = []
+        var currentWidth: CGFloat = 0
+
+        for view in subviews {
+            let size = view.sizeThatFits(.unspecified)
+            if !currentRow.isEmpty && currentWidth + spacing + size.width > bounds.width {
+                rows.append(currentRow)
+                currentRow = [(view, size)]
+                currentWidth = size.width
+            } else {
+                currentWidth += (currentRow.isEmpty ? 0 : spacing) + size.width
+                currentRow.append((view, size))
+            }
+        }
+        if !currentRow.isEmpty { rows.append(currentRow) }
+
+        var y = bounds.minY
+        for row in rows {
+            let rowHeight = row.map { $0.1.height }.max() ?? 0
+            var x = bounds.minX
+            for (view, size) in row {
+                let offsetY = (rowHeight - size.height) / 2
+                view.place(at: CGPoint(x: x, y: y + offsetY), proposal: ProposedViewSize(size))
+                x += size.width + spacing
+            }
+            y += rowHeight + lineSpacing
+        }
+    }
+}

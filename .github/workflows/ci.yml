@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-test:
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Swift version
+        run: swift --version
+
+      - name: Run Swift unit tests (offline mocks, no Keychain)
+        run: swift test
+
+      - name: Verify Swift 6 strict language mode build
+        run: swift build -Xswiftc -swift-version -Xswiftc 6
+
+      - name: Run Python eval harness unit tests
+        run: python3 -B -m unittest discover -s eval -p 'test*.py'
+
+      - name: Build release app bundle & verify signature
+        run: |
+          ./scripts/build-app.sh release
+          codesign --verify --deep --strict dist/QingYu.app
+          ./dist/qingyu-cli providers

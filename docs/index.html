@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>清语 · QingYu — TaroBird Voice for macOS</title>
+  <meta name="description" content="为 macOS 打造的中文优先语音输入法（TaroBird 系列）：本地 Qwen3-ASR 离线免费，支持阿里千问、火山豆包、Google Gemini 等在线语音识别。" />
+  <link rel="icon" type="image/png" href="assets/app-icon-macos.png" />
+  <style>
+    :root {
+      --canvas: #fafafa;
+      --rail: #f0ede9;
+      --surface: #ffffff;
+      --subtle: #f2f2f2;
+      --border: #e4e4e4;
+      --ink: #171717;
+      --ink-2: #424242;
+      --ink-3: #595959;
+      --accent: #554c42;
+      --accent-fg: #ffffff;
+      --green: #217038;
+      --green-soft: #ebf6ee;
+      --mauve: #5c4c73;
+      --mauve-soft: #f1eef5;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --canvas: #141414;
+        --rail: #101010;
+        --surface: #1c1c1c;
+        --subtle: #252525;
+        --border: #363636;
+        --ink: #eeeeee;
+        --ink-2: #cccccc;
+        --ink-3: #a8a49e;
+        --accent: #eae5df;
+        --accent-fg: #171614;
+        --green: #7ad08e;
+        --green-soft: #182c1e;
+        --mauve: #c2b3d9;
+        --mauve-soft: #2b2633;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "SF Pro Text", "Helvetica Neue", sans-serif;
+      background: var(--canvas);
+      color: var(--ink);
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+    .wrap { max-width: 1080px; margin: 0 auto; padding: 36px 24px 72px; }
+    nav {
+      display: flex; align-items: center; justify-content: space-between;
+      padding-bottom: 24px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; text-decoration: none; color: var(--ink); }
+    .brand img { width: 32px; height: 32px; }
+    .nav-links { display: flex; gap: 18px; align-items: center; font-size: 14px; }
+    .nav-links a { color: var(--ink-2); text-decoration: none; font-weight: 500; }
+    .nav-links a.btn {
+      background: var(--accent); color: var(--accent-fg);
+      padding: 8px 16px; border-radius: 9px; font-weight: 600;
+    }
+    .hero-img {
+      width: 100%; border-radius: 20px; display: block;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.12);
+      border: 1px solid var(--border);
+    }
+    .section { margin-top: 56px; }
+    h2 { font-size: 26px; letter-spacing: -0.02em; margin: 0 0 10px; }
+    p.lead { color: var(--ink-2); margin: 0 0 24px; max-width: 720px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 18px; }
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 14px; padding: 20px;
+    }
+    .card h3 { margin: 8px 0 6px; font-size: 16px; }
+    .card p { margin: 0; font-size: 14px; color: var(--ink-2); }
+    .pill {
+      display: inline-block; font-size: 12px; font-weight: 600;
+      padding: 3px 10px; border-radius: 999px;
+      background: var(--rail); color: var(--ink-2);
+    }
+    .pill.green { background: var(--green-soft); color: var(--green); }
+    .pill.mauve { background: var(--mauve-soft); color: var(--mauve); }
+    .shot {
+      width: 100%; border-radius: 12px; display: block;
+      border: 1px solid var(--border);
+    }
+    figure { margin: 0; }
+    figcaption { margin-top: 8px; font-size: 13px; color: var(--ink-3); text-align: center; }
+    pre {
+      background: var(--rail); border: 1px solid var(--border);
+      border-radius: 12px; padding: 18px; overflow-x: auto; font-size: 13.5px;
+    }
+    footer {
+      margin-top: 64px; padding-top: 24px; border-top: 1px solid var(--border);
+      display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px;
+      font-size: 13px; color: var(--ink-3);
+    }
+    footer a { color: var(--ink-2); text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <nav>
+      <a class="brand" href="#">
+        <img src="assets/app-icon-macos.png" alt="QingYu" />
+        <span>清语 · QingYu</span>
+      </a>
+      <div class="nav-links">
+        <a href="#features">特性</a>
+        <a href="#screenshots">界面</a>
+        <a href="#quickstart">安装</a>
+        <a class="btn" href="https://github.com/cloveric/tarobird-voice">GitHub</a>
+      </div>
+    </nav>
+
+    <img class="hero-img" src="assets/hero-banner.png" alt="清语 QingYu — TaroBird Voice" />
+
+    <section class="section" id="features">
+      <h2>点几下就用，绝不悄悄改坏原意</h2>
+      <p class="lead">纯 Swift 编写、零第三方依赖（打包 DMG 约 4 MB）。隶属 TaroBird 设计家族，兼顾浅色与深色模式。</p>
+      <div class="grid-3">
+        <div class="card">
+          <span class="pill green">本地 + 多云</span>
+          <h3>9 种语音识别自由切换</h3>
+          <p>默认连接本机 Qwen3-ASR 免费离线；也可一键选用阿里千问、火山豆包、Google Gemini、Google STT、OpenAI、Groq、Deepgram 或自定义兼容接口。</p>
+        </div>
+        <div class="card">
+          <span class="pill">极简上手</span>
+          <h3>3 步向导 · 钥匙串存 Key</h3>
+          <p>告别编辑 .zshrc。粘贴 API Key 即可存入本机 macOS 钥匙串、仅本次内存或环境变量，高级参数默认折叠不打扰。</p>
+        </div>
+        <div class="card">
+          <span class="pill mauve">安全透明</span>
+          <h3>逐项撤销 &amp; 防切窗误贴</h3>
+          <p>高风险改写（改口、人名、数字、否定词）默认只给建议不静默覆盖；上屏前核对 PID + Bundle ID，隐私应用强制走本机。</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="screenshots">
+      <h2>界面预览</h2>
+      <p class="lead">悬浮窗默认收起抽屉，只留一个可编辑结果与清晰操作；按需展开改动对比、建议、其他候选与联想。</p>
+      <figure style="margin-bottom: 18px;">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="assets/hud-dark.png" />
+          <img class="shot" src="assets/hud-light.png" alt="悬浮窗全状态" />
+        </picture>
+        <figcaption>悬浮输入窗与全状态胶囊（随系统浅色 / 深色模式自动切换）</figcaption>
+      </figure>
+      <div class="grid-2">
+        <figure>
+          <img class="shot" src="assets/onboarding-light.png" alt="3 步新手向导" />
+          <figcaption>3 步快速上手向导</figcaption>
+        </figure>
+        <figure>
+          <img class="shot" src="assets/engines-light.png" alt="引擎设置" />
+          <figcaption>本地离线与 8 种在线识别卡片</figcaption>
+        </figure>
+        <figure>
+          <img class="shot" src="assets/sandbox-light.png" alt="零权限试写沙盒" />
+          <figcaption>零权限试写与浮窗沙盒</figcaption>
+        </figure>
+        <figure>
+          <img class="shot" src="assets/lexicon-light.png" alt="中文词库管理" />
+          <figcaption>中文词库、冲突检测与导入预览</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="section" id="quickstart">
+      <h2>从源码一键构建（macOS 14+）</h2>
+      <pre><code>git clone https://github.com/cloveric/tarobird-voice.git
+cd tarobird-voice
+./scripts/build-app.sh release
+./scripts/run.sh
+# 可选：制作可拖拽安装的 DMG
+./scripts/build-dmg.sh 0.3.0</code></pre>
+    </section>
+
+    <footer>
+      <span>清语 · QingYu（TaroBird Voice）· MIT License</span>
+      <span><a href="https://github.com/cloveric/tarobird-voice">github.com/cloveric/tarobird-voice</a></span>
+    </footer>
+  </div>
+</body>
+</html>

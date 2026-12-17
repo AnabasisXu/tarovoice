@@ -1,0 +1,14 @@
+{
+  "note": "需在用户手动授予辅助功能权限后逐项实测。当前全部为 untested，未运行自动跨 App 粘贴。",
+  "apps": [
+    {"app": "微信 (WeChat)", "bundle_id": "com.tencent.xinWeChat", "expected_scene": "chat", "trials": 5, "success": null, "clipboard_restored": null, "focus_guard_checked": null, "status": "untested"},
+    {"app": "飞书 (Lark/Feishu)", "bundle_id": "com.electron.lark", "expected_scene": "chat", "trials": 5, "success": null, "clipboard_restored": null, "focus_guard_checked": null, "status": "untested"},
+    {"app": "Cursor", "bundle_id": "com.todesktop.230313mzl4w4u92", "expected_scene": "coding", "trials": 5, "success": null, "clipboard_restored": null, "focus_guard_checked": null, "status": "untested"},
+    {"app": "VS Code", "bundle_id": "com.microsoft.VSCode", "expected_scene": "coding", "trials": 5, "success": null, "clipboard_restored": null, "focus_guard_checked": null, "status": "untested"},
+    {"app": "Terminal / iTerm2", "bundle_id": "com.apple.Terminal", "expected_scene": "coding", "trials": 5, "success": null, "clipboard_restored": null, "focus_guard_checked": null, "status": "untested", "note": "同时验证隐私应用标记与不外发文本"},
+    {"app": "备忘录 (Notes)", "bundle_id": "com.apple.Notes", "expected_scene": "notes", "trials": 5, "success": null, "clipboard_restored": null, "focus_guard_checked": null, "status": "untested"},
+    {"app": "Safari / Chrome 网页输入框", "bundle_id": "com.apple.Safari", "expected_scene": "general", "trials": 5, "success": null, "clipboard_restored": null, "focus_guard_checked": null, "status": "untested"},
+    {"app": "邮件 (Mail)", "bundle_id": "com.apple.mail", "expected_scene": "email", "trials": 5, "success": null, "clipboard_restored": null, "focus_guard_checked": null, "status": "untested"},
+    {"app": "密码 / 钥匙串访问", "bundle_id": "com.apple.Passwords", "expected_scene": "general", "trials": 2, "success": null, "clipboard_restored": null, "focus_guard_checked": null, "status": "untested", "note": "验证强制本地隐私保护"}
+  ]
+}
