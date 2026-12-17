@@ -12,14 +12,37 @@ final class HotkeyManager {
     var onHoldStart: (() -> Void)?
     var onHoldEnd: (() -> Void)?
 
-    private var hotKeyRef: EventHotKeyRef?
-    private var eventHandlerRef: EventHandlerRef?
-    private var globalFlagsMonitor: Any?
-    private var localFlagsMonitor: Any?
+    nonisolated(unsafe) private var hotKeyRef: EventHotKeyRef?
+    nonisolated(unsafe) private var eventHandlerRef: EventHandlerRef?
+    nonisolated(unsafe) private var globalFlagsMonitor: Any?
+    nonisolated(unsafe) private var localFlagsMonitor: Any?
     private var isRightOptionHeld = false
 
-    isolated deinit {
-        unregisterAll()
+    deinit {
+        // Avoid `isolated deinit` (Swift 6.2+) so Xcode 16 / Swift 6.0–6.1 and macOS-15 CI build cleanly.
+        let ref = hotKeyRef
+        let handler = eventHandlerRef
+        let globalM = globalFlagsMonitor
+        let localM = localFlagsMonitor
+        guard ref != nil || handler != nil || globalM != nil || localM != nil else { return }
+        struct Handles: @unchecked Sendable {
+            let ref: EventHotKeyRef?
+            let handler: EventHandlerRef?
+            let globalM: Any?
+            let localM: Any?
+            func release() {
+                if let r = ref { UnregisterEventHotKey(r) }
+                if let h = handler { RemoveEventHandler(h) }
+                if let g = globalM { NSEvent.removeMonitor(g) }
+                if let l = localM { NSEvent.removeMonitor(l) }
+            }
+        }
+        let handles = Handles(ref: ref, handler: handler, globalM: globalM, localM: localM)
+        if Thread.isMainThread {
+            handles.release()
+        } else {
+            DispatchQueue.main.async { handles.release() }
+        }
     }
 
     func configure(preset: HotkeyPreset) -> Bool {
