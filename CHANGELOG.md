@@ -1,5 +1,23 @@
 # 更新日志（Changelog）
 
+## v0.3.1 — 2026-12-17
+
+### 体验进化与 UI 减法
+- **默认快捷键直接出字（Typeless 模式）**：`commitStyle` 默认改为 `directWithUndo`；在普通输入框按 `⌥ Space`（或 `⌃⇧ Space` / 长按右 `Option`）说完即直接插入光标处，并显示不抢焦点的「撤销 / 切回原文」浮条；在新手向导第 2 步、菜单栏弹窗、试写区与「权限与快捷键」页均可一键切回「浮窗先确认」。
+- **极简悬浮窗与状态胶囊**：重构 `CompactCandidateHUD`，去除盒中盒与重复的 `上屏`/`取消` 提示、移除冗余的 `待确认` 胶囊与顶栏延迟数字（移至悬停提示与抽屉/菜单），仅保留 **1 个实心 `上屏 ⌘↵` 主按钮**，底部最多展示 2 个轻量抽屉入口并将 `候选`、`联想`、`恢复原文` 收纳至 `···` 菜单；同步精简录音与识别中胶囊。
+- **跨应用粘贴兼容性增强**：`TextInjector` 改用 `CGEventSource(.privateState)` + `.maskCommand` + `.cgSessionEventTap`（投递前紧邻再次校验 PID + Bundle ID），改善部分应用丢弃 `postToPid` 时的兼容性，仍需实机验证；剪贴板恢复延迟由 `0.24s` 增至 `0.45s`（仍受 `changeCount` 守卫）。
+- **支持 Apple Developer ID 签名与公证**：新增 `scripts/QingYu.entitlements`（Hardened Runtime 麦克风权限），`build-app.sh` 与 `build-dmg.sh` 支持通过可选环境变量 `SIGN_IDENTITY` / `NOTARY_PROFILE` 进行由内向外签名、时间戳、公证与 `stapler` 装订（默认仍为开源自签 `-`，绝不硬编码任何个人身份）。
+
+### 修复
+- 修复新手向导第 2 步切换「右 Option（长按）」时未同步 `hotkeyMode` 的问题。
+- 修复 `SandboxView` 顶部引擎卡片在云端就绪时误显示「本机在线」的问题，改为显示实际引擎状态。
+- 修复返回系统设置后权限状态不自动刷新、以及热键冲突未在向导与菜单栏提示的问题。
+- 修复 `AudioRecorder` 报错文案中页面名称与侧边栏不一致（`权限与状态` → `权限与快捷键`），并将计量定时器加入 `.common` RunLoop 模式。
+- 修复 `swift run`（空 `bundleIdentifier`）下可能把自身误判为外部应用的边界，以及 `revertLastCommitToRaw` 中 `pasteTask` 清理与展开抽屉空状态/多行滚动边界。
+- 隐私应用上屏前先确认，识别到密码框时不开始录音。打开预览只执行本地规则，自动上屏和撤销时核对可用的焦点与光标信息。
+- 开发者签名禁止复用旧应用。打包或公证失败时保留原 DMG。
+- 单元测试增至 **51 / 51**（`QingYuCoreTests` 37 + `QingYuAppTests` 14）。
+
 ## v0.3.0 — 2026-12-17
 
 ### 新增

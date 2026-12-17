@@ -76,6 +76,7 @@ final class AppViewModelTests: XCTestCase {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
         let vm = AppViewModel(dataDirectory: dir, enableSystemHooks: false)
+        vm.settings.commitStyle = .candidateBar
         vm.simulateRawText("第一条")
         vm.simulateRawText("第二条")
         for _ in 0..<100 where vm.hudMode == .hidden {
@@ -177,5 +178,77 @@ final class AppViewModelTests: XCTestCase {
         vm.settings.remoteLLMEndpoint += "?key=bad"
         vm.persistSettings()
         XCTAssertEqual(vm.settings.remoteLLMEndpoint, "https://other.invalid/v1/chat/completions")
+    }
+
+    @MainActor
+    func testDirectInsertIsDefaultAndHotkeyPresetSyncsMode() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let vm = AppViewModel(dataDirectory: dir, enableSystemHooks: false, secretStore: InMemorySecretStore())
+        defer { vm.shutDown() }
+
+        XCTAssertEqual(vm.settings.commitStyle, .directWithUndo)
+        XCTAssertEqual(vm.settings.hotkeyPreset, .optionSpace)
+        XCTAssertEqual(vm.settings.hotkeyMode, .toggle)
+
+        vm.selectHotkeyPreset(.rightOptionHold)
+        XCTAssertEqual(vm.settings.hotkeyMode, .pushToTalk)
+        vm.selectHotkeyPreset(.controlShiftSpace)
+        XCTAssertEqual(vm.settings.hotkeyMode, .toggle)
+
+        vm.simulateRawText("明天下午三点开会。")
+        for _ in 0..<100 where vm.sandboxText.isEmpty {
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        XCTAssertEqual(vm.sandboxText, "明天下午三点开会。")
+    }
+
+    @MainActor
+    func testPreviewDoesNotInsertOrRecordHistoryInDirectMode() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let vm = AppViewModel(dataDirectory: dir, enableSystemHooks: false)
+        defer { vm.shutDown() }
+        vm.sandboxText = "已有内容"
+        vm.simulateRawText("默认样例", showPanel: true, previewOnly: true)
+        for _ in 0..<100 where vm.hudMode == .hidden { try await Task.sleep(nanoseconds: 5_000_000) }
+        guard case .candidates = vm.hudMode else { return XCTFail("Expected an editable preview") }
+        vm.updateEditedText(" \n ")
+        vm.commitCurrentResult()
+        XCTAssertEqual(vm.sandboxText, "已有内容")
+        XCTAssertTrue(vm.history.isEmpty)
+    }
+
+    func testLegacyShortcutIsNormalizedWithoutChangingTheSavedCommitStyle() throws {
+        let json = #"{"hotkeyPreset":"rightOptionHold","hotkeyMode":"toggle","commitStyle":"candidateBar"}"#
+        let settings = try JSONDecoder().decode(AppSettings.self, from: Data(json.utf8))
+        XCTAssertEqual(settings.hotkeyMode, .pushToTalk)
+        XCTAssertEqual(settings.commitStyle, .candidateBar)
+    }
+
+    @MainActor
+    func testDirectInsertHonorsPrivateTargetsAndInitialConfirmation() {
+        func allowed(_ start: CommitStyle, _ current: CommitStyle, isPrivate: Bool = false, secure: Bool = false) -> Bool {
+            AppViewModel.allowsDirectInsert(current: current, atStart: start, privateApp: isPrivate, secureField: secure)
+        }
+        XCTAssertTrue(allowed(.directWithUndo, .directWithUndo))
+        XCTAssertFalse(allowed(.directWithUndo, .directWithUndo, isPrivate: true))
+        XCTAssertFalse(allowed(.directWithUndo, .directWithUndo, secure: true))
+        XCTAssertFalse(allowed(.candidateBar, .directWithUndo))
+        XCTAssertFalse(allowed(.directWithUndo, .candidateBar))
+    }
+
+    @MainActor
+    func testUndoRequiresExpectedUTF16CaretAndNoSelection() {
+        let before = CFRange(location: 3, length: 2)
+        let count = "中🐦".utf16.count
+        func check(_ offset: Int, selection: Int = 0) -> Bool {
+            TextInjector.caretMatchesPaste(before: before, current: CFRange(location: offset, length: selection),
+                                            utf16Count: count)
+        }
+        XCTAssertTrue(check(6))
+        XCTAssertFalse(check(7))
+        XCTAssertFalse(check(3))
+        XCTAssertFalse(check(6, selection: 1))
     }
 }

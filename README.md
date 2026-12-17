@@ -15,7 +15,7 @@
   <img src="https://img.shields.io/badge/Swift-5%20%2F%206%20Ready-554C42?style=flat-square&logo=swift&logoColor=white" alt="Swift" />
   <img src="https://img.shields.io/badge/Dependencies-Zero-217038?style=flat-square" alt="Zero Dependencies" />
   <img src="https://img.shields.io/badge/ASR-Local%20%2B%208%20Cloud-5C4C73?style=flat-square" alt="Local + 8 Cloud ASR" />
-  <img src="https://img.shields.io/badge/Version-0.3.0-9A5608?style=flat-square" alt="Version 0.3.0" />
+  <img src="https://img.shields.io/badge/Version-0.3.1-9A5608?style=flat-square" alt="Version 0.3.1" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-424242?style=flat-square" alt="MIT License" /></a>
 </p>
 
@@ -56,9 +56,9 @@
 
 | 步骤 | 做什么 | 说明 |
 | :---: | :--- | :--- |
-| **1. 打开应用** | 从源码构建或制作 DMG 拖入 `应用程序` | 双击打开 **清语输入法**（首次自签构建可在右键菜单点「打开」） |
+| **1. 下载安装** | 前往 [GitHub Releases](https://github.com/cloveric/tarobird-voice/releases/latest) 下载 `QingYu-v0.3.1-arm64.dmg` | 拖入 `应用程序` 并双击打开（也可下方从源码自行编译） |
 | **2. 选引擎** | 在弹出的 **3 步新手向导** 中点选 | 有本机 **Qwen3-ASR** 直接免费离线；没有就点 **阿里千问 / 火山豆包 / Google Gemini** 等，粘贴 API Key 存入本机钥匙串 |
-| **3. 开口输入** | 按 `⌥ Space`（或 `⌃⇧ Space` / 右 `Option`）说话 | 悬窗实时展示本地/云端标识与结果，可编辑后按 **回车 / `⌘↵`** 上屏，也可以先在「试写与浮窗」零权限体验 |
+| **3. 按键直接出字** | 在普通输入框按 `⌥ Space`（或 `⌃⇧ Space` / 长按右 `Option`）说话 | 再次按键结束录音（长按模式松开即可），默认直接上屏。隐私应用先确认；也支持切换为「浮窗先确认」或零权限在沙盒试写 |
 
 ### 从源码一键编译与打包（需 macOS 14+ 与 Xcode 命令行工具）
 
@@ -72,17 +72,24 @@ cd tarobird-voice
 # 2. 启动应用（数据独立存于 ./data，不污染其他目录）
 ./scripts/run.sh
 
-# 3.（可选）打包成可直接拖拽安装的 DMG（dist/QingYu-v0.3.0-arm64.dmg）
-./scripts/build-dmg.sh 0.3.0
+# 3.（可选）打包成可直接拖拽安装的 DMG（dist/QingYu-v0.3.1-arm64.dmg）
+./scripts/build-dmg.sh 0.3.1
+
+# 4.（可选，维护者发布）使用本机 Apple Developer ID 签名并公证
+# SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" \
+# NOTARY_PROFILE="your-notarytool-profile" \
+#   ./scripts/build-dmg.sh 0.3.1
 ```
 
 ---
 
+维护者请注意，正式签名中的证书主体和团队标识可被查看。开发者签名会重新构建应用，只有签名、可选公证和校验均成功后才会替换同名 DMG。打包失败时请勿上传目录中遗留的旧包。
+
 ## 界面一览
 
-### 紧凑悬浮窗（自动随 GitHub 浅色 / 深色模式切换）
+### 极简悬浮窗（自动随 GitHub 浅色 / 深色模式切换）
 
-默认只呈现**一个可编辑结果**与清晰的 **`上屏` / `取消` / `复制`**，把 `改动`、`建议`、`其他候选`、`联想` 全部收进按需抽屉，尽量不遮挡正在输入的内容；所有状态均采用**图标 + 文字**双重表达，不依赖单一颜色。
+默认开启 **直接上屏（Typeless 模式）**，说完直接把文字打进当前输入框；需要逐句核对时可一键切到 **浮窗确认模式**——单面无框可编辑正文、仅保留 **1 个实心 `上屏 ⌘↵` 主按钮**，去掉盒中盒与重复提示，把 `改动`、`建议`、`候选`、`联想` 收进底部轻量入口与 `···` 菜单；所有状态均采用**图标 + 文字**双重表达。
 
 <div align="center">
   <picture>
@@ -156,6 +163,8 @@ cd tarobird-voice
   - **保留手动编辑**：逐项撤销/应用单条规则时采用差异合并，保留你在文本框里不重叠的手动修改；若发生重叠则保留你的草稿并提示。
 - **防误插与失败恢复**
   - **焦点守卫（`FocusGuard`）**：录制开始即锁定目标进程（PID + Bundle ID）；上屏前若检测到你切去了别的 App，自动暂停粘贴并弹出卡片让你选择「切回原 App 上屏」「插入当前 App」或「仅复制」。
+  - 新安装默认直接上屏，升级保留已保存的模式。识别到密码框时不开始录音。终端、密码管理器等隐私应用使用本机识别，并在插入前请你确认。
+  - 撤销及切回原文依赖目标应用提供的光标信息。无法核对时请在原输入框手动操作。若应用未提供可用的辅助功能信息，同一应用内的窗口或输入框变化可能无法识别。
   - **录音暂存**：遇到网络超时、服务未启动或缺少密钥时，临时录音会自动暂存直到重试成功或手动关闭，避免白说一遍。
   - **剪贴板备份与恢复**：跨 App 粘贴后自动尝试恢复原剪贴板内容；未授予辅助功能权限时平滑降级为“已复制”。
 - **中文词库、同音提示与联想**
@@ -202,10 +211,10 @@ flowchart LR
 | 检查项 | 命令 | 结果 |
 | :--- | :--- | :--- |
 | 核心库单元测试（含 9 项云端协议/安全 Mock） | `swift test` (`QingYuCoreTests`) | **37 / 37 通过** |
-| 应用状态、目标绑定与密钥不落盘测试 | `swift test` (`QingYuAppTests`) | **9 / 9 通过** |
+| 应用状态、直接上屏与密钥不落盘测试 | `swift test` (`QingYuAppTests`) | **14 / 14 通过** |
 | Swift 6 严格并发模式编译 | `swift build -Xswiftc -swift-version -Xswiftc 6` | **通过** |
 | Python 评测脚本单元测试 | `python3 -B -m unittest discover -s eval -p 'test*.py'` | **3 / 3 通过** |
-| Release 打包、签名与 DMG 校验 | `build-app.sh release` + `codesign` + `build-dmg.sh` | **通过（DMG 4.0 MB）** |
+| Release 打包、签名与 DMG 校验 | `build-app.sh release` + `codesign` + `build-dmg.sh` | **通过（本地 ad-hoc 构建，DMG 约 4.1 MB）** |
 
 ### 2. 本机 Qwen3-ASR 0.6B 合成语音基线（⚠️ 非真实人声）
 
@@ -224,7 +233,7 @@ flowchart LR
 - **在线 ASR 实网联调**：当前 7 家在线协议通过离线 `URLProtocol` Mock 验证请求头、请求体、鉴权与响应解析，尚未在 CI 中发起真实付费调用。如发现任一服务商返回字段变更，欢迎提 Issue！
 - **真实人声评测**：合成语音不能代表真实口音、语速与嘈杂环境，欢迎使用 `eval/run_eval.py` 放入自己的录音对比本机与云端（`eval/real_audio/` 已在 `.gitignore` 中忽略）。
 - **多目标 App 实机上屏矩阵**：在授予辅助功能权限后，可按 `eval/app_matrix.template.json` 在微信、飞书、Slack、Cursor、备忘录、浏览器等应用中实测。
-- **已知局限**：`FocusGuard` 为进程级（PID + Bundle ID）而非同应用内单输入框级；macOS 上 `CGEvent` 投递不保证所有编辑器一定接收粘贴；CSV 导入暂不支持跨行引号字段。
+- **已知局限**　即使校验了前台进程和可用的焦点元数据，投递时仍可能切窗，编辑器也可能忽略粘贴。CSV 导入暂不支持跨行引号字段。
 
 ---
 
@@ -292,7 +301,7 @@ tarobird-voice/
 │   └── QingYuCLI/                # 命令行调试与评测工具
 ├── Tests/
 │   ├── QingYuCoreTests/          # 37 项核心、回归与离线云端 Mock 测试
-│   └── QingYuAppTests/           # 9 项 ViewModel 状态与隐私落盘测试
+│   └── QingYuAppTests/           # 14 项状态、直接上屏与隐私落盘测试
 ├── scripts/
 │   ├── build-app.sh              # 编译并打包 dist/QingYu.app + AppIcon.icns
 │   ├── build-dmg.sh              # 制作可拖拽安装的 DMG 镜像

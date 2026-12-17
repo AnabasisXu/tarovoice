@@ -6,12 +6,63 @@ import QingYuCore
 
 enum InjectionOutcome {
     case pastedToApp
+    case interrupted
     case noPermission
-    case failed
 }
 
 @MainActor
 final class TextInjector {
+    // Compare AX identities and selection metadata only. Never read the field's value.
+    struct InputFocus {
+        let element: AXUIElement
+        let window: AXUIElement?
+        let selection: CFRange?
+        let secure: Bool
+
+        func matches(_ other: InputFocus?) -> Bool {
+            guard let other, !other.secure, !secure, CFEqual(element, other.element) else { return false }
+            if let window {
+                guard let current = other.window, CFEqual(window, current) else { return false }
+            }
+            return true
+        }
+    }
+
+    private struct PasteReceipt {
+        let target: FocusTarget
+        let before: InputFocus
+        let utf16Count: Int
+    }
+    private var lastPaste: PasteReceipt?
+
+    static func inputFocus(for target: FocusTarget) -> InputFocus? {
+        guard isAccessibilityTrusted(), target.matches(frontmostTarget()) else { return nil }
+        let app = AXUIElementCreateApplication(target.pid)
+        AXUIElementSetMessagingTimeout(app, 0.08)
+        func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+            var value: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success else { return nil }
+            return value
+        }
+        func element(_ name: String) -> AXUIElement? {
+            guard let value = attribute(app, name), CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+            return (value as! AXUIElement)
+        }
+        guard let field = element(kAXFocusedUIElementAttribute) else { return nil }
+        AXUIElementSetMessagingTimeout(field, 0.08)
+        let secure = attribute(field, kAXSubroleAttribute) as? String == kAXSecureTextFieldSubrole
+        var selection: CFRange?
+        if !secure, let value = attribute(field, kAXSelectedTextRangeAttribute),
+           CFGetTypeID(value) == AXValueGetTypeID() {
+            var range = CFRange()
+            if AXValueGetValue(value as! AXValue, .cfRange, &range), range.location >= 0, range.length >= 0 {
+                selection = range
+            }
+        }
+        return InputFocus(element: field, window: element(kAXFocusedWindowAttribute),
+                          selection: selection, secure: secure)
+    }
+
     private struct SavedPasteboardItem {
         let dataByType: [NSPasteboard.PasteboardType: Data]
     }
@@ -68,21 +119,40 @@ final class TextInjector {
         return pb.setString(text, forType: .string)
     }
 
-    func insertIntoActiveApp(_ text: String, target: FocusTarget, restoreClipboard: Bool) -> InjectionOutcome {
+    func insertIntoActiveApp(_ text: String, target: FocusTarget, restoreClipboard: Bool,
+                             expectedFocus: InputFocus? = nil, automatic: Bool = false) -> InjectionOutcome {
+        lastPaste = nil
         guard Self.isAccessibilityTrusted() else { return .noPermission }
-        guard target.matches(Self.frontmostTarget()) else { return .failed }
+        guard target.matches(Self.frontmostTarget()) else { return .interrupted }
 
         let pb = NSPasteboard.general
+        let initialCount = pb.changeCount
         let previous = pendingRestore
         let savedItems = restoreClipboard
             ? (previous?.changeCount == pb.changeCount ? previous?.items : snapshotPasteboard(pb))
             : nil
-        guard copyToClipboard(text) else { return .failed }
-        let injectedChangeCount = pb.changeCount
-        guard postCommandKey(virtualKey: 9, target: target) else { return .failed }
+        // Lazy pasteboard providers can block while rendering. Re-check both owners afterwards.
+        let focus = Self.inputFocus(for: target)
+        guard !automatic || focus?.secure != true,
+              expectedFocus?.matches(focus) != false, target.matches(Self.frontmostTarget()),
+              pb.changeCount == initialCount else { return .interrupted }
+        if let before = expectedFocus?.selection {
+            guard let now = focus?.selection, now.location == before.location,
+                  now.length == before.length else { return .interrupted }
+        }
+        pendingRestore = nil
+        let injectedChangeCount = pb.clearContents()
+        guard pb.setString(text, forType: .string), pb.changeCount == injectedChangeCount else {
+            if let savedItems, pb.changeCount == injectedChangeCount {
+                restorePasteboard(pb, items: savedItems)
+            }
+            return .interrupted
+        }
         if let savedItems {
             pendingRestore = (injectedChangeCount, savedItems)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.24) { [weak self] in
+            // 0.45s gives busy Electron/browser/chat apps enough time to read the pasted text
+            // before restoring the user's previous clipboard (guarded by changeCount).
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
                 guard let self, self.pendingRestore?.changeCount == injectedChangeCount else { return }
                 self.pendingRestore = nil
                 if pb.changeCount == injectedChangeCount {
@@ -90,22 +160,54 @@ final class TextInjector {
                 }
             }
         }
+        guard pb.changeCount == injectedChangeCount,
+              postCommandKey(virtualKey: 9, target: target) else { return .interrupted }
+        if let focus, !focus.secure, focus.selection != nil {
+            lastPaste = PasteReceipt(target: target, before: focus, utf16Count: text.utf16.count)
+        }
         return .pastedToApp
     }
 
+    static func caretMatchesPaste(before: CFRange, current: CFRange, utf16Count: Int) -> Bool {
+        guard before.location >= 0, current.length == 0, utf16Count > 0,
+              current.location >= before.location else { return false }
+        return current.location - before.location == utf16Count
+    }
+
+    // A posted Command-V does not acknowledge insertion. Never send a blind Command-Z.
     func sendUndo(to target: FocusTarget) -> Bool {
-        Self.isAccessibilityTrusted() && postCommandKey(virtualKey: 6, target: target)
+        guard let receipt = lastPaste, receipt.target.matches(target),
+              let current = Self.inputFocus(for: target), receipt.before.matches(current),
+              let prior = receipt.before.selection, let now = current.selection,
+              Self.caretMatchesPaste(before: prior, current: now, utf16Count: receipt.utf16Count) else { return false }
+        return postCommandKey(virtualKey: 6, target: target)
+    }
+
+    func focusAfterUndo(of target: FocusTarget) -> InputFocus? {
+        guard let receipt = lastPaste, receipt.target.matches(target),
+              let current = Self.inputFocus(for: target), receipt.before.matches(current),
+              let prior = receipt.before.selection, let now = current.selection,
+              prior.location == now.location, prior.length == now.length else { return nil }
+        return current
     }
 
     private func postCommandKey(virtualKey: CGKeyCode, target: FocusTarget) -> Bool {
-        guard let src = CGEventSource(stateID: .hidSystemState),
+        // Use a private event source so currently-held physical modifiers (e.g. Option right after
+        // releasing ⌥Space) cannot leak into ⌘V, and post to the session event tap after verifying
+        // frontmost identity so Electron/Chromium/Safari/WeChat apps receive the paste reliably
+        // (many drop `postToPid`).
+        guard let src = CGEventSource(stateID: .privateState),
               let down = CGEvent(keyboardEventSource: src, virtualKey: virtualKey, keyDown: true),
               let up = CGEvent(keyboardEventSource: src, virtualKey: virtualKey, keyDown: false),
-              target.matches(Self.frontmostTarget()) else { return false }
+              Self.isProcessAlive(target) else { return false }
         down.flags = .maskCommand
         up.flags = .maskCommand
-        down.postToPid(target.pid)
-        up.postToPid(target.pid)
+        down.setIntegerValueField(.eventSourceUserData, value: 0x51595531)
+        up.setIntegerValueField(.eventSourceUserData, value: 0x51595531)
+        // Session delivery is not PID-bound. Do no work between the final check and posting.
+        guard target.matches(Self.frontmostTarget()) else { return false }
+        down.post(tap: .cgSessionEventTap)
+        up.post(tap: .cgSessionEventTap)
         return true
     }
 

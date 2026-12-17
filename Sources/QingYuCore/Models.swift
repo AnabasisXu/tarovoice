@@ -93,22 +93,22 @@ public enum EngineLocation: String, Codable, Sendable {
 }
 
 public enum CommitStyle: String, CaseIterable, Codable, Identifiable, Sendable {
-    case candidateBar
     case directWithUndo
+    case candidateBar
 
     public var id: String { rawValue }
 
     public var title: String {
         switch self {
-        case .candidateBar: return "候选确认（推荐）"
-        case .directWithUndo: return "直接上屏（Typeless 模式）"
+        case .directWithUndo: return "直接上屏（推荐）"
+        case .candidateBar: return "浮窗先确认"
         }
     }
 
     public var summary: String {
         switch self {
-        case .candidateBar: return "先显示简洁可编辑结果，按 ⌘↵ 确认上屏或 Esc 取消"
-        case .directWithUndo: return "自动上屏安全整理结果，并保留撤销与切回原文浮条（若焦点变化将暂停）"
+        case .directWithUndo: return "说完自动插入当前输入框，保留撤销与切回原文浮条（切窗时自动暂停）"
+        case .candidateBar: return "先显示简洁可编辑浮窗，确认或编辑后按 ⌘↵ 上屏"
         }
     }
 }
@@ -1114,9 +1114,9 @@ public enum HotkeyPreset: String, CaseIterable, Codable, Identifiable, Sendable 
 
     public var note: String {
         switch self {
-        case .optionSpace: return "推荐，避免与 Spotlight (⌘Space) 冲突"
+        case .optionSpace: return "按一下开始 / 再按结束并直接出字"
         case .controlShiftSpace: return "与大多数编辑器和输入法兼容"
-        case .rightOptionHold: return "类似 Typeless，适合按住说话"
+        case .rightOptionHold: return "按住说话、松开出字（需辅助功能）"
         }
     }
 }
@@ -1189,7 +1189,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         "com.mitchellh.ghostty"
     ]
 
-    public var commitStyle: CommitStyle = .candidateBar
+    public var commitStyle: CommitStyle = .directWithUndo
     public var defaultScene: SceneMode = .auto
 
     public var autoSpaceCJK: Bool = true
@@ -1326,8 +1326,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
         autoLearnCorrections = (try? c.decodeIfPresent(Bool.self, forKey: .autoLearnCorrections)) ?? d.autoLearnCorrections
         restoreClipboard = (try? c.decodeIfPresent(Bool.self, forKey: .restoreClipboard)) ?? d.restoreClipboard
         guardFocusChange = (try? c.decodeIfPresent(Bool.self, forKey: .guardFocusChange)) ?? d.guardFocusChange
-        hotkeyMode = (try? c.decodeIfPresent(HotkeyTriggerMode.self, forKey: .hotkeyMode)) ?? d.hotkeyMode
         hotkeyPreset = (try? c.decodeIfPresent(HotkeyPreset.self, forKey: .hotkeyPreset)) ?? d.hotkeyPreset
+        hotkeyMode = hotkeyPreset == .rightOptionHold ? .pushToTalk : .toggle
         showFloatingHUD = (try? c.decodeIfPresent(Bool.self, forKey: .showFloatingHUD)) ?? d.showFloatingHUD
         hasCompletedOnboarding = (try? c.decodeIfPresent(Bool.self, forKey: .hasCompletedOnboarding)) ?? d.hasCompletedOnboarding
     }

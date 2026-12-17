@@ -22,7 +22,7 @@ enum RecorderError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .permissionDenied:
-            return "尚未获得麦克风权限，请在「权限与状态」或系统设置中授权后再录音。"
+            return "尚未获得麦克风权限，请在「权限与快捷键」或系统设置中授权后再录音。"
         case .failedToStart:
             return "无法启动麦克风录音，请检查当前默认输入设备。"
         }
@@ -99,11 +99,13 @@ final class AudioRecorder: ObservableObject {
         self.isRecording = true
 
         meterTimer?.invalidate()
-        meterTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 24.0, repeats: true) { [weak self] _ in
+        let timer = Timer(timeInterval: 1.0 / 24.0, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 self?.sampleMeter()
             }
         }
+        RunLoop.main.add(timer, forMode: .common)
+        meterTimer = timer
     }
 
     func stop() -> (url: URL, durationMs: Int)? {

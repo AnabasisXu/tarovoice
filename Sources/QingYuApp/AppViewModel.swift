@@ -176,6 +176,8 @@ final class AppViewModel: ObservableObject {
     private var startTask: Task<Void, Never>?
     private var pasteTask: Task<Void, Never>?
     private var recordingDestination: AudioDestination?
+    private var recordingFocus: TextInjector.InputFocus?
+    private var recordingCommitStyle: CommitStyle?
     private var transcriptionTask: Task<Void, Never>?
     private var toastDismissTask: Task<Void, Never>?
     private var bannerDismissTask: Task<Void, Never>?
@@ -248,6 +250,15 @@ final class AppViewModel: ObservableObject {
             }
             NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)
                 .sink { [weak self] _ in self?.shutDown() }
+                .store(in: &cancellables)
+            NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
+                .sink { [weak self] _ in
+                    guard let self else { return }
+                    self.refreshPermissions()
+                    if self.hotkeyRegistrationFailed {
+                        self.hotkeyRegistrationFailed = !self.hotkeyManager.configure(preset: self.settings.hotkeyPreset)
+                    }
+                }
                 .store(in: &cancellables)
             setupHotkeys()
             setupLocalKeyMonitor()
@@ -495,6 +506,12 @@ final class AppViewModel: ObservableObject {
         updateSandboxLiveAssociations()
     }
 
+    func selectHotkeyPreset(_ preset: HotkeyPreset) {
+        settings.hotkeyPreset = preset
+        settings.hotkeyMode = (preset == .rightOptionHold) ? .pushToTalk : .toggle
+        persistSettings()
+    }
+
     func refreshPermissions() {
         micPermission = AudioRecorder.permissionState()
         accessibilityTrusted = TextInjector.isAccessibilityTrusted()
@@ -550,7 +567,7 @@ final class AppViewModel: ObservableObject {
         isFloatingPanelVisible = visible
         if visible {
             if hudMode == .hidden {
-                simulateRawText(sandboxRawInput, scene: sandboxScene, showPanel: true)
+                simulateRawText(sandboxRawInput, scene: sandboxScene, showPanel: true, previewOnly: true)
             } else {
                 let editable: Bool
                 if case .candidates = hudMode { editable = true } else { editable = false }
@@ -573,7 +590,12 @@ final class AppViewModel: ObservableObject {
         case .candidates: editable = true
         default: editable = false
         }
-        if openPanel && settings.showFloatingHUD && systemHooksEnabled {
+        let requiresAction: Bool
+        switch mode {
+        case .error, .focusMismatch, .candidates: requiresAction = true
+        default: requiresAction = false
+        }
+        if openPanel && (settings.showFloatingHUD || requiresAction) && systemHooksEnabled {
             attachHUDController()
             isFloatingPanelVisible = true
             hudController?.show(editable: editable)
@@ -611,6 +633,8 @@ final class AppViewModel: ObservableObject {
             recorder.cancel()
         }
         if discardPreservedAudio {
+            recordingFocus = nil
+            recordingCommitStyle = nil
             clearPreservedAudio()
         }
         setHUDMode(.hidden, openPanel: false)
@@ -639,10 +663,13 @@ final class AppViewModel: ObservableObject {
         dismissHUD()
 
         let selfBundle = Bundle.main.bundleIdentifier ?? ""
+        let selfPID = ProcessInfo.processInfo.processIdentifier
         if inSandbox {
             activeRecordingTargetSandbox = true
             capturedTarget = nil
-        } else if let front = TextInjector.frontmostTarget(), front.bundleID != selfBundle {
+        } else if let front = TextInjector.frontmostTarget(),
+                  front.pid != selfPID,
+                  (selfBundle.isEmpty || front.bundleID != selfBundle) {
             activeRecordingTargetSandbox = false
             capturedTarget = front
         } else {
@@ -657,8 +684,19 @@ final class AppViewModel: ObservableObject {
             : (settings.defaultScene == .auto
                 ? AppSceneDetector.detect(bundleID: bundleID, appName: appName)
                 : settings.defaultScene)
+        recordingFocus = capturedTarget.flatMap { TextInjector.inputFocus(for: $0) }
+        if recordingFocus?.secure == true {
+            let info = HUDErrorInfo(kind: .generic, title: "密码输入框已暂停听写",
+                                    message: "未开始录音。请将光标移至普通输入框后重试。",
+                                    location: .local, canRetryAudio: false, canRetryRecording: false,
+                                    canOpenMicSettings: false, canOpenAccessibilitySettings: false,
+                                    canRecheckEngine: false, preservedText: nil)
+            setHUDMode(.error(info), openPanel: true)
+            return
+        }
         let loc = pipeline.makeASRClient(for: bundleID, metadataOnly: true).engineLocation
         recordingDestination = AudioDestination(settings: store.settings, location: loc)
+        recordingCommitStyle = settings.commitStyle
         startTask = Task {
             defer { if !Task.isCancelled { startTask = nil } }
             do {
@@ -905,7 +943,7 @@ final class AppViewModel: ObservableObject {
             )
             guard !Task.isCancelled else { return }
             if previewOnly {
-                setHUDMode(.candidates(session), openPanel: false)
+                setHUDMode(.candidates(session), openPanel: open)
             } else {
                 handleSessionReady(session, inSandbox: true, openPanel: open)
             }
@@ -918,9 +956,16 @@ final class AppViewModel: ObservableObject {
         simulateRawText(sample.rawText, scene: sample.scene, showPanel: isFloatingPanelVisible)
     }
 
+    static func allowsDirectInsert(current: CommitStyle, atStart: CommitStyle?,
+                                   privateApp: Bool, secureField: Bool) -> Bool {
+        current == .directWithUndo && atStart != .candidateBar && !privateApp && !secureField
+    }
+
     private func handleSessionReady(_ session: CandidateSession, inSandbox: Bool, openPanel: Bool) {
-        if settings.commitStyle == .directWithUndo {
-            commitText(session.editedText, from: session, style: session.primaryStyle, inSandbox: inSandbox, showToast: true)
+        if Self.allowsDirectInsert(current: settings.commitStyle, atStart: recordingCommitStyle,
+                                   privateApp: session.isPrivateApp, secureField: recordingFocus?.secure == true) {
+            commitText(session.editedText, from: session, style: session.primaryStyle,
+                       inSandbox: inSandbox, showToast: true, automatic: true)
         } else {
             setHUDMode(.candidates(session), openPanel: openPanel, resetDrawer: true)
         }
@@ -1141,9 +1186,14 @@ final class AppViewModel: ObservableObject {
         from session: CandidateSession,
         style: CandidateStyle,
         inSandbox: Bool,
-        showToast: Bool
+        showToast: Bool,
+        automatic: Bool = false
     ) {
         guard pasteTask == nil else { return }
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            dismissHUD()
+            return
+        }
         if inSandbox {
             let prev = sandboxText
             sandboxText = appendingSandboxText(text, to: prev)
@@ -1170,18 +1220,24 @@ final class AppViewModel: ObservableObject {
 
         // External app insertion: check Accessibility + FocusGuard
         let selfBundle = Bundle.main.bundleIdentifier ?? ""
+        let selfPID = ProcessInfo.processInfo.processIdentifier
         let expected = session.target
         let frontmost = TextInjector.frontmostTarget()
         let isAlive = expected.map { TextInjector.isProcessAlive($0) } ?? false
         let trusted = TextInjector.isAccessibilityTrusted()
         refreshPermissions()
 
+        let isSelfFrontmost = (frontmost?.pid == selfPID) || (!selfBundle.isEmpty && frontmost?.bundleID == selfBundle)
         let decision: InsertionDecision
-        if settings.guardFocusChange || frontmost?.bundleID == selfBundle {
+        if automatic || settings.guardFocusChange || isSelfFrontmost {
+            let syntheticSelf = "com.tarobird.qingyu.self"
+            let normalizedFront: FocusTarget? = frontmost.map {
+                isSelfFrontmost ? FocusTarget(pid: $0.pid, bundleID: syntheticSelf, appName: $0.appName) : $0
+            }
             decision = FocusGuard.evaluate(
                 expected: expected,
-                frontmost: frontmost,
-                selfBundleID: selfBundle,
+                frontmost: normalizedFront,
+                selfBundleID: isSelfFrontmost ? syntheticSelf : selfBundle,
                 isTargetAlive: isAlive,
                 hasAccessibility: trusted
             )
@@ -1191,9 +1247,16 @@ final class AppViewModel: ObservableObject {
 
         switch decision {
         case .insertNow(let target):
-            performPasteAndFinalize(text: text, session: session, style: style, target: target)
+            performPasteAndFinalize(text: text, session: session, style: style, target: target, automatic: automatic)
 
         case .reactivateTargetFirst(let target):
+            // Foreground may be temporarily nil, or the user may have opened QingYu.
+            // Only an explicit commit may bring an application back to the foreground.
+            guard !automatic else {
+                setHUDMode(.candidates(session), openPanel: true)
+                showCandidateWarning("焦点已变化，请确认上屏目标")
+                return
+            }
             activateAndPaste(text: text, session: session, style: style, target: target)
 
         case .confirmFocusSwitch(let expectedTarget, let actualTarget):
@@ -1264,28 +1327,35 @@ final class AppViewModel: ObservableObject {
 
     private func activateAndPaste(text: String, session: CandidateSession, style: CandidateStyle, target: FocusTarget) {
         let expectedMode = hudMode
+        var destinationSession = session
+        destinationSession.isPrivateApp = session.isPrivateApp || pipeline.isPrivateApp(bundleID: target.bundleID)
         hudController?.setEditable(false)
         let activated = TextInjector.activateProcess(target)
         pasteTask = Task {
             defer { if !Task.isCancelled { pasteTask = nil } }
-            if activated { try? await Task.sleep(nanoseconds: 140_000_000) }
+            if activated { try? await Task.sleep(nanoseconds: 160_000_000) }
             guard !Task.isCancelled, hudMode == expectedMode else { return }
             guard activated, target.matches(TextInjector.frontmostTarget()) else {
-                fallbackCopyWithError(text: text, session: session, style: style,
+                fallbackCopyWithError(text: text, session: destinationSession, style: style,
                                       title: "未能切回「\(target.appName)」",
                                       message: "已停止自动上屏，文本已复制，请手动粘贴。",
                                       openAccessibility: false)
                 return
             }
-            performPasteAndFinalize(text: text, session: session, style: style, target: target)
+            performPasteAndFinalize(text: text, session: destinationSession, style: style, target: target)
         }
     }
 
-    private func performPasteAndFinalize(text: String, session: CandidateSession, style: CandidateStyle, target: FocusTarget) {
+    private func performPasteAndFinalize(text: String, session: CandidateSession, style: CandidateStyle,
+                                         target: FocusTarget, automatic: Bool = false) {
         hudController?.setEditable(false)
         let targetName = target.appName
-        let outcome = injector.insertIntoActiveApp(text, target: target, restoreClipboard: settings.restoreClipboard)
+        let outcome = injector.insertIntoActiveApp(text, target: target, restoreClipboard: settings.restoreClipboard,
+                                                   expectedFocus: automatic ? recordingFocus : nil, automatic: automatic)
         switch outcome {
+        case .interrupted:
+            setHUDMode(.candidates(session), openPanel: true)
+            showCandidateWarning("焦点或剪贴板已变化，未发送粘贴，请确认后重试")
         case .pastedToApp:
             var actualSession = session
             actualSession.activeAppName = target.appName
@@ -1296,7 +1366,7 @@ final class AppViewModel: ObservableObject {
                 text: text,
                 rawText: session.rawText,
                 inSandbox: false,
-                title: "已上屏",
+                title: "已发送",
                 note: "已向 \(targetName) 发送粘贴",
                 isClipboardFallback: false,
                 previousSandbox: nil,
@@ -1310,15 +1380,6 @@ final class AppViewModel: ObservableObject {
                 style: style,
                 title: "未授辅助功能权限，已复制",
                 message: "文本已保存到剪贴板，请按 ⌘V 粘贴。",
-                openAccessibility: true
-            )
-        case .failed:
-            fallbackCopyWithError(
-                text: text,
-                session: session,
-                style: style,
-                title: "自动粘贴失败，已复制",
-                message: "未能向「\(targetName)」发送粘贴事件，文本已保存到剪贴板，请手动按 ⌘V。",
                 openAccessibility: true
             )
         }
@@ -1400,6 +1461,15 @@ final class AppViewModel: ObservableObject {
         }
     }
 
+    private func preserveForManualEdit(_ text: String, location: EngineLocation) {
+        let info = HUDErrorInfo(kind: .injectionFailed, title: "请在原输入框中手动处理",
+                                message: "无法核实光标或撤销结果，已暂停自动操作。请先检查原输入框。",
+                                location: location, canRetryAudio: false, canRetryRecording: false,
+                                canOpenMicSettings: false, canOpenAccessibilitySettings: false,
+                                canRecheckEngine: false, preservedText: text)
+        setHUDMode(.error(info), openPanel: true)
+    }
+
     func undoLastCommit() {
         guard case .committed(let toast) = hudMode, pasteTask == nil else { return }
         if toast.insertedIntoSandbox, let prev = toast.previousSandboxText {
@@ -1411,34 +1481,48 @@ final class AppViewModel: ObservableObject {
             updateSandboxLiveAssociations()
             showBanner("已撤销上次上屏")
         } else if let target = toast.target, !injector.sendUndo(to: target) {
-            showBanner("焦点或权限已变化，未发送撤销")
+            preserveForManualEdit(toast.rawText, location: toast.location)
+            return
         }
         setHUDMode(.hidden, openPanel: false)
     }
 
     func revertLastCommitToRaw() {
         guard case .committed(let toast) = hudMode, pasteTask == nil else { return }
-        if toast.insertedIntoSandbox, let prev = toast.previousSandboxText,
-           sandboxText == toast.committedSandboxText {
+        if toast.insertedIntoSandbox, let prev = toast.previousSandboxText {
+            guard sandboxText == toast.committedSandboxText else {
+                showBanner("试写区已修改，未覆盖后续输入")
+                return
+            }
             sandboxText = appendingSandboxText(toast.rawText, to: prev)
             updateSandboxLiveAssociations()
             showBanner("已切回原始识别文本")
         } else if let target = toast.target, injector.sendUndo(to: target) {
             toastDismissTask?.cancel()
             pasteTask = Task {
+                defer { if !Task.isCancelled { pasteTask = nil } }
                 try? await Task.sleep(nanoseconds: 80_000_000)
                 guard !Task.isCancelled, hudMode == .committed(toast) else { return }
-                let outcome = injector.insertIntoActiveApp(toast.rawText, target: target, restoreClipboard: settings.restoreClipboard)
+                guard let focus = injector.focusAfterUndo(of: target) else {
+                    preserveForManualEdit(toast.rawText, location: toast.location)
+                    return
+                }
+                let outcome = injector.insertIntoActiveApp(toast.rawText, target: target,
+                                                           restoreClipboard: settings.restoreClipboard, expectedFocus: focus)
                 if case .pastedToApp = outcome {
                     showBanner("已发送原文粘贴请求")
                 } else {
-                    copyText(toast.rawText)
+                    preserveForManualEdit(toast.rawText, location: toast.location)
+                    return
                 }
                 setHUDMode(.hidden, openPanel: false)
             }
             return
-        } else {
+        } else if toast.isClipboardFallback {
             copyText(toast.rawText)
+        } else {
+            preserveForManualEdit(toast.rawText, location: toast.location)
+            return
         }
         setHUDMode(.hidden, openPanel: false)
     }

@@ -23,7 +23,7 @@ A native, Chinese-first, local-or-cloud voice input app for macOS — part of th
 - **Local offline + 8 cloud ASR options**:
   - **Local (default, free & private)**: Qwen3-ASR 0.6B via loopback `127.0.0.1:8412`.
   - **Cloud (strictly opt-in, BYOK)**: **Alibaba DashScope Qwen (`qwen3-asr-flash`)**, **Volcengine / ByteDance Doubao (v3 flash)**, **Google Gemini Audio (`gemini-2.5-flash`)**, **Google Cloud STT v1**, **OpenAI (`gpt-4o-mini-transcribe`)**, **Groq (`whisper-large-v3-turbo`)**, **Deepgram (`nova-3`)**, plus any **custom OpenAI-compatible** endpoint (including local servers).
-- **Compact, non-intrusive floating HUD**: Shows one editable result with clear `Insert` / `Cancel` / `Copy` actions; diffs, suggestions, alternative candidates, and associations stay collapsed in on-demand drawers. Full Light & Dark mode and 4 TaroBird palettes; every status uses both icon and text.
+- **Instant voice-to-cursor via global hotkey**: Defaults to **direct insert (`⌥ Space`, `⌃⇧ Space`, or hold `Right Option`)** so speech lands right inside your active input box with a non-activating undo/revert toast, or switch to the **minimal floating HUD** (single-surface borderless editor, one primary `Insert ⌘↵` button, `···` overflow for alternatives/associations/raw restore).
 - **Safe editing without silent rewrites**: Preserves raw text, highlights inline diffs, supports per-item undo (while preserving non-overlapping manual edits!) and one-click raw restore. High-risk edits (self-corrections, spoken numbers, homophones, and name/number/negation changes) are offered as suggestions instead of silently overwriting your meaning.
 - **Chinese lexicon & associations**: Pinyin & initials search, labeled keyboard-accessible buttons, bidirectional alias conflict detection, CSV/JSON import preview, atomic writes, and undo stack.
 - **Privacy & focus safety**:
@@ -32,7 +32,8 @@ A native, Chinese-first, local-or-cloud voice input app for macOS — part of th
   - Private apps (Passwords, Keychain Access, 1Password, Terminal, iTerm2, Ghostty) are forced to stay **local-only** with history/learning disabled.
   - Personal dictionary hints are **never** sent to external cloud providers.
   - API keys are never written to `settings.json`; Google APIs use `x-goog-api-key` headers (never query strings); fixed cloud providers enforce HTTPS-only and block HTTP redirects; errors are redacted and truncated.
-  - `FocusGuard` verifies PID + Bundle ID before pasting so switching windows won't insert text into the wrong app. Failed transcriptions keep temporary audio for retry.
+  - Private apps require confirmation. Recording pauses at detected secure fields. New installations default to direct insertion. Existing preferences are preserved.
+  - QingYu checks the foreground process and available Accessibility focus metadata before automatic paste. Editors that omit this metadata can hide same-app focus changes. Undo requires a matching caret position. Session events cannot confirm delivery. Failed transcriptions keep temporary audio for retry.
 
 ## Quick Build (macOS 14+, Xcode CLI Tools)
 
@@ -46,13 +47,13 @@ cd tarobird-voice
 # Launch with isolated local data directory (./data)
 ./scripts/run.sh
 
-# Optional: create drag-to-Applications DMG
-./scripts/build-dmg.sh 0.3.0
+# Optional: create drag-to-Applications DMG (pass SIGN_IDENTITY / NOTARY_PROFILE for Developer ID)
+./scripts/build-dmg.sh 0.3.1
 ```
 
 ## Verification & Honest Caveats
 
-- **Automated checks**: `swift test` passes **46/46** (37 core/regression/mocked-cloud + 9 app ViewModel), `swift build -Xswiftc -swift-version -Xswiftc 6` succeeds, `eval` Python unit tests pass **3/3**, `codesign --verify --deep --strict` & `hdiutil verify` succeed.
+- **Automated checks**: `swift test` passes **51/51** (37 core/regression/mocked-cloud + 14 app and insertion), `swift build -Xswiftc -swift-version -Xswiftc 6` succeeds, `eval` Python unit tests pass **3/3**, `codesign --verify --deep --strict` & `hdiutil verify` succeed.
 - **What is mocked / not yet live-tested**: Cloud ASR integrations are verified offline via `URLProtocol` mocks (no paid live API calls are executed in automated checks). The included 16-sample synthetic TTS baseline (`eval/results/synthetic-baseline.md`) does **not** represent real human speech, accents, or room noise. Cross-app pasting across third-party apps requires user-granted Accessibility permission.
 
 ## License

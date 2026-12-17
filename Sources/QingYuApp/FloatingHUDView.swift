@@ -41,7 +41,7 @@ struct FloatingHUDView: View {
                     onCancel: { viewModel.dismissHUD() },
                     onCommit: { viewModel.commitCurrentResult() }
                 )
-                .frame(width: 492)
+                .frame(width: 472)
                 .overlay(alignment: .top) {
                     if let problem = viewModel.candidateWarning {
                         Text(problem)
@@ -86,7 +86,7 @@ struct FloatingHUDView: View {
     }
 }
 
-// MARK: - 1. Recording Capsule
+// MARK: - 1. Recording Capsule (minimal pill, zero nested borders)
 
 struct RecordingCapsuleView: View {
     let appName: String
@@ -102,64 +102,74 @@ struct RecordingCapsuleView: View {
         let mins = totalTenths / 600
         let secs = (totalTenths % 600) / 10
         let tenths = totalTenths % 10
-        return String(format: "%02d:%02d.%d", mins, secs, tenths)
+        return String(format: "%d:%02d.%d", mins, secs, tenths)
+    }
+
+    private var locationColor: Color {
+        switch location {
+        case .local: return QingYuTheme.success
+        case .cloud: return QingYuTheme.warning
+        case .simulated: return QingYuTheme.inkTertiary
+        }
     }
 
     var body: some View {
         let displayLevels = Array(levels.suffix(14))
-        HStack(spacing: 7) {
-            QingYuLogoMark(size: 22, isRecording: true)
+        HStack(spacing: 10) {
+            QingYuLogoMark(size: 20, isRecording: true)
 
-            PillTag(
-                text: "录音中",
-                foreground: QingYuTheme.danger,
-                background: QingYuTheme.dangerSoft,
-                borderColor: QingYuTheme.dangerBorder,
-                icon: "record.circle"
-            )
+            HStack(spacing: 4) {
+                Image(systemName: "record.circle.fill")
+                    .font(.system(size: 10))
+                Text("录音中")
+                    .font(.system(size: 12, weight: .semibold))
+            }
+            .foregroundStyle(QingYuTheme.danger)
+            .fixedSize()
 
-            HStack(alignment: .center, spacing: 2) {
+            HStack(alignment: .center, spacing: 2.2) {
                 ForEach(Array(displayLevels.enumerated()), id: \.offset) { _, level in
                     Capsule()
                         .fill(QingYuTheme.birdFlame)
-                        .frame(width: 2.5, height: max(4, level * 20))
+                        .frame(width: 2.2, height: max(4, level * 18))
                 }
             }
-            .frame(height: 22)
+            .frame(height: 20)
             .accessibilityHidden(true)
 
             Text(formattedElapsed)
-                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                .font(.system(size: 12, weight: .medium, design: .rounded))
                 .monospacedDigit()
-                .foregroundStyle(QingYuTheme.ink)
+                .foregroundStyle(QingYuTheme.inkSecondary)
                 .fixedSize()
 
-            EngineLocationBadge(location: location, compact: true)
+            Rectangle()
+                .fill(QingYuTheme.border)
+                .frame(width: 1, height: 12)
 
-            PillTag(
-                text: "\(appName) · \(scene.shortTitle)",
-                foreground: QingYuTheme.inkSecondary,
-                background: QingYuTheme.surfaceSubtle,
-                icon: scene.symbolName
-            )
-
-            Button(action: onCancel) {
-                Text("取消")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(QingYuTheme.inkSecondary)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 5)
-                    .background(Capsule().fill(QingYuTheme.surfaceSubtle))
-                    .fixedSize()
+            HStack(spacing: 3.5) {
+                Image(systemName: location.symbolName)
+                    .font(.system(size: 10.5, weight: .medium))
+                Text(location.label)
+                    .font(.system(size: 11.5, weight: .medium))
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("取消录音")
+            .foregroundStyle(locationColor)
+            .fixedSize()
+            .help("目标：\(appName)（\(scene.title)）· \(location.detailLabel)")
+
+            Button("取消", action: onCancel)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(QingYuTheme.inkSecondary)
+                .padding(.horizontal, 4)
+                .buttonStyle(.plain)
+                .fixedSize()
+                .accessibilityLabel("取消录音")
 
             Button(action: onStop) {
                 Text("完成")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(QingYuTheme.accentButtonFg)
-                    .padding(.horizontal, 11)
+                    .padding(.horizontal, 12)
                     .padding(.vertical, 5)
                     .background(Capsule().fill(QingYuTheme.accentButtonBg))
                     .fixedSize()
@@ -167,11 +177,13 @@ struct RecordingCapsuleView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("停止录音并开始识别")
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+        .padding(.leading, 10)
+        .padding(.trailing, 8)
+        .padding(.vertical, 7)
         .background(Capsule().fill(QingYuTheme.hudBackground))
-        .overlay(Capsule().strokeBorder(QingYuTheme.accentBorder, lineWidth: 1.2))
-        .shadow(color: Color.black.opacity(0.18), radius: 16, y: 6)
+        .overlay(Capsule().strokeBorder(QingYuTheme.border, lineWidth: 0.8))
+        .shadow(color: Color.black.opacity(0.14), radius: 20, y: 8)
+        .shadow(color: Color.black.opacity(0.05), radius: 3, y: 1)
     }
 }
 
@@ -182,38 +194,64 @@ struct TranscribingCapsuleView: View {
     let location: EngineLocation
     let onCancel: () -> Void
 
+    private var locationColor: Color {
+        switch location {
+        case .local: return QingYuTheme.success
+        case .cloud: return QingYuTheme.warning
+        case .simulated: return QingYuTheme.inkTertiary
+        }
+    }
+
     var body: some View {
-        HStack(spacing: 10) {
-            QingYuLogoMark(size: 20)
+        HStack(spacing: 9) {
+            QingYuLogoMark(size: 18)
             ProgressView()
                 .controlSize(.small)
+                .scaleEffect(0.8)
             Text("识别中…")
-                .font(.system(size: 12.5, weight: .semibold))
+                .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(QingYuTheme.ink)
-            EngineLocationBadge(location: location, compact: true)
-            Text(engineLabel)
-                .font(.system(size: 11.5))
-                .foregroundStyle(QingYuTheme.inkTertiary)
-            Button(action: onCancel) {
-                Text("取消")
+                .fixedSize()
+            HStack(spacing: 3) {
+                Image(systemName: location.symbolName)
+                    .font(.system(size: 10.5))
+                Text(location.label)
                     .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(QingYuTheme.inkSecondary)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 4)
-                    .background(Capsule().fill(QingYuTheme.surfaceSubtle))
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("取消当前识别")
+            .foregroundStyle(locationColor)
+            .fixedSize()
+            .help(engineLabel)
+            Button("取消", action: onCancel)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(QingYuTheme.inkTertiary)
+                .padding(.leading, 4)
+                .buttonStyle(.plain)
+                .accessibilityLabel("取消当前识别")
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 13)
+        .padding(.vertical, 8)
         .background(Capsule().fill(QingYuTheme.hudBackground))
-        .overlay(Capsule().strokeBorder(QingYuTheme.borderStrong, lineWidth: 1))
-        .shadow(color: Color.black.opacity(0.16), radius: 14, y: 6)
+        .overlay(Capsule().strokeBorder(QingYuTheme.border, lineWidth: 0.8))
+        .shadow(color: Color.black.opacity(0.14), radius: 18, y: 7)
+        .shadow(color: Color.black.opacity(0.05), radius: 3, y: 1)
     }
 }
 
-// MARK: - 3. Compact Default Candidate HUD (Editable primary + On-demand drawers)
+// MARK: - 3. Minimal Candidate HUD (Single-surface editable text + whisper action bar)
+
+/// Report the natural height under a fixed width, even when NSHostingView
+/// proposes the panel's previous (taller) size during a drawer switch.
+private struct DrawerViewport: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let content = subviews.first else { return .zero }
+        let size = content.sizeThatFits(.unspecified)
+        return CGSize(width: size.width, height: min(172, size.height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading, proposal: .unspecified)
+    }
+}
 
 struct CompactCandidateHUD: View {
     let session: CandidateSession
@@ -230,15 +268,54 @@ struct CompactCandidateHUD: View {
     let onCancel: () -> Void
     let onCommit: () -> Void
 
+    @State private var isHoveringText = false
+    @Environment(\.colorScheme) private var colorScheme
+
     private var appliedCount: Int { session.appliedEdits.count }
     private var suggestedCount: Int { session.suggestedEdits.count }
-    private var alternatives: [CandidateItem] { session.alternativeCandidates }
+    private var latencyText: String {
+        session.asrLatencyMs > 0 ? "\(session.asrLatencyMs) ms" : "\(session.polishLatencyMs) ms"
+    }
+
+    private var locationColor: Color {
+        switch session.engineLocation {
+        case .local: return QingYuTheme.success
+        case .cloud: return QingYuTheme.warning
+        case .simulated: return QingYuTheme.inkTertiary
+        }
+    }
+
+    private func drawers(for alternatives: [CandidateItem]) -> [HUDDrawer] {
+        var list: [HUDDrawer] = []
+        if appliedCount > 0 || session.hasChangesFromRaw { list.append(.changes) }
+        if suggestedCount > 0 { list.append(.suggestions) }
+        if !alternatives.isEmpty { list.append(.alternatives) }
+        if !session.associations.isEmpty { list.append(.associations) }
+        return list
+    }
+
+    /// Keep at most 2 quiet inline links in the footer; overflow the rest into the `···` menu.
+    /// If the user opens an overflow drawer, promote it temporarily so it stays easy to toggle off.
+    private func inlineLinks(from availableDrawers: [HUDDrawer]) -> [HUDDrawer] {
+        var picked = Array(availableDrawers.prefix(2))
+        if let active = activeDrawer, availableDrawers.contains(active), !picked.contains(active) {
+            if picked.count >= 2 { picked.removeLast() }
+            picked.append(active)
+        }
+        return picked
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            // Compact status header (icon + text, never color-only)
-            HStack(spacing: 8) {
-                QingYuLogoMark(size: 22)
+        // Similarity filtering runs once per edit, not once per footer link and menu item.
+        let alternatives = session.alternativeCandidates
+        let availableDrawers = drawers(for: alternatives)
+        let inlineDrawers = inlineLinks(from: availableDrawers)
+        let overflowDrawers = availableDrawers.filter { !inlineDrawers.contains($0) }
+        let visibleDrawer = activeDrawer.flatMap { availableDrawers.contains($0) ? $0 : nil }
+        VStack(alignment: .leading, spacing: 0) {
+            // Top whisper header: zero pills, zero boxes, icon+text status
+            HStack(spacing: 6) {
+                QingYuLogoMark(size: 16)
 
                 Menu {
                     ForEach(SceneMode.concreteCases) { mode in
@@ -249,265 +326,279 @@ struct CompactCandidateHUD: View {
                         }
                     }
                 } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: session.scene.symbolName)
-                            .font(.system(size: 11, weight: .medium))
-                        Text(session.scene.shortTitle)
-                            .font(.system(size: 12, weight: .semibold))
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 9, weight: .semibold))
-                    }
-                    .foregroundStyle(QingYuTheme.ink)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3.5)
-                    .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(QingYuTheme.surfaceSubtle))
-                    .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(QingYuTheme.border, lineWidth: 1))
+                    Text(session.scene.shortTitle)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(QingYuTheme.inkSecondary)
                 }
                 .menuStyle(.borderlessButton)
                 .fixedSize()
+                .help("切换场景（Tab）")
                 .accessibilityLabel("当前场景：\(session.scene.title)，点击切换")
 
-                PillTag(
-                    text: "待确认",
-                    foreground: QingYuTheme.accent,
-                    background: QingYuTheme.accentSoft,
-                    icon: "checkmark.circle"
-                )
-
-                EngineLocationBadge(location: session.engineLocation, compact: true)
-
-                if session.isPrivateApp {
-                    PillTag(
-                        text: "隐私保护",
-                        foreground: QingYuTheme.warning,
-                        background: QingYuTheme.warningSoft,
-                        icon: "lock.shield"
-                    )
-                }
-
-                Spacer(minLength: 4)
-
-                Text(session.asrLatencyMs > 0 ? "\(session.asrLatencyMs) ms" : "\(session.polishLatencyMs) ms")
-                    .font(.system(size: 11, weight: .medium))
-                    .monospacedDigit()
+                Text("·")
+                    .font(.system(size: 11))
                     .foregroundStyle(QingYuTheme.inkTertiary)
-            }
 
-            // Primary editable result box
-            VStack(alignment: .leading, spacing: 6) {
-                TextField(
-                    "识别结果（可直接编辑）",
-                    text: Binding(
-                        get: { session.editedText },
-                        set: { onEditText($0) }
-                    ),
-                    axis: .vertical
-                )
-                .textFieldStyle(.plain)
-                .font(.system(size: 14, weight: .regular))
-                .foregroundStyle(QingYuTheme.ink)
-                .lineSpacing(4)
-                .lineLimit(1...(activeDrawer == nil ? 8 : 5))
-                .fixedSize(horizontal: false, vertical: true)
-                .onKeyPress(keys: [.return, .escape]) { press in
-                    // Embedded sandbox editor has no NSPanel monitor. Respect IME composition.
-                    if let input = NSApp.keyWindow?.firstResponder as? NSTextInputClient,
-                       input.hasMarkedText() { return .ignored }
-                    if press.key == .return && press.modifiers == .command {
-                        onCommit()
-                        return .handled
-                    }
-                    if press.key == .escape && press.modifiers.isEmpty {
-                        onCancel()
-                        return .handled
-                    }
-                    return .ignored
-                }
-                .accessibilityLabel("可编辑的识别结果")
+                Text(session.activeAppName)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(QingYuTheme.inkTertiary)
+                    .lineLimit(1)
 
-                HStack(spacing: 8) {
-                    Text(session.hasManualEdits ? "已手动编辑" : session.primaryStyle.title)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(QingYuTheme.accent)
-                    Text("·")
-                        .foregroundStyle(QingYuTheme.inkTertiary)
-                    Text("目标：\(session.activeAppName)")
+                if session.hasManualEdits {
+                    Text("· 已编辑")
                         .font(.system(size: 11))
                         .foregroundStyle(QingYuTheme.inkTertiary)
-                    Spacer()
-                    if session.hasChangesFromRaw {
-                        Button(action: onRestoreRaw) {
-                            Label("恢复原文", systemImage: "arrow.uturn.backward")
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(QingYuTheme.inkSecondary)
-                        }
-                        .buttonStyle(.plain)
-                        .help("放弃全部改动，恢复为原始听写文本")
-                    }
                 }
+
+                if session.isPrivateApp {
+                    HStack(spacing: 3) {
+                        Image(systemName: "lock.fill")
+                            .font(.system(size: 9.5))
+                        Text("隐私")
+                            .font(.system(size: 11, weight: .medium))
+                    }
+                    .foregroundStyle(QingYuTheme.warning)
+                    .padding(.leading, 2)
+                }
+
+                Spacer(minLength: 8)
+
+                HStack(spacing: 3.5) {
+                    Image(systemName: session.engineLocation.symbolName)
+                        .font(.system(size: 10.5, weight: .medium))
+                    Text(session.engineLocation.label)
+                        .font(.system(size: 11, weight: .medium))
+                }
+                .foregroundStyle(locationColor)
+                .fixedSize()
+                .help("\(session.engineLocation.detailLabel) · \(session.asrEngineLabel) · \(latencyText)")
+                .accessibilityLabel("识别完成，\(session.engineLocation.detailLabel)")
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
+            .padding(.horizontal, 16)
+            .padding(.top, 12)
+            .padding(.bottom, 8)
+
+            // Hero editable text directly on the floating card surface (no box-in-box)
+            TextField(
+                "识别结果（可直接编辑）",
+                text: Binding(
+                    get: { session.editedText },
+                    set: { onEditText($0) }
+                ),
+                axis: .vertical
+            )
+            .textFieldStyle(.plain)
+            .font(.system(size: 14.5, weight: .regular))
+            .foregroundStyle(QingYuTheme.ink)
+            .lineSpacing(5)
+            .lineLimit(1...(visibleDrawer == nil ? 8 : 5))
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
             .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(QingYuTheme.surfaceSubtle.opacity(0.65))
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(isHoveringText ? QingYuTheme.surfaceSubtle.opacity(0.48) : Color.clear)
             )
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(QingYuTheme.accentBorder, lineWidth: 1.2)
-            )
-
-            // Compact on-demand drawer strip (ALL collapsed by default)
-            if hasAnyDrawer {
-                FlowLayout(spacing: 6, lineSpacing: 6) {
-                    if appliedCount > 0 || session.hasChangesFromRaw {
-                        drawerToggleButton(
-                            drawer: .changes,
-                            title: appliedCount > 0 ? "改动 (\(appliedCount))" : "查看原文",
-                            icon: "text.badge.checkmark",
-                            accent: QingYuTheme.accent,
-                            softBg: QingYuTheme.accentSoft
-                        )
-                    }
-                    if suggestedCount > 0 {
-                        drawerToggleButton(
-                            drawer: .suggestions,
-                            title: "建议 (\(suggestedCount))",
-                            icon: "exclamationmark.shield",
-                            accent: QingYuTheme.warning,
-                            softBg: QingYuTheme.warningSoft
-                        )
-                    }
-                    if !alternatives.isEmpty {
-                        drawerToggleButton(
-                            drawer: .alternatives,
-                            title: "其他候选 (\(alternatives.count))",
-                            icon: "list.bullet.rectangle",
-                            accent: QingYuTheme.inkSecondary,
-                            softBg: QingYuTheme.surfaceSubtle
-                        )
-                    }
-                    if !session.associations.isEmpty {
-                        drawerToggleButton(
-                            drawer: .associations,
-                            title: "联想 (\(session.associations.count))",
-                            icon: "sparkles",
-                            accent: QingYuTheme.indigo,
-                            softBg: QingYuTheme.indigoSoft
-                        )
-                    }
+            .padding(.horizontal, 8)
+            .padding(.bottom, 10)
+            .onHover { isHoveringText = $0 }
+            .onKeyPress(keys: [.return, .escape]) { press in
+                // Embedded sandbox editor has no NSPanel monitor. Respect IME composition.
+                if let input = NSApp.keyWindow?.firstResponder as? NSTextInputClient,
+                   input.hasMarkedText() { return .ignored }
+                if press.key == .return && press.modifiers == .command {
+                    onCommit()
+                    return .handled
                 }
+                if press.key == .escape && press.modifiers.isEmpty {
+                    onCancel()
+                    return .handled
+                }
+                return .ignored
+            }
+            .accessibilityLabel("可编辑的识别结果")
+
+            // On-demand drawer (collapsed by default)
+            if let drawer = visibleDrawer {
+                let inner = drawerContent(drawer, alternatives: alternatives)
+                    .frame(width: 424, alignment: .topLeading)
+                DrawerViewport {
+                    inner.fixedSize(horizontal: false, vertical: true).hidden()
+                }
+                .overlay(alignment: .topLeading) {
+                    ScrollView(.vertical, showsIndicators: true) { inner }
+                        .scrollBounceBehavior(.basedOnSize)
+                        .id(drawer)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(QingYuTheme.surfaceSubtle.opacity(colorScheme == .dark ? 0.65 : 0.72))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(QingYuTheme.border.opacity(0.7), lineWidth: 0.5)
+                )
+                .padding(.horizontal, 12)
+                .padding(.bottom, 10)
             }
 
-            // Expanded drawer content (only when user requests)
-            if let drawer = activeDrawer {
-                ViewThatFits(in: .vertical) {
-                    drawerContent(drawer).fixedSize(horizontal: false, vertical: true)
-                    ScrollView { drawerContent(drawer) }
-                        .frame(height: 164)
-                }
-                    .frame(maxHeight: 164)
-                    .padding(10)
-                    .background(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(QingYuTheme.surfaceSubtle.opacity(0.55))
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .strokeBorder(QingYuTheme.border, lineWidth: 1)
-                    )
-            }
+            // Hairline separator
+            Rectangle()
+                .fill(QingYuTheme.border.opacity(0.75))
+                .frame(height: 0.5)
 
-            // Explicit footer with clear Cancel / Copy / Commit actions
-            HStack(spacing: 8) {
-                HStack(spacing: 8) {
-                    keyHint("⌘↵", "上屏")
-                    keyHint("Esc", "取消")
-                    keyHint("Tab", "场景")
+            // Single calm footer bar: quiet links on left, ONE solid primary button on right
+            HStack(spacing: 6) {
+                ForEach(inlineDrawers, id: \.self) { drawer in
+                    footerDrawerLink(drawer, alternativeCount: alternatives.count)
                 }
 
-                Spacer()
+                if !overflowDrawers.isEmpty || session.hasChangesFromRaw {
+                    Menu {
+                        ForEach(overflowDrawers, id: \.self) { drawer in
+                            Button {
+                                onToggleDrawer(drawer)
+                            } label: {
+                                Label(drawerLabel(drawer, alternativeCount: alternatives.count), systemImage: drawerIcon(drawer))
+                            }
+                        }
+                        if session.hasChangesFromRaw {
+                            if !overflowDrawers.isEmpty { Divider() }
+                            Button(action: onRestoreRaw) {
+                                Label("恢复原文", systemImage: "arrow.uturn.backward")
+                            }
+                        }
+                        Divider()
+                        Text("\(session.asrEngineLabel) · \(latencyText)")
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(QingYuTheme.inkSecondary)
+                            .frame(width: 24, height: 22)
+                            .contentShape(Rectangle())
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help("更多选项（其他候选、联想、恢复原文）")
+                    .accessibilityLabel("更多选项")
+                }
+
+                Spacer(minLength: 8)
 
                 Button(action: onCopy) {
-                    Label("复制", systemImage: "doc.on.doc")
+                    Image(systemName: "doc.on.doc")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(QingYuTheme.inkSecondary)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(QingYuTheme.surfaceSubtle))
+                        .frame(width: 26, height: 26)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .help("复制当前文本")
                 .accessibilityLabel("复制当前文本")
 
                 Button(action: onCancel) {
                     Text("取消")
                         .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(QingYuTheme.ink)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(QingYuTheme.surface))
-                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(QingYuTheme.borderStrong, lineWidth: 1))
+                        .foregroundStyle(QingYuTheme.inkSecondary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 5)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .help("取消（Esc）")
                 .accessibilityLabel("取消并关闭浮窗")
 
                 Button(action: onCommit) {
-                    Label("上屏", systemImage: "return")
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(QingYuTheme.accentButtonFg)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 6)
-                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(QingYuTheme.accentButtonBg))
+                    HStack(spacing: 5) {
+                        Text("上屏")
+                            .font(.system(size: 12.5, weight: .semibold))
+                        Text("⌘↵")
+                            .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                            .opacity(0.76)
+                    }
+                    .foregroundStyle(QingYuTheme.accentButtonFg)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 5.5)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(QingYuTheme.accentButtonBg))
                 }
                 .buttonStyle(.plain)
+                .help("上屏到「\(session.activeAppName)」（⌘↵）")
                 .accessibilityLabel("确认上屏到\(session.activeAppName)")
             }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
         }
-        .padding(14)
         .background(QingYuTheme.hudBackground)
-        .clipShape(RoundedRectangle(cornerRadius: QingYuTheme.panelRadius, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: QingYuTheme.panelRadius, style: .continuous)
-                .strokeBorder(QingYuTheme.borderStrong, lineWidth: 1)
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(
+                    colorScheme == .dark ? Color.white.opacity(0.11) : Color.black.opacity(0.08),
+                    lineWidth: 0.8
+                )
         )
-        .shadow(color: Color.black.opacity(0.20), radius: 22, y: 10)
+        .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.38 : 0.14), radius: 26, y: 12)
+        .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.22 : 0.05), radius: 4, y: 1)
     }
 
-    private var hasAnyDrawer: Bool {
-        appliedCount > 0 || suggestedCount > 0 || !alternatives.isEmpty || !session.associations.isEmpty || session.hasChangesFromRaw
+    private func drawerLabel(_ drawer: HUDDrawer, alternativeCount: Int) -> String {
+        switch drawer {
+        case .changes: return appliedCount > 0 ? "改动 \(appliedCount)" : "原文"
+        case .suggestions: return "建议 \(suggestedCount)"
+        case .alternatives: return "候选 \(alternativeCount)"
+        case .associations: return "联想 \(session.associations.count)"
+        }
     }
 
-    private func drawerToggleButton(
-        drawer: HUDDrawer,
-        title: String,
-        icon: String,
-        accent: Color,
-        softBg: Color
-    ) -> some View {
+    private func drawerIcon(_ drawer: HUDDrawer) -> String {
+        switch drawer {
+        case .changes: return "text.badge.checkmark"
+        case .suggestions: return "exclamationmark.circle"
+        case .alternatives: return "list.bullet.rectangle"
+        case .associations: return "sparkles"
+        }
+    }
+
+    private func footerDrawerLink(_ drawer: HUDDrawer, alternativeCount: Int) -> some View {
         let isOpen = activeDrawer == drawer
+        let isSuggestion = drawer == .suggestions
+        let fg: Color = {
+            if isSuggestion { return QingYuTheme.warning }
+            if isOpen { return drawer == .associations ? QingYuTheme.indigo : QingYuTheme.accent }
+            return QingYuTheme.inkSecondary
+        }()
+        let bg: Color = {
+            if !isOpen { return Color.clear }
+            if isSuggestion { return QingYuTheme.warningSoft }
+            return drawer == .associations ? QingYuTheme.indigoSoft : QingYuTheme.accentSoft
+        }()
         return Button {
             onToggleDrawer(drawer)
         } label: {
-            HStack(spacing: 5) {
-                Image(systemName: icon)
-                    .font(.system(size: 11, weight: .medium))
-                Text(title)
-                    .font(.system(size: 11.5, weight: isOpen ? .semibold : .medium))
-                Image(systemName: isOpen ? "chevron.up" : "chevron.down")
-                    .font(.system(size: 9, weight: .semibold))
+            HStack(spacing: 3.5) {
+                if isSuggestion {
+                    Image(systemName: "exclamationmark.circle.fill")
+                        .font(.system(size: 10.5))
+                }
+                Text(drawerLabel(drawer, alternativeCount: alternativeCount))
+                    .font(.system(size: 12, weight: (isOpen || isSuggestion) ? .semibold : .medium))
             }
-            .foregroundStyle(isOpen ? accent : QingYuTheme.inkSecondary)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 4.5)
-            .background(Capsule().fill(isOpen ? softBg : QingYuTheme.surfaceSubtle.opacity(0.85)))
-            .overlay(Capsule().strokeBorder(isOpen ? accent.opacity(0.55) : QingYuTheme.border, lineWidth: 1))
+            .foregroundStyle(fg)
+            .padding(.horizontal, isOpen ? 8 : 6)
+            .padding(.vertical, 3.5)
+            .background(Capsule().fill(bg))
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(isOpen ? "收起" : "展开")\(title)")
+        .accessibilityLabel("\(isOpen ? "收起" : "展开")\(drawerLabel(drawer, alternativeCount: alternativeCount))")
     }
 
     @ViewBuilder
-    private func drawerContent(_ drawer: HUDDrawer) -> some View {
+    private func drawerContent(_ drawer: HUDDrawer, alternatives: [CandidateItem]) -> some View {
         switch drawer {
         case .changes:
             VStack(alignment: .leading, spacing: 8) {
@@ -547,12 +638,17 @@ struct CompactCandidateHUD: View {
                                     .padding(.horizontal, 8)
                                     .padding(.vertical, 3)
                                     .background(RoundedRectangle(cornerRadius: 6).fill(QingYuTheme.surface))
-                                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(QingYuTheme.border, lineWidth: 1))
+                                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(QingYuTheme.border, lineWidth: 0.7))
                                     .buttonStyle(.plain)
                             }
                         }
                     }
                 }
+
+                Text("\(session.asrEngineLabel) · \(latencyText) · \(session.primaryStyle.title)")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(QingYuTheme.inkTertiary)
+                    .padding(.top, 2)
             }
 
         case .suggestions:
@@ -611,7 +707,7 @@ struct CompactCandidateHUD: View {
 
         case .alternatives:
             VStack(alignment: .leading, spacing: 6) {
-                ForEach(alternatives.prefix(3)) { item in
+                ForEach(alternatives) { item in
                     HStack(alignment: .top, spacing: 8) {
                         VStack(alignment: .leading, spacing: 3) {
                             HStack(spacing: 6) {
@@ -683,21 +779,6 @@ struct CompactCandidateHUD: View {
             let shortOrig = edit.original.count > 26 ? String(edit.original.prefix(26)) + "…" : edit.original
             let shortRep = edit.replacement.count > 26 ? String(edit.replacement.prefix(26)) + "…" : edit.replacement
             return "\(edit.reason)：\(shortOrig) → \(shortRep)"
-        }
-    }
-
-    private func keyHint(_ key: String, _ label: String) -> some View {
-        HStack(spacing: 3) {
-            Text(key)
-                .font(.system(size: 10.5, weight: .semibold, design: .rounded))
-                .foregroundStyle(QingYuTheme.inkSecondary)
-                .padding(.horizontal, 4.5)
-                .padding(.vertical, 1.5)
-                .background(RoundedRectangle(cornerRadius: 4).fill(QingYuTheme.surfaceSubtle))
-                .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(QingYuTheme.border, lineWidth: 0.8))
-            Text(label)
-                .font(.system(size: 11))
-                .foregroundStyle(QingYuTheme.inkTertiary)
         }
     }
 }

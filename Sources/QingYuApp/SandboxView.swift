@@ -39,7 +39,7 @@ struct SandboxView: View {
                 Text("试写与浮窗")
                     .font(.system(size: 22, weight: .bold))
                     .foregroundStyle(QingYuTheme.ink)
-                Text("无需授予辅助功能权限，即可测试紧凑可编辑浮窗、逐项撤销、高风险建议保护与本机 Qwen3-ASR 识别。")
+                Text("无需授予辅助功能权限，即可测试悬浮窗、逐项撤销、高风险建议保护与本机或在线语音识别。")
                     .font(.system(size: 13))
                     .foregroundStyle(QingYuTheme.inkSecondary)
             }
@@ -49,8 +49,8 @@ struct SandboxView: View {
                 get: { viewModel.settings.commitStyle },
                 set: { viewModel.settings.commitStyle = $0; viewModel.persistSettings() }
             )) {
-                Text("候选确认").tag(CommitStyle.candidateBar)
                 Text("直接上屏").tag(CommitStyle.directWithUndo)
+                Text("浮窗确认").tag(CommitStyle.candidateBar)
             }
             .labelsHidden()
             .pickerStyle(.segmented)
@@ -62,8 +62,8 @@ struct SandboxView: View {
         HStack(spacing: 12) {
             metricCard(
                 title: "识别引擎",
-                value: viewModel.engineHealth.isHealthy ? "本机在线" : viewModel.engineHealth.title,
-                detail: viewModel.engineHealth.latencyMs.map { "[\(viewModel.engineHealth.location.label)] 检测 \($0) ms" } ?? viewModel.engineHealth.detail,
+                value: viewModel.engineHealth.title,
+                detail: viewModel.engineHealth.latencyMs.map { "[\(viewModel.engineHealth.location.label)] \(viewModel.settings.asrMode.shortTitle) · \($0) ms" } ?? "[\(viewModel.engineHealth.location.label)] \(viewModel.engineHealth.detail)",
                 tint: viewModel.engineHealth.isHealthy ? QingYuTheme.success : QingYuTheme.warning,
                 icon: viewModel.engineHealth.isHealthy ? "checkmark.circle" : "exclamationmark.triangle"
             )
@@ -327,7 +327,7 @@ struct SandboxView: View {
                                 .font(.system(size: 13))
                                 .foregroundStyle(QingYuTheme.inkSecondary)
                             Button("加载默认样例预览") {
-                                viewModel.simulateRawText(viewModel.sandboxRawInput, scene: viewModel.sandboxScene)
+                                viewModel.simulateRawText(viewModel.sandboxRawInput, scene: viewModel.sandboxScene, previewOnly: true)
                             }
                             .buttonStyle(.plain)
                             .font(.system(size: 12, weight: .semibold))
@@ -349,7 +349,7 @@ struct SandboxView: View {
 
     private func pickAudioFile() {
         let panel = NSOpenPanel()
-        panel.title = "选择本地音频文件（将发往本机 Qwen3-ASR）"
+        panel.title = "选择本地音频文件（将发往 \(viewModel.settings.asrMode.shortTitle)）"
         panel.allowedContentTypes = [.wav, .mp3, .mpeg4Audio, .aiff, .audio]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false

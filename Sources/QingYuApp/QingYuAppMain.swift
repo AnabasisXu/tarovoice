@@ -81,6 +81,20 @@ private struct MenuBarContentView: View {
             .buttonStyle(.plain)
             .padding(.vertical, 4)
 
+            Toggle("说完直接出字（免确认）", isOn: Binding(
+                get: { viewModel.settings.commitStyle == .directWithUndo },
+                set: { viewModel.settings.commitStyle = $0 ? .directWithUndo : .candidateBar; viewModel.persistSettings() }
+            ))
+            .font(.system(size: 12))
+            .toggleStyle(.switch)
+            .controlSize(.mini)
+
+            if viewModel.hotkeyRegistrationFailed {
+                Label("快捷键冲突，请打开主窗口更换", systemImage: "exclamationmark.triangle.fill")
+                    .font(.system(size: 11))
+                    .foregroundStyle(QingYuTheme.warning)
+            }
+
             Button {
                 viewModel.showFloatingPanel(!viewModel.isFloatingPanelVisible)
             } label: {
@@ -130,6 +144,7 @@ private struct MenuBarContentView: View {
         }
         .padding(14)
         .frame(width: 280)
+        .onAppear { viewModel.refreshPermissions() }
     }
 }
 
@@ -228,6 +243,9 @@ private enum PreviewSnapshotRenderer {
 
         // 3-step beginner-friendly OnboardingView framed on warm-stone surface
         let vmOnboard = AppViewModel(dataDirectory: tempData, enableSystemHooks: false)
+        // The public onboarding images should not reflect the host's actual permission state.
+        vmOnboard.micPermission = .notDetermined
+        vmOnboard.accessibilityTrusted = false
         vmOnboard.settings.asrMode = .aliyunQwen
         vmOnboard.store.settings = vmOnboard.settings
         let onboardView = ZStack {
@@ -239,6 +257,16 @@ private enum PreviewSnapshotRenderer {
         }
         .frame(width: 780, height: 630)
         let r6 = saveOffscreenWindow(onboardView, size: NSSize(width: 780, height: 630), dark: false, to: dirURL.appendingPathComponent("v03-onboarding-light.png"))
+
+        let onboardStep2 = ZStack {
+            Color(red: 0.91, green: 0.89, blue: 0.87)
+            OnboardingView(viewModel: vmOnboard, initialStep: 1)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.black.opacity(0.08), lineWidth: 1))
+                .shadow(color: Color.black.opacity(0.14), radius: 22, y: 10)
+        }
+        .frame(width: 780, height: 630)
+        let step2OK = saveOffscreenWindow(onboardStep2, size: NSSize(width: 780, height: 630), dark: false, to: dirURL.appendingPathComponent("v03-onboarding-step2.png"))
 
         // Standalone transparent HUD card & recording capsule for README hero banner compositing
         let heroHUD = CompactCandidateHUD(
@@ -256,7 +284,7 @@ private enum PreviewSnapshotRenderer {
             onCancel: {},
             onCommit: {}
         )
-        .frame(width: 492)
+        .frame(width: 472)
         .fixedSize()
         .padding(44)
         .frame(width: 580, height: 360, alignment: .center)
@@ -277,7 +305,7 @@ private enum PreviewSnapshotRenderer {
         .frame(width: 660, height: 156, alignment: .center)
         let r9 = saveOffscreenWindow(heroCapsule, size: NSSize(width: 660, height: 156), dark: false, transparent: true, to: dirURL.appendingPathComponent("v03-hero-capsule-light.png"))
 
-        return r1 && r2 && r3 && r4 && r5 && r6 && r7 && r8 && r9
+        return r1 && r2 && r3 && r4 && r5 && r6 && step2OK && r7 && r8 && r9
     }
 
     private static func makeHUDShowcase(session: CandidateSession, enumSession: CandidateSession, dark: Bool) -> some View {
@@ -301,7 +329,7 @@ private enum PreviewSnapshotRenderer {
                         onCancel: {},
                         onCommit: {}
                     )
-                    .frame(width: 492)
+                    .frame(width: 472)
 
                     sectionTag("按需展开「建议」抽屉（高风险改口 / 同音默认不静默覆盖）")
                     CompactCandidateHUD(
@@ -319,7 +347,7 @@ private enum PreviewSnapshotRenderer {
                         onCancel: {},
                         onCommit: {}
                     )
-                    .frame(width: 492)
+                    .frame(width: 472)
                 }
 
                 VStack(alignment: .leading, spacing: 14) {
@@ -339,7 +367,7 @@ private enum PreviewSnapshotRenderer {
                         onCancel: {},
                         onCommit: {}
                     )
-                    .frame(width: 492)
+                    .frame(width: 472)
 
                     sectionTag("全状态胶囊（录音 / 识别中 / 完成 / 焦点切换 / 失败恢复）")
                     RecordingCapsuleView(
@@ -359,8 +387,8 @@ private enum PreviewSnapshotRenderer {
                             text: "明天下午三点半开产品评审会",
                             rawText: "明天下午三点半开产品评审会。",
                             insertedIntoSandbox: false,
-                            outcomeTitle: "已上屏",
-                            outcomeNote: "已插入到 微信",
+                            outcomeTitle: "已发送",
+                            outcomeNote: "已向微信发送粘贴",
                             isClipboardFallback: false,
                             previousSandboxText: nil,
                             location: .local
@@ -382,7 +410,7 @@ private enum PreviewSnapshotRenderer {
                         onInsertIntoActual: {},
                         onCopyOnly: {}
                     )
-                    .frame(width: 492)
+                    .frame(width: 472)
 
                     ErrorRecoveryCard(
                         info: HUDErrorInfo(
@@ -405,7 +433,7 @@ private enum PreviewSnapshotRenderer {
                         onCopyPreserved: {},
                         onClose: {}
                     )
-                    .frame(width: 492)
+                    .frame(width: 472)
                 }
             }
         }

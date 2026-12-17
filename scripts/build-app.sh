@@ -4,6 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
+export -n SIGN_IDENTITY NOTARY_PROFILE
 CONFIG="${1:-debug}"
 if [[ "$CONFIG" != "debug" && "$CONFIG" != "release" ]]; then
   echo "用法: $0 [debug|release]" >&2
@@ -16,7 +17,7 @@ swift build -c "$CONFIG" --product qingyu-cli
 
 BIN_DIR="$(swift build -c "$CONFIG" --show-bin-path)"
 
-APP_DIR="$ROOT/dist/QingYu.app"
+APP_DIR="dist/QingYu.app"
 rm -rf "$APP_DIR"
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 
@@ -53,9 +54,9 @@ cat > "$APP_DIR/Contents/Info.plist" <<'PLIST'
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>0.3.0</string>
+  <string>0.3.1</string>
   <key>CFBundleVersion</key>
-  <string>3</string>
+  <string>4</string>
   <key>LSApplicationCategoryType</key>
   <string>public.app-category.productivity</string>
   <key>LSMinimumSystemVersion</key>
@@ -93,9 +94,27 @@ elif "$APP_DIR/Contents/MacOS/QingYuApp" --render-icon "$ICONSET" && command -v 
   iconutil -c icns "$ICONSET" -o "$APP_DIR/Contents/Resources/AppIcon.icns" || true
 fi
 
-# Ad-hoc local sign (does not modify system security settings or Keychain)
-codesign --force --deep --sign - "$APP_DIR"
+# Sign the app bundle.
+# Default is ad-hoc (`-`) for local/CI builds. For public distribution, pass a
+# Developer ID Application identity via `SIGN_IDENTITY="..."` (never hardcoded).
+SIGN_IDENTITY="${SIGN_IDENTITY:--}"
+ENTITLEMENTS="$ROOT/scripts/QingYu.entitlements"
+
+if [[ "$SIGN_IDENTITY" == "-" ]]; then
+  codesign --force --deep --sign - "$APP_DIR"
+else
+  echo "==> 使用指定开发者证书签名（Hardened Runtime + Timestamp）..."
+  if [[ -d "$APP_DIR/Contents/Resources/QingYuIME_QingYuApp.bundle" ]]; then
+    codesign --force --sign "$SIGN_IDENTITY" --timestamp "$APP_DIR/Contents/Resources/QingYuIME_QingYuApp.bundle"
+  fi
+  # Signing the bundle signs its main executable and seals the resources.
+  codesign --force --sign "$SIGN_IDENTITY" --options runtime --timestamp \
+    --entitlements "$ENTITLEMENTS" \
+    "$APP_DIR"
+  codesign --verify --strict -R='anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists' "$APP_DIR"
+fi
+
 codesign --verify --deep --strict "$APP_DIR"
 
 echo "==> 打包完成: $APP_DIR"
-echo "    CLI 工具: $ROOT/dist/qingyu-cli"
+echo "    CLI 工具: dist/qingyu-cli"

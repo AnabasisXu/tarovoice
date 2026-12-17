@@ -328,22 +328,21 @@ struct OnboardingView: View {
     }
 
     private var stepHotkeyAndPermissions: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 7) {
                 Text("选择语音输入快捷键")
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(size: 14.5, weight: .semibold))
                     .foregroundStyle(QingYuTheme.ink)
                 HStack(spacing: 10) {
                     ForEach(HotkeyPreset.allCases) { preset in
                         let active = viewModel.settings.hotkeyPreset == preset
                         Button {
-                            viewModel.settings.hotkeyPreset = preset
-                            viewModel.persistSettings()
+                            viewModel.selectHotkeyPreset(preset)
                         } label: {
-                            VStack(alignment: .leading, spacing: 5) {
+                            VStack(alignment: .leading, spacing: 4) {
                                 HStack {
                                     Text(preset.title)
-                                        .font(.system(size: 13.5, weight: .semibold))
+                                        .font(.system(size: 13, weight: .semibold))
                                         .foregroundStyle(QingYuTheme.ink)
                                     Spacer()
                                     if active {
@@ -352,23 +351,55 @@ struct OnboardingView: View {
                                     }
                                 }
                                 Text(preset.note)
-                                    .font(.system(size: 11.5))
+                                    .font(.system(size: 11))
                                     .foregroundStyle(QingYuTheme.inkSecondary)
                                     .lineLimit(2)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
-                            .padding(12)
-                            .frame(maxWidth: .infinity, minHeight: 74, alignment: .topLeading)
+                            .padding(11)
+                            .frame(maxWidth: .infinity, minHeight: 66, alignment: .topLeading)
                             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(active ? QingYuTheme.accentSoft.opacity(0.65) : QingYuTheme.surface))
                             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(active ? QingYuTheme.accentBorder : QingYuTheme.border, lineWidth: active ? 1.5 : 1))
                         }
                         .buttonStyle(.plain)
                     }
                 }
+                if viewModel.hotkeyRegistrationFailed {
+                    Label("当前快捷键与其他应用冲突，请换一个组合", systemImage: "exclamationmark.triangle.fill")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(QingYuTheme.warning)
+                }
             }
 
-            VStack(alignment: .leading, spacing: 8) {
-                Text("按需开启系统权限（均可稍后再开）")
-                    .font(.system(size: 15, weight: .semibold))
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("说话结束后")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(QingYuTheme.ink)
+                    Text(viewModel.settings.commitStyle == .directWithUndo ? "直接插入当前输入框，隐私应用先确认" : "先弹出简洁浮窗，编辑或按 ⌘↵ 后再上屏")
+                        .font(.system(size: 11))
+                        .foregroundStyle(QingYuTheme.inkSecondary)
+                }
+                Spacer()
+                Picker("", selection: Binding(
+                    get: { viewModel.settings.commitStyle },
+                    set: { viewModel.settings.commitStyle = $0; viewModel.persistSettings() }
+                )) {
+                    Text("直接上屏").tag(CommitStyle.directWithUndo)
+                    Text("浮窗先确认").tag(CommitStyle.candidateBar)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 190)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(QingYuTheme.surface))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(QingYuTheme.border, lineWidth: 1))
+
+            VStack(alignment: .leading, spacing: 7) {
+                Text("开启系统权限（按快捷键直接出字需开启以下两项）")
+                    .font(.system(size: 14.5, weight: .semibold))
                     .foregroundStyle(QingYuTheme.ink)
 
                 permissionRow(
@@ -459,10 +490,11 @@ struct OnboardingView: View {
                 summaryChip(label: "安全保护", value: "隐私应用强制本机", icon: "lock.shield.fill")
             }
 
+            let isDirect = viewModel.settings.commitStyle == .directWithUndo
             HStack(spacing: 12) {
-                tipCard(num: "1", title: "按下说话", detail: "悬窗实时显示录音与本地/云端标识")
-                tipCard(num: "2", title: "确认改动", detail: "高风险改写只给建议，支持逐项撤销")
-                tipCard(num: "3", title: "一键上屏", detail: "回车或 ⌘↵ 插入，切窗时自动防误贴")
+                tipCard(num: "1", title: "在任意输入框按快捷键", detail: "悬窗实时显示录音与本地/云端标识")
+                tipCard(num: "2", title: "安全整理不改原意", detail: "自动去口水词与标点，高风险不静默覆盖")
+                tipCard(num: "3", title: isDirect ? "说完直接出字" : "确认后一键上屏", detail: isDirect ? "隐私应用会先确认，其他输入框默认直接插入" : "编辑或按 ⌘↵ 插入，切窗时自动防误贴")
             }
             Spacer(minLength: 4)
         }

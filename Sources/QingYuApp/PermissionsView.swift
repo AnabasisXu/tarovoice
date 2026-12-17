@@ -59,9 +59,7 @@ struct PermissionsView: View {
                             ForEach(HotkeyPreset.allCases) { preset in
                                 let active = viewModel.settings.hotkeyPreset == preset
                                 Button {
-                                    viewModel.settings.hotkeyPreset = preset
-                                    viewModel.settings.hotkeyMode = (preset == .rightOptionHold) ? .pushToTalk : .toggle
-                                    viewModel.persistSettings()
+                                    viewModel.selectHotkeyPreset(preset)
                                 } label: {
                                     VStack(alignment: .leading, spacing: 6) {
                                         HStack {
@@ -89,13 +87,19 @@ struct PermissionsView: View {
                             Label("快捷键注册失败，请检查按键冲突或切换组合后重试", systemImage: "exclamationmark.triangle")
                                 .foregroundStyle(QingYuTheme.warning)
                         }
-                        Toggle("上屏前检测前台应用变化（同一应用内的窗口切换无法识别）", isOn: Binding(
+                        Toggle("说完直接把文字插入当前输入框（关闭则先弹出浮窗确认）", isOn: Binding(
+                            get: { viewModel.settings.commitStyle == .directWithUndo },
+                            set: { viewModel.settings.commitStyle = $0 ? .directWithUndo : .candidateBar; viewModel.persistSettings() }
+                        ))
+                        .font(.system(size: 12.5, weight: .medium))
+
+                        Toggle("手动上屏前也检测前台应用变化（自动上屏始终检测）", isOn: Binding(
                             get: { viewModel.settings.guardFocusChange },
                             set: { viewModel.settings.guardFocusChange = $0; viewModel.persistSettings() }
                         ))
                         .font(.system(size: 12.5))
 
-                        Toggle("录音与候选时显示桌面悬浮窗口（点击编辑框时才获取输入焦点）", isOn: Binding(
+                        Toggle("显示录音、识别和完成浮窗（需确认或处理错误时仍会显示）", isOn: Binding(
                             get: { viewModel.settings.showFloatingHUD },
                             set: { viewModel.settings.showFloatingHUD = $0; viewModel.persistSettings() }
                         ))

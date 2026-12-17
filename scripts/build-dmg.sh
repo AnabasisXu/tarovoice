@@ -4,13 +4,32 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-VERSION="${1:-0.3.0}"
+VERSION="${1:-0.3.1}"
 ARCH="$(uname -m)"
-APP_PATH="$ROOT/dist/QingYu.app"
+APP_PATH="dist/QingYu.app"
+SIGN_IDENTITY="${SIGN_IDENTITY:--}"
+NOTARY_PROFILE="${NOTARY_PROFILE:-}"
+export -n SIGN_IDENTITY NOTARY_PROFILE
 
-if [[ ! -d "$APP_PATH" ]] || [[ "${2:-}" == "--rebuild" ]]; then
-  "$ROOT/scripts/build-app.sh" release
+# Reject invalid release combinations before touching existing artifacts.
+if [[ -n "$NOTARY_PROFILE" && "$SIGN_IDENTITY" == "-" ]]; then
+  echo "公证须指定 Developer ID Application 证书" >&2
+  exit 1
 fi
+if [[ $# -gt 2 || ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "用法: $0 [版本号] [--rebuild|--reuse-app]" >&2
+  exit 2
+fi
+case "${2:-}" in
+  --reuse-app)
+    if [[ "$SIGN_IDENTITY" != "-" || ! -d "$APP_PATH" ]]; then
+      echo "仅本地打包可复用已构建的应用，开发者签名须重新构建" >&2
+      exit 2
+    fi
+    ;;
+  ""|--rebuild) SIGN_IDENTITY="$SIGN_IDENTITY" "$ROOT/scripts/build-app.sh" release ;;
+  *) echo "未知打包选项" >&2; exit 2 ;;
+esac
 
 codesign --verify --deep --strict "$APP_PATH"
 if [[ "$(plutil -extract CFBundleShortVersionString raw "$APP_PATH/Contents/Info.plist")" != "$VERSION" ]]; then
@@ -19,9 +38,13 @@ if [[ "$(plutil -extract CFBundleShortVersionString raw "$APP_PATH/Contents/Info
 fi
 
 DMG_NAME="QingYu-v${VERSION}-${ARCH}.dmg"
-DMG_PATH="$ROOT/dist/${DMG_NAME}"
-STAGE_DIR="$(mktemp -d "$ROOT/.build/qingyu-dmg.XXXXXX")"
-trap 'rm -rf "$STAGE_DIR"' EXIT
+# Publish atomically only after all requested checks, including notarization.
+FINAL_PATH="$ROOT/dist/$DMG_NAME"
+WORK_DIR="$(mktemp -d "dist/.qingyu-dmg.XXXXXX")"
+trap 'rm -rf "$WORK_DIR"' EXIT
+STAGE_DIR="$WORK_DIR/contents"
+mkdir "$STAGE_DIR"
+DMG_PATH="$WORK_DIR/$DMG_NAME"
 
 cp -R "$APP_PATH" "$STAGE_DIR/QingYu.app"
 ln -s /Applications "$STAGE_DIR/Applications"
@@ -44,7 +67,7 @@ cat > "$STAGE_DIR/安装说明.txt" <<'TXT'
 https://github.com/cloveric/tarobird-voice
 TXT
 
-echo "==> 正在制作 DMG: $DMG_PATH ..."
+echo "==> 正在制作 DMG: $DMG_NAME ..."
 hdiutil create \
   -volname "清语输入法 ${VERSION}" \
   -srcfolder "$STAGE_DIR" \
@@ -53,5 +76,31 @@ hdiutil create \
   -imagekey zlib-level=9 \
   "$DMG_PATH" >/dev/null
 
-hdiutil verify "$DMG_PATH" >/dev/null
-echo "==> 打包完成: $DMG_PATH ($(du -h "$DMG_PATH" | awk '{print $1}'))"
+if [[ "$SIGN_IDENTITY" != "-" ]]; then
+  echo "==> 使用开发者证书签名 DMG..."
+  codesign --force --sign "$SIGN_IDENTITY" --timestamp "$DMG_PATH"
+  codesign --verify --strict -R='anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists' "$DMG_PATH"
+fi
+
+if [[ -n "$NOTARY_PROFILE" ]]; then
+  echo "==> 提交 Apple 公证..."
+  xcrun notarytool submit "$DMG_PATH" --keychain-profile "$NOTARY_PROFILE" --wait \
+    --output-format plist > "$WORK_DIR/notary.plist"
+  if [[ "$(plutil -extract status raw "$WORK_DIR/notary.plist")" != "Accepted" ]]; then
+    echo "公证未获通过，未发布新镜像" >&2
+    exit 1
+  fi
+  echo "==> 装订公证票据（staple）..."
+  xcrun stapler staple "$DMG_PATH"
+  xcrun stapler validate "$DMG_PATH"
+  spctl -a -t open --context context:primary-signature "$DMG_PATH"
+fi
+
+if ! hdiutil verify "$DMG_PATH" >/dev/null 2>&1; then
+  echo "镜像校验失败，未发布新镜像" >&2
+  exit 1
+fi
+SHA="$(shasum -a 256 "$DMG_PATH" | awk '{print $1}')"
+mv -f "$DMG_PATH" "$FINAL_PATH"
+echo "==> 打包完成: $DMG_NAME ($(du -h "$FINAL_PATH" | awk '{print $1}'))"
+echo "    SHA-256: $SHA"
