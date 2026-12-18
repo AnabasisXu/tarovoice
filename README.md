@@ -53,7 +53,7 @@ macOS 14+　 ·　约 4.1 MB　 ·　Developer ID 签名及 Apple 公证　 ·�
 
 想长按说话、松手就结束？在「权限与快捷键」选 **右 Option（长按）**。也可使用 <kbd>⌃</kbd> + <kbd>⇧</kbd> + <kbd>空格</kbd>。点浮标左侧展开面板，可切换字号与上屏方式。
 
-<details>
+<details open>
 <summary><b>查看欢迎页、引擎设置、个人词库和试写区</b></summary>
 
 | 欢迎页 | 识别与润色 |
