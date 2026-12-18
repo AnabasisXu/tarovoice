@@ -22,7 +22,8 @@
 - **配置要点**：
   1. 登录阿里云百炼，创建并复制你的 API Key。
   2. 在清语中点选「**阿里千问**」，粘贴 Key 并点击「**保存密钥**」，开启「**允许向阿里千问上传语音音频**」。
-  3. 若账号位于国际站（新加坡），可在下方「高级参数」中一键切换为 **国际新加坡** 节点。
+  3. 在欢迎页或「高级参数」选模型。[`qwen3-asr-flash`](https://help.aliyun.com/en/model-studio/qwen-asr-api-reference) 使用 Chat Completions。[`qwen-audio-3.1-asr-flash`](https://help.aliyun.com/zh/model-studio/qwen-audio-asr-http-api) 自动使用同地域的 `/api/v1/services/aigc/multimodal-generation/generation` 和原生语音参数。两者的额度及权限分别计算，请在百炼确认所选模型。
+  4. 若账号位于国际站（新加坡），可在下方「高级参数」中一键切换为 **国际新加坡** 节点。
 
 ---
 
@@ -36,14 +37,14 @@
   1. 在火山引擎豆包语音控制台创建应用，并开通 **大模型语音识别极速版**。
   2. 若使用**新版单 API Key**：直接粘贴 API Key 即可。
   3. 若控制台提供的是 **App ID + Access Token**：在清语中将「火山鉴权方式」切换为 `App ID + Access Token`，分别粘贴并保存。
-  4. 如开通了其他资源 ID（如 `volc.seedasr.auc`），可在「高级参数」中一键切换。
+  4. [极速版接口](https://docs.volcengine.com/docs/doubao-voice/recording-file-recognition-lite-http?lang=zh)使用 `volc.bigasr.auc_turbo`。语言可填 `zh-CN`、`en-US` 或留空自动识别。
 
 ---
 
 ## 3. Google Gemini Audio（多模态 · 中英混排与技术词强）
 
 - **控制台**：<https://aistudio.google.com/apikey>
-- **默认模型**：`gemini-2.5-flash`（可选 `gemini-2.5-flash-lite`）
+- **默认模型**：`gemini-3.5-flash-lite`。已保存的设置保留原值。旧型号的访问条件与自动路由见 [Google 模型变更说明](https://ai.google.dev/gemini-api/docs/deprecations)。
 - **环境变量名（可选）**：`GEMINI_API_KEY`
 - **安全说明**：清语通过 `x-goog-api-key` HTTP 请求头发送密钥，**不会**把密钥拼接到 URL 查询参数 `?key=` 中。
 
@@ -88,3 +89,10 @@
 - **远程服务**：必须使用 `HTTPS`，且不允许 HTTP 重定向。
 - **更换地址需重新授权**：为防止修改地址后把原密钥发给陌生主机，内置 7 家服务均锁定官方 HTTPS 接口（阿里千问支持北京与新加坡两个官方节点）；**自定义 OpenAI 兼容接口**或**外部 LLM 润色接口**一旦修改 URL，清语会自动撤销原上传授权并要求重新配置密钥/环境变量名。
 - **本机服务**（如 `http://127.0.0.1:8000/v1/audio/transcriptions`）：清语会自动识别为本机回环地址，**无需 API Key**，也**不会**把任何云端密钥发往明文回环地址。
+
+
+## 接口参考与验证范围
+
+可对照 [Gemini 音频](https://ai.google.dev/gemini-api/docs/audio)、[Cloud STT v1](https://docs.cloud.google.com/speech-to-text/docs/reference/rest/v1/RecognitionConfig)、[OpenAI](https://developers.openai.com/api/reference/resources/audio/subresources/transcriptions/methods/create)、[Groq](https://console.groq.com/docs/speech-to-text) 与 [Deepgram](https://developers.deepgram.com/docs/nova-3-language-prompting) 查阅格式和语言。自定义兼容接口按 OpenAI 转写协议发送 multipart 文件并读取 JSON 的 `text` 字段。
+
+「云端待调用」只表示本地配置齐全。要确认账号、模型和额度可用，在「试写区」中选择一段测试音频。该操作会发给已授权的所选服务，可能产生费用。

@@ -968,9 +968,9 @@ public enum ASREngineMode: String, CaseIterable, Codable, Identifiable, Sendable
     public var presetModels: [String] {
         switch self {
         case .localQwenHTTP: return ["Qwen3-ASR-0.6B"]
-        case .aliyunQwen: return ["qwen3-asr-flash", "qwen3-asr-flash-2025-09-08"]
+        case .aliyunQwen: return ["qwen3-asr-flash", "qwen-audio-3.1-asr-flash", "qwen3-asr-flash-2025-09-08"]
         case .volcengineDoubao: return ["bigmodel"]
-        case .googleGemini: return ["gemini-2.5-flash", "gemini-2.5-flash-lite"]
+        case .googleGemini: return ["gemini-3.5-flash-lite", "gemini-2.5-flash-lite"]
         case .googleCloudSTT: return ["default", "latest_long", "latest_short"]
         case .openai: return ["gpt-4o-mini-transcribe", "gpt-4o-transcribe", "whisper-1"]
         case .groq: return ["whisper-large-v3-turbo", "whisper-large-v3"]
@@ -1007,7 +1007,7 @@ public enum ASREngineMode: String, CaseIterable, Codable, Identifiable, Sendable
         case .googleGemini:
             return CloudASRConfig(
                 endpoint: "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                model: "gemini-2.5-flash",
+                model: "gemini-3.5-flash-lite",
                 language: "zh",
                 enableITN: true,
                 credentialMode: .keychain,
@@ -1114,9 +1114,9 @@ public enum HotkeyPreset: String, CaseIterable, Codable, Identifiable, Sendable 
 
     public var note: String {
         switch self {
-        case .optionSpace: return "按一下开始 / 再按结束并直接出字"
+        case .optionSpace: return "按一次开始，再按一次结束"
         case .controlShiftSpace: return "与大多数编辑器和输入法兼容"
-        case .rightOptionHold: return "按住说话、松开出字（需辅助功能）"
+        case .rightOptionHold: return "按住说话，松开结束"
         }
     }
 }
@@ -1150,6 +1150,7 @@ public enum AppPalette: String, CaseIterable, Codable, Identifiable, Sendable {
 
 public struct AppSettings: Codable, Equatable, Sendable {
     public var palette: AppPalette = .monoWarmGray
+    public var prefersLargeText: Bool = false
     public var asrMode: ASREngineMode = .localQwenHTTP
     public var localQwenURL: String = "http://127.0.0.1:8412"
     public var asrTimeoutSeconds: Double = 25
@@ -1271,6 +1272,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let d = AppSettings()
         palette = (try? c.decodeIfPresent(AppPalette.self, forKey: .palette)) ?? d.palette
+        prefersLargeText = (try? c.decodeIfPresent(Bool.self, forKey: .prefersLargeText)) ?? d.prefersLargeText
         asrMode = (try? c.decodeIfPresent(ASREngineMode.self, forKey: .asrMode)) ?? d.asrMode
         localQwenURL = (try? c.decodeIfPresent(String.self, forKey: .localQwenURL)) ?? d.localQwenURL
         asrTimeoutSeconds = (try? c.decodeIfPresent(Double.self, forKey: .asrTimeoutSeconds)) ?? d.asrTimeoutSeconds

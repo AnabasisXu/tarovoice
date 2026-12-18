@@ -20,10 +20,10 @@ struct ModesView: View {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("场景与排版")
-                        .font(.system(size: 22, weight: .bold))
+                        .font(.qingYu(.title, weight: .bold))
                         .foregroundStyle(QingYuTheme.ink)
                     Text("按当前前台应用自动切换中文语气与标点，并精细控制混排空格、口水词与分点规则。")
-                        .font(.system(size: 13))
+                        .font(.qingYu(.body))
                         .foregroundStyle(QingYuTheme.inkSecondary)
                 }
 
@@ -32,13 +32,14 @@ struct ModesView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
                             Text("外观配色（TaroBird 系列）")
-                                .font(.system(size: 14, weight: .semibold))
+                                .font(.qingYu(.section, weight: .semibold))
                             Spacer()
                             Text("默认跟随 TaroBird 黑白 · 浅暖灰，深浅色随系统")
-                                .font(.system(size: 11.5))
+                                .font(.qingYu(.note))
                                 .foregroundStyle(QingYuTheme.inkTertiary)
                         }
-                        HStack(spacing: 10) {
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10),
+                                                 count: QingYuTheme.largeText ? 2 : 4), spacing: 10) {
                             ForEach(AppPalette.allCases) { p in
                                 let sw = QingYuTheme.swatchPair(for: p)
                                 let active = viewModel.settings.palette == p
@@ -57,17 +58,17 @@ struct ModesView: View {
                                                 .frame(width: 12, height: 12)
                                         }
                                         VStack(alignment: .leading, spacing: 1) {
-                                            Text(p.title)
-                                                .font(.system(size: 12.5, weight: .semibold))
+                                            Text(p == .monoWarmGray ? "浅暖灰" : p.title)
+                                                .font(.qingYu(.action, weight: .semibold))
                                                 .foregroundStyle(QingYuTheme.ink)
-                                            Text(p.subtitle)
-                                                .font(.system(size: 11))
+                                            Text(p == .monoWarmGray ? "默认" : p.subtitle)
+                                                .font(.qingYu(.caption))
                                                 .foregroundStyle(QingYuTheme.inkTertiary)
                                         }
                                         Spacer(minLength: 0)
                                         if active {
                                             Image(systemName: "checkmark.circle.fill")
-                                                .font(.system(size: 13))
+                                                .font(.qingYu(.body))
                                                 .foregroundStyle(QingYuTheme.accent)
                                         }
                                     }
@@ -87,7 +88,7 @@ struct ModesView: View {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack {
                             Text("默认场景模式")
-                                .font(.system(size: 14, weight: .semibold))
+                                .font(.qingYu(.section, weight: .semibold))
                             Spacer()
                             Picker("", selection: Binding(
                                 get: { viewModel.settings.defaultScene },
@@ -112,15 +113,15 @@ struct ModesView: View {
                                             Image(systemName: mode.symbolName)
                                                 .foregroundStyle(selected ? QingYuTheme.accent : QingYuTheme.inkSecondary)
                                             Text(mode.title)
-                                                .font(.system(size: 13.5, weight: .semibold))
+                                                .font(.qingYu(.body, weight: .semibold))
                                                 .foregroundStyle(QingYuTheme.ink)
                                             Spacer()
                                             Text("首选：\(mode.defaultStyle.title)")
-                                                .font(.system(size: 10))
+                                                .font(.qingYu(.caption))
                                                 .foregroundStyle(QingYuTheme.accent)
                                         }
                                         Text(mode.subtitle)
-                                            .font(.system(size: 11.5))
+                                            .font(.qingYu(.note))
                                             .foregroundStyle(QingYuTheme.inkSecondary)
                                             .lineLimit(2)
                                             .multilineTextAlignment(.leading)
@@ -141,7 +142,7 @@ struct ModesView: View {
                     SectionCard {
                         VStack(alignment: .leading, spacing: 12) {
                             Text("中文整理规则")
-                                .font(.system(size: 14, weight: .semibold))
+                                .font(.qingYu(.section, weight: .semibold))
                             ruleToggle("去除句首/独立口水词", desc: "清理「嗯、啊、那个、就是说」，保留「那个文件」等正常用语", binding: Binding(
                                 get: { viewModel.settings.removeFillers },
                                 set: { viewModel.settings.removeFillers = $0; viewModel.persistSettings() }
@@ -174,14 +175,14 @@ struct ModesView: View {
                         VStack(alignment: .leading, spacing: 12) {
                             HStack {
                                 Text("实时排版对比（\(previewScene.title)）")
-                                    .font(.system(size: 14, weight: .semibold))
+                                    .font(.qingYu(.section, weight: .semibold))
                                 Spacer()
                                 PillTag(text: "离线 < 5 ms", foreground: QingYuTheme.success, background: QingYuTheme.successSoft)
                             }
                             VStack(alignment: .leading, spacing: 4) {
-                                Text("原始听写").font(.system(size: 11, weight: .semibold)).foregroundStyle(QingYuTheme.inkTertiary)
+                                Text("原始听写").font(.qingYu(.caption, weight: .semibold)).foregroundStyle(QingYuTheme.inkTertiary)
                                 Text(sampleRaw)
-                                    .font(.system(size: 12.5))
+                                    .font(.qingYu(.action))
                                     .foregroundStyle(QingYuTheme.inkSecondary)
                                     .lineSpacing(4)
                                     .padding(10)
@@ -190,10 +191,10 @@ struct ModesView: View {
                             }
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("整理首选（\(previewOutput.candidates.first?.style.title ?? "-")）")
-                                    .font(.system(size: 11, weight: .semibold))
+                                    .font(.qingYu(.caption, weight: .semibold))
                                     .foregroundStyle(QingYuTheme.accent)
                                 Text(previewOutput.candidates.first?.text ?? "")
-                                    .font(.system(size: 13.5, weight: .medium))
+                                    .font(.qingYu(.body, weight: .medium))
                                     .foregroundStyle(QingYuTheme.ink)
                                     .lineSpacing(5)
                                     .padding(10)
@@ -211,7 +212,7 @@ struct ModesView: View {
                 SectionCard {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("上屏交互方式")
-                            .font(.system(size: 14, weight: .semibold))
+                            .font(.qingYu(.section, weight: .semibold))
                         HStack(spacing: 12) {
                             ForEach(CommitStyle.allCases) { style in
                                 let active = viewModel.settings.commitStyle == style
@@ -224,11 +225,11 @@ struct ModesView: View {
                                             Image(systemName: active ? "checkmark.circle.fill" : "circle")
                                                 .foregroundStyle(active ? QingYuTheme.accent : QingYuTheme.inkTertiary)
                                             Text(style.title)
-                                                .font(.system(size: 13, weight: .semibold))
+                                                .font(.qingYu(.body, weight: .semibold))
                                                 .foregroundStyle(QingYuTheme.ink)
                                         }
                                         Text(style.summary)
-                                            .font(.system(size: 11.5))
+                                            .font(.qingYu(.note))
                                             .foregroundStyle(QingYuTheme.inkSecondary)
                                     }
                                     .padding(12)
@@ -244,7 +245,7 @@ struct ModesView: View {
                             get: { viewModel.settings.restoreClipboard },
                             set: { viewModel.settings.restoreClipboard = $0; viewModel.persistSettings() }
                         ))
-                        .font(.system(size: 12.5))
+                        .font(.qingYu(.action))
                         .padding(.top, 4)
                     }
                 }
@@ -256,11 +257,11 @@ struct ModesView: View {
     private func ruleToggle(_ title: String, desc: String, binding: Binding<Bool>) -> some View {
         HStack(alignment: .top, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(QingYuTheme.ink)
-                Text(desc).font(.system(size: 11.5)).foregroundStyle(QingYuTheme.inkTertiary)
+                Text(title).font(.qingYu(.body, weight: .medium)).foregroundStyle(QingYuTheme.ink)
+                Text(desc).font(.qingYu(.note)).foregroundStyle(QingYuTheme.inkTertiary)
             }
             Spacer()
-            Toggle("", isOn: binding).labelsHidden().toggleStyle(.switch).controlSize(.small)
+            Toggle("", isOn: binding).labelsHidden().toggleStyle(.switch).controlSize(.regular)
         }
     }
 }

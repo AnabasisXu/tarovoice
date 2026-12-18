@@ -40,6 +40,8 @@ enum NavSection: String, CaseIterable, Identifiable {
     }
 }
 
+enum LauncherState { case closed, compact, expanded }
+
 enum HUDDrawer: String, Equatable {
     case changes
     case suggestions
@@ -146,6 +148,8 @@ final class AppViewModel: ObservableObject {
     @Published var hudMode: HUDMode = .hidden
     @Published var activeDrawer: HUDDrawer? = nil
     @Published var isFloatingPanelVisible = false
+    var reopenMainWindow: (() -> Void)?
+    @Published private(set) var launcher: LauncherState = .closed
 
     // Sandbox playground state (zero system permissions needed)
     @Published var sandboxText: String = ""
@@ -161,6 +165,8 @@ final class AppViewModel: ObservableObject {
     @Published var accessibilityTrusted: Bool = false
     @Published var hotkeyRegistrationFailed = false
     @Published var showOnboarding = false
+    @Published var updateNotice: ReleaseNotice?
+    @Published var checkingForUpdates = false
     @Published var recorder = AudioRecorder()
     @Published private var secretPresenceCache: [SecretCacheKey: Bool] = [:]
 
@@ -171,13 +177,14 @@ final class AppViewModel: ObservableObject {
     private let hotkeyManager = HotkeyManager()
     private var hudController: FloatingHUDController?
     private var localKeyMonitor: Any?
-    private let systemHooksEnabled: Bool
+    let systemHooksEnabled: Bool
     private var healthRequestID = UUID()
     private var startTask: Task<Void, Never>?
     private var pasteTask: Task<Void, Never>?
     private var recordingDestination: AudioDestination?
     private var recordingFocus: TextInjector.InputFocus?
     private var recordingCommitStyle: CommitStyle?
+    private var sandboxInputAtCapture: String?
     private var transcriptionTask: Task<Void, Never>?
     private var toastDismissTask: Task<Void, Never>?
     private var bannerDismissTask: Task<Void, Never>?
@@ -269,6 +276,8 @@ final class AppViewModel: ObservableObject {
     }
 
     func shutDown() {
+        reopenMainWindow = nil
+        launcher = .closed
         dismissHUD()
         hotkeyManager.unregisterAll()
         bannerDismissTask?.cancel()
@@ -279,8 +288,27 @@ final class AppViewModel: ObservableObject {
         hudController = nil
     }
 
+    var engineStatusLine: String {
+        switch hudMode {
+        case .recording(_, _, let location): return location.label + " · 正在听写"
+        case .transcribing(let engine, _): return engine + " · 正在识别"
+        default: return settings.asrMode.shortTitle + " · " + engineHealth.title
+        }
+    }
+
     var currentEngineLocation: EngineLocation {
-        pipeline.makeASRClient(metadataOnly: true).engineLocation
+        switch hudMode {
+        case .recording(_, _, let location), .transcribing(_, let location): return location
+        default: break
+        }
+        let mode = settings.asrMode
+        if mode == .localQwenHTTP { return .local }
+        if mode == .openAICompatibleCloud {
+            let endpoint = settings.cloudConfig(for: mode).endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+            if mode.acceptsEndpoint(endpoint), let host = URL(string: endpoint)?.host?.lowercased(),
+               ["127.0.0.1", "localhost", "::1", "[::1]"].contains(host) { return .local }
+        }
+        return .cloud
     }
 
     var latestLexiconUndo: LexiconUndoItem? {
@@ -302,6 +330,9 @@ final class AppViewModel: ObservableObject {
         }
         settings.setCloudConfig(cfg, for: mode)
         persistSettings()
+        if mode == settings.asrMode {
+            Task { await refreshEngineHealth() }
+        }
     }
 
     func resetCloudConfig(for mode: ASREngineMode) {
@@ -470,6 +501,7 @@ final class AppViewModel: ObservableObject {
         history = store.history
         settings = store.settings
         QingYuTheme.currentPalette = settings.palette
+        QingYuTheme.largeText = settings.prefersLargeText
     }
 
     func persistSettings() {
@@ -488,6 +520,10 @@ final class AppViewModel: ObservableObject {
             }
         }
         QingYuTheme.currentPalette = settings.palette
+        QingYuTheme.largeText = settings.prefersLargeText
+        if settings.prefersLargeText != store.settings.prefersLargeText {
+            refreshFloatingPanelSizeIfVisible()
+        }
         let hotkeyChanged = settings.hotkeyPreset != store.settings.hotkeyPreset
         let engineChanged = settings.asrMode != store.settings.asrMode
             || settings.localQwenURL != store.settings.localQwenURL
@@ -512,7 +548,12 @@ final class AppViewModel: ObservableObject {
         persistSettings()
     }
 
+    var displayedDataDirectory: String {
+        systemHooksEnabled ? store.dataDirectory.path : "~/Library/Application Support/QingYuIME"
+    }
+
     func refreshPermissions() {
+        guard systemHooksEnabled else { return }
         micPermission = AudioRecorder.permissionState()
         accessibilityTrusted = TextInjector.isAccessibilityTrusted()
     }
@@ -561,6 +602,24 @@ final class AppViewModel: ObservableObject {
 
     // MARK: - HUD Panel Control
 
+    // A pinned launcher and a live dictation share a single nonactivating panel.
+    // Showing the launcher must never cancel a pending recording or replace a draft.
+    func setLauncher(_ next: LauncherState) {
+        launcher = next
+        guard systemHooksEnabled, !isFloatingPanelVisible else { return }
+        if next == .closed {
+            hudController?.hide()
+        } else {
+            attachHUDController()
+            hudController?.show(editable: false)
+        }
+    }
+
+    private func returnToLauncher() {
+        isFloatingPanelVisible = false
+        setLauncher(launcher == .closed ? .closed : .compact)
+    }
+
     func showFloatingPanel(_ visible: Bool) {
         guard systemHooksEnabled else { return }
         attachHUDController()
@@ -574,7 +633,7 @@ final class AppViewModel: ObservableObject {
                 hudController?.show(editable: editable)
             }
         } else {
-            hudController?.hide()
+            returnToLauncher()
         }
     }
 
@@ -595,13 +654,12 @@ final class AppViewModel: ObservableObject {
         case .error, .focusMismatch, .candidates: requiresAction = true
         default: requiresAction = false
         }
-        if openPanel && (settings.showFloatingHUD || requiresAction) && systemHooksEnabled {
+        if openPanel && (settings.showFloatingHUD || requiresAction || launcher != .closed) && systemHooksEnabled {
             attachHUDController()
             isFloatingPanelVisible = true
             hudController?.show(editable: editable)
         } else if mode == .hidden {
-            isFloatingPanelVisible = false
-            hudController?.hide()
+            returnToLauncher()
         } else {
             refreshFloatingPanelSizeIfVisible(editable: editable)
         }
@@ -617,8 +675,8 @@ final class AppViewModel: ObservableObject {
     }
 
     private func refreshFloatingPanelSizeIfVisible(editable: Bool? = nil) {
-        guard isFloatingPanelVisible else { return }
-        if let editable { hudController?.setEditable(editable) }
+        guard isFloatingPanelVisible || launcher != .closed else { return }
+        if let editable { hudController?.setEditable(editable && isFloatingPanelVisible) }
         DispatchQueue.main.async {
             self.hudController?.resizeAndPosition(keepOriginIfMoved: true)
         }
@@ -646,6 +704,7 @@ final class AppViewModel: ObservableObject {
             preservedAudioURL = nil
         }
         preservedAudioDurationMs = 0
+        sandboxInputAtCapture = nil
     }
 
     // MARK: - Recording & Transcription (with preserved audio & cancel)
@@ -697,6 +756,7 @@ final class AppViewModel: ObservableObject {
         let loc = pipeline.makeASRClient(for: bundleID, metadataOnly: true).engineLocation
         recordingDestination = AudioDestination(settings: store.settings, location: loc)
         recordingCommitStyle = settings.commitStyle
+        sandboxInputAtCapture = activeRecordingTargetSandbox ? sandboxRawInput : nil
         startTask = Task {
             defer { if !Task.isCancelled { startTask = nil } }
             do {
@@ -798,6 +858,7 @@ final class AppViewModel: ObservableObject {
     ) {
         let appName = inSandbox ? sandboxTargetAppName : (target?.appName ?? "当前应用")
         let bundleID = inSandbox ? "local.qingyu.sandbox" : (target?.bundleID ?? "")
+        let rawInputAtStart = sandboxInputAtCapture ?? sandboxRawInput
         let client = pipeline.makeASRClient(for: bundleID, metadataOnly: true)
         let selected = AudioDestination(settings: store.settings, location: client.engineLocation)
         let original = deleteOnSuccess ? recordingDestination : selected
@@ -824,8 +885,7 @@ final class AppViewModel: ObservableObject {
                 )
                 guard !Task.isCancelled else { return }
                 if deleteOnSuccess { clearPreservedAudio() }
-                if !deleteOnSuccess { sandboxRawInput = session.rawText }
-                handleSessionReady(session, inSandbox: inSandbox, openPanel: !inSandbox || isFloatingPanelVisible)
+                finishAudioSession(session, inSandbox: inSandbox, rawInputAtStart: rawInputAtStart)
                 if !deleteOnSuccess {
                     showBanner("已完成识别（\(session.asrLatencyMs) ms）")
                 }
@@ -838,6 +898,11 @@ final class AppViewModel: ObservableObject {
                 showBanner(info.title)
             }
         }
+    }
+
+    func finishAudioSession(_ session: CandidateSession, inSandbox: Bool, rawInputAtStart: String) {
+        if inSandbox && sandboxRawInput == rawInputAtStart { sandboxRawInput = session.rawText }
+        handleSessionReady(session, inSandbox: inSandbox, openPanel: !inSandbox || isFloatingPanelVisible)
     }
 
     private func makeHUDError(from error: Error, location: EngineLocation, canRetryAudio: Bool) -> HUDErrorInfo {
@@ -1618,8 +1683,11 @@ final class AppViewModel: ObservableObject {
         showBanner("已恢复默认内置词库与联想规则（可撤销）")
     }
 
-    func copyText(_ text: String) {
-        showBanner(injector.copyToClipboard(text) ? "已复制到剪贴板" : "剪贴板写入失败，请重试")
+    @discardableResult
+    func copyText(_ text: String) -> Bool {
+        let copied = injector.copyToClipboard(text)
+        showBanner(copied ? "已复制到剪贴板" : "剪贴板写入失败，请重试")
+        return copied
     }
 
     func clearHistory() {

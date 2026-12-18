@@ -10,7 +10,7 @@ struct SandboxView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 headerRow
-                metricsRow
+                voiceStrip
 
                 HStack(alignment: .top, spacing: 16) {
                     leftInputColumn
@@ -37,10 +37,10 @@ struct SandboxView: View {
         HStack(alignment: .center) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("试写与浮窗")
-                    .font(.system(size: 22, weight: .bold))
+                    .font(.qingYu(.title, weight: .bold))
                     .foregroundStyle(QingYuTheme.ink)
-                Text("无需授予辅助功能权限，即可测试悬浮窗、逐项撤销、高风险建议保护与本机或在线语音识别。")
-                    .font(.system(size: 13))
+                Text("在这里练习听写和整理文字，无需辅助功能权限。")
+                    .font(.qingYu(.body))
                     .foregroundStyle(QingYuTheme.inkSecondary)
             }
             Spacer()
@@ -54,69 +54,70 @@ struct SandboxView: View {
             }
             .labelsHidden()
             .pickerStyle(.segmented)
-            .frame(width: 190)
+            .controlSize(.large)
+            .frame(width: 236)
         }
     }
 
-    private var metricsRow: some View {
-        HStack(spacing: 12) {
-            metricCard(
-                title: "识别引擎",
-                value: viewModel.engineHealth.title,
-                detail: viewModel.engineHealth.latencyMs.map { "[\(viewModel.engineHealth.location.label)] \(viewModel.settings.asrMode.shortTitle) · \($0) ms" } ?? "[\(viewModel.engineHealth.location.label)] \(viewModel.engineHealth.detail)",
-                tint: viewModel.engineHealth.isHealthy ? QingYuTheme.success : QingYuTheme.warning,
-                icon: viewModel.engineHealth.isHealthy ? "checkmark.circle" : "exclamationmark.triangle"
-            )
-            metricCard(
-                title: "个人词库",
-                value: "\(viewModel.entries.filter(\.enabled).count) 词",
-                detail: "含 \(viewModel.entries.reduce(0) { $0 + $1.aliases.count }) 条别名 · 冲突 \(viewModel.store.allConflicts().filter { $0.severity >= .warning }.count) 处",
-                tint: QingYuTheme.accent,
-                icon: "books.vertical"
-            )
-            metricCard(
-                title: "联想规则",
-                value: "\(viewModel.associations.filter(\.enabled).count) 条",
-                detail: "已记录 \(viewModel.history.count) 次上屏习惯",
-                tint: QingYuTheme.indigo,
-                icon: "sparkles"
-            )
+    private var voiceStrip: some View {
+        let recording = viewModel.recorder.isRecording
+        let status: String
+        switch viewModel.hudMode {
+        case .recording: status = "正在听写"
+        case .transcribing: status = "正在识别"
+        default: status = viewModel.settings.asrMode.shortTitle
         }
-    }
-
-    private func metricCard(title: String, value: String, detail: String, tint: Color, icon: String) -> some View {
-        SectionCard(padding: 14) {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: icon)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(tint)
-                    .frame(width: 34, height: 34)
-                    .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(tint.opacity(0.14)))
-
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(title)
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(QingYuTheme.inkTertiary)
-                    Text(value)
-                        .font(.system(size: 17, weight: .bold))
-                        .monospacedDigit()
-                        .foregroundStyle(QingYuTheme.ink)
-                    Text(detail)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(QingYuTheme.inkSecondary)
-                        .lineLimit(1)
+        let tint = recording ? QingYuTheme.danger : QingYuTheme.accent
+        return HStack(spacing: 20) {
+            VStack(alignment: .leading, spacing: 9) {
+                HStack(spacing: 9) {
+                    Image(systemName: recording ? "record.circle.fill" : viewModel.currentEngineLocation.symbolName)
+                        .foregroundStyle(tint)
+                    Text(status)
+                        .font(.qingYu(.editor, weight: .semibold))
+                    Text(viewModel.currentEngineLocation.label)
+                        .font(.qingYu(.caption, weight: .medium))
+                        .foregroundStyle(viewModel.currentEngineLocation == .cloud ? QingYuTheme.warning : QingYuTheme.success)
                 }
-                Spacer(minLength: 0)
+                HStack(spacing: 9) {
+                    KeycapBadge(text: viewModel.settings.hotkeyPreset.title)
+                    Text(viewModel.hotkeyRegistrationFailed ? "快捷键不可用" :
+                            (viewModel.settings.hotkeyPreset == .rightOptionHold ? "按住说话，松开结束" : "按一下开始，再按一下结束"))
+                        .font(.qingYu(.action))
+                        .foregroundStyle(QingYuTheme.inkSecondary)
+                }
             }
+            .fixedSize(horizontal: true, vertical: false)
+            SoundRibbon(levels: recording ? viewModel.recorder.levels : [])
+                .frame(maxWidth: .infinity, minHeight: 54, maxHeight: 62)
+                .accessibilityHidden(true)
+            Button {
+                viewModel.toggleRecording(inSandbox: true)
+            } label: {
+                Label(recording ? "结束听写" : "开始听写", systemImage: recording ? "stop.fill" : "mic.fill")
+                    .font(.qingYu(.section, weight: .semibold))
+                    .foregroundStyle(recording ? Color.white : QingYuTheme.accentButtonFg)
+                    .frame(minWidth: 142, minHeight: 48)
+                    .background(recording ? Color(red: 0.71, green: 0.15, blue: 0.14) : QingYuTheme.accentButtonBg,
+                                in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .help("在试写区录音，使用当前选择的识别引擎")
         }
+        .padding(.horizontal, 22)
+        .padding(.vertical, 19)
+        .background(LinearGradient(colors: [QingYuTheme.surface, QingYuTheme.accentSoft.opacity(0.9)],
+                                   startPoint: .leading, endPoint: .trailing),
+                    in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(QingYuTheme.accentBorder.opacity(0.74)))
     }
 
     private var leftInputColumn: some View {
         SectionCard(padding: 16) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Label("模拟语音 / 本地音频输入", systemImage: "mic.badge.plus")
-                        .font(.system(size: 13.5, weight: .semibold))
+                    Label("听写原文", systemImage: "waveform")
+                        .font(.qingYu(.body, weight: .semibold))
                         .foregroundStyle(QingYuTheme.ink)
                     Spacer()
                     Picker("场景", selection: $viewModel.sandboxScene) {
@@ -125,37 +126,17 @@ struct SandboxView: View {
                         }
                     }
                     .labelsHidden()
-                    .frame(width: 92)
+                    .controlSize(.large)
+                    .frame(width: 124)
                 }
-
-                FlowLayout(spacing: 6, lineSpacing: 6) {
-                    ForEach(AppViewModel.demoSamples) { sample in
-                        Button {
-                            viewModel.loadDemoSample(sample)
-                        } label: {
-                            HStack(spacing: 4) {
-                                Text(sample.title)
-                                    .font(.system(size: 11.5, weight: .medium))
-                                Text(sample.tag)
-                                    .font(.system(size: 10.5))
-                                    .foregroundStyle(QingYuTheme.accent)
-                            }
-                            .foregroundStyle(QingYuTheme.ink)
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 5)
-                            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(QingYuTheme.surfaceSubtle))
-                            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(QingYuTheme.border, lineWidth: 1))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
+                .frame(minHeight: 32)
 
                 TextEditor(text: $viewModel.sandboxRawInput)
-                    .font(.system(size: 13.5))
-                    .lineSpacing(4)
+                    .font(.qingYu(.editor))
+                    .lineSpacing(6)
                     .scrollContentBackground(.hidden)
                     .padding(10)
-                    .frame(height: 112)
+                    .frame(height: QingYuTheme.largeText ? 176 : 148)
                     .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(QingYuTheme.surfaceSubtle.opacity(0.75)))
                     .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(QingYuTheme.border, lineWidth: 1))
 
@@ -163,11 +144,11 @@ struct SandboxView: View {
                     Button {
                         viewModel.simulateRawText(viewModel.sandboxRawInput, scene: viewModel.sandboxScene)
                     } label: {
-                        Label("生成结果", systemImage: "wand.and.stars")
-                            .font(.system(size: 12.5, weight: .semibold))
+                        Label("整理文字", systemImage: "wand.and.stars")
+                            .font(.qingYu(.action, weight: .semibold))
                             .foregroundStyle(QingYuTheme.accentButtonFg)
                             .padding(.horizontal, 13)
-                            .padding(.vertical, 7)
+                            .padding(.vertical, 9)
                             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(QingYuTheme.accentButtonBg))
                     }
                     .buttonStyle(.plain)
@@ -175,36 +156,26 @@ struct SandboxView: View {
                     Button {
                         pickAudioFile()
                     } label: {
-                        Label("识别本地 WAV", systemImage: "waveform.path.ecg")
-                            .font(.system(size: 12, weight: .medium))
+                        Label("音频文件", systemImage: "folder")
+                            .font(.qingYu(.action, weight: .medium))
                             .foregroundStyle(QingYuTheme.ink)
                             .padding(.horizontal, 11)
-                            .padding(.vertical, 7)
+                            .padding(.vertical, 9)
                             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(QingYuTheme.surfaceSubtle))
                             .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(QingYuTheme.border, lineWidth: 1))
                     }
                     .buttonStyle(.plain)
 
-                    Spacer()
-
-                    Button {
-                        viewModel.toggleRecording(inSandbox: true)
-                    } label: {
-                        Label(
-                            viewModel.recorder.isRecording ? "停止录音" : "录音测试",
-                            systemImage: viewModel.recorder.isRecording ? "stop.circle.fill" : "mic.fill"
-                        )
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(viewModel.recorder.isRecording ? QingYuTheme.danger : QingYuTheme.accent)
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 7)
-                        .background(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(viewModel.recorder.isRecording ? QingYuTheme.dangerSoft : QingYuTheme.accentSoft)
-                        )
+                    Spacer(minLength: 0)
+                    Menu("样例") {
+                        ForEach(AppViewModel.demoSamples) { sample in
+                            Button("\(sample.title) · \(sample.tag)") { viewModel.loadDemoSample(sample) }
+                        }
                     }
-                    .buttonStyle(.plain)
-                    .help("首次录音时会向 macOS 请求麦克风权限，音频仅发往本机 127.0.0.1")
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    .font(.qingYu(.action, weight: .medium))
+                    .help("载入试写样例")
                 }
             }
         }
@@ -214,36 +185,36 @@ struct SandboxView: View {
         SectionCard(padding: 16) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Label("试写区（上屏目标）", systemImage: "doc.text")
-                        .font(.system(size: 13.5, weight: .semibold))
+                    Label("试写结果", systemImage: "text.alignleft")
+                        .font(.qingYu(.body, weight: .semibold))
                         .foregroundStyle(QingYuTheme.ink)
                     Spacer()
                     if !viewModel.sandboxText.isEmpty {
                         Button("复制") { viewModel.copyText(viewModel.sandboxText) }
-                            .font(.system(size: 12, weight: .medium))
+                            .font(.qingYu(.action, weight: .medium))
                             .buttonStyle(.plain)
                             .foregroundStyle(QingYuTheme.accent)
                         Button("清空") { viewModel.sandboxText = "" }
-                            .font(.system(size: 12))
+                            .font(.qingYu(.action))
                             .buttonStyle(.plain)
                             .foregroundStyle(QingYuTheme.inkSecondary)
                             .padding(.leading, 10)
                     }
                 }
-
+                .frame(minHeight: 32)
                 ZStack(alignment: .topLeading) {
                     TextEditor(text: $viewModel.sandboxText)
-                        .font(.system(size: 14))
-                        .lineSpacing(5)
+                        .font(.qingYu(.editor))
+                        .lineSpacing(6)
                         .scrollContentBackground(.hidden)
                         .padding(10)
-                        .frame(height: 148)
+                        .frame(height: QingYuTheme.largeText ? 176 : 148)
                         .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(QingYuTheme.canvas.opacity(0.75)))
                         .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(QingYuTheme.border, lineWidth: 1))
 
                     if viewModel.sandboxText.isEmpty {
-                        Text("点击左侧「生成结果」后在下方浮窗中确认上屏；也可以直接输入「产品评」「qwe」或「收到」体验实时词库与联想补全。")
-                            .font(.system(size: 13))
+                        Text(viewModel.settings.commitStyle == .directWithUndo ? "听写或整理后的文字会直接出现在这里。也可以自己输入文字试试联想。" : "在下方浮窗确认后，文字会出现在这里。")
+                            .font(.qingYu(.body))
                             .foregroundStyle(QingYuTheme.inkTertiary)
                             .lineSpacing(4)
                             .padding(15)
@@ -253,8 +224,8 @@ struct SandboxView: View {
 
                 if !viewModel.sandboxLiveAssociations.isEmpty {
                     VStack(alignment: .leading, spacing: 5) {
-                        Text("实时联想（点击直接补全/续写）")
-                            .font(.system(size: 11, weight: .medium))
+                        Text("点击补全")
+                            .font(.qingYu(.caption, weight: .medium))
                             .foregroundStyle(QingYuTheme.inkSecondary)
                         FlowLayout(spacing: 6, lineSpacing: 5) {
                             ForEach(viewModel.sandboxLiveAssociations) { item in
@@ -263,10 +234,10 @@ struct SandboxView: View {
                                 } label: {
                                     HStack(spacing: 4) {
                                         Text(item.displayText)
-                                            .font(.system(size: 12))
+                                            .font(.qingYu(.action))
                                             .foregroundStyle(QingYuTheme.ink)
                                         Text(item.source.label)
-                                            .font(.system(size: 10.5, weight: .medium))
+                                            .font(.qingYu(.caption, weight: .medium))
                                             .foregroundStyle(QingYuTheme.indigo)
                                     }
                                     .padding(.horizontal, 9)
@@ -280,10 +251,10 @@ struct SandboxView: View {
                 } else {
                     HStack(spacing: 6) {
                         Image(systemName: "lightbulb")
-                            .font(.system(size: 11.5))
+                            .font(.qingYu(.note))
                             .foregroundStyle(QingYuTheme.inkTertiary)
-                        Text("提示：输入「收到」「产品评审会」「需求文」或「qwe」可触发实时补全。")
-                            .font(.system(size: 11.5))
+                        Text("试试输入「收到」或「产品评」，查看联想。")
+                            .font(.qingYu(.note))
                             .foregroundStyle(QingYuTheme.inkTertiary)
                     }
                 }
@@ -294,18 +265,18 @@ struct SandboxView: View {
     private var candidateStage: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("悬浮输入窗实时预览（默认收起抽屉，减少遮挡）")
-                    .font(.system(size: 14, weight: .semibold))
+                Text("浮窗预览")
+                    .font(.qingYu(.section, weight: .semibold))
                     .foregroundStyle(QingYuTheme.ink)
                 Spacer()
                 Button {
                     viewModel.showFloatingPanel(!viewModel.isFloatingPanelVisible)
                 } label: {
                     Label(
-                        viewModel.isFloatingPanelVisible ? "收回桌面浮窗" : "以独立浮窗悬浮在桌面",
+                        viewModel.isFloatingPanelVisible ? "收回桌面浮窗" : "在桌面预览",
                         systemImage: "arrow.up.forward.app"
                     )
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.qingYu(.action, weight: .medium))
                     .foregroundStyle(QingYuTheme.accent)
                 }
                 .buttonStyle(.plain)
@@ -323,14 +294,14 @@ struct SandboxView: View {
                     if viewModel.hudMode == .hidden {
                         VStack(spacing: 10) {
                             TaroBirdSilhouette(size: 42)
-                            Text("点击上方「生成结果」或任意样例，在这里体验可编辑浮窗与按需展开抽屉。")
-                                .font(.system(size: 13))
+                            Text("加载一个样例，试试编辑、对比和逐项撤销。")
+                                .font(.qingYu(.body))
                                 .foregroundStyle(QingYuTheme.inkSecondary)
                             Button("加载默认样例预览") {
                                 viewModel.simulateRawText(viewModel.sandboxRawInput, scene: viewModel.sandboxScene, previewOnly: true)
                             }
                             .buttonStyle(.plain)
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(.qingYu(.action, weight: .semibold))
                             .foregroundStyle(QingYuTheme.accent)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 6)
@@ -343,7 +314,7 @@ struct SandboxView: View {
                 }
                 .padding(10)
             }
-            .frame(minHeight: 190)
+            .frame(minHeight: 212)
         }
     }
 
@@ -355,6 +326,36 @@ struct SandboxView: View {
         panel.canChooseDirectories = false
         if panel.runModal() == .OK, let url = panel.url {
             viewModel.transcribeLocalAudioFile(url)
+        }
+    }
+}
+
+/// The idle ribbon is illustrative. During recording it displays the live meter samples.
+private struct SoundRibbon: View {
+    let levels: [CGFloat]
+
+    var body: some View {
+        let accent = QingYuTheme.accent
+        let flame = QingYuTheme.birdFlame
+        return Canvas { context, size in
+            let count = max(1, Int(size.width / 7))
+            let color = GraphicsContext.Shading.linearGradient(
+                Gradient(colors: [accent.opacity(0.28), accent, flame, accent.opacity(0.38)]),
+                startPoint: .zero, endPoint: CGPoint(x: size.width, y: 0)
+            )
+            for i in 0..<count {
+                let t = CGFloat(i) / CGFloat(max(1, count - 1))
+                let magnitude: CGFloat
+                if levels.isEmpty {
+                    let envelope = sin(.pi * t) * (0.62 + 0.34 * cos(5 * .pi * t))
+                    magnitude = envelope * (0.28 + 0.68 * abs(sin(t * 43)))
+                } else {
+                    magnitude = levels[min(levels.count - 1, Int(t * CGFloat(levels.count)))]
+                }
+                let h = max(4, min(1, magnitude) * size.height)
+                context.fill(Path(roundedRect: CGRect(x: CGFloat(i) * 7, y: (size.height - h) / 2,
+                                                       width: 3.6, height: h), cornerRadius: 2), with: color)
+            }
         }
     }
 }

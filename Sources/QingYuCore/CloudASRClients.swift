@@ -103,7 +103,7 @@ enum CloudASRSupport {
     }
 }
 
-/// Aliyun DashScope Qwen3-ASR (uses OpenAI-compatible Chat Completions with `input_audio`, not `/audio/transcriptions`).
+/// Qwen3-ASR uses Chat Completions. Qwen-Audio ASR uses the native DashScope HTTP API.
 public final class AliyunQwenASRClient: ASRTranscribing {
     public let endpoint: String
     public let model: String
@@ -137,6 +137,19 @@ public final class AliyunQwenASRClient: ASRTranscribing {
         self.session = session
     }
 
+    public static func usesNativeAPI(_ model: String) -> Bool {
+        model.hasPrefix("qwen-audio-3.1-asr-flash") || model.hasPrefix("qwen-audio-3.0-asr-flash")
+    }
+
+    public static func requestURL(endpoint: String, model: String) throws -> URL {
+        let base = try CloudASRSupport.validatedHTTPSURL(endpoint, for: .aliyunQwen)
+        guard usesNativeAPI(model) else { return base }
+        var parts = URLComponents(url: base, resolvingAgainstBaseURL: false)
+        parts?.path = "/api/v1/services/aigc/multimodal-generation/generation"
+        guard let url = parts?.url else { throw ASRError.invalidEndpoint(endpoint) }
+        return url
+    }
+
     public func checkHealth() async -> EngineHealth {
         guard (try? CloudASRSupport.validatedHTTPSURL(endpoint, for: .aliyunQwen)) != nil else {
             return EngineHealth(isHealthy: false, location: .cloud, title: "地址无效", detail: "请使用阿里云百炼 HTTPS 接口地址")
@@ -152,36 +165,41 @@ public final class AliyunQwenASRClient: ASRTranscribing {
 
     public func transcribe(audioFileURL: URL, contextHints: [String], language: String?) async throws -> ASRResult {
         guard allowExternalUpload else { throw ASRError.externalUploadDisabled }
-        let url = try CloudASRSupport.validatedHTTPSURL(endpoint, for: .aliyunQwen)
+        let url = try Self.requestURL(endpoint: endpoint, model: model)
         guard let key = credentials.primary else {
             throw ASRError.missingAPIKey(provider: "阿里千问", hint: credentials.missingHint)
         }
         let audioData = try CloudASRSupport.readAudioData(at: audioFileURL)
-        let (mime, _) = CloudASRSupport.mimeType(for: audioFileURL)
+        let (mime, format) = CloudASRSupport.mimeType(for: audioFileURL)
         let dataURI = "data:\(mime);base64,\(audioData.base64EncodedString())"
-
+        let lang = (language?.isEmpty == false) ? language! : defaultLanguage
+        let native = Self.usesNativeAPI(model)
         var messages: [[String: Any]] = []
         if !contextHints.isEmpty {
-            messages.append(["role": "system", "content": contextHints.prefix(40).joined(separator: " ")])
+            let hints = contextHints.prefix(40).joined(separator: " ")
+            if native {
+                messages.append(["role": "user", "content": [["type": "input_text", "text": hints]]])
+            } else {
+                messages.append(["role": "system", "content": hints])
+            }
         }
         messages.append([
             "role": "user",
-            "content": [[
-                "type": "input_audio",
-                "input_audio": ["data": dataURI]
-            ]]
+            "content": [["type": "input_audio", "input_audio": ["data": dataURI]]]
         ])
-
-        var asrOptions: [String: Any] = ["enable_itn": enableITN]
-        let lang = (language?.isEmpty == false) ? language! : defaultLanguage
-        if !lang.isEmpty { asrOptions["language"] = lang }
-
-        let bodyObj: [String: Any] = [
-            "model": model,
-            "messages": messages,
-            "stream": false,
-            "asr_options": asrOptions
-        ]
+        let bodyObj: [String: Any]
+        if native {
+            var parameters: [String: Any] = ["format": format]
+            if let wav = CloudASRSupport.parseWAVPCM16(audioData) {
+                parameters["sample_rate"] = String(wav.sampleRate)
+            }
+            if !lang.isEmpty { parameters["language_hints"] = [lang] }
+            bodyObj = ["model": model, "input": ["messages": messages], "parameters": parameters]
+        } else {
+            var options: [String: Any] = ["enable_itn": enableITN]
+            if !lang.isEmpty { options["language"] = lang }
+            bodyObj = ["model": model, "messages": messages, "stream": false, "asr_options": options]
+        }
 
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
@@ -191,6 +209,17 @@ public final class AliyunQwenASRClient: ASRTranscribing {
         req.httpBody = try JSONSerialization.data(withJSONObject: bodyObj)
 
         let (data, _, latency) = try await CloudASRSupport.perform(req, session: session, timeoutSeconds: timeoutSeconds, secrets: [key])
+        if native {
+            guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let output = root["output"] as? [String: Any] else { throw ASRError.invalidResponse }
+            let segments = output["sentences"] as? [[String: Any]]
+            let sentence = output["sentence"] as? [String: Any]
+            let combined = segments?.compactMap { $0["text"] as? String }.joined() ?? ""
+            let raw = combined.isEmpty ? (sentence?["text"] as? String ?? "") : combined
+            let clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !clean.isEmpty else { throw ASRError.emptyTranscript }
+            return ASRResult(text: clean, latencyMs: latency, engineLabel: displayName, location: .cloud)
+        }
         if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            let choices = json["choices"] as? [[String: Any]],
            let message = choices.first?["message"] as? [String: Any] {
@@ -217,6 +246,7 @@ public final class VolcengineDoubaoASRClient: ASRTranscribing {
     public let enableITN: Bool
     public let allowExternalUpload: Bool
     public let timeoutSeconds: Double
+    public let defaultLanguage: String
     private let credentials: ResolvedCloudCredentials
     private let session: URLSession
 
@@ -228,6 +258,7 @@ public final class VolcengineDoubaoASRClient: ASRTranscribing {
         resourceID: String = "volc.bigasr.auc_turbo",
         authMode: VolcengineAuthMode = .apiKey,
         enableITN: Bool = true,
+        language: String = "",
         credentials: ResolvedCloudCredentials,
         allowExternalUpload: Bool,
         timeoutSeconds: Double = 25,
@@ -238,6 +269,7 @@ public final class VolcengineDoubaoASRClient: ASRTranscribing {
         self.resourceID = rid.isEmpty ? "volc.bigasr.auc_turbo" : rid
         self.authMode = authMode
         self.enableITN = enableITN
+        self.defaultLanguage = language.trimmingCharacters(in: .whitespacesAndNewlines)
         self.credentials = credentials
         self.allowExternalUpload = allowExternalUpload
         self.timeoutSeconds = max(5, timeoutSeconds)
@@ -276,12 +308,16 @@ public final class VolcengineDoubaoASRClient: ASRTranscribing {
         let audioData = try CloudASRSupport.readAudioData(at: audioFileURL)
         let (_, format) = CloudASRSupport.mimeType(for: audioFileURL)
 
+        var audio = ["format": format, "data": audioData.base64EncodedString()]
+        let lang = (language?.isEmpty == false) ? language! : defaultLanguage
+        if !lang.isEmpty {
+            let codes = ["zh": "zh-CN", "en": "en-US", "ja": "ja-JP", "ko": "ko-KR",
+                         "fr": "fr-FR", "de": "de-DE", "es": "es-MX", "pt": "pt-BR"]
+            audio["language"] = codes[lang.lowercased()] ?? lang
+        }
         let bodyObj: [String: Any] = [
             "user": ["uid": "qingyu-user"],
-            "audio": [
-                "format": format,
-                "data": audioData.base64EncodedString()
-            ],
+            "audio": audio,
             "request": [
                 "model_name": "bigmodel",
                 "enable_itn": enableITN,
@@ -338,6 +374,7 @@ public final class GoogleGeminiASRClient: ASRTranscribing {
     public let model: String
     public let allowExternalUpload: Bool
     public let timeoutSeconds: Double
+    public let defaultLanguage: String
     private let credentials: ResolvedCloudCredentials
     private let session: URLSession
 
@@ -346,7 +383,8 @@ public final class GoogleGeminiASRClient: ASRTranscribing {
 
     public init(
         endpointTemplate: String,
-        model: String = "gemini-2.5-flash",
+        model: String = "gemini-3.5-flash-lite",
+        language: String = "",
         credentials: ResolvedCloudCredentials,
         allowExternalUpload: Bool,
         timeoutSeconds: Double = 25,
@@ -354,6 +392,7 @@ public final class GoogleGeminiASRClient: ASRTranscribing {
     ) {
         self.endpointTemplate = endpointTemplate.trimmingCharacters(in: .whitespacesAndNewlines)
         self.model = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.defaultLanguage = language.trimmingCharacters(in: .whitespacesAndNewlines)
         self.credentials = credentials
         self.allowExternalUpload = allowExternalUpload
         self.timeoutSeconds = max(5, timeoutSeconds)
@@ -393,6 +432,8 @@ public final class GoogleGeminiASRClient: ASRTranscribing {
         let (mime, _) = CloudASRSupport.mimeType(for: audioFileURL)
 
         var prompt = "请准确逐字转写以下音频。保留原意、中文与英文专有名词，不要回答问题、不要扩写或添加解释，只输出转写后的纯文本。"
+        let lang = (language?.isEmpty == false) ? language! : defaultLanguage
+        if !lang.isEmpty { prompt += "\n主要语种提示：\(lang)。保持原语种，不翻译。" }
         if !contextHints.isEmpty {
             prompt += "\n可能出现的专有名词（仅供参考）：" + contextHints.prefix(40).joined(separator: "、")
         }
@@ -424,7 +465,8 @@ public final class GoogleGeminiASRClient: ASRTranscribing {
            let candidates = json["candidates"] as? [[String: Any]],
            let content = candidates.first?["content"] as? [String: Any],
            let parts = content["parts"] as? [[String: Any]] {
-            let text = parts.compactMap { $0["text"] as? String }.joined().trimmingCharacters(in: .whitespacesAndNewlines)
+            let text = parts.filter { ($0["thought"] as? Bool) != true }
+                .compactMap { $0["text"] as? String }.joined().trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty else { throw ASRError.emptyTranscript }
             return ASRResult(text: text, latencyMs: latency, engineLabel: displayName, location: .cloud)
         }

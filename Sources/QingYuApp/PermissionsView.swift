@@ -10,10 +10,10 @@ struct PermissionsView: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("权限与快捷键")
-                            .font(.system(size: 22, weight: .bold))
+                            .font(.qingYu(.title, weight: .bold))
                             .foregroundStyle(QingYuTheme.ink)
-                        Text("本应用不会自动修改任何系统安全设置；以下权限仅在你主动点击授权按钮后向 macOS 发起请求。")
-                            .font(.system(size: 13))
+                        Text("录音需要麦克风权限。向其他应用直接上屏还需要辅助功能权限。")
+                            .font(.qingYu(.body))
                             .foregroundStyle(QingYuTheme.inkSecondary)
                     }
                     Spacer()
@@ -27,7 +27,7 @@ struct PermissionsView: View {
                         title: "麦克风权限",
                         status: viewModel.micPermission.title,
                         granted: viewModel.micPermission == .authorized,
-                        reason: "仅在你触发录音时采集 16kHz 单声道音频，识别完成后立即删除临时 WAV 文件。",
+                        reason: "仅在你开始听写后录音。识别成功后删除录音，失败时暂存以便重试。",
                         primaryTitle: viewModel.micPermission == .notDetermined ? "请求麦克风权限" : "打开系统设置",
                         primaryAction: {
                             if viewModel.micPermission == .notDetermined {
@@ -42,7 +42,7 @@ struct PermissionsView: View {
                         title: "辅助功能权限",
                         status: viewModel.accessibilityTrusted ? "已授权" : "未授权",
                         granted: viewModel.accessibilityTrusted,
-                        reason: "用于向微信、飞书、Cursor 等其他应用的当前光标发送 ⌘V 上屏（并恢复原剪贴板）。未授权时会自动降级为复制到剪贴板，不影响试写区。",
+                        reason: "在其他应用中自动粘贴文字。未授权时只复制到剪贴板，仍可使用试写区。",
                         primaryTitle: "打开系统授权",
                         primaryAction: {
                             viewModel.requestAccessibilityPermission()
@@ -54,7 +54,7 @@ struct PermissionsView: View {
                 SectionCard {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("全局语音触发快捷键")
-                            .font(.system(size: 14, weight: .semibold))
+                            .font(.qingYu(.section, weight: .semibold))
                         HStack(spacing: 10) {
                             ForEach(HotkeyPreset.allCases) { preset in
                                 let active = viewModel.settings.hotkeyPreset == preset
@@ -64,14 +64,14 @@ struct PermissionsView: View {
                                     VStack(alignment: .leading, spacing: 6) {
                                         HStack {
                                             Text(preset.title)
-                                                .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                                                .font(.qingYu(.body, weight: .semibold, design: .rounded))
                                                 .foregroundStyle(QingYuTheme.ink)
                                             Spacer()
                                             Image(systemName: active ? "checkmark.circle.fill" : "circle")
                                                 .foregroundStyle(active ? QingYuTheme.accent : QingYuTheme.inkTertiary)
                                         }
                                         Text(preset.note)
-                                            .font(.system(size: 11.5))
+                                            .font(.qingYu(.note))
                                             .foregroundStyle(QingYuTheme.inkSecondary)
                                     }
                                     .padding(12)
@@ -91,33 +91,33 @@ struct PermissionsView: View {
                             get: { viewModel.settings.commitStyle == .directWithUndo },
                             set: { viewModel.settings.commitStyle = $0 ? .directWithUndo : .candidateBar; viewModel.persistSettings() }
                         ))
-                        .font(.system(size: 12.5, weight: .medium))
+                        .font(.qingYu(.action, weight: .medium))
 
                         Toggle("手动上屏前也检测前台应用变化（自动上屏始终检测）", isOn: Binding(
                             get: { viewModel.settings.guardFocusChange },
                             set: { viewModel.settings.guardFocusChange = $0; viewModel.persistSettings() }
                         ))
-                        .font(.system(size: 12.5))
+                        .font(.qingYu(.action))
 
                         Toggle("显示录音、识别和完成浮窗（需确认或处理错误时仍会显示）", isOn: Binding(
                             get: { viewModel.settings.showFloatingHUD },
                             set: { viewModel.settings.showFloatingHUD = $0; viewModel.persistSettings() }
                         ))
-                        .font(.system(size: 12.5))
+                        .font(.qingYu(.action))
                     }
                 }
 
                 // Data isolation & IMKit roadmap note
                 SectionCard {
                     VStack(alignment: .leading, spacing: 8) {
-                        Label("独立数据目录与系统输入法演进", systemImage: "folder.badge.gearshape")
-                            .font(.system(size: 14, weight: .semibold))
-                        Text("当前词库、联想规则、设置与历史保存在：\(viewModel.store.dataDirectory.path)")
-                            .font(.system(size: 11.5, design: .monospaced))
+                        Label("本机数据", systemImage: "folder.badge.gearshape")
+                            .font(.qingYu(.section, weight: .semibold))
+                        Text("词库、联想、设置和历史记录保存在\n\(viewModel.displayedDataDirectory)")
+                            .font(.qingYu(.note, design: .monospaced))
                             .foregroundStyle(QingYuTheme.inkSecondary)
                             .textSelection(.enabled)
-                        Text("说明：当前原型采用「非激活浮窗 + 全局快捷键」形态（与 Typeless / VoiceInk 一致），无需安装到 ~/Library/Input Methods/ 即可快速迭代。后续如需直接出现在 macOS 菜单栏输入法切换列表、获得光标精确坐标与行内下划线预编辑区，可在阶段三基于同一个 QingYuCore 封装 InputMethodKit 外壳。")
-                            .font(.system(size: 12))
+                        Text("清语通过全局快捷键工作，无需在系统设置中添加输入法。")
+                            .font(.qingYu(.action))
                             .foregroundStyle(QingYuTheme.inkSecondary)
                             .lineSpacing(4)
                     }
@@ -140,7 +140,7 @@ struct PermissionsView: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Text(title)
-                        .font(.system(size: 14.5, weight: .semibold))
+                        .font(.qingYu(.section, weight: .semibold))
                     Spacer()
                     PillTag(
                         text: status,
@@ -150,12 +150,12 @@ struct PermissionsView: View {
                     )
                 }
                 Text(reason)
-                    .font(.system(size: 12))
+                    .font(.qingYu(.action))
                     .foregroundStyle(QingYuTheme.inkSecondary)
                     .lineSpacing(4)
                 Spacer(minLength: 4)
                 Button(primaryTitle, action: primaryAction)
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.qingYu(.action, weight: .semibold))
                     .foregroundStyle(granted ? QingYuTheme.ink : QingYuTheme.accentButtonFg)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
