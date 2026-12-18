@@ -1,0 +1,102 @@
+# 清语开发与测试参考
+
+[返回首页](../README.md) · [架构](DESIGN.md) · [安全说明](../SECURITY.md)
+
+## 从源码编译与打包（需 macOS 14+ 与 Xcode 命令行工具）
+
+```bash
+git clone https://github.com/cloveric/tarobird-voice.git
+cd tarobird-voice
+
+# 1. 编译 Release 版并生成 dist/QingYu.app（含完整 .icns 图标与 dist/qingyu-cli）
+./scripts/build-app.sh release
+
+# 2. 启动应用（数据独立存于 ./data，不污染其他目录）
+./scripts/run.sh
+
+# 3.（可选）打包成可直接拖拽安装的 DMG（dist/QingYu-v0.4.1-arm64.dmg）
+./scripts/build-dmg.sh 0.4.1
+
+# 4.（可选，维护者发布）使用本机 Apple Developer ID 签名并公证
+# SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" \
+# NOTARY_PROFILE="your-notarytool-profile" \
+#   ./scripts/build-dmg.sh 0.4.1
+```
+
+---
+
+维护者请注意，正式签名中的证书主体和团队标识可被查看。开发者签名会重新构建应用，只有签名、可选公证和校验均成功后才会替换同名 DMG。打包失败时请勿上传目录中遗留的旧包。
+
+## 命令行工具（`qingyu-cli`）
+
+适合脚本评测或开发者快速调试：
+
+```bash
+./dist/qingyu-cli providers          # 列出本机与全部在线 ASR 预设及环境变量名
+./dist/qingyu-cli health --json      # 检查当前引擎健康 / 配置状态
+./dist/qingyu-cli format "嗯，把 Git Hub 上的原型跑通。" --scene general
+./dist/qingyu-cli transcribe /path/to/audio.wav --scene chat --json
+./dist/qingyu-cli conflicts          # 检查词库重复与别名冲突
+```
+
+---
+
+## 评测基线与验证状态
+
+以下数据来自本机与持续集成测试。
+
+### 1. 自动化测试（已通过）
+
+| 检查项 | 命令 | 结果 |
+| :--- | :--- | :--- |
+| 核心库单元测试（含 11 项云端协议/安全 Mock） | `swift test` (`QingYuCoreTests`) | **40 / 40 通过** |
+| 应用状态、直接上屏与密钥不落盘测试 | `swift test` (`QingYuAppTests`) | **23 / 23 通过** |
+| Swift 6 严格并发模式编译 | `swift build -Xswiftc -swift-version -Xswiftc 6` | **通过** |
+| Python 评测脚本单元测试 | `python3 -B -m unittest discover -s eval -p 'test*.py'` | **3 / 3 通过** |
+| Release 打包、签名与 DMG 校验 | `build-app.sh release` + `codesign` + `build-dmg.sh` | **通过（v0.4.1 正式包已签名并公证，约 4.1 MB）** |
+
+### 2. 本机 Qwen3-ASR 0.6B 合成语音基线（⚠️ 非真实人声）
+
+基于 16 条 macOS `say` + `ffmpeg` 噪声合成样本（详见 [eval/results/synthetic-baseline.md](../eval/results/synthetic-baseline.md) 与 [eval/README.md](../eval/README.md)）：
+
+| 指标 | 原始识别 | 安全整理后 | 说明 |
+| :--- | :---: | :---: | :--- |
+| 样本成功率 | 16 / 16 | 16 / 16 | Apple Silicon Mac 本机 `127.0.0.1:8412` |
+| 混合错误率（MER） | `7.2%` | **`6.0%`** | 主要误差来自 `say` 合成中英混读与口语数字 |
+| 专词命中率 | `23/29` | **`25/29`** | `Swift UI → SwiftUI`、`A P I → API`、`XCode → Xcode` |
+| 否定词保留率 | `7/7` | **`7/7`** | 100% 保留，零误删 |
+| 延迟 / 吞吐 | P50 `737 ms` · P95 `1955 ms` | 平均 RTF `0.13` | 端到端 P50 `805.5 ms` |
+
+### 3. 尚未完成 / 需用户本机实测的部分
+
+- **在线 ASR 实网联调**：当前 7 家在线协议通过离线 `URLProtocol` Mock 验证请求头、请求体、鉴权与响应解析，尚未在 CI 中发起真实付费调用。如发现任一服务商返回字段变更，欢迎提 Issue！
+- **真实人声评测**：合成语音不能代表真实口音、语速与嘈杂环境，欢迎使用 `eval/run_eval.py` 放入自己的录音对比本机与云端（`eval/real_audio/` 已在 `.gitignore` 中忽略）。
+- **多目标 App 实机上屏矩阵**：在授予辅助功能权限后，可按 `eval/app_matrix.template.json` 在微信、飞书、Slack、Cursor、备忘录、浏览器等应用中实测。
+- **已知局限**　即使校验了前台进程和可用的焦点元数据，投递时仍可能切窗，编辑器也可能忽略粘贴。CSV 导入暂不支持跨行引号字段。
+
+---
+
+## Mac App Store 准备
+
+执行 `./scripts/prepare-store.sh` 可在项目内独立预检当前源码。商店版尚未送审，跨应用上屏仍需沙盒实测。详见[上架准备与验收清单](MAC_APP_STORE.md)。
+
+## 目录结构
+
+```text
+tarobird-voice/
+├── Package.swift                 # 纯 SwiftPM 工程（macOS 14+，零外部依赖）
+├── Sources/
+│   ├── QingYuCore/               # 纯 Foundation 核心（模型/拼音/词库/安全排版/多云 ASR/管线）
+│   ├── QingYuApp/                # 原生 SwiftUI + AppKit 应用（向导/浮窗/设置/词库/钥匙串/图标）
+│   └── QingYuCLI/                # 命令行调试与评测工具
+├── Tests/
+│   ├── QingYuCoreTests/          # 40 项核心、回归与离线云端 Mock 测试
+│   └── QingYuAppTests/           # 23 项状态、浮标、直接上屏与隐私落盘测试
+├── scripts/
+│   ├── build-app.sh              # 编译并打包 dist/QingYu.app + AppIcon.icns
+│   ├── build-dmg.sh              # 制作可拖拽安装的 DMG 镜像
+│   ├── run.sh                    # 使用独立 ./data 目录启动应用
+│   └── smoke-test-asr.sh         # 本机合成语音烟测脚本
+├── eval/                         # 可复现评测脚本、模板与脱敏合成基线
+└── docs/                         # 宣传图、界面截图、API 指南、本地部署与架构文档
+```

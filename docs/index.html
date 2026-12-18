@@ -1,245 +1,118 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>清语 · QingYu — TaroBird Voice for macOS</title>
-  <meta name="description" content="为 macOS 打造的中文优先语音输入法（TaroBird 系列）：本地 Qwen3-ASR 离线免费，支持阿里千问、火山豆包、Google Gemini 等在线语音识别。" />
-  <meta property="og:title" content="清语 · QingYu — TaroBird Voice for macOS" />
-  <meta property="og:description" content="像说话一样，自然写中文。纯 Swift 编写、零第三方依赖，支持本机离线 Qwen3-ASR 与 8 种在线识别。" />
-  <meta property="og:image" content="https://raw.githubusercontent.com/cloveric/tarobird-voice/main/docs/assets/hero-banner.png" />
-  <meta property="og:type" content="website" />
-  <link rel="alternate" hreflang="zh-CN" href="./index.html" />
-  <link rel="alternate" hreflang="en" href="en/index.html" />
-  <link rel="icon" type="image/png" href="assets/app-icon-macos.png" />
-  <link rel="stylesheet" href="assets/site.css" />
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>清语 · Mac 中文语音输入法 | TaroBird Voice</title>
+  <meta name="description" content="Mac 中文语音输入。按快捷键说话，识别完成后文字自动插入输入框。选择本机千问或自备密钥的在线服务。">
+  <meta property="og:title" content="清语 · QingYu | TaroBird Voice">
+  <meta property="og:description" content="Mac 中文语音输入。按快捷键说话，识别完成后文字自动插入输入框。选择本机千问或自备密钥的在线服务。">
+  <meta property="og:image" content="https://raw.githubusercontent.com/cloveric/tarobird-voice/main/docs/assets/hero-banner.png">
+  <meta property="og:type" content="website">
+  <link rel="alternate" hreflang="zh-CN" href="index.html">
+  <link rel="alternate" hreflang="en" href="en/index.html">
+  <link rel="icon" href="assets/app-icon-macos.png">
+  <link rel="stylesheet" href="assets/site.css">
 </head>
 <body>
-  <div class="wrap">
-    <nav aria-label="主导航">
-      <a class="brand" href="./index.html">
-        <img src="assets/app-icon-macos.png" alt="清语 QingYu 图标" width="34" height="34" />
-        <span>清语 · QingYu</span>
-      </a>
-      <div class="nav-links">
-        <a href="#features">特性</a>
-        <a href="#providers">引擎</a>
-        <a href="#screenshots">界面</a>
-        <a href="#install">安装</a>
-        <div class="lang-switch" role="group" aria-label="语言切换">
-          <span aria-current="page">中文</span>
-          <a href="en/index.html" hreflang="en" lang="en">EN</a>
-        </div>
-        <a class="btn" href="https://github.com/cloveric/tarobird-voice">GitHub</a>
-      </div>
-    </nav>
-
-    <main>
-      <img class="hero-img" src="assets/hero-banner.png" alt="清语 QingYu — TaroBird Voice for macOS 头图" width="1920" height="960" />
-
-      <div class="cta-bar">
-        <div class="cta-actions">
-          <a class="btn lg" href="https://github.com/cloveric/tarobird-voice/releases/latest">下载 v0.4.1 DMG（Apple Silicon）</a>
-          <a class="btn lg secondary" href="https://github.com/cloveric/tarobird-voice">查看源码</a>
-        </div>
-        <div class="cta-meta">
-          <span>约 4.1 MB · macOS 14+ · Apache-2.0</span>
-          <a href="https://github.com/cloveric/tarobird-voice/blob/main/README.md">中文 README</a>
-        </div>
-      </div>
-
-      <section class="section" id="features">
-        <h2>点几下就用，绝不悄悄改坏原意</h2>
-        <p class="lead">纯 Swift 编写、零第三方依赖（打包 DMG 约 4.1 MB）。隶属 TaroBird 设计家族，完整适配 macOS 浅色与深色模式。</p>
-        <div class="grid-3">
-          <div class="card">
-            <span class="pill green">本地 + 多云</span>
-            <h3>9 种语音识别自由切换</h3>
-            <p>默认连接本机 <code>Qwen3-ASR 0.6B</code> 免费离线；也可按需启用阿里千问、火山豆包、Google Gemini、Google STT、OpenAI、Groq、Deepgram 或自定义兼容接口。</p>
-          </div>
-          <div class="card">
-            <span class="pill orange">快捷键直出</span>
-            <h3>说完直接落入当前输入框</h3>
-            <p>支持 <code>⌥ Space</code>、<code>⌃⇧ Space</code> 或长按右 <code>Option</code>。默认直接上屏并弹出不抢焦点的「撤销 / 切回原文」浮条，也可随时切回极简浮窗先确认。</p>
-          </div>
-          <div class="card">
-            <span class="pill">极简上手</span>
-            <h3>3 步向导 · 钥匙串存 Key</h3>
-            <p>告别编辑 <code>.zshrc</code>。粘贴 API Key 即可存入本机 macOS 钥匙串、仅本次内存或环境变量，绝不写入 <code>settings.json</code>。</p>
-          </div>
-          <div class="card">
-            <span class="pill mauve">安全透明</span>
-            <h3>逐项撤销与一键恢复原文</h3>
-            <p>完整保留原文并标出改动；高风险改写（改口、人名、数字、否定词与同音词）默认只给建议，不静默覆盖原意，且撤销不误伤手动修改。</p>
-          </div>
-          <div class="card">
-            <span class="pill">中文词库</span>
-            <h3>拼音检索与双向冲突检测</h3>
-            <p>支持拼音/首字母搜索、双向别名冲突提示、CSV/JSON 导入预览与撤销栈。个人词库热词仅用于本机引擎，<strong>绝不发送给外部云端</strong>。</p>
-          </div>
-          <div class="card">
-            <span class="pill green">隐私与防误贴</span>
-            <h3>隐私应用锁定本机</h3>
-            <p>云端逐项明确授权、锁定官方 HTTPS 且禁用重定向；密码、钥匙串、1Password 与终端强制仅走本机并先确认；检测到密码框自动暂停录音。</p>
-          </div>
-        </div>
-      </section>
-
-      <section class="section" id="providers">
-        <h2>支持的语音识别引擎</h2>
-        <p class="lead">所有在线服务均默认关闭且采用自备 Key（BYOK），不会自动产生费用；录音一旦开始即锁定目标，中途不会把音频偷偷切到另一家云端。</p>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>引擎</th>
-                <th>模式</th>
-                <th>默认模型 / 协议</th>
-                <th>说明</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td><strong>本机千问（默认）</strong></td>
-                <td><span class="pill green">离线免费</span></td>
-                <td><code>Qwen3-ASR 0.6B</code></td>
-                <td>连接 <code>127.0.0.1:8412</code>，音频不出本机，支持个人词库提示</td>
-              </tr>
-              <tr>
-                <td><strong>阿里千问 · 百炼</strong></td>
-                <td><span class="pill">在线 BYOK</span></td>
-                <td><code>qwen3-asr-flash</code></td>
-                <td>支持北京 / 新加坡官方 HTTPS 接口</td>
-              </tr>
-              <tr>
-                <td><strong>火山引擎 · 豆包</strong></td>
-                <td><span class="pill">在线 BYOK</span></td>
-                <td><code>v3 flash</code></td>
-                <td>官方 HTTPS 接口，中文口语识别表现优秀</td>
-              </tr>
-              <tr>
-                <td><strong>Google Gemini</strong></td>
-                <td><span class="pill">在线 BYOK</span></td>
-                <td><code>gemini-2.5-flash</code></td>
-                <td>通过 <code>x-goog-api-key</code> 请求头鉴权（不放 URL）</td>
-              </tr>
-              <tr>
-                <td><strong>Google Cloud STT</strong></td>
-                <td><span class="pill">在线 BYOK</span></td>
-                <td><code>v1</code></td>
-                <td>通过 <code>x-goog-api-key</code> 请求头鉴权</td>
-              </tr>
-              <tr>
-                <td><strong>OpenAI</strong></td>
-                <td><span class="pill">在线 BYOK</span></td>
-                <td><code>gpt-4o-mini-transcribe</code></td>
-                <td>官方 HTTPS 接口</td>
-              </tr>
-              <tr>
-                <td><strong>Groq</strong></td>
-                <td><span class="pill">在线 BYOK</span></td>
-                <td><code>whisper-large-v3-turbo</code></td>
-                <td>官方 HTTPS 接口</td>
-              </tr>
-              <tr>
-                <td><strong>Deepgram</strong></td>
-                <td><span class="pill">在线 BYOK</span></td>
-                <td><code>nova-3</code></td>
-                <td>官方 HTTPS 接口</td>
-              </tr>
-              <tr>
-                <td><strong>自定义 OpenAI 兼容</strong></td>
-                <td><span class="pill">自定义</span></td>
-                <td>用户指定接口与模型</td>
-                <td>支持自建或本地服务；修改地址后自动清空旧授权</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <p class="note">
-          详细配置见 <a href="https://github.com/cloveric/tarobird-voice/blob/main/docs/LOCAL_ASR.md">本机离线部署指南</a> 与 <a href="https://github.com/cloveric/tarobird-voice/blob/main/docs/PROVIDERS.md">在线 API 申请指南</a>。
-        </p>
-      </section>
-
-      <section class="section" id="screenshots">
-        <h2>界面预览</h2>
-        <p class="lead">默认说完直接上屏，隐私应用先确认；也可切为极简悬浮窗，按需展开改动、建议、候选与联想。</p>
-        <figure class="featured">
-          <picture>
-            <source media="(prefers-color-scheme: dark)" srcset="assets/hud-dark.png" />
-            <img class="shot" src="assets/hud-light.png" alt="悬浮窗全状态" width="2280" height="1960" loading="lazy" />
-          </picture>
-          <figcaption>悬浮输入窗与全状态胶囊（随系统浅色 / 深色模式自动切换）</figcaption>
-        </figure>
-        <div class="grid-2">
-          <figure>
-            <img class="shot" src="assets/onboarding-light.png" alt="3 步新手向导" width="1560" height="1260" loading="lazy" />
-            <figcaption>3 步快速上手向导</figcaption>
-          </figure>
-          <figure>
-            <img class="shot" src="assets/engines-light.png" alt="引擎设置" width="2360" height="1600" loading="lazy" />
-            <figcaption>本地离线与 8 种在线识别卡片</figcaption>
-          </figure>
-          <figure>
-            <img class="shot" src="assets/sandbox-light.png" alt="零权限试写沙盒" width="2360" height="1600" loading="lazy" />
-            <figcaption>零权限试写与浮窗沙盒</figcaption>
-          </figure>
-          <figure>
-            <img class="shot" src="assets/lexicon-light.png" alt="中文词库管理" width="2360" height="1480" loading="lazy" />
-            <figcaption>中文词库、冲突检测与导入预览</figcaption>
-          </figure>
-        </div>
-      </section>
-
-      <section class="section" id="install">
-        <h2>安装与构建（macOS 14+）</h2>
-        <div class="grid-2">
-          <div class="card">
-            <span class="pill green">推荐</span>
-            <h3>直接下载 DMG 安装</h3>
-            <p>Apple Silicon（arm64）安装包的签名、公证状态和 SHA-256 校验值请查看对应版本的发布说明。</p>
-            <ol class="steps">
-              <li><span>从 <a href="https://github.com/cloveric/tarobird-voice/releases/latest">GitHub Releases</a> 下载 <code>QingYu-v0.4.1-arm64.dmg</code>（并可核对 <code>SHA256SUMS.txt</code>）。</span></li>
-              <li><span>双击打开镜像，将 <code>QingYu.app</code> 拖入 <code>Applications</code>。</span></li>
-              <li><span>打开后按 3 步新手向导选择识别引擎、快捷键与所需权限。</span></li>
-            </ol>
-          </div>
-          <div class="card">
-            <span class="pill">开发者</span>
-            <h3>从源码一键构建</h3>
-            <p>需要 macOS 14+ 与 Xcode Command Line Tools，无需下载第三方 Swift 依赖。</p>
-            <pre><code>git clone https://github.com/cloveric/tarobird-voice.git
-cd tarobird-voice
-./scripts/build-app.sh release
-./scripts/run.sh
-# 可选：制作 DMG（支持 SIGN_IDENTITY / NOTARY_PROFILE）
-./scripts/build-dmg.sh 0.4.1</code></pre>
-          </div>
-        </div>
-      </section>
-
-      <section class="section" id="status">
-        <div class="callout">
-          <h3>验证状态与透明说明</h3>
-          <ul>
-            <li><strong>自动化检查</strong>：<code>swift test</code> 通过 <strong>51 / 51</strong>（核心库与离线云端 Mock 37 项 + 应用状态与上屏逻辑 14 项），通过 Swift 6 严格并发模式编译，<code>eval</code> Python 单元测试通过 <strong>3 / 3</strong>。</li>
-            <li><strong>尚未实网/真人全量覆盖</strong>：7 家内置在线 ASR 均通过离线 <code>URLProtocol</code> Mock 验证请求与解析，未在自动化中发起真实付费调用；随仓附带的 16 条合成语音基线不代表真实口音与环境噪声体验。</li>
-            <li><strong>跨应用粘贴边界</strong>：跨应用自动上屏需授予「辅助功能」权限；对于未暴露完整辅助功能元数据的编辑器，撤销需匹配光标位置且同应用内焦点切换可能不可见，识别失败会保留临时录音以便重试。</li>
-          </ul>
-        </div>
-      </section>
-    </main>
-
-    <footer>
-      <span>清语 · QingYu（TaroBird Voice）· <a href="https://github.com/cloveric/tarobird-voice/blob/main/LICENSE">Apache-2.0 License</a></span>
-      <div class="footer-links">
-        <a href="https://github.com/cloveric/tarobird-voice">GitHub</a>
-        <a href="https://github.com/cloveric/tarobird-voice/releases">Releases</a>
-        <a href="https://github.com/cloveric/tarobird-voice/blob/main/SECURITY.md">Security</a>
-        <a href="https://github.com/cloveric/tarobird-voice/blob/main/NOTICE">NOTICE</a>
-        <a href="en/index.html" hreflang="en" lang="en">English</a>
-      </div>
-    </footer>
+<header>
+  <nav class="wrap">
+    <a class="brand" href="index.html"><img src="assets/app-icon-macos.png" width="39" height="39" alt="">清语 <small>TaroBird Voice</small></a>
+    <a class="wide" href="#features">试试看</a>
+    <a class="wide" href="#providers">引擎</a>
+    <a class="wide" href="#install">安装</a>
+    <a href="en/index.html" lang="en">English</a>
+    <a class="repo" href="https://github.com/cloveric/tarobird-voice">GitHub ↗</a>
+  </nav>
+  <div class="wrap pair hero">
+    <div>
+      <p class="eyebrow">macOS 14+ &nbsp; / &nbsp; Apple silicon</p>
+      <h1>开口说中文，<br><em>说完就上屏。</em></h1>
+      <p>按 <kbd>⌥</kbd> <kbd>空格</kbd> 开始听写，再按一次结束。清语把识别结果写进当前输入框。想先读一遍？随时切换到浮窗确认。</p>
+      <div class="actions"><a class="button" href="https://github.com/cloveric/tarobird-voice/releases/download/v0.4.1/QingYu-v0.4.1-arm64.dmg">下载清语 <span>↓</span></a><a href="#install">安装指南 →</a></div>
+      <small>v0.4.1 &nbsp; · &nbsp; 4.1 MB &nbsp; · &nbsp; 已签名及 Apple 公证</small>
+    </div>
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="assets/panels-dark.png">
+      <img src="assets/panels-light.png" width="1704" height="1208" alt="清语浮标和菜单栏面板，直接上屏默认已开启">
+    </picture>
   </div>
+</header>
+<main class="wrap">
+  <section class="pair" id="features">
+    <div>
+      <p class="eyebrow">本地整理示例</p>
+      <h2>一句话，看看清语怎么写。</h2>
+      <p>从一条约会消息到一份待办清单，选个例子，对照清语的实际整理结果。</p>
+      <div class="examples" role="group" aria-label="选择示例">
+        <button aria-pressed="false" aria-controls="example-0">日常消息</button>
+        <button aria-pressed="true" aria-controls="example-1">中英混排</button>
+        <button aria-pressed="false" aria-controls="example-2">会议清单</button>
+      </div>
+    </div>
+    <div class="paper" aria-live="polite">
+      <div id="example-0" lang="zh-CN" hidden>
+        <small>原句</small><p>嗯，那个，我们周六下午三点在咖啡店见。</p>
+        <hr><small>整理后</small><p>我们周六下午三点在咖啡店见。</p>
+      </div>
+      <div id="example-1" lang="zh-CN">
+        <small>原句</small><p>嗯，周五前请把 A P I 文档发到项目群。</p>
+        <hr><small>整理后</small><p>周五前请把 <strong>API</strong> 文档发到项目群。</p>
+      </div>
+      <div id="example-2" lang="zh-CN" hidden>
+        <small>原句</small><p>第一，检查文档。第二，更新词库。第三，发布新版。</p>
+        <hr><small>整理后</small><p>1. 检查文档。<br>2. 更新词库。<br>3. 发布新版。</p>
+      </div>
+    </div>
+  </section>
+  <section class="pair" id="screenshots">
+    <img loading="lazy" src="assets/edit.png" width="1368" height="920" alt="浮窗展示删改标记和每一项的撤销按钮">
+    <div>
+      <p class="eyebrow">原文与改动</p>
+      <h2>想把「嗯」留下来？</h2>
+      <p>在浮窗里打开「改动」，点一下撤销就能保留句首的语气词，整理好的 API 拼写也还在。常用的人名和项目名，给它们加个词库别名。</p>
+      <a href="assets/lexicon-light.png">查看个人词库 ↗</a>
+    </div>
+  </section>
+  <section class="pair" id="providers">
+    <div>
+      <p class="eyebrow">本机优先</p>
+      <h2>自己选，语音交给谁。</h2>
+      <p>默认连接单独安装的本机千问。也可以用自己的密钥逐项开启阿里千问、火山豆包、Gemini、Google STT、OpenAI、Groq、Deepgram，或连接自定义兼容接口。在线服务可能收费。</p>
+      <div class="actions"><a href="https://github.com/cloveric/tarobird-voice/blob/main/docs/LOCAL_ASR.md">本机部署 ↗</a><a href="https://github.com/cloveric/tarobird-voice/blob/main/docs/PROVIDERS.md">在线配置 ↗</a></div>
+    </div>
+    <a href="assets/engines-light.png"><img loading="lazy" src="assets/engines-light.png" width="2360" height="1600" alt="本机与在线识别引擎选择页"></a>
+  </section>
+  <section id="install">
+    <p class="eyebrow">第一次使用</p>
+    <h2>三步，试说第一句。</h2>
+    <ol>
+      <li><h3><a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.4.1/QingYu-v0.4.1-arm64.dmg">下载清语 ↓</a></h3>打开 DMG，把清语拖进「应用程序」。升级前请先退出旧版。</li>
+      <li><h3>选好识别引擎</h3>安装包不含模型或密钥。按欢迎页配置本机服务或在线引擎，也可以先用试写区的例句。</li>
+      <li><h3>按快捷键说话</h3>允许麦克风和辅助功能后，按 ⌥ 空格听写。喜欢松手结束？在「权限与快捷键」选右 Option 长按。</li>
+    </ol>
+    <a href="https://github.com/cloveric/tarobird-voice/releases/latest">发布说明与校验文件 ↗</a>
+  </section>
+  <section id="status">
+    <h2>开源，也方便你亲自验证。</h2>
+    <p>SwiftUI 与 AppKit 原生实现，无第三方 Swift 包依赖。v0.4.1 通过 63 项 Swift 测试与 3 项 Python 测试。云端协议测试使用离线模拟。合成音评测结果仅供回归对比。</p>
+    <div class="actions"><a href="https://github.com/cloveric/tarobird-voice/blob/main/docs/DEVELOPMENT.md">构建与测试 ↗</a><a href="https://github.com/cloveric/tarobird-voice/blob/main/SECURITY.md">隐私与安全 ↗</a></div>
+  </section>
+</main>
+<footer class="wrap">
+  <span>QingYu · TaroBird Voice &nbsp; / &nbsp; <a href="https://github.com/cloveric/tarobird-voice/blob/main/LICENSE">Apache 2.0</a></span>
+  <span>感谢 <a href="https://linux.do/">LINUX DO</a> 社区的分享与交流</span>
+</footer>
+<script>
+  const buttons = document.querySelectorAll('.examples button');
+  for (const button of buttons) {
+    button.addEventListener('click', () => {
+      for (const item of buttons) {
+        item.setAttribute('aria-pressed', String(item === button));
+        document.getElementById(item.getAttribute('aria-controls')).hidden = item !== button;
+      }
+    });
+  }
+</script>
 </body>
 </html>
