@@ -41,6 +41,9 @@ private final class EditableHUDPanel: NSPanel {
     override var canBecomeMain: Bool { false }
     var onDrop: ((NSPoint) -> Void)?
     var onTracking: ((Bool) -> Void)?
+    // A SwiftUI button or context menu can win AppKit hit testing even when
+    // the pointer is inside its overlay. Use the live grip bounds instead.
+    let grips = NSHashTable<HUDDragArea.Handle>.weakObjects()
 
     // SwiftUI replaces the grip when recognition completes. Keep the mouse
     // sequence on the panel so movement and mouse-up survive that replacement.
@@ -70,7 +73,7 @@ private final class EditableHUDPanel: NSPanel {
             finishTracking()
             let point = event.locationInWindow
             guard !event.modifierFlags.contains(.control),
-                  let grip = contentView?.superview?.hitTest(point) as? HUDDragArea.Handle else { break }
+                  let grip = grips.allObjects.first(where: { $0.containsPointer(point, in: self) }) else { break }
             let pointer = convertPoint(toScreen: point)
             tracking = Tracking(grip: grip, anchor: point, start: pointer, pointer: pointer)
             onTracking?(true)
@@ -87,8 +90,7 @@ private final class EditableHUDPanel: NSPanel {
         case .leftMouseUp:
             guard let current = tracking else { break }
             finishTracking()
-            if !current.moved, let grip = current.grip, grip.window === self,
-               grip.bounds.contains(grip.convert(event.locationInWindow, from: nil)) {
+            if !current.moved, let grip = current.grip, grip.containsPointer(event.locationInWindow, in: self) {
                 grip.onClick?()
             }
             return
@@ -129,7 +131,12 @@ struct HUDDragArea: NSViewRepresentable {
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
+            (window as? EditableHUDPanel)?.grips.add(self)
             toolTip = window is EditableHUDPanel ? hint : nil
+        }
+
+        func containsPointer(_ point: NSPoint, in panel: NSWindow) -> Bool {
+            window === panel && !isHiddenOrHasHiddenAncestor && bounds.contains(convert(point, from: nil))
         }
 
         override var mouseDownCanMoveWindow: Bool { false }
@@ -231,6 +238,9 @@ final class FloatingHUDController: NSObject {
     private func positionPanel(size: NSSize, screen: NSScreen) {
         let frame = panel.dragOrigin(for: size).map { NSRect(origin: $0, size: size) }
             ?? HUDPosition.frame(for: size, in: screen.visibleFrame, position: position)
-        if panel.frame != frame { panel.setFrame(frame, display: true, animate: false) }
+        if panel.frame != frame {
+            panel.setFrame(frame, display: true, animate: false)
+            hostingView.layoutSubtreeIfNeeded()
+        }
     }
 }

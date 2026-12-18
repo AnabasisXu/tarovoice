@@ -14,7 +14,22 @@ final class HUDInteractionTests: XCTestCase {
             controller.show()
             try await Task.sleep(for: .milliseconds(100))
             controller.resizeAndPosition()
+            panel.displayIfNeeded()
         }
+
+        func grip(at point: NSPoint) -> HUDDragArea.Handle? {
+            func find(in view: NSView) -> HUDDragArea.Handle? {
+                if let grip = view as? HUDDragArea.Handle, grip.containsPointer(point, in: panel) {
+                    return grip
+                }
+                for child in view.subviews {
+                    if let handle = find(in: child) { return handle }
+                }
+                return nil
+            }
+            return panel.contentView.flatMap(find)
+        }
+
         func send(_ type: NSEvent.EventType, _ point: NSPoint) throws {
             let event = try XCTUnwrap(NSEvent.mouseEvent(
                 with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
@@ -74,6 +89,8 @@ final class HUDInteractionTests: XCTestCase {
             try await hud.present()
             let left = NSPoint(x: 55, y: panel.frame.height / 2)
             let compact = panel.frame
+            XCTAssertNotNil(hud.grip(at: left)?.onClick)
+            XCTAssertNil(hud.grip(at: NSPoint(x: compact.width - 42, y: left.y)))
             try hud.send(.leftMouseDown, left)
             try hud.send(.leftMouseDragged, NSPoint(x: left.x + 45, y: left.y + 10))
             try hud.send(.leftMouseUp, left)
