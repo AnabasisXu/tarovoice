@@ -25,6 +25,13 @@ cp "$BIN_DIR/QingYuApp" "$APP_DIR/Contents/MacOS/QingYuApp"
 cp "$BIN_DIR/qingyu-cli" "$ROOT/dist/qingyu-cli"
 chmod +x "$APP_DIR/Contents/MacOS/QingYuApp" "$ROOT/dist/qingyu-cli"
 
+# SwiftPM release binaries can retain absolute paths in the Mach-O debug map.
+# Strip the copies before signing, keeping the build directory intact for debugging.
+if [[ "$CONFIG" == "release" ]]; then
+  xcrun strip -S "$APP_DIR/Contents/MacOS/QingYuApp" "$ROOT/dist/qingyu-cli"
+  codesign --force --sign - "$ROOT/dist/qingyu-cli"
+fi
+
 if [[ -d "$BIN_DIR/QingYuIME_QingYuApp.bundle" ]]; then
   cp -R "$BIN_DIR/QingYuIME_QingYuApp.bundle" "$APP_DIR/Contents/Resources/"
 fi

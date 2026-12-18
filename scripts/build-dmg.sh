@@ -46,7 +46,24 @@ STAGE_DIR="$WORK_DIR/contents"
 mkdir "$STAGE_DIR"
 DMG_PATH="$WORK_DIR/$DMG_NAME"
 
+submit_for_notarization() {
+  local artifact="$1"
+  xcrun notarytool submit "$artifact" --keychain-profile "$NOTARY_PROFILE" --wait \
+    --output-format plist > "$WORK_DIR/notary.plist"
+  if [[ "$(plutil -extract status raw "$WORK_DIR/notary.plist")" != "Accepted" ]]; then
+    echo "公证未获通过，未发布新镜像" >&2
+    exit 1
+  fi
+}
+
 cp -R "$APP_PATH" "$STAGE_DIR/QingYu.app"
+if [[ -n "$NOTARY_PROFILE" ]]; then
+  echo "==> 提交应用公证并装订票据..."
+  ditto -c -k --keepParent "$STAGE_DIR/QingYu.app" "$WORK_DIR/QingYu.zip"
+  submit_for_notarization "$WORK_DIR/QingYu.zip"
+  xcrun stapler staple "$STAGE_DIR/QingYu.app"
+  xcrun stapler validate "$STAGE_DIR/QingYu.app"
+fi
 ln -s /Applications "$STAGE_DIR/Applications"
 
 cat > "$STAGE_DIR/安装说明.txt" <<'TXT'
@@ -84,12 +101,7 @@ fi
 
 if [[ -n "$NOTARY_PROFILE" ]]; then
   echo "==> 提交 Apple 公证..."
-  xcrun notarytool submit "$DMG_PATH" --keychain-profile "$NOTARY_PROFILE" --wait \
-    --output-format plist > "$WORK_DIR/notary.plist"
-  if [[ "$(plutil -extract status raw "$WORK_DIR/notary.plist")" != "Accepted" ]]; then
-    echo "公证未获通过，未发布新镜像" >&2
-    exit 1
-  fi
+  submit_for_notarization "$DMG_PATH"
   echo "==> 装订公证票据（staple）..."
   xcrun stapler staple "$DMG_PATH"
   xcrun stapler validate "$DMG_PATH"
