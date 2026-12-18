@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/assets/hero-banner.png" alt="QingYu (TaroBird Voice) — Chinese-first Voice Input for macOS" width="100%" />
+<img src="docs/assets/hero-banner-en.png" alt="QingYu (TaroBird Voice) — Chinese-first Voice Input for macOS" width="100%" />
 
 <br /><br />
 

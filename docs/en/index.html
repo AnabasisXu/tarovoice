@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>QingYu · 清语 — TaroBird Voice for macOS</title>
+  <meta name="description" content="A native, Chinese-first voice input app for macOS in the TaroBird family. Offline Qwen3-ASR by default, plus 8 opt-in cloud ASR options including Alibaba Qwen, Volcengine Doubao, and Google Gemini." />
+  <meta property="og:title" content="QingYu · 清语 — TaroBird Voice for macOS" />
+  <meta property="og:description" content="Write Chinese as naturally as you speak. Pure Swift, zero third-party dependencies, offline Qwen3-ASR and 8 opt-in cloud ASR options." />
+  <meta property="og:image" content="https://raw.githubusercontent.com/cloveric/tarobird-voice/main/docs/assets/hero-banner-en.png" />
+  <meta property="og:type" content="website" />
+  <link rel="alternate" hreflang="en" href="./index.html" />
+  <link rel="alternate" hreflang="zh-CN" href="../index.html" />
+  <link rel="icon" type="image/png" href="../assets/app-icon-macos.png" />
+  <link rel="stylesheet" href="../assets/site.css" />
+</head>
+<body>
+  <div class="wrap">
+    <nav aria-label="Primary navigation">
+      <a class="brand" href="./index.html">
+        <img src="../assets/app-icon-macos.png" alt="QingYu app icon" width="34" height="34" />
+        <span>QingYu · 清语</span>
+      </a>
+      <div class="nav-links">
+        <a href="#features">Features</a>
+        <a href="#providers">Providers</a>
+        <a href="#screenshots">Screenshots</a>
+        <a href="#install">Install</a>
+        <div class="lang-switch" role="group" aria-label="Language switcher">
+          <a href="../index.html" hreflang="zh-CN" lang="zh-CN">中文</a>
+          <span aria-current="page">EN</span>
+        </div>
+        <a class="btn" href="https://github.com/cloveric/tarobird-voice">GitHub</a>
+      </div>
+    </nav>
+
+    <main>
+      <img class="hero-img" src="../assets/hero-banner-en.png" alt="QingYu (TaroBird Voice) for macOS — Write Chinese as naturally as you speak" width="1920" height="960" />
+
+      <div class="cta-bar">
+        <div class="cta-actions">
+          <a class="btn lg" href="https://github.com/cloveric/tarobird-voice/releases/latest">Download v0.3.1 DMG (Apple Silicon)</a>
+          <a class="btn lg secondary" href="https://github.com/cloveric/tarobird-voice">View Source</a>
+        </div>
+        <div class="cta-meta">
+          <span>~4.1 MB · Notarized Developer ID · macOS 14+ · Apache-2.0</span>
+          <a href="https://github.com/cloveric/tarobird-voice/blob/main/README.en.md">English README</a>
+        </div>
+      </div>
+
+      <section class="section" id="features">
+        <h2>Ready in a few clicks. Never rewrites your meaning silently.</h2>
+        <p class="lead">Built in pure Swift with zero third-party dependencies (~4.1 MB DMG). Part of the TaroBird design family, tailored for both macOS Light and Dark Mode.</p>
+        <div class="grid-3">
+          <div class="card">
+            <span class="pill green">Local + Multi-Cloud</span>
+            <h3>9 ASR Options, Switch Anytime</h3>
+            <p>Defaults to free, offline <code>Qwen3-ASR 0.6B</code> on loopback <code>127.0.0.1:8412</code>, or opt in to Alibaba Qwen, Volcengine Doubao, Google Gemini, Google Cloud STT, OpenAI, Groq, Deepgram, or any custom OpenAI-compatible server.</p>
+          </div>
+          <div class="card">
+            <span class="pill orange">Instant Dictation</span>
+            <h3>Voice Straight Into Any Input Box</h3>
+            <p>Trigger with <code>⌥ Space</code>, <code>⌃⇧ Space</code>, or hold <code>Right Option</code>. Defaults to direct insert with a non-activating undo / revert-to-raw toast — or switch to the minimal floating HUD to review first.</p>
+          </div>
+          <div class="card">
+            <span class="pill">Zero Friction</span>
+            <h3>3-Step Wizard &amp; Keychain Storage</h3>
+            <p>No <code>.zshrc</code> editing needed. Paste an API key into macOS Keychain, session-only memory, or an environment variable. Keys are never written to <code>settings.json</code>.</p>
+          </div>
+          <div class="card">
+            <span class="pill mauve">Safe Editing</span>
+            <h3>Per-Item Undo &amp; Raw Restore</h3>
+            <p>Keeps your raw transcript with inline diffs. High-risk edits — self-corrections, names, numbers, negations, and homophones — stay opt-in suggestions instead of silently replacing text.</p>
+          </div>
+          <div class="card">
+            <span class="pill">Chinese Lexicon</span>
+            <h3>Pinyin Search &amp; Conflict Checks</h3>
+            <p>Search by pinyin or initials, catch bidirectional alias conflicts, preview CSV/JSON imports, and undo freely. Personal dictionary hints stay local and are <strong>never</strong> uploaded to external cloud providers.</p>
+          </div>
+          <div class="card">
+            <span class="pill green">Privacy &amp; Focus Guards</span>
+            <h3>Protected Paste &amp; Private Apps</h3>
+            <p>Per-provider consent pinned to official HTTPS endpoints with redirects blocked. Passwords, Keychain Access, 1Password, and terminals stay local-only and confirm before insert; recording pauses at detected secure fields.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="providers">
+        <h2>Supported Speech Recognition Providers</h2>
+        <p class="lead">Every cloud provider is strictly opt-in (BYOK) so no audio leaves your Mac without consent. A recording's destination is locked when recording starts, preventing mid-session rerouting to another cloud service.</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Provider</th>
+                <th>Mode</th>
+                <th>Default Model / API</th>
+                <th>Notes</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Local Qwen (Default)</strong></td>
+                <td><span class="pill green">Offline &amp; Free</span></td>
+                <td><code>Qwen3-ASR 0.6B</code></td>
+                <td>Loopback <code>127.0.0.1:8412</code>; audio stays on-device and supports lexicon hints</td>
+              </tr>
+              <tr>
+                <td><strong>Alibaba DashScope Qwen</strong></td>
+                <td><span class="pill">Cloud BYOK</span></td>
+                <td><code>qwen3-asr-flash</code></td>
+                <td>Pinned Beijing and Singapore official HTTPS endpoints</td>
+              </tr>
+              <tr>
+                <td><strong>Volcengine Doubao</strong></td>
+                <td><span class="pill">Cloud BYOK</span></td>
+                <td><code>v3 flash</code></td>
+                <td>ByteDance official HTTPS endpoint; strong conversational Chinese</td>
+              </tr>
+              <tr>
+                <td><strong>Google Gemini Audio</strong></td>
+                <td><span class="pill">Cloud BYOK</span></td>
+                <td><code>gemini-2.5-flash</code></td>
+                <td>Authenticates via <code>x-goog-api-key</code> header (never query strings)</td>
+              </tr>
+              <tr>
+                <td><strong>Google Cloud STT</strong></td>
+                <td><span class="pill">Cloud BYOK</span></td>
+                <td><code>v1</code></td>
+                <td>Authenticates via <code>x-goog-api-key</code> header</td>
+              </tr>
+              <tr>
+                <td><strong>OpenAI</strong></td>
+                <td><span class="pill">Cloud BYOK</span></td>
+                <td><code>gpt-4o-mini-transcribe</code></td>
+                <td>Pinned official HTTPS endpoint</td>
+              </tr>
+              <tr>
+                <td><strong>Groq</strong></td>
+                <td><span class="pill">Cloud BYOK</span></td>
+                <td><code>whisper-large-v3-turbo</code></td>
+                <td>Pinned official HTTPS endpoint</td>
+              </tr>
+              <tr>
+                <td><strong>Deepgram</strong></td>
+                <td><span class="pill">Cloud BYOK</span></td>
+                <td><code>nova-3</code></td>
+                <td>Pinned official HTTPS endpoint</td>
+              </tr>
+              <tr>
+                <td><strong>Custom OpenAI-Compatible</strong></td>
+                <td><span class="pill">Custom</span></td>
+                <td>User-configured</td>
+                <td>Supports self-hosted or local servers; changing the URL clears prior consent</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="note">
+          Setup guides: <a href="https://github.com/cloveric/tarobird-voice/blob/main/docs/LOCAL_ASR.md">Local ASR Setup</a> and <a href="https://github.com/cloveric/tarobird-voice/blob/main/docs/PROVIDERS.md">Provider Guide</a> (currently written in Simplified Chinese).
+        </p>
+      </section>
+
+      <section class="section" id="screenshots">
+        <h2>Interface Preview</h2>
+        <p class="lead">Inserts directly on finish by default (with confirmation in private apps), or switches to a single-surface floating HUD where diffs, suggestions, alternatives, and associations expand only when needed.</p>
+        <figure class="featured">
+          <picture>
+            <source media="(prefers-color-scheme: dark)" srcset="../assets/hud-dark.png" />
+            <img class="shot" src="../assets/hud-light.png" alt="Floating HUD and status capsules" width="2280" height="1960" loading="lazy" />
+          </picture>
+          <figcaption>Floating HUD and status capsules (adapts automatically to Light / Dark Mode)</figcaption>
+        </figure>
+        <div class="grid-2">
+          <figure>
+            <img class="shot" src="../assets/onboarding-light.png" alt="3-step onboarding wizard" width="1560" height="1260" loading="lazy" />
+            <figcaption>3-step onboarding wizard</figcaption>
+          </figure>
+          <figure>
+            <img class="shot" src="../assets/engines-light.png" alt="ASR engine settings" width="2360" height="1600" loading="lazy" />
+            <figcaption>Offline local engine and 8 cloud ASR cards</figcaption>
+          </figure>
+          <figure>
+            <img class="shot" src="../assets/sandbox-light.png" alt="Permission-free dictation sandbox" width="2360" height="1600" loading="lazy" />
+            <figcaption>Permission-free sandbox and live HUD preview</figcaption>
+          </figure>
+          <figure>
+            <img class="shot" src="../assets/lexicon-light.png" alt="Chinese lexicon manager" width="2360" height="1480" loading="lazy" />
+            <figcaption>Chinese lexicon, conflict detection, and import preview</figcaption>
+          </figure>
+        </div>
+        <p class="note">Note: The macOS app interface is currently in Simplified Chinese; English in-app localization is not yet bundled.</p>
+      </section>
+
+      <section class="section" id="install">
+        <h2>Install &amp; Build (macOS 14+)</h2>
+        <div class="grid-2">
+          <div class="card">
+            <span class="pill green">Recommended</span>
+            <h3>Download the Signed DMG</h3>
+            <p>The Apple Silicon (arm64) DMG is signed with an Apple Developer ID certificate, notarized, and stapled on both the app bundle and disk image for offline Gatekeeper verification.</p>
+            <ol class="steps">
+              <li><span>Download <code>QingYu-v0.3.1-arm64.dmg</code> from <a href="https://github.com/cloveric/tarobird-voice/releases/latest">GitHub Releases</a> (checksums in <code>SHA256SUMS.txt</code>).</span></li>
+              <li><span>Open the DMG and drag <code>QingYu.app</code> into <code>Applications</code>.</span></li>
+              <li><span>Launch QingYu and follow the 3-step wizard to choose an ASR engine, hotkey, and permissions.</span></li>
+            </ol>
+          </div>
+          <div class="card">
+            <span class="pill">From Source</span>
+            <h3>Build Locally in Swift</h3>
+            <p>Requires macOS 14+ and Xcode Command Line Tools. Zero external Swift packages to fetch.</p>
+            <pre><code>git clone https://github.com/cloveric/tarobird-voice.git
+cd tarobird-voice
+./scripts/build-app.sh release
+./scripts/run.sh
+# Optional: build DMG (SIGN_IDENTITY / NOTARY_PROFILE)
+./scripts/build-dmg.sh 0.3.1</code></pre>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="status">
+        <div class="callout">
+          <h3>Verification &amp; Honest Caveats</h3>
+          <ul>
+            <li><strong>Automated checks</strong>: <code>swift test</code> passes <strong>51 / 51</strong> (37 core, regression, and mocked-cloud tests + 14 app and insertion tests), Swift 6 strict concurrency build succeeds, and <code>eval</code> Python unit tests pass <strong>3 / 3</strong>.</li>
+            <li><strong>What is mocked / not yet live-tested</strong>: All 7 built-in cloud ASR providers are verified offline via <code>URLProtocol</code> mocks (no paid live API calls run in automated checks). The bundled 16-sample synthetic TTS baseline does not represent real human speech, accents, or room noise.</li>
+            <li><strong>Cross-app paste boundaries</strong>: Automatic insertion into other apps requires user-granted Accessibility permission. Editors that omit Accessibility focus metadata can hide same-app focus changes; undo requires a matching caret position; session events cannot confirm delivery. Failed transcriptions retain temporary audio for retry.</li>
+          </ul>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <span>QingYu · 清语 (TaroBird Voice) · <a href="https://github.com/cloveric/tarobird-voice/blob/main/LICENSE">Apache-2.0 License</a></span>
+      <div class="footer-links">
+        <a href="https://github.com/cloveric/tarobird-voice">GitHub</a>
+        <a href="https://github.com/cloveric/tarobird-voice/releases">Releases</a>
+        <a href="https://github.com/cloveric/tarobird-voice/blob/main/SECURITY.md">Security</a>
+        <a href="https://github.com/cloveric/tarobird-voice/blob/main/NOTICE">NOTICE</a>
+        <a href="../index.html" hreflang="zh-CN" lang="zh-CN">中文</a>
+      </div>
+    </footer>
+  </div>
+</body>
+</html>
