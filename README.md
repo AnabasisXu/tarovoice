@@ -24,13 +24,13 @@ macOS 14+ · 4.1 MB · Developer ID signed and Apple notarized · [Apache 2.0](L
 2. Reuse an existing TaroBird service or [prepare local Qwen3-ASR](docs/LOCAL_ASR.md) and select **Run at login**. You can also choose an [online provider](docs/PROVIDERS.md) and authorize it with your own key. Online providers may charge for usage.
 3. Allow microphone access and Accessibility for cross-app insertion. Press <kbd>Option</kbd> + <kbd>Space</kbd> to speak and press again to finish. QingYu inserts the transcript into the active text field by default. Upgrades preserve your preferences.
 
-To try the formatter without a model or a key, choose **Skip to practice** on the welcome screen, then **Format**. Here are three examples from the local formatter.
+To try the local formatter without a model or a key, choose **Skip to practice** on the welcome screen. Paste a sentence from the left column and click **Format**.
 
 | Spoken text | Formatted result |
 | --- | --- |
-| 嗯，那个，我们周六下午三点在咖啡店见。 | 我们周六下午三点在咖啡店见。 |
-| 嗯，周五前请把 A P I 文档发到项目群。 | 周五前请把 **API** 文档发到项目群。 |
-| 第一，检查文档。第二，更新词库。第三，发布新版。 | 1. 检查文档。<br>2. 更新词库。<br>3. 发布新版。 |
+| I’ll send you the Git Hub link after lunch. | I’ll send you the **GitHub** link after lunch. |
+| Please share the A P I docs by Friday. | Please share the **API** docs by Friday. |
+| Open the Swift UI project in X code. | Open the **SwiftUI** project in **Xcode**. |
 
 ## From a quick message to a careful edit
 
