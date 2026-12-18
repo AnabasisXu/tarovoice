@@ -1,0 +1,599 @@
+use std::path::Path;
+
+use qingyu_core::{EngineEndpoint, ScreenRect};
+use raw_window_handle::RawWindowHandle;
+use url::Url;
+
+pub type NativeWindowId = isize;
+
+#[derive(Debug, Clone)]
+pub struct MonitorInfo {
+    pub id: u32,
+    pub name: String,
+    pub work_area: ScreenRect,
+    pub scale_factor: f32,
+    pub is_primary: bool,
+}
+
+fn default_monitor() -> MonitorInfo {
+    MonitorInfo {
+        id: 1,
+        name: "Primary".to_string(),
+        work_area: ScreenRect::new(0.0, 0.0, 1440.0, 900.0),
+        scale_factor: 1.0,
+        is_primary: true,
+    }
+}
+
+pub fn window_handle_from_raw(handle: RawWindowHandle) -> Option<NativeWindowId> {
+    match handle {
+        RawWindowHandle::Win32(h) => Some(h.hwnd.get()),
+        _ => None,
+    }
+}
+
+/// Validates a URL for external launch: allows only `https://` or literal loopback
+/// `http://127.0.0.1` / `http://localhost` / `http://[::1]`, with no userinfo or control chars.
+fn validate_open_url(raw: &str) -> Result<Url, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.bytes().any(|b| b < 0x20 || b == 0x7f) {
+        return Err("链接格式无效".to_string());
+    }
+    EngineEndpoint::parse_allowed(trimmed).ok_or_else(|| {
+        "仅允许打开 https:// 或本机回环 http://127.0.0.1 / localhost / [::1] 链接".to_string()
+    })
+}
+
+#[cfg(windows)]
+mod imp {
+    use std::ffi::c_void;
+    use std::path::Path;
+
+    use qingyu_core::ScreenRect;
+    use windows::core::{w, PCWSTR};
+    use windows::Win32::Foundation::{BOOL, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+    use windows::Win32::Graphics::Gdi::{
+        EnumDisplayMonitors, GetMonitorInfoW, MonitorFromPoint, HDC, HMONITOR, MONITORINFO,
+        MONITORINFOEXW, MONITOR_DEFAULTTOPRIMARY,
+    };
+    use windows::Win32::System::Threading::GetCurrentProcessId;
+    use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+    use windows::Win32::UI::Shell::{
+        DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass, ShellExecuteW,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetCursorPos, GetWindowLongPtrW, GetWindowTextW, GetWindowThreadProcessId,
+        IsIconic, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, GWL_EXSTYLE,
+        HWND_NOTOPMOST, HWND_TOPMOST, MA_NOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+        SWP_NOOWNERZORDER, SWP_NOSIZE, SW_RESTORE, SW_SHOW, SW_SHOWNORMAL, WM_MOUSEACTIVATE,
+        WM_NCDESTROY, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    };
+
+    use super::{default_monitor, MonitorInfo, NativeWindowId};
+    use crate::quote_windows_arg;
+    use crate::win_util::{
+        from_wide_slice, reg_delete_value_hkcu, reg_read_dword_hkcu, reg_read_string_hkcu,
+        reg_write_string_hkcu, to_wide, HKCU_RUN_SUBKEY,
+    };
+
+    const HUD_SUBCLASS_ID: usize = 0x5159;
+    const MONITORINFOF_PRIMARY: u32 = 1;
+    const APP_AUTOSTART_VALUE: &str = "QingYuIME";
+    const PERSONALIZE_SUBKEY: &str =
+        r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+
+    fn fnv1a_32(s: &str) -> u32 {
+        let mut h: u32 = 0x811c_9dc5;
+        for b in s.as_bytes() {
+            h ^= *b as u32;
+            h = h.wrapping_mul(0x0100_0193);
+        }
+        h.max(1)
+    }
+
+    unsafe extern "system" fn hud_subclass_proc(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+        uid: usize,
+        ref_data: usize,
+    ) -> LRESULT {
+        if msg == WM_MOUSEACTIVATE && ref_data == 0 {
+            return LRESULT(MA_NOACTIVATE as isize);
+        }
+        if msg == WM_NCDESTROY {
+            let _ = RemoveWindowSubclass(hwnd, Some(hud_subclass_proc), uid);
+        }
+        DefSubclassProc(hwnd, msg, wparam, lparam)
+    }
+
+    pub(super) fn apply_hud_window_style(hwnd: NativeWindowId, editable: bool) {
+        if hwnd == 0 {
+            return;
+        }
+        let h = HWND(hwnd as *mut c_void);
+        unsafe {
+            let mut ex = GetWindowLongPtrW(h, GWL_EXSTYLE) as u32;
+            ex |= WS_EX_TOOLWINDOW.0 | WS_EX_TOPMOST.0;
+            if editable {
+                ex &= !WS_EX_NOACTIVATE.0;
+            } else {
+                ex |= WS_EX_NOACTIVATE.0;
+            }
+            SetWindowLongPtrW(h, GWL_EXSTYLE, ex as isize);
+            let _ = SetWindowSubclass(h, Some(hud_subclass_proc), HUD_SUBCLASS_ID, editable as usize);
+            let _ = SetWindowPos(
+                h,
+                HWND_TOPMOST,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            );
+        }
+    }
+
+    pub(super) fn set_window_position_no_activate(
+        hwnd: NativeWindowId,
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+        topmost: bool,
+    ) {
+        if hwnd == 0 {
+            return;
+        }
+        let insert_after = if topmost { HWND_TOPMOST } else { HWND_NOTOPMOST };
+        unsafe {
+            let _ = SetWindowPos(
+                HWND(hwnd as *mut c_void),
+                insert_after,
+                x,
+                y,
+                w.max(1),
+                h.max(1),
+                SWP_NOACTIVATE | SWP_NOOWNERZORDER,
+            );
+        }
+    }
+
+    fn monitor_info_from_handle(hmon: HMONITOR) -> Option<MonitorInfo> {
+        let mut info = MONITORINFOEXW {
+            monitorInfo: MONITORINFO {
+                cbSize: std::mem::size_of::<MONITORINFOEXW>() as u32,
+                ..Default::default()
+            },
+            szDevice: [0u16; 32],
+        };
+        let ok = unsafe {
+            GetMonitorInfoW(hmon, &mut info as *mut MONITORINFOEXW as *mut MONITORINFO).as_bool()
+        };
+        if !ok {
+            return None;
+        }
+        let mut dpi_x = 96u32;
+        let mut dpi_y = 96u32;
+        let scale_factor = if unsafe {
+            GetDpiForMonitor(hmon, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y)
+        }
+        .is_ok()
+            && dpi_x > 0
+        {
+            dpi_x as f32 / 96.0
+        } else {
+            1.0
+        };
+        let s = scale_factor as f64;
+        let rc = info.monitorInfo.rcWork;
+        let name = from_wide_slice(&info.szDevice);
+        let id = if name.is_empty() {
+            (hmon.0 as usize as u32).max(1)
+        } else {
+            fnv1a_32(&name)
+        };
+        Some(MonitorInfo {
+            id,
+            name,
+            work_area: ScreenRect::new(
+                rc.left as f64 / s,
+                rc.top as f64 / s,
+                (rc.right - rc.left) as f64 / s,
+                (rc.bottom - rc.top) as f64 / s,
+            ),
+            scale_factor,
+            is_primary: (info.monitorInfo.dwFlags & MONITORINFOF_PRIMARY) != 0,
+        })
+    }
+
+    unsafe extern "system" fn monitor_enum_proc(
+        hmon: HMONITOR,
+        _hdc: HDC,
+        _rect: *mut RECT,
+        data: LPARAM,
+    ) -> BOOL {
+        if data.0 != 0 {
+            let list = &mut *(data.0 as *mut Vec<MonitorInfo>);
+            if let Some(info) = monitor_info_from_handle(hmon) {
+                list.push(info);
+            }
+        }
+        BOOL(1)
+    }
+
+    pub(super) fn all_monitors() -> Vec<MonitorInfo> {
+        let mut list = Vec::new();
+        unsafe {
+            let _ = EnumDisplayMonitors(
+                HDC::default(),
+                None,
+                Some(monitor_enum_proc),
+                LPARAM(&mut list as *mut Vec<MonitorInfo> as isize),
+            );
+        }
+        if list.is_empty() {
+            list.push(default_monitor());
+        }
+        list
+    }
+
+    pub(super) fn current_monitor_work_area() -> MonitorInfo {
+        let mut pt = POINT::default();
+        if unsafe { GetCursorPos(&mut pt) }.is_ok() {
+            let hmon = unsafe { MonitorFromPoint(pt, MONITOR_DEFAULTTOPRIMARY) };
+            if !hmon.0.is_null() {
+                if let Some(info) = monitor_info_from_handle(hmon) {
+                    return info;
+                }
+            }
+        }
+        all_monitors()
+            .into_iter()
+            .find(|m| m.is_primary)
+            .unwrap_or_else(default_monitor)
+    }
+
+    struct SearchState<'a> {
+        needle: &'a str,
+        self_pid: u32,
+        match_self: bool,
+        exact: bool,
+        found: Option<HWND>,
+    }
+
+    unsafe extern "system" fn enum_windows_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let state = &mut *(lparam.0 as *mut SearchState<'_>);
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if pid == 0 {
+            return BOOL(1);
+        }
+        if state.match_self {
+            if pid != state.self_pid {
+                return BOOL(1);
+            }
+        } else if pid == state.self_pid {
+            return BOOL(1);
+        }
+        let mut buf = [0u16; 256];
+        let len = GetWindowTextW(hwnd, &mut buf) as usize;
+        if len > 0 {
+            let title = from_wide_slice(&buf[..len.min(buf.len())]);
+            let matched = if state.exact {
+                title == state.needle
+            } else {
+                title.contains(state.needle)
+            };
+            if matched {
+                state.found = Some(hwnd);
+                return BOOL(0);
+            }
+        }
+        BOOL(1)
+    }
+
+    pub(super) fn find_own_window_by_title(title: &str) -> Option<NativeWindowId> {
+        if title.is_empty() {
+            return None;
+        }
+        let mut state = SearchState {
+            needle: title,
+            self_pid: unsafe { GetCurrentProcessId() },
+            match_self: true,
+            exact: true,
+            found: None,
+        };
+        unsafe {
+            let _ = EnumWindows(
+                Some(enum_windows_proc),
+                LPARAM(&mut state as *mut SearchState<'_> as isize),
+            );
+        }
+        state.found.map(|h| h.0 as NativeWindowId).filter(|&id| id != 0)
+    }
+
+    pub(super) fn focus_existing_window_by_title(title_substr: &str) -> bool {
+        if title_substr.is_empty() {
+            return false;
+        }
+        let mut state = SearchState {
+            needle: title_substr,
+            self_pid: unsafe { GetCurrentProcessId() },
+            match_self: false,
+            exact: false,
+            found: None,
+        };
+        unsafe {
+            let _ = EnumWindows(
+                Some(enum_windows_proc),
+                LPARAM(&mut state as *mut SearchState<'_> as isize),
+            );
+        }
+        if let Some(hwnd) = state.found {
+            unsafe {
+                let _ = ShowWindow(hwnd, SW_SHOW);
+                if IsIconic(hwnd).as_bool() {
+                    let _ = ShowWindow(hwnd, SW_RESTORE);
+                }
+                return SetForegroundWindow(hwnd).as_bool();
+            }
+        }
+        false
+    }
+
+    pub(super) fn shell_open(target: &str) -> Result<(), String> {
+        let target_w = to_wide(target);
+        let hinst = unsafe {
+            ShellExecuteW(
+                HWND::default(),
+                w!("open"),
+                PCWSTR(target_w.as_ptr()),
+                PCWSTR::null(),
+                PCWSTR::null(),
+                SW_SHOWNORMAL,
+            )
+        };
+        if (hinst.0 as isize) > 32 {
+            Ok(())
+        } else {
+            Err(format!("无法打开目标（错误码 {}）", hinst.0 as isize))
+        }
+    }
+
+    pub(super) fn open_folder(path: &Path) -> Result<(), String> {
+        std::process::Command::new("explorer.exe")
+            .arg(path)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("无法打开文件夹：{e}"))
+    }
+
+    pub(super) fn set_app_autostart(enabled: bool) -> Result<(), String> {
+        if enabled {
+            let exe = std::env::current_exe()
+                .map_err(|e| format!("无法获取当前可执行文件路径：{e}"))?;
+            let quoted = quote_windows_arg(&exe.to_string_lossy())?;
+            reg_write_string_hkcu(HKCU_RUN_SUBKEY, APP_AUTOSTART_VALUE, &quoted)
+        } else {
+            reg_delete_value_hkcu(HKCU_RUN_SUBKEY, APP_AUTOSTART_VALUE)
+        }
+    }
+
+    pub(super) fn is_app_autostart_enabled() -> bool {
+        reg_read_string_hkcu(HKCU_RUN_SUBKEY, APP_AUTOSTART_VALUE)
+            .is_some_and(|v| !v.trim().is_empty())
+    }
+
+    pub(super) fn system_prefers_dark() -> bool {
+        reg_read_dword_hkcu(PERSONALIZE_SUBKEY, "AppsUseLightTheme") == Some(0)
+    }
+}
+
+pub fn apply_hud_window_style(hwnd: NativeWindowId, editable: bool) {
+    #[cfg(windows)]
+    imp::apply_hud_window_style(hwnd, editable);
+    #[cfg(not(windows))]
+    let _ = (hwnd, editable);
+}
+
+pub fn set_window_position_no_activate(
+    hwnd: NativeWindowId,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    topmost: bool,
+) {
+    #[cfg(windows)]
+    imp::set_window_position_no_activate(hwnd, x, y, w, h, topmost);
+    #[cfg(not(windows))]
+    let _ = (hwnd, x, y, w, h, topmost);
+}
+
+pub fn all_monitors() -> Vec<MonitorInfo> {
+    #[cfg(windows)]
+    {
+        imp::all_monitors()
+    }
+    #[cfg(not(windows))]
+    {
+        vec![default_monitor()]
+    }
+}
+
+pub fn current_monitor_work_area() -> MonitorInfo {
+    #[cfg(windows)]
+    {
+        imp::current_monitor_work_area()
+    }
+    #[cfg(not(windows))]
+    {
+        default_monitor()
+    }
+}
+
+pub fn find_own_window_by_title(title: &str) -> Option<NativeWindowId> {
+    #[cfg(windows)]
+    {
+        imp::find_own_window_by_title(title)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = title;
+        None
+    }
+}
+
+pub fn focus_existing_window_by_title(title_substr: &str) -> bool {
+    #[cfg(windows)]
+    {
+        imp::focus_existing_window_by_title(title_substr)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = title_substr;
+        false
+    }
+}
+
+pub fn open_url(url: &str) -> Result<(), String> {
+    let parsed = validate_open_url(url)?;
+    #[cfg(windows)]
+    {
+        imp::shell_open(parsed.as_str())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(parsed.as_str())
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("无法打开链接：{e}"))
+    }
+    #[cfg(all(not(windows), not(target_os = "macos")))]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(parsed.as_str())
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("无法打开链接：{e}"))
+    }
+}
+
+pub fn open_system_mic_settings() -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        imp::shell_open("ms-settings:privacy-microphone")
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("无法打开系统麦克风设置：{e}"))
+    }
+    #[cfg(all(not(windows), not(target_os = "macos")))]
+    {
+        Err("当前平台暂不支持自动打开麦克风设置".to_string())
+    }
+}
+
+pub fn open_folder(path: &Path) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        imp::open_folder(path)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(path)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("无法打开文件夹：{e}"))
+    }
+    #[cfg(all(not(windows), not(target_os = "macos")))]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(path)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("无法打开文件夹：{e}"))
+    }
+}
+
+pub fn set_app_autostart(enabled: bool) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        imp::set_app_autostart(enabled)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = enabled;
+        Err("开机自启仅在 Windows 上支持".to_string())
+    }
+}
+
+pub fn is_app_autostart_enabled() -> bool {
+    #[cfg(windows)]
+    {
+        imp::is_app_autostart_enabled()
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+pub fn system_prefers_dark() -> bool {
+    #[cfg(windows)]
+    {
+        imp::system_prefers_dark()
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn url_validation_enforces_https_and_literal_loopback() {
+        assert!(validate_open_url("https://github.com/cloveric/tarobird-voice").is_ok());
+        assert!(validate_open_url("https://bailian.console.aliyun.com/?apiKey=1").is_ok());
+        assert!(validate_open_url("http://127.0.0.1:8412/health").is_ok());
+        assert!(validate_open_url("http://localhost:18412/health").is_ok());
+        assert!(validate_open_url("http://[::1]:8412/health").is_ok());
+
+        assert!(validate_open_url("http://example.com").is_err());
+        assert!(validate_open_url("file:///C:/Windows/System32/calc.exe").is_err());
+        assert!(validate_open_url("javascript:alert(1)").is_err());
+        assert!(validate_open_url("ms-settings:privacy-microphone").is_err());
+        assert!(validate_open_url("http://127.1:8412/health").is_err());
+        assert!(validate_open_url("http://2130706433:8412/health").is_err());
+        assert!(validate_open_url("https://user:pass@example.com").is_err());
+        assert!(validate_open_url("https://example.com\nfoo").is_err());
+    }
+
+    #[test]
+    fn win32_raw_window_handle_extracts_hwnd() {
+        let hwnd = std::num::NonZeroIsize::new(0x1234).unwrap();
+        let raw = RawWindowHandle::Win32(raw_window_handle::Win32WindowHandle::new(hwnd));
+        assert_eq!(window_handle_from_raw(raw), Some(0x1234));
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn non_windows_monitor_fallback() {
+        let mons = all_monitors();
+        assert_eq!(mons.len(), 1);
+        assert!(mons[0].is_primary);
+        assert_eq!(mons[0].work_area.width, 1440.0);
+        assert_eq!(mons[0].work_area.height, 900.0);
+    }
+}

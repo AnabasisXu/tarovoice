@@ -1,0 +1,79 @@
+#Requires -Version 5.1
+param(
+    [string]$Version = "0.6.0",
+    [switch]$SkipBuild,
+    [switch]$SkipTests
+)
+
+$ErrorActionPreference = "Stop"
+$WinRoot = Split-Path -Parent $PSScriptRoot
+$RepoRoot = Split-Path -Parent $WinRoot
+$DistDir = Join-Path $WinRoot "dist"
+$StageDir = Join-Path $DistDir "QingYu-v$Version-win-x64"
+$ZipPath = Join-Path $DistDir "QingYu-v$Version-win-x64.zip"
+$SetupPath = Join-Path $DistDir "QingYu-v$Version-win-x64-setup.exe"
+
+Push-Location $WinRoot
+try {
+    Write-Host "==> Checking synced i18n and icon assets..."
+    python "$WinRoot\scripts\sync-assets.py" --check
+
+    if (-not $SkipTests) {
+        Write-Host "==> Running Rust workspace tests..."
+        cargo test --workspace
+    }
+
+    if (-not $SkipBuild) {
+        Write-Host "==> Building release binaries..."
+        cargo build --workspace --release
+    }
+
+    $AppExe = Join-Path $WinRoot "target\release\QingYu.exe"
+    $CliExe = Join-Path $WinRoot "target\release\qingyu-cli.exe"
+    if (-not (Test-Path $AppExe)) { throw "Missing $AppExe" }
+    if (-not (Test-Path $CliExe)) { throw "Missing $CliExe" }
+
+    if (Test-Path $StageDir) { Remove-Item -Recurse -Force $StageDir }
+    if (Test-Path $ZipPath) { Remove-Item -Force $ZipPath }
+    if (Test-Path $SetupPath) { Remove-Item -Force $SetupPath }
+    New-Item -ItemType Directory -Force -Path $StageDir | Out-Null
+
+    Copy-Item $AppExe $StageDir
+    Copy-Item $CliExe $StageDir
+    Copy-Item (Join-Path $WinRoot "assets\qingyu_local_win.py") $StageDir
+    Copy-Item (Join-Path $WinRoot "assets\icons\qingyu.ico") $StageDir
+    Copy-Item (Join-Path $WinRoot "README.md") (Join-Path $StageDir "README.md")
+    Copy-Item (Join-Path $RepoRoot "LICENSE") (Join-Path $StageDir "LICENSE")
+    Copy-Item (Join-Path $RepoRoot "NOTICE") (Join-Path $StageDir "NOTICE")
+
+    Write-Host "==> Creating portable ZIP: $ZipPath"
+    Compress-Archive -Path $StageDir -DestinationPath $ZipPath -CompressionLevel Optimal
+
+    $MakeNsis = Get-Command makensis -ErrorAction SilentlyContinue
+    if ($MakeNsis) {
+        Write-Host "==> Building NSIS installer: $SetupPath"
+        & $MakeNsis.Source `
+            "/DAPP_VERSION=$Version" `
+            "/DSTAGE_DIR=$StageDir" `
+            "/DLICENSE_FILE=$(Join-Path $RepoRoot 'LICENSE')" `
+            "/DICON_FILE=$(Join-Path $WinRoot 'assets\icons\qingyu.ico')" `
+            "/DOUT_FILE=$SetupPath" `
+            "$WinRoot\scripts\installer.nsi"
+        if ($LASTEXITCODE -ne 0) { throw "makensis failed with exit code $LASTEXITCODE" }
+    } else {
+        Write-Warning "makensis not found on PATH; skipping installer build."
+    }
+
+    Write-Host "==> Generating SHA256SUMS.txt..."
+    $Artifacts = Get-ChildItem -Path $DistDir -File | Where-Object {
+        $_.Name -match '\.(zip|exe)$'
+    } | Sort-Object Name
+    $Lines = foreach ($f in $Artifacts) {
+        $hash = (Get-FileHash -Algorithm SHA256 -Path $f.FullName).Hash.ToLowerInvariant()
+        "$hash  $($f.Name)"
+    }
+    Set-Content -Path (Join-Path $DistDir "SHA256SUMS.txt") -Value $Lines -Encoding ascii
+    Get-Content (Join-Path $DistDir "SHA256SUMS.txt")
+} finally {
+    Pop-Location
+}

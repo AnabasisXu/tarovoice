@@ -1,0 +1,76 @@
+name: Windows CI
+
+on:
+  push:
+    branches: ["main", "feat/windows-app"]
+    paths:
+      - "windows/**"
+      - "Sources/QingYuApp/Resources/**"
+      - "docs/assets/app-icon-macos.png"
+      - ".github/workflows/windows-ci.yml"
+  pull_request:
+    paths:
+      - "windows/**"
+      - "Sources/QingYuApp/Resources/**"
+      - "docs/assets/app-icon-macos.png"
+      - ".github/workflows/windows-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-windows:
+    name: Build & Test (windows-latest)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Rust (stable MSVC)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache Cargo registry & target
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            windows/target/
+          key: ${{ runner.os }}-cargo-${{ hashFiles('windows/**/Cargo.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Verify synced assets & Python worker syntax
+        run: |
+          python windows/scripts/sync-assets.py --check
+          python -m py_compile windows/assets/qingyu_local_win.py
+
+      - name: Test, build & package Windows release
+        run: |
+          ./windows/scripts/build-windows.ps1 -Version "0.6.0"
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: qingyu-windows-x64
+          path: |
+            windows/dist/QingYu-v*-win-x64.zip
+            windows/dist/QingYu-v*-win-x64-setup.exe
+            windows/dist/SHA256SUMS.txt
+          retention-days: 14

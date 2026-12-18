@@ -1,0 +1,445 @@
+use egui::{
+    pos2, vec2, Align, Align2, Color32, CornerRadius, CursorIcon, Frame, Id, Layout, Margin, Rect,
+    RichText, ScrollArea, Sense, Stroke, Ui,
+};
+use qingyu_core::{ui_text, ui_text_fmt, AppPalette};
+
+use crate::icons::{draw_icon, paint_icon, Icon};
+use crate::onboarding::render_onboarding_modal;
+use crate::state::{AppState, AppTab, LauncherState};
+use crate::theme::{with_alpha, Theme, TypeScale};
+use crate::views::{associations, engines, history, lexicon, modes, permissions, sandbox};
+use crate::widgets::{
+    hairline_divider, icon_button, language_menu_ui, logo_mark, modal_card, primary_button,
+    reading_size_control, secondary_button, styled_button, ButtonStyle,
+};
+
+pub fn render_main_window(ctx: &egui::Context, theme: &Theme, state: &mut AppState) {
+    let sidebar_w = theme.sidebar_width();
+
+    egui::SidePanel::left("qingyu_sidebar")
+        .exact_width(sidebar_w)
+        .resizable(false)
+        .frame(Frame::new().fill(theme.sidebar).inner_margin(Margin::ZERO))
+        .show(ctx, |ui| {
+            // Paint crisp 1px right border hairline
+            let full_rect = ui.max_rect();
+            ui.painter().line_segment(
+                [pos2(full_rect.right() - 0.5, full_rect.top()), pos2(full_rect.right() - 0.5, full_rect.bottom())],
+                Stroke::new(1.0_f32, theme.border),
+            );
+
+            // Header
+            Frame::new()
+                .inner_margin(Margin::symmetric(16, 14))
+                .show(ui, |ui| {
+                    ui.set_width(sidebar_w - 32.0);
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 11.0;
+                        logo_mark(ui, theme, state.logo_texture.as_ref(), 44.0, false);
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 2.0;
+                            ui.label(
+                                RichText::new(ui_text("清语输入法"))
+                                    .font(theme.font_bold(TypeScale::Heading))
+                                    .color(theme.ink),
+                            );
+                            ui.label(
+                                RichText::new("TaroBird Voice")
+                                    .font(theme.font(TypeScale::Caption))
+                                    .color(theme.ink_tertiary),
+                            );
+                        });
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if let Some(lang) = language_menu_ui(
+                                ui,
+                                theme,
+                                state.ui_preferences.interface_language,
+                                true,
+                                "sidebar_lang",
+                            ) {
+                                state.select_language(lang);
+                            }
+                        });
+                    });
+                });
+
+            // Footer pinned to bottom
+            egui::TopBottomPanel::bottom("qingyu_sidebar_footer")
+                .frame(
+                    Frame::new()
+                        .fill(theme.sidebar)
+                        .inner_margin(Margin {
+                            left: 16,
+                            right: 16,
+                            top: 8,
+                            bottom: 16,
+                        }),
+                )
+                .show_separator_line(false)
+                .show_inside(ui, |ui| {
+                    render_sidebar_footer(ui, theme, state, sidebar_w - 32.0);
+                });
+
+            // Scrollable nav section in between
+            ScrollArea::vertical()
+                .id_salt("sidebar_nav")
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    Frame::new().inner_margin(Margin::symmetric(12, 0)).show(ui, |ui| {
+                        ui.set_width(sidebar_w - 24.0);
+                        ui.spacing_mut().item_spacing.y = 3.0;
+                        for tab in AppTab::ALL {
+                            if tab == AppTab::Engines {
+                                Frame::new().inner_margin(Margin::symmetric(10, 4)).show(ui, |ui| {
+                                    hairline_divider(ui, theme.border);
+                                });
+                            }
+                            let count = match tab {
+                                AppTab::Lexicon => Some(state.entries.len()),
+                                AppTab::Associations => Some(state.associations.len()),
+                                AppTab::History => {
+                                    if state.history.is_empty() {
+                                        None
+                                    } else {
+                                        Some(state.history.len())
+                                    }
+                                }
+                                _ => None,
+                            };
+                            if nav_row(ui, theme, tab, state.selected_tab == tab, count, sidebar_w - 24.0) {
+                                state.selected_tab = tab;
+                            }
+                        }
+                    });
+                });
+        });
+
+    // Main content canvas
+    egui::CentralPanel::default()
+        .frame(Frame::new().fill(theme.canvas).inner_margin(Margin::ZERO))
+        .show(ctx, |ui| {
+            match state.selected_tab {
+                AppTab::Sandbox => sandbox::render(ui, theme, state),
+                AppTab::Lexicon => lexicon::render(ui, theme, state),
+                AppTab::Associations => associations::render(ui, theme, state),
+                AppTab::Modes => modes::render(ui, theme, state),
+                AppTab::Engines => engines::render(ui, theme, state),
+                AppTab::History => history::render(ui, theme, state),
+                AppTab::Permissions => permissions::render(ui, theme, state),
+            }
+        });
+
+    // Bottom floating status banner
+    if let Some((msg, can_undo, _)) = state.status_banner.clone() {
+        let show_undo = can_undo && state.selected_tab == AppTab::Lexicon && state.latest_undo_label().is_some();
+        let mut clicked_undo = false;
+        egui::Area::new(Id::new("status_banner"))
+            .order(egui::Order::Foreground)
+            .anchor(Align2::CENTER_BOTTOM, vec2(sidebar_w * 0.5, -18.0))
+            .show(ctx, |ui| {
+                Frame::new()
+                    .fill(theme.surface)
+                    .stroke(Stroke::new(1.0_f32, theme.accent_border))
+                    .corner_radius(CornerRadius::same(22))
+                    .shadow(theme.soft_shadow())
+                    .inner_margin(Margin::symmetric(14, 9))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 10.0;
+                            draw_icon(ui, Icon::Info, 16.0, theme.accent);
+                            ui.label(
+                                RichText::new(&msg)
+                                    .font(theme.font(TypeScale::Action))
+                                    .color(theme.ink),
+                            );
+                            if show_undo {
+                                let mut st = ButtonStyle::accent_soft(theme);
+                                st.radius = 255;
+                                st.min_height = 26.0;
+                                st.pad_x = 10.0;
+                                st.border = Color32::TRANSPARENT;
+                                if styled_button(ui, theme, &ui_text("撤销"), None, None, st, true).clicked() {
+                                    clicked_undo = true;
+                                }
+                            }
+                        });
+                    });
+            });
+        if clicked_undo {
+            state.undo_lexicon_action();
+        }
+    }
+
+    // Modals (Lexicon editor / import are rendered from main window so they cover the full window)
+    if state.lexicon_editor.is_some() {
+        lexicon::render_editor_modal(ctx, theme, state);
+    }
+    if state.lexicon_import.is_some() {
+        lexicon::render_import_modal(ctx, theme, state);
+    }
+    if state.show_onboarding {
+        render_onboarding_modal(ctx, theme, state);
+    }
+    if state.show_update_dialog {
+        render_update_dialog(ctx, theme, state);
+    }
+}
+
+fn nav_row(
+    ui: &mut Ui,
+    theme: &Theme,
+    tab: AppTab,
+    selected: bool,
+    count: Option<usize>,
+    width: f32,
+) -> bool {
+    let h = 42.0;
+    let (rect, resp) = ui.allocate_exact_size(vec2(width, h), Sense::click());
+    let resp = resp.on_hover_cursor(CursorIcon::PointingHand);
+    if ui.is_rect_visible(rect) {
+        let p = ui.painter();
+        if selected {
+            p.rect_filled(rect, CornerRadius::same(11), theme.surface);
+            // Thin left vertical accent bar (3×19px capsule)
+            let bar = Rect::from_min_size(pos2(rect.left() - 2.0, rect.center().y - 9.5), vec2(3.0, 19.0));
+            p.rect_filled(bar, CornerRadius::same(2), theme.accent);
+        } else if resp.hovered() {
+            p.rect_filled(rect, CornerRadius::same(11), with_alpha(theme.surface, 0.55));
+        }
+
+        let fg = if selected { theme.accent } else { theme.ink_secondary };
+        let ic_rect = Rect::from_center_size(pos2(rect.left() + 23.0, rect.center().y), vec2(17.0, 17.0));
+        paint_icon(p, ic_rect, tab.icon(), fg);
+
+        let font = if selected { theme.font_bold(TypeScale::Body) } else { theme.font(TypeScale::Body) };
+        p.text(pos2(rect.left() + 44.0, rect.center().y), Align2::LEFT_CENTER, tab.title(), font, fg);
+
+        if let Some(n) = count {
+            let txt = n.to_string();
+            let g = p.layout_no_wrap(txt, theme.font(TypeScale::Caption), theme.ink_secondary);
+            let pw = (g.size().x + 14.0).max(24.0);
+            let ph = 22.0;
+            let pr = Rect::from_min_size(pos2(rect.right() - 10.0 - pw, rect.center().y - ph * 0.5), vec2(pw, ph));
+            p.rect_filled(
+                pr,
+                CornerRadius::same(11),
+                if selected { theme.accent_soft } else { with_alpha(theme.surface, 0.78) },
+            );
+            p.galley(pr.center() - g.size() * 0.5, g, theme.ink_secondary);
+        }
+    }
+    resp.clicked()
+}
+
+fn render_sidebar_footer(ui: &mut Ui, theme: &Theme, state: &mut AppState, width: f32) {
+    ui.set_width(width);
+    ui.spacing_mut().item_spacing.y = 9.0;
+
+    // 1. Desktop launcher toggle + `?` onboarding button
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        let btn_w = (width - 47.0).max(100.0);
+        let lbl = ui_text(if state.launcher == LauncherState::Closed {
+            "打开桌面浮标"
+        } else {
+            "关闭桌面浮标"
+        });
+        let st = ButtonStyle {
+            bg: theme.surface,
+            bg_hover: with_alpha(theme.surface, 0.85),
+            bg_active: theme.accent_soft,
+            fg: theme.ink,
+            border: Color32::TRANSPARENT,
+            radius: 11,
+            pad_x: 10.0,
+            min_height: 39.0,
+            min_width: btn_w,
+            scale: TypeScale::Action,
+            bold: false,
+        };
+        if styled_button(ui, theme, &lbl, Some(Icon::Panel), None, st, true).clicked() {
+            state.launcher = if state.launcher == LauncherState::Closed {
+                LauncherState::Compact
+            } else {
+                LauncherState::Closed
+            };
+        }
+
+        if icon_button(
+            ui,
+            theme,
+            Icon::HelpCircle,
+            39.0,
+            18.0,
+            theme.ink,
+            theme.surface,
+            false,
+            &ui_text("快速上手向导"),
+        )
+        .clicked()
+        {
+            state.onboarding_step = 0;
+            state.show_onboarding = true;
+        }
+    });
+
+    // 2. Reading size control (`字号` `标准` / `大字`)
+    let mut large = state.settings.prefers_large_text;
+    if reading_size_control(ui, theme, &mut large) {
+        state.settings.prefers_large_text = large;
+        state.persist_settings();
+    }
+
+    // 3. Palette swatch circles
+    ui.allocate_ui_with_layout(vec2(width, 30.0), Layout::left_to_right(Align::Center), |ui| {
+        ui.label(
+            RichText::new(ui_text("配色"))
+                .font(theme.font(TypeScale::Action))
+                .color(theme.ink_secondary),
+        );
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            for palette in AppPalette::ALL.into_iter().rev() {
+                let (_, accent) = Theme::swatch_pair(palette);
+                let selected = state.settings.palette == palette;
+                let (rect, resp) = ui.allocate_exact_size(vec2(30.0, 30.0), Sense::click());
+                let resp = resp
+                    .on_hover_cursor(CursorIcon::PointingHand)
+                    .on_hover_text(palette.title());
+                if ui.is_rect_visible(rect) {
+                    let p = ui.painter();
+                    if selected {
+                        p.circle_stroke(rect.center(), 14.0, Stroke::new(1.5_f32, theme.ink));
+                    } else if resp.hovered() {
+                        p.circle_stroke(rect.center(), 14.0, Stroke::new(1.0_f32, theme.border_strong));
+                    }
+                    p.circle_filled(rect.center(), 11.0, accent);
+                    if selected {
+                        paint_icon(
+                            p,
+                            Rect::from_center_size(rect.center(), vec2(12.0, 12.0)),
+                            Icon::Check,
+                            Color32::WHITE,
+                        );
+                    }
+                }
+                if resp.clicked() {
+                    state.settings.palette = palette;
+                    state.persist_settings();
+                }
+            }
+        });
+    });
+
+    // 4. Engine health mini card
+    let healthy = state.engine_health.is_healthy;
+    let detail = state.engine_health.detail.clone();
+    let title = state.engine_health.title.clone();
+    let mut refresh_clicked = false;
+    Frame::new()
+        .fill(theme.surface)
+        .corner_radius(CornerRadius::same(13))
+        .inner_margin(Margin::same(12))
+        .show(ui, |ui| {
+            ui.set_width(width - 24.0);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                let (dr, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
+                ui.painter().circle_filled(dr.center(), 4.0, if healthy { theme.success } else { theme.warning });
+
+                let text_w = (width - 24.0 - 8.0 - 32.0 - 20.0).max(60.0);
+                ui.vertical(|ui| {
+                    ui.set_max_width(text_w);
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.label(
+                        RichText::new(state.settings.asr_mode.short_title())
+                            .font(theme.font_bold(TypeScale::Action))
+                            .color(theme.ink),
+                    );
+                    ui.label(
+                        RichText::new(&title)
+                            .font(theme.font(TypeScale::Caption))
+                            .color(theme.ink_secondary),
+                    );
+                });
+
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if icon_button(
+                        ui,
+                        theme,
+                        Icon::Refresh,
+                        32.0,
+                        14.0,
+                        theme.accent,
+                        theme.surface_subtle,
+                        true,
+                        &ui_text("重新检测识别引擎"),
+                    )
+                    .clicked()
+                    {
+                        refresh_clicked = true;
+                    }
+                });
+            });
+        })
+        .response
+        .on_hover_text(detail);
+    if refresh_clicked {
+        state.refresh_engine_health();
+    }
+}
+
+fn render_update_dialog(ctx: &egui::Context, theme: &Theme, state: &mut AppState) {
+    let Some(release) = state.available_release.clone() else {
+        state.show_update_dialog = false;
+        return;
+    };
+    let notes = release
+        .body
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| crate::widgets::truncate_chars(s, 360))
+        .unwrap_or_else(|| ui_text("前往 GitHub 查看更新说明并下载新版。"));
+
+    let mut open_page = false;
+    let mut dismiss = false;
+    let (_, backdrop) = modal_card(ctx, theme, "update_dialog", vec2(440.0, 260.0), 16, |ui| {
+        Frame::new().inner_margin(Margin::same(22)).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 12.0;
+            ui.label(
+                RichText::new(ui_text_fmt("发现清语新版本 {0}", &[&release.tag_name]))
+                    .font(theme.font_bold(TypeScale::Heading))
+                    .color(theme.ink),
+            );
+            ScrollArea::vertical().max_height(120.0).show(ui, |ui| {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(&notes)
+                            .font(theme.font(TypeScale::Action))
+                            .color(theme.ink_secondary),
+                    )
+                    .wrap(),
+                );
+            });
+            ui.with_layout(Layout::bottom_up(Align::RIGHT), |ui| {
+                ui.horizontal(|ui| {
+                    if primary_button(ui, theme, &ui_text("查看更新"), Some(Icon::ExternalLink)).clicked() {
+                        open_page = true;
+                    }
+                    if secondary_button(ui, theme, &ui_text("稍后提醒"), None).clicked() {
+                        dismiss = true;
+                    }
+                });
+            });
+        });
+    });
+
+    if open_page {
+        state.open_release_page();
+        state.show_update_dialog = false;
+    } else if dismiss || backdrop {
+        state.show_update_dialog = false;
+    }
+}

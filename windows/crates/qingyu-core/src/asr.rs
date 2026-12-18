@@ -1,0 +1,796 @@
+use std::fs;
+use std::future::Future;
+use std::path::{Path, PathBuf};
+use std::pin::Pin;
+use std::time::{Duration, Instant};
+
+use reqwest::redirect::Policy;
+use serde::Deserialize;
+use serde_json::json;
+use url::Url;
+
+use crate::cloud_asr::{
+    AliyunQwenASRClient, DeepgramASRClient, GoogleCloudSTTASRClient, GoogleGeminiASRClient,
+    OpenAICompatibleASRClient, VolcengineDoubaoASRClient, MAX_AUDIO_BYTES,
+};
+use crate::i18n::{ui_text, ui_text_fmt};
+use crate::models::{
+    ASREngineMode, ASRError, ASRResult, AppSettings, EngineEndpoint, EngineHealth, EngineLocation,
+    LocalServiceState, ResolvedCloudCredentials,
+};
+
+pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+pub trait ASRProvider: Send + Sync {
+    fn display_name(&self) -> String;
+    fn engine_location(&self) -> EngineLocation;
+    fn is_local_qwen(&self) -> bool {
+        false
+    }
+    fn check_health(&self) -> BoxFuture<'_, EngineHealth>;
+    fn transcribe<'a>(
+        &'a self,
+        audio_file: &'a Path,
+        context_hints: &'a [String],
+        language: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<ASRResult, ASRError>>;
+}
+
+/// Concrete enum dispatching across all 9 ASR providers without dynamic dispatch overhead.
+#[derive(Clone, Debug)]
+pub enum ASRClient {
+    LocalQwen(LocalQwenASRClient),
+    AliyunQwen(AliyunQwenASRClient),
+    VolcengineDoubao(VolcengineDoubaoASRClient),
+    GoogleGemini(GoogleGeminiASRClient),
+    GoogleCloudSTT(GoogleCloudSTTASRClient),
+    Deepgram(DeepgramASRClient),
+    OpenAICompatible(OpenAICompatibleASRClient),
+}
+
+impl ASRClient {
+    pub fn display_name(&self) -> String {
+        match self {
+            Self::LocalQwen(c) => c.display_name(),
+            Self::AliyunQwen(c) => c.display_name(),
+            Self::VolcengineDoubao(c) => c.display_name(),
+            Self::GoogleGemini(c) => c.display_name(),
+            Self::GoogleCloudSTT(c) => c.display_name(),
+            Self::Deepgram(c) => c.display_name(),
+            Self::OpenAICompatible(c) => c.display_name(),
+        }
+    }
+
+    pub fn engine_location(&self) -> EngineLocation {
+        match self {
+            Self::LocalQwen(_) => EngineLocation::Local,
+            Self::AliyunQwen(_)
+            | Self::VolcengineDoubao(_)
+            | Self::GoogleGemini(_)
+            | Self::GoogleCloudSTT(_)
+            | Self::Deepgram(_) => EngineLocation::Cloud,
+            Self::OpenAICompatible(c) => c.engine_location(),
+        }
+    }
+
+    pub fn is_local_qwen(&self) -> bool {
+        matches!(self, Self::LocalQwen(_))
+    }
+
+    pub async fn check_health(&self) -> EngineHealth {
+        match self {
+            Self::LocalQwen(c) => c.check_health().await,
+            Self::AliyunQwen(c) => c.check_health().await,
+            Self::VolcengineDoubao(c) => c.check_health().await,
+            Self::GoogleGemini(c) => c.check_health().await,
+            Self::GoogleCloudSTT(c) => c.check_health().await,
+            Self::Deepgram(c) => c.check_health().await,
+            Self::OpenAICompatible(c) => c.check_health().await,
+        }
+    }
+
+    pub async fn transcribe(
+        &self,
+        audio_file: &Path,
+        context_hints: &[String],
+        language: Option<&str>,
+    ) -> Result<ASRResult, ASRError> {
+        match self {
+            Self::LocalQwen(c) => c.transcribe(audio_file, context_hints, language).await,
+            Self::AliyunQwen(c) => c.transcribe(audio_file, context_hints, language).await,
+            Self::VolcengineDoubao(c) => c.transcribe(audio_file, context_hints, language).await,
+            Self::GoogleGemini(c) => c.transcribe(audio_file, context_hints, language).await,
+            Self::GoogleCloudSTT(c) => c.transcribe(audio_file, context_hints, language).await,
+            Self::Deepgram(c) => c.transcribe(audio_file, context_hints, language).await,
+            Self::OpenAICompatible(c) => c.transcribe(audio_file, context_hints, language).await,
+        }
+    }
+}
+
+impl ASRProvider for ASRClient {
+    fn display_name(&self) -> String {
+        ASRClient::display_name(self)
+    }
+
+    fn engine_location(&self) -> EngineLocation {
+        ASRClient::engine_location(self)
+    }
+
+    fn is_local_qwen(&self) -> bool {
+        ASRClient::is_local_qwen(self)
+    }
+
+    fn check_health(&self) -> BoxFuture<'_, EngineHealth> {
+        Box::pin(ASRClient::check_health(self))
+    }
+
+    fn transcribe<'a>(
+        &'a self,
+        audio_file: &'a Path,
+        context_hints: &'a [String],
+        language: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<ASRResult, ASRError>> {
+        Box::pin(ASRClient::transcribe(
+            self,
+            audio_file,
+            context_hints,
+            language,
+        ))
+    }
+}
+
+/// Read-only HTTP client for the loopback Qwen3-ASR 0.6B service (default `127.0.0.1:8412`,
+/// resident fallback `127.0.0.1:18412`). Never sends audio outside literal loopback.
+#[derive(Clone, Debug)]
+pub struct LocalQwenASRClient {
+    pub base_url: String,
+    pub timeout_seconds: f64,
+    local_agent_enabled: bool,
+    resident_url: String,
+    #[cfg(test)]
+    treat_shared_as_default: bool,
+}
+
+#[derive(Deserialize)]
+struct HealthReply {
+    ok: Option<bool>,
+    model: Option<String>,
+    service: Option<String>,
+    state: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct TaroBirdStatus {
+    service: String,
+    format: i64,
+    exiting: Option<bool>,
+    #[serde(rename = "modelPresent")]
+    model_present: Option<bool>,
+}
+
+impl LocalQwenASRClient {
+    pub const SHARED_ADDRESS: &'static str = "http://127.0.0.1:8412";
+    pub const RESIDENT_ADDRESS: &'static str = "http://127.0.0.1:18412";
+
+    pub fn is_default_address(address: &str) -> bool {
+        let trimmed = address.trim();
+        if trimmed.contains(['?', '#', '@']) || !EngineEndpoint::is_literal_loopback(trimmed) {
+            return false;
+        }
+        let Ok(url) = Url::parse(trimmed) else {
+            return false;
+        };
+        url.scheme() == "http"
+            && url.host_str() == Some("127.0.0.1")
+            && url.port() == Some(8412)
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.query().is_none()
+            && url.fragment().is_none()
+            && (url.path().is_empty() || url.path() == "/")
+    }
+
+    pub fn new(
+        base_url: impl Into<String>,
+        timeout_seconds: f64,
+        local_agent_enabled: bool,
+    ) -> Self {
+        let raw = base_url.into().trim().to_string();
+        Self {
+            local_agent_enabled: local_agent_enabled && Self::is_default_address(&raw),
+            base_url: raw,
+            timeout_seconds: timeout_seconds.max(3.0),
+            resident_url: Self::RESIDENT_ADDRESS.to_string(),
+            #[cfg(test)]
+            treat_shared_as_default: false,
+        }
+    }
+
+    pub fn default_client() -> Self {
+        Self::new(Self::SHARED_ADDRESS, 25.0, false)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_test_resident(
+        shared: impl Into<String>,
+        resident: impl Into<String>,
+        timeout_seconds: f64,
+        local_agent_enabled: bool,
+        treat_shared_as_default: bool,
+    ) -> Self {
+        Self {
+            base_url: shared.into().trim().to_string(),
+            timeout_seconds: timeout_seconds.max(1.0),
+            local_agent_enabled,
+            resident_url: resident.into().trim().to_string(),
+            treat_shared_as_default,
+        }
+    }
+
+    pub fn display_name(&self) -> String {
+        ui_text("本机 Qwen3-ASR 0.6B")
+    }
+
+    pub fn engine_location(&self) -> EngineLocation {
+        EngineLocation::Local
+    }
+
+    fn is_default_shared(&self, url: &Url) -> bool {
+        #[cfg(test)]
+        if self.treat_shared_as_default {
+            return true;
+        }
+        Self::is_default_address(url.as_str())
+    }
+
+    fn validated_base_url(&self) -> Result<Url, ASRError> {
+        let trimmed = self.base_url.trim();
+        let Ok(url) = Url::parse(trimmed) else {
+            return Err(ASRError::InvalidEndpoint(trimmed.to_string()));
+        };
+        let Some(host) = url.host_str() else {
+            return Err(ASRError::InvalidEndpoint(trimmed.to_string()));
+        };
+        if !EngineEndpoint::is_literal_loopback(trimmed) || !EngineEndpoint::loopback(&url) {
+            return Err(ASRError::NonLoopbackLocalEndpoint(host.to_ascii_lowercase()));
+        }
+        if !EngineEndpoint::allowed(&url) || trimmed.contains(['?', '#', '@']) {
+            return Err(ASRError::InvalidEndpoint(trimmed.to_string()));
+        }
+        Ok(url)
+    }
+
+    fn build_http_client(timeout_secs: f64) -> Result<reqwest::Client, ASRError> {
+        reqwest::Client::builder()
+            .timeout(Duration::from_secs_f64(timeout_secs))
+            .redirect(Policy::none())
+            .no_proxy()
+            .build()
+            .map_err(|e| ASRError::ServiceUnavailable(e.to_string()))
+    }
+
+    async fn probe(&self, base: &Url, expect_agent: bool) -> EngineHealth {
+        let start = Instant::now();
+        let port = base
+            .port()
+            .unwrap_or_else(|| if base.scheme() == "https" { 443 } else { 80 });
+        let port_str = port.to_string();
+        let address = format!("{}:{port}", base.host_str().unwrap_or("127.0.0.1"));
+        let elapsed = || start.elapsed().as_millis() as i64;
+        let result = |state: LocalServiceState, title: String, detail: String| {
+            EngineHealth::new(
+                matches!(
+                    state,
+                    LocalServiceState::Shared | LocalServiceState::Resident
+                ),
+                EngineLocation::Local,
+                title,
+                detail,
+                Some(elapsed()),
+                Some(state),
+            )
+        };
+        let conflict = || {
+            result(
+                LocalServiceState::Conflict,
+                ui_text("端口冲突"),
+                ui_text_fmt(
+                    "{0} 已被其他服务占用或接口不兼容，请检查本机服务地址。",
+                    &[&port_str],
+                ),
+            )
+        };
+
+        let Ok(client) = Self::build_http_client(self.timeout_seconds.min(5.0)) else {
+            return result(
+                LocalServiceState::Busy,
+                ui_text("服务未响应"),
+                ui_text_fmt("{0} 暂未响应，稍后自动重试。", &[&address]),
+            );
+        };
+
+        let health_url = join_route(base, "health");
+        let resp = match client
+            .get(health_url)
+            .header("Cache-Control", "no-cache")
+            .send()
+            .await
+        {
+            Ok(r) => r,
+            Err(err) => {
+                if err.is_connect() {
+                    return result(
+                        LocalServiceState::Offline,
+                        ui_text("服务未启动"),
+                        ui_text_fmt("未连接到 {0}", &[&address]),
+                    );
+                }
+                return result(
+                    LocalServiceState::Busy,
+                    ui_text("服务未响应"),
+                    ui_text_fmt("{0} 暂未响应，稍后自动重试。", &[&address]),
+                );
+            }
+        };
+
+        let status_code = resp.status().as_u16();
+        let data = match resp.bytes().await {
+            Ok(b) => b,
+            Err(_) => {
+                return result(
+                    LocalServiceState::Busy,
+                    ui_text("服务未响应"),
+                    ui_text_fmt("{0} 暂未响应，稍后自动重试。", &[&address]),
+                );
+            }
+        };
+
+        if !expect_agent
+            && status_code == 200
+            && String::from_utf8_lossy(&data).trim() == "ok"
+        {
+            let status_url = join_route(base, "status");
+            let status_resp = match client
+                .get(status_url)
+                .header("Cache-Control", "no-cache")
+                .send()
+                .await
+            {
+                Ok(r) => r,
+                Err(_) => {
+                    return result(
+                        LocalServiceState::Busy,
+                        ui_text("服务未响应"),
+                        ui_text_fmt("{0} 暂时无法确认服务状态，稍后自动重试。", &[&address]),
+                    );
+                }
+            };
+            let code = status_resp.status().as_u16();
+            if code >= 500 || code == 429 {
+                return result(
+                    LocalServiceState::Busy,
+                    ui_text("服务未就绪"),
+                    ui_text_fmt("{0} 暂未就绪，稍后自动重试。", &[&address]),
+                );
+            }
+            let status_bytes = match status_resp.bytes().await {
+                Ok(b) => b,
+                Err(_) => {
+                    return result(
+                        LocalServiceState::Busy,
+                        ui_text("服务未响应"),
+                        ui_text_fmt("{0} 暂时无法确认服务状态，稍后自动重试。", &[&address]),
+                    );
+                }
+            };
+            let info = if code == 200 {
+                serde_json::from_slice::<TaroBirdStatus>(&status_bytes)
+                    .ok()
+                    .filter(|i| i.service == "tarobot-qwen3-asr" && i.format == 1)
+            } else {
+                None
+            };
+            let Some(info) = info else {
+                return result(
+                    LocalServiceState::Conflict,
+                    ui_text("服务待确认"),
+                    ui_text_fmt("{0} 返回了 ok，但未能确认是 TaroBird 的千问服务。", &[&port_str]),
+                );
+            };
+            if info.exiting == Some(true) {
+                return result(
+                    LocalServiceState::Loading,
+                    ui_text("服务正在重启"),
+                    ui_text("TaroBird 正在重启本机千问，稍后自动重试。"),
+                );
+            }
+            if info.model_present == Some(false) {
+                return result(
+                    LocalServiceState::Failed,
+                    ui_text("未找到模型"),
+                    ui_text("请在 TaroBird 中检查本机千问模型。"),
+                );
+            }
+            return result(
+                LocalServiceState::Shared,
+                ui_text("共用 TaroBird"),
+                format!("TaroBird · Qwen3-ASR · {address}"),
+            );
+        }
+
+        let reply = serde_json::from_slice::<HealthReply>(&data).ok();
+        let is_agent = reply
+            .as_ref()
+            .and_then(|r| r.service.as_deref())
+            == Some("qingyu-local-v1");
+        if expect_agent && !is_agent {
+            return conflict();
+        }
+        if status_code == 503 || status_code == 200 {
+            if let Some(ref r) = reply {
+                if r.ok == Some(false) || status_code == 503 {
+                    return match r.state.as_deref() {
+                        Some("failed" | "error") => result(
+                            LocalServiceState::Failed,
+                            ui_text("模型加载失败"),
+                            ui_text("请核对本机模型和运行环境，修复后重新启动服务。"),
+                        ),
+                        Some("standby") => result(
+                            LocalServiceState::Loading,
+                            ui_text("正在切换服务"),
+                            ui_text("清语正在等待已有服务，稍后自动重试。"),
+                        ),
+                        Some("loading" | "starting" | "warming") => result(
+                            LocalServiceState::Loading,
+                            ui_text("正在加载模型"),
+                            ui_text("服务已启动，模型加载完成后会自动连接。"),
+                        ),
+                        _ => result(
+                            LocalServiceState::Busy,
+                            ui_text("服务未就绪"),
+                            ui_text_fmt("{0} 暂未就绪，稍后自动重试。", &[&address]),
+                        ),
+                    };
+                }
+            }
+        }
+        if status_code >= 500 || status_code == 429 {
+            let code_s = status_code.to_string();
+            return result(
+                LocalServiceState::Busy,
+                ui_text("服务暂不可用"),
+                ui_text_fmt("{0} 返回 HTTP {1}，请稍后重试。", &[&address, &code_s]),
+            );
+        }
+        let Some(reply) = reply else {
+            return conflict();
+        };
+        if status_code != 200 || reply.ok != Some(true) {
+            return conflict();
+        }
+        let model = reply.model.as_deref().map(str::trim).unwrap_or("");
+        if model.is_empty() {
+            return result(
+                LocalServiceState::Conflict,
+                ui_text("服务待确认"),
+                ui_text_fmt("{0} 未返回模型名称，请核对是否为本机语音服务。", &[&port_str]),
+            );
+        }
+        let name = model.rsplit(['/', '\\']).next().unwrap_or(model);
+        let model_lower = model.to_ascii_lowercase();
+        if self.is_default_shared(base)
+            && !is_agent
+            && !(model_lower.contains("qwen") && model_lower.contains("asr"))
+        {
+            return result(
+                LocalServiceState::Conflict,
+                ui_text("服务待确认"),
+                ui_text_fmt("{0} 返回了其他模型，请检查服务地址或模型名称。", &[&port_str]),
+            );
+        }
+        result(
+            if is_agent {
+                LocalServiceState::Resident
+            } else {
+                LocalServiceState::Shared
+            },
+            if is_agent {
+                ui_text("清语常驻中")
+            } else {
+                ui_text("本机已就绪")
+            },
+            format!("{name} · {address}"),
+        )
+    }
+
+    pub async fn check_agent_port(&self) -> EngineHealth {
+        let Ok(url) = Url::parse(&self.resident_url) else {
+            return EngineHealth::new(
+                false,
+                EngineLocation::Local,
+                ui_text("地址无效"),
+                self.resident_url.clone(),
+                None,
+                Some(LocalServiceState::Failed),
+            );
+        };
+        self.probe(&url, true).await
+    }
+
+    async fn resolve(&self, base: &Url) -> (Url, bool, EngineHealth) {
+        let primary = self.probe(base, false).await;
+        if !self.local_agent_enabled
+            || !matches!(
+                primary.local_state,
+                Some(LocalServiceState::Offline | LocalServiceState::Conflict)
+            )
+        {
+            return (base.clone(), false, primary);
+        }
+        let resident = Url::parse(&self.resident_url).expect("valid resident URL");
+        let agent = self.probe(&resident, true).await;
+        if primary.local_state == Some(LocalServiceState::Conflict) {
+            if !agent.is_healthy {
+                return (base.clone(), false, primary);
+            }
+            let mut available = agent;
+            available.local_state = Some(LocalServiceState::ResidentWithConflict);
+            available.title = ui_text("常驻可用 · 8412 冲突");
+            available.detail = ui_text("8412 接口不兼容，已使用清语常驻服务 18412。");
+            return (resident, true, available);
+        }
+        (resident, true, agent)
+    }
+
+    pub async fn check_health(&self) -> EngineHealth {
+        match self.validated_base_url() {
+            Ok(base) => self.resolve(&base).await.2,
+            Err(err) => EngineHealth::new(
+                false,
+                EngineLocation::Local,
+                ui_text("地址无效"),
+                err.to_string(),
+                None,
+                Some(LocalServiceState::Failed),
+            ),
+        }
+    }
+
+    pub async fn transcribe(
+        &self,
+        audio_file: &Path,
+        _context_hints: &[String],
+        _language: Option<&str>,
+    ) -> Result<ASRResult, ASRError> {
+        let meta = fs::metadata(audio_file)
+            .map_err(|_| ASRError::MissingAudioFile(audio_file.display().to_string()))?;
+        if !meta.is_file() {
+            return Err(ASRError::MissingAudioFile(audio_file.display().to_string()));
+        }
+        if meta.len() as usize > MAX_AUDIO_BYTES {
+            let actual_mb = ((meta.len() as usize) / (1024 * 1024)).max(1);
+            return Err(ASRError::AudioTooLarge(
+                actual_mb,
+                MAX_AUDIO_BYTES / (1024 * 1024),
+            ));
+        }
+        let path_str = standardized_local_path(audio_file);
+
+        let shared = self.validated_base_url()?;
+        let (target, is_resident) = if self.local_agent_enabled {
+            let (endpoint, is_res, status) = self.resolve(&shared).await;
+            if !status.is_healthy {
+                return Err(ASRError::ServiceUnavailable(status.detail));
+            }
+            (endpoint, is_res)
+        } else {
+            (shared.clone(), false)
+        };
+
+        match self.post(&path_str, &target).await {
+            Ok(res) => Ok(res),
+            Err(ASRError::ServerError(503, body))
+                if body == "model not ready" && self.local_agent_enabled && is_resident =>
+            {
+                let status = self.probe(&shared, false).await;
+                if status.local_state != Some(LocalServiceState::Shared) {
+                    return Err(ASRError::ServiceUnavailable(status.detail));
+                }
+                self.post(&path_str, &shared).await
+            }
+            Err(err) => Err(err),
+        }
+    }
+
+    async fn post(&self, path: &str, base: &Url) -> Result<ASRResult, ASRError> {
+        let client = Self::build_http_client(self.timeout_seconds)?;
+        let url = join_route(base, "transcribe");
+        let start = Instant::now();
+        let resp = match client
+            .post(url)
+            .header("Content-Type", "application/json")
+            .json(&json!({ "path": path }))
+            .send()
+            .await
+        {
+            Ok(r) => r,
+            Err(err) => {
+                if err.is_timeout() {
+                    return Err(ASRError::Timeout(self.timeout_seconds));
+                }
+                if err.is_connect() {
+                    let base_str = base.as_str().trim_end_matches('/');
+                    return Err(ASRError::ServiceUnavailable(ui_text_fmt(
+                        "无法连接 {0}，请确认本机 Qwen3-ASR 服务正在运行",
+                        &[base_str],
+                    )));
+                }
+                return Err(ASRError::ServiceUnavailable(err.to_string()));
+            }
+        };
+        let latency = start.elapsed().as_millis() as i64;
+        let status = resp.status().as_u16();
+        let bytes = resp
+            .bytes()
+            .await
+            .map_err(|e| ASRError::ServiceUnavailable(e.to_string()))?;
+        let body = String::from_utf8_lossy(&bytes).trim().to_string();
+
+        if status == 200 {
+            if body.is_empty() {
+                return Err(ASRError::EmptyTranscript);
+            }
+            return Ok(ASRResult::new(
+                body,
+                latency,
+                self.display_name(),
+                EngineLocation::Local,
+            ));
+        }
+
+        let lower = body.to_ascii_lowercase();
+        if lower.contains("empty transcript")
+            || (status == 422 && lower == "no speech recognized")
+        {
+            return Err(ASRError::EmptyTranscript);
+        }
+        Err(ASRError::ServerError(
+            i64::from(status),
+            if body.is_empty() {
+                ui_text("无响应内容")
+            } else {
+                body
+            },
+        ))
+    }
+}
+
+pub(crate) fn join_route(base: &Url, route: &str) -> Url {
+    let mut s = base.as_str().trim_end_matches('/').to_string();
+    s.push('/');
+    s.push_str(route.trim_start_matches('/'));
+    Url::parse(&s).unwrap_or_else(|_| base.clone())
+}
+
+fn standardized_local_path(path: &Path) -> String {
+    let resolved: PathBuf = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let s = resolved.to_string_lossy().into_owned();
+    if let Some(unc) = s.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{unc}")
+    } else if let Some(plain) = s.strip_prefix(r"\\?\") {
+        plain.to_string()
+    } else {
+        s
+    }
+}
+
+/// Factory dispatching all 9 ASR providers from `AppSettings` and pre-resolved credentials.
+pub struct ASRClientFactory;
+
+impl ASRClientFactory {
+    pub fn build(
+        settings: &AppSettings,
+        mode: ASREngineMode,
+        credentials: ResolvedCloudCredentials,
+        local_agent_enabled: bool,
+    ) -> ASRClient {
+        if mode == ASREngineMode::LocalQwenHTTP {
+            return ASRClient::LocalQwen(LocalQwenASRClient::new(
+                settings.local_qwen_url.clone(),
+                settings.asr_timeout_seconds,
+                local_agent_enabled,
+            ));
+        }
+        let cfg = settings.cloud_config(mode);
+        let allowed = settings.is_upload_consented(mode);
+        let timeout = settings.asr_timeout_seconds;
+
+        match mode {
+            ASREngineMode::LocalQwenHTTP => unreachable!(),
+            ASREngineMode::AliyunQwen => ASRClient::AliyunQwen(AliyunQwenASRClient::new(
+                cfg.endpoint,
+                cfg.model,
+                cfg.language,
+                cfg.enable_itn,
+                credentials,
+                allowed,
+                timeout,
+            )),
+            ASREngineMode::VolcengineDoubao => {
+                ASRClient::VolcengineDoubao(VolcengineDoubaoASRClient::new(
+                    cfg.endpoint,
+                    cfg.resource_id,
+                    cfg.volc_auth_mode,
+                    cfg.enable_itn,
+                    cfg.language,
+                    credentials,
+                    allowed,
+                    timeout,
+                ))
+            }
+            ASREngineMode::GoogleGemini => ASRClient::GoogleGemini(GoogleGeminiASRClient::new(
+                cfg.endpoint,
+                cfg.model,
+                cfg.language,
+                credentials,
+                allowed,
+                timeout,
+            )),
+            ASREngineMode::GoogleCloudSTT => {
+                ASRClient::GoogleCloudSTT(GoogleCloudSTTASRClient::new(
+                    cfg.endpoint,
+                    cfg.model,
+                    cfg.language,
+                    credentials,
+                    allowed,
+                    timeout,
+                ))
+            }
+            ASREngineMode::Deepgram => ASRClient::Deepgram(DeepgramASRClient::new(
+                cfg.endpoint,
+                cfg.model,
+                cfg.language,
+                cfg.enable_itn,
+                credentials,
+                allowed,
+                timeout,
+            )),
+            ASREngineMode::OpenAI | ASREngineMode::Groq => {
+                ASRClient::OpenAICompatible(OpenAICompatibleASRClient::new(
+                    cfg.endpoint,
+                    cfg.model,
+                    cfg.api_key_env_var,
+                    allowed,
+                    timeout,
+                    mode.short_title(),
+                    if cfg.language.trim().is_empty() {
+                        None
+                    } else {
+                        Some(cfg.language)
+                    },
+                    Some(credentials),
+                    false,
+                    Some(mode),
+                ))
+            }
+            ASREngineMode::OpenAICompatibleCloud => {
+                ASRClient::OpenAICompatible(OpenAICompatibleASRClient::new(
+                    cfg.endpoint,
+                    cfg.model,
+                    cfg.api_key_env_var,
+                    allowed,
+                    timeout,
+                    mode.short_title(),
+                    if cfg.language.trim().is_empty() {
+                        None
+                    } else {
+                        Some(cfg.language)
+                    },
+                    Some(credentials),
+                    true,
+                    None,
+                ))
+            }
+        }
+    }
+}

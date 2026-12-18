@@ -1,0 +1,65 @@
+pub mod asr;
+pub mod cloud_asr;
+pub mod diff;
+pub mod focus_guard;
+pub mod formatter;
+pub mod hud_position;
+pub mod i18n;
+pub mod local_install;
+pub mod models;
+pub mod pinyin;
+pub mod pipeline;
+pub mod rewrite;
+pub mod scene;
+pub mod store;
+pub mod update_check;
+
+pub use asr::{ASRClient, ASRClientFactory, ASRProvider, BoxFuture, LocalQwenASRClient};
+pub use cloud_asr::{
+    AliyunQwenASRClient, CloudASRSupport, DeepgramASRClient, GoogleCloudSTTASRClient,
+    GoogleGeminiASRClient, OpenAICompatibleASRClient, VolcengineDoubaoASRClient, WavPcm16Info,
+    MAX_AUDIO_BYTES,
+};
+pub use diff::{merging_toggle, DiffSegment, DiffSegmentKind, TextDiff};
+pub use focus_guard::{FocusGuard, FocusTarget, InsertionDecision};
+pub use formatter::{
+    format_chinese_cardinal, parse_chinese_cardinal, ChineseFormatter, FormatOutput,
+    NEGATION_TOKENS,
+};
+pub use hud_position::{HUDPosition, ScreenRect, DEFAULT_HUD_BOTTOM_MARGIN};
+pub use i18n::{
+    apply_windows_terminology, current_interface_language, resolved_interface_language,
+    set_interface_language, set_windows_terminology, translation_count, ui_text, ui_text_fmt,
+    ui_text_fmt_for, ui_text_for, windows_terminology_enabled, InterfaceLanguage,
+};
+pub use local_install::{
+    is_valid_model_dir, setup_prompt, LocalASRInstallation, LOCAL_ASR_GUIDE_URL,
+    MODEL_DOWNLOAD_URL,
+};
+pub use models::{
+    default_private_apps, endpoint_origin, redact_secrets, ASREngineMode, ASRError,
+    ASRProviderKind, ASRResult, AppPalette, AppSettings, AppliedReplacement, AssociationItem,
+    AssociationRule, AssociationSource, CandidateItem, CandidateSession, CandidateStyle,
+    CloudASRConfig, CommitStyle, ConflictSeverity, CorrectionHint, CorrectionReason,
+    CredentialStorageMode, EditKind, EditRisk, EditSuggestion, EngineEndpoint, EngineHealth,
+    EngineLocation, HistoryRecord, HotkeyPreset, HotkeyTriggerMode, ImportPreviewResult,
+    ImportPreviewRow, ImportRowStatus, InMemorySecretStore, LexiconCategory, LexiconConflict,
+    LexiconConflictKind, LexiconEntry, LexiconExportBundle, LocalServiceState,
+    ResolvedCloudCredentials, RewriteEngineMode, SceneMode, SecretResolution, SecretSlot,
+    SecretStore, TextEditItem, UiPreferences, VolcengineAuthMode,
+};
+pub use pinyin::{MatchQuality, PinyinAnalysis, PinyinHelper};
+pub use pipeline::{DictationPipeline, ProcessTextRequest, TranscribeRequest};
+pub use rewrite::{
+    LocalRuleRewriteProvider, OpenAICompatibleLLMRewriteProvider, RewriteError, RewriteProvider,
+    RewriteResult,
+};
+pub use scene::AppSceneDetector;
+pub use store::{ImportApplyResult, JsonImportResult, LexiconStore, StoreSnapshot, HISTORY_CAP};
+pub use update_check::{
+    check_latest_release, should_auto_check, ReleaseAsset, ReleaseInfo, SemVer, UpdateCheckError,
+    AUTO_CHECK_INTERVAL_SECS, DEFAULT_GITHUB_API_BASE, RELEASE_PAGE_URL, RELEASE_REPOSITORY,
+};
+
+#[cfg(test)]
+mod tests;
