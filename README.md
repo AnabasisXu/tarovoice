@@ -16,7 +16,7 @@
   <img src="https://img.shields.io/badge/Dependencies-Zero-217038?style=flat-square" alt="Zero Dependencies" />
   <img src="https://img.shields.io/badge/ASR-Local%20%2B%208%20Cloud-5C4C73?style=flat-square" alt="Local + 8 Cloud ASR" />
   <img src="https://img.shields.io/badge/Version-0.3.1-9A5608?style=flat-square" alt="Version 0.3.1" />
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-424242?style=flat-square" alt="MIT License" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-424242?style=flat-square" alt="Apache License 2.0" /></a>
 </p>
 
 <p>
@@ -315,4 +315,4 @@ tarobird-voice/
 
 ## 开源协议
 
-本项目基于 **[MIT License](LICENSE)** 开源。欢迎提交 Issue 与 Pull Request，一起把中文语音输入做得更顺手、更安心！
+本项目基于 **[Apache License 2.0](LICENSE)** 开源（署名说明见 [NOTICE](NOTICE)）。欢迎提交 Issue 与 Pull Request，一起把中文语音输入做得更顺手、更安心！

@@ -10,7 +10,7 @@
 A native, Chinese-first, local-or-cloud voice input app for macOS — part of the **TaroBird** design family.
 
 <p>
-  <a href="README.md">简体中文</a> · <strong>English</strong> · <a href="docs/PROVIDERS.md">Provider Guide</a> · <a href="docs/LOCAL_ASR.md">Local ASR Setup</a> · <a href="SECURITY.md">Security</a> · <a href="LICENSE">MIT License</a>
+  <a href="README.md">简体中文</a> · <strong>English</strong> · <a href="docs/PROVIDERS.md">Provider Guide</a> · <a href="docs/LOCAL_ASR.md">Local ASR Setup</a> · <a href="SECURITY.md">Security</a> · <a href="LICENSE">Apache-2.0 License</a>
 </p>
 
 </div>
@@ -58,4 +58,4 @@ cd tarobird-voice
 
 ## License
 
-[MIT](LICENSE) © 2026 cloveric
+[Apache-2.0](LICENSE) © 2026 cloveric (see [NOTICE](NOTICE))
