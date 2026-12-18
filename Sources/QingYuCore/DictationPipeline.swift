@@ -6,6 +6,8 @@ public final class DictationPipeline {
     private let secretResolver: ASRSecretResolver?
     private let secretPresenceResolver: ASRSecretPresenceResolver?
     private let session: URLSession
+    /// Runtime registration in this login session. Never rewrite the user's chosen endpoint.
+    public var localAgentEnabled = false
 
     public init(
         store: LexiconStore,
@@ -76,12 +78,13 @@ public final class DictationPipeline {
 
     public func makeASRClient(for bundleID: String? = nil, modeOverride: ASREngineMode? = nil, metadataOnly: Bool = false) -> ASRTranscribing {
         let s = store.settings
-        if let bundleID, isPrivateApp(bundleID: bundleID) {
-            return LocalQwenASRClient(baseURLString: s.localQwenURL, timeoutSeconds: s.asrTimeoutSeconds, session: session)
+        let mode = bundleID.map { isPrivateApp(bundleID: $0) } == true ? .localQwenHTTP : (modeOverride ?? s.asrMode)
+        func localClient() -> LocalQwenASRClient {
+            LocalQwenASRClient(baseURLString: s.localQwenURL, timeoutSeconds: s.asrTimeoutSeconds, session: session,
+                               localAgentEnabled: localAgentEnabled)
         }
-        let mode = modeOverride ?? s.asrMode
         if mode == .localQwenHTTP {
-            return LocalQwenASRClient(baseURLString: s.localQwenURL, timeoutSeconds: s.asrTimeoutSeconds, session: session)
+            return localClient()
         }
         let cfg = s.cloudConfig(for: mode)
         let allowed = s.isUploadConsented(for: mode)
@@ -92,7 +95,7 @@ public final class DictationPipeline {
 
         switch mode {
         case .localQwenHTTP:
-            return LocalQwenASRClient(baseURLString: s.localQwenURL, timeoutSeconds: s.asrTimeoutSeconds, session: session)
+            return localClient()
         case .aliyunQwen:
             return AliyunQwenASRClient(
                 endpoint: cfg.endpoint,

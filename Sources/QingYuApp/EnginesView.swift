@@ -284,12 +284,17 @@ struct EnginesView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 8)
 
-            DisclosureGroup("本机服务地址与超时设置（高级）", isExpanded: $showLocalAdvanced) {
+            DisclosureGroup("本机服务地址（高级）", isExpanded: $showLocalAdvanced) {
                 VStack(alignment: .leading, spacing: 8) {
                     labeledField("本机服务地址（仅限 127.0.0.1 / localhost）", text: Binding(
                         get: { viewModel.settings.localQwenURL },
                         set: { viewModel.settings.localQwenURL = $0; viewModel.persistSettings() }
                     ))
+                    Button("恢复默认地址") {
+                        viewModel.settings.localQwenURL = LocalQwenASRClient.sharedAddress
+                        viewModel.persistSettings()
+                        Task { await viewModel.refreshEngineHealth() }
+                    }
                 }
                 .padding(.top, 8)
             }

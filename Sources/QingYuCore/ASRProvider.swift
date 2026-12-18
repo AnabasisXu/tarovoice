@@ -156,7 +156,20 @@ public final class LocalQwenASRClient: ASRTranscribing {
     public var displayName: String { "本机 Qwen3-ASR 0.6B" }
     public var engineLocation: EngineLocation { .local }
 
-    public init(baseURLString: String = "http://127.0.0.1:8412", timeoutSeconds: Double = 25, session: URLSession = .shared) {
+    public static let sharedAddress = "http://127.0.0.1:8412"
+    public static let residentAddress = "http://127.0.0.1:18412"
+    private let localAgentEnabled: Bool
+
+    public static func isDefaultAddress(_ address: String) -> Bool {
+        guard let url = URL(string: address.trimmingCharacters(in: .whitespacesAndNewlines)),
+              url.scheme?.lowercased() == "http", url.host == "127.0.0.1", url.port == 8412,
+              url.user == nil, url.password == nil, url.query == nil, url.fragment == nil else { return false }
+        return url.path.isEmpty || url.path == "/"
+    }
+
+    public init(baseURLString: String = LocalQwenASRClient.sharedAddress, timeoutSeconds: Double = 25,
+                session: URLSession = .shared, localAgentEnabled: Bool = false) {
+        self.localAgentEnabled = localAgentEnabled && Self.isDefaultAddress(baseURLString)
         self.baseURLString = baseURLString.trimmingCharacters(in: .whitespacesAndNewlines)
         self.timeoutSeconds = max(3, timeoutSeconds)
         self.session = session
@@ -173,41 +186,91 @@ public final class LocalQwenASRClient: ASRTranscribing {
         return url
     }
 
-    public func checkHealth() async -> EngineHealth {
+    private struct HealthReply: Decodable {
+        var ok: Bool?
+        var model: String?
+        var service: String?
+        var state: String?
+    }
+
+    private func probe(_ base: URL, expectAgent: Bool) async -> EngineHealth {
         let start = Date()
+        let port = base.port ?? (base.scheme == "https" ? 443 : 80)
+        let address = "\(base.host ?? "127.0.0.1"):\(port)"
+        func result(_ state: LocalServiceState, _ title: String, _ detail: String) -> EngineHealth {
+            EngineHealth(isHealthy: state == .shared || state == .resident, title: title, detail: detail,
+                         latencyMs: Int(Date().timeIntervalSince(start) * 1000), localState: state)
+        }
+        func conflict() -> EngineHealth {
+            result(.conflict, "端口冲突", "\(port) 已被其他服务占用或接口不兼容，请检查本机服务地址。")
+        }
         do {
-            let base = try validatedBaseURL()
-            let healthURL = base.appendingPathComponent("health")
-            var req = URLRequest(url: healthURL)
-            req.timeoutInterval = min(5, timeoutSeconds)
-            let (data, response) = try await session.data(for: req, delegate: NoRedirectDelegate())
-            guard let http = response as? HTTPURLResponse else {
-                return EngineHealth(isHealthy: false, location: .local, title: "连接异常", detail: "非 HTTP 响应")
-            }
-            let latency = Int(Date().timeIntervalSince(start) * 1000)
-            if http.statusCode == 200 {
-                if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                   let ok = obj["ok"] as? Bool, ok {
-                    let modelPath = (obj["model"] as? String) ?? "Qwen3-ASR-0.6B"
-                    let modelName = URL(fileURLWithPath: modelPath).lastPathComponent
-                    return EngineHealth(
-                        isHealthy: true,
-                        location: .local,
-                        title: "本机已就绪",
-                        detail: "\(modelName) · \(base.host ?? "127.0.0.1"):\(base.port ?? 8412)",
-                        latencyMs: latency
-                    )
+            let request = URLRequest(url: base.appendingPathComponent("health"),
+                                     cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: min(5, timeoutSeconds))
+            let (data, response) = try await session.data(for: request, delegate: NoRedirectDelegate())
+            guard let http = response as? HTTPURLResponse else { return conflict() }
+            let reply = try? JSONDecoder().decode(HealthReply.self, from: data)
+            let isAgent = reply?.service == "qingyu-local-v1"
+            if expectAgent && !isAgent { return conflict() }
+            if http.statusCode == 503 || http.statusCode == 200 {
+                if let reply, reply.ok == false || http.statusCode == 503 {
+                    switch reply.state {
+                    case "failed", "error":
+                        return result(.failed, "模型加载失败", "请核对本机模型和运行环境，修复后重新启动服务。")
+                    case "standby":
+                        return result(.loading, "正在切换服务", "清语正在等待已有服务，稍后自动重试。")
+                    case "loading", "starting", "warming":
+                        return result(.loading, "正在加载模型", "服务已启动，模型加载完成后会自动连接。")
+                    default:
+                        return result(.busy, "服务未就绪", "\(address) 暂未就绪，稍后自动重试。")
+                    }
                 }
-                return EngineHealth(isHealthy: false, location: .local, title: "服务未就绪", detail: "健康检查未返回 ok=true", latencyMs: latency)
             }
-            return EngineHealth(isHealthy: false, location: .local, title: "服务异常", detail: "HTTP \(http.statusCode)", latencyMs: latency)
-        } catch let err as URLError {
-            if err.code == .cannotConnectToHost || err.code == .cannotFindHost {
-                return EngineHealth(isHealthy: false, location: .local, title: "服务未启动", detail: "无法连接 \(baseURLString)")
+            if http.statusCode >= 500 {
+                return result(.busy, "服务暂不可用", "\(address) 返回 HTTP \(http.statusCode)，请稍后重试。")
             }
-            return EngineHealth(isHealthy: false, location: .local, title: "未连接", detail: err.localizedDescription)
+            guard http.statusCode == 200, let reply, reply.ok == true else { return conflict() }
+            guard let model = reply.model?.trimmingCharacters(in: .whitespacesAndNewlines), !model.isEmpty else {
+                return result(.conflict, "服务待确认", "\(port) 未返回模型名称，请核对是否为本机语音服务。")
+            }
+            let name = URL(fileURLWithPath: model).lastPathComponent
+            if Self.isDefaultAddress(base.absoluteString) && !isAgent &&
+                !(model.localizedCaseInsensitiveContains("qwen") && model.localizedCaseInsensitiveContains("asr")) {
+                return result(.conflict, "服务待确认", "\(port) 返回了其他模型，请检查服务地址或模型名称。")
+            }
+            return result(isAgent ? .resident : .shared, isAgent ? "清语常驻中" : "本机已就绪", "\(name) · \(address)")
+        } catch let err as URLError where [.cannotConnectToHost, .cannotFindHost].contains(err.code) {
+            return result(.offline, "服务未启动", "未连接到 \(address)")
         } catch {
-            return EngineHealth(isHealthy: false, location: .local, title: "未连接", detail: error.localizedDescription)
+            return result(.busy, "服务未响应", "\(address) 暂未响应，稍后自动重试。")
+        }
+    }
+
+    public func checkAgentPort() async -> EngineHealth {
+        await probe(URL(string: Self.residentAddress)!, expectAgent: true)
+    }
+
+    private func resolve(_ base: URL) async -> (URL, EngineHealth) {
+        let primary = await probe(base, expectAgent: false)
+        guard localAgentEnabled, primary.localState == .offline || primary.localState == .conflict else {
+            return (base, primary)
+        }
+        let agent = await checkAgentPort()
+        if primary.localState == .conflict {
+            guard agent.isHealthy else { return (base, primary) }
+            var available = agent
+            available.localState = .residentWithConflict
+            available.title = "常驻可用 · 8412 冲突"
+            available.detail = "8412 接口不兼容，已使用清语常驻服务 18412。"
+            return (URL(string: Self.residentAddress)!, available)
+        }
+        return (URL(string: Self.residentAddress)!, agent)
+    }
+
+    public func checkHealth() async -> EngineHealth {
+        do { return await resolve(try validatedBaseURL()).1 }
+        catch {
+            return EngineHealth(isHealthy: false, title: "地址无效", detail: error.localizedDescription, localState: .failed)
         }
     }
 
@@ -217,7 +280,13 @@ public final class LocalQwenASRClient: ASRTranscribing {
             throw ASRError.missingAudioFile(path)
         }
 
-        let base = try validatedBaseURL()
+        var base = try validatedBaseURL()
+        if localAgentEnabled {
+            let (endpoint, status) = await resolve(base)
+            try Task.checkCancellation()
+            guard status.isHealthy else { throw ASRError.serviceUnavailable(status.detail) }
+            base = endpoint
+        }
         let url = base.appendingPathComponent("transcribe")
         var req = URLRequest(url: url)
         req.httpMethod = "POST"

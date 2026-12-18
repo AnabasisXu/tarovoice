@@ -1335,7 +1335,14 @@ public struct AppSettings: Codable, Equatable, Sendable {
     }
 }
 
+public enum LocalServiceState: Equatable, Sendable {
+    case offline, loading, busy, conflict, failed, shared, resident, residentWithConflict
+
+    public var hasConflict: Bool { self == .conflict || self == .residentWithConflict }
+}
+
 public struct EngineHealth: Equatable, Sendable {
+    public var localState: LocalServiceState?
     public var isHealthy: Bool
     public var location: EngineLocation
     public var title: String
@@ -1349,8 +1356,10 @@ public struct EngineHealth: Equatable, Sendable {
         title: String,
         detail: String,
         latencyMs: Int? = nil,
-        checkedAt: Date = Date()
+        checkedAt: Date = Date(),
+        localState: LocalServiceState? = nil
     ) {
+        self.localState = localState
         self.isHealthy = isHealthy
         self.location = location
         self.title = title

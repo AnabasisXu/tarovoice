@@ -533,3 +533,86 @@ final class CloudASRProviderTests: XCTestCase {
         XCTAssertFalse(settings.isUploadConsented(for: .aliyunQwen))
     }
 }
+
+extension CloudASRProviderTests {
+    private func localClient(agent: Bool = true, address: String = LocalQwenASRClient.sharedAddress,
+                             primary: String? = nil, backup: String? = nil) -> LocalQwenASRClient {
+        StubURLProtocol.reset { request, _ in
+            let url = try XCTUnwrap(request.url)
+            let message: String
+            if url.path.hasSuffix("/transcribe") {
+                message = "明天下午三点开会。"
+            } else {
+                XCTAssertEqual(request.cachePolicy, .reloadIgnoringLocalCacheData)
+                guard let body = url.port == 18412 ? backup : primary else { throw URLError(.cannotConnectToHost) }
+                message = body
+            }
+            return (HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!, Data(message.utf8))
+        }
+        return LocalQwenASRClient(baseURLString: address, session: session, localAgentEnabled: agent)
+    }
+
+    private var sharedReply: String { #"{"ok":true,"model":"/models/Qwen3-ASR-0.6B"}"# }
+    private var agentReply: String { #"{"ok":true,"model":"Qwen3-ASR-0.6B","service":"qingyu-local-v1","state":"ready"}"# }
+
+    func testExistingTaroBirdAlwaysWins() async throws {
+        let client = localClient(primary: sharedReply, backup: agentReply)
+        let health = await client.checkHealth()
+        XCTAssertEqual(health.localState, .shared)
+        XCTAssertFalse(health.detail.contains("/models/"))
+        _ = try await client.transcribe(audioFileURL: wavURL, contextHints: [], language: nil)
+        XCTAssertEqual(StubURLProtocol.captured.compactMap { $0.0.url?.port }, [8412, 8412, 8412])
+    }
+
+    func testNoResidentProbeUnlessEnabledAndDefault() async {
+        let first = await localClient(agent: false, backup: agentReply).checkHealth()
+        XCTAssertEqual(first.localState, .offline)
+        XCTAssertEqual(StubURLProtocol.captured.count, 1)
+        let custom = await localClient(address: "http://localhost:8899/asr/", backup: agentReply).checkHealth()
+        XCTAssertEqual(custom.localState, .offline)
+        XCTAssertEqual(StubURLProtocol.captured.compactMap { $0.0.url?.absoluteString }, ["http://localhost:8899/asr/health"])
+    }
+
+    func testLocalConflictIsNotReady() async throws {
+        for body in [#"{"ok":true}"#, #"{"ok":true,"model":"another"}"#, "<html>", #"{"ok":1}"#] {
+            let h = await localClient(agent: false, primary: body).checkHealth()
+            XCTAssertFalse(h.isHealthy)
+            XCTAssertEqual(h.localState, .conflict)
+        }
+        let wrongPort = localClient(backup: sharedReply)
+        let status = await wrongPort.checkHealth()
+        XCTAssertEqual(status.localState, .conflict)
+        XCTAssertTrue(status.detail.contains("18412"))
+        do {
+            _ = try await wrongPort.transcribe(audioFileURL: wavURL, contextHints: [], language: nil)
+            XCTFail("Unexpected transcription")
+        } catch ASRError.serviceUnavailable { }
+        XCTAssertTrue(StubURLProtocol.captured.allSatisfy { $0.0.httpMethod == "GET" })
+    }
+
+    func testAgentRoutingAndReturnToShared() async throws {
+        let client = localClient(backup: agentReply)
+        let health = await client.checkHealth()
+        XCTAssertEqual(health.localState, .resident)
+        _ = try await client.transcribe(audioFileURL: wavURL, contextHints: [], language: nil)
+        XCTAssertEqual(StubURLProtocol.captured.last?.0.url?.absoluteString, "http://127.0.0.1:18412/transcribe")
+        _ = localClient(primary: sharedReply, backup: agentReply)
+        _ = try await client.transcribe(audioFileURL: wavURL, contextHints: [], language: nil)
+        XCTAssertEqual(StubURLProtocol.captured.last?.0.url?.port, 8412)
+        let conflict = await localClient(primary: "other", backup: agentReply).checkHealth()
+        XCTAssertTrue(conflict.isHealthy)
+        XCTAssertTrue(conflict.detail.contains("8412"))
+    }
+
+    func testLocalStartupAndBusyNeverTriggerSecondModel() async {
+        let loading = await localClient(primary: #"{"ok":false,"state":"loading"}"#, backup: agentReply).checkHealth()
+        XCTAssertEqual(loading.localState, .loading)
+        XCTAssertEqual(StubURLProtocol.captured.count, 1)
+        StubURLProtocol.reset { _, _ in throw URLError(.timedOut) }
+        let busy = await LocalQwenASRClient(session: session, localAgentEnabled: true).checkHealth()
+        XCTAssertEqual(busy.localState, .busy)
+        XCTAssertEqual(StubURLProtocol.captured.count, 1)
+        let failed = await localClient(backup: #"{"ok":false,"state":"failed","service":"qingyu-local-v1"}"#).checkHealth()
+        XCTAssertEqual(failed.localState, .failed)
+    }
+}

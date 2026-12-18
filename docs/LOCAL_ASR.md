@@ -1,90 +1,81 @@
-# 本机离线语音识别（Qwen3-ASR）接入说明
+# 在 Mac 上使用本机千问
 
-清语默认采用**零侵入只读对接**模式：通过 HTTP 连接本机回环地址 `http://127.0.0.1:8412` 上的本地识别服务。  
-清语**不会**自动安装 Python 包、**不会**下载模型权重、**不会**修改你已有的本地模型目录。
+适用于清语独立版 v0.5.0 起的「本机千问」。如果已经使用 TaroBird，先点「重新检测」。显示「本机千问已就绪」时，**直接使用已有服务，无需重复安装或开启常驻**。
 
-> 不想折腾本地模型？你也可以直接在清语的「3 步向导」或「识别与润色」中选择 **阿里千问 / 火山豆包 / Google Gemini** 等在线服务，粘贴 API Key 即可使用（见 [PROVIDERS.md](PROVIDERS.md)）。
+## 先看清语显示什么
 
-## 从欢迎页开始
+在欢迎页或「识别与润色」选「本机千问」。停留在设置页时清语会定期检测，也可以手动刷新。
 
-1. 点「本机千问」和「重新检测」。已显示「本机千问已就绪」时直接进入下一步，已有服务可以继续用。
-2. 没装过时，可以点「复制安装提示词」交给能在这台 Mac 上操作的 AI 助手。手动安装可从 [Qwen 官方模型文件页](https://huggingface.co/Qwen/Qwen3-ASR-0.6B/tree/main) 获取权重。模型文件还需要本机服务加载，下载完成后继续下面的步骤。
-3. 服务启动后回到清语点「重新检测」。在试写区选一段测试音频，确认「原始识别」和输入框都能看到结果。以后可在「识别与润色」里重新打开安装指南。
+| 当前状态 | 下一步 |
+| --- | --- |
+| 本机千问已就绪 | 正在复用已有的服务。该服务仍由原来的应用管理 |
+| 正在加载模型、服务未响应 | 等待加载或当前任务结束。一次超时不会触发第二份模型加载 |
+| 设置本机千问 | 点「复制安装提示词」，粘给可以操作这台 Mac 的 AI 助手，或按下文手动准备环境和模型 |
+| 已找到千问模型 | 只需补齐运行环境，已有模型可以复用 |
+| 本机千问已安装 | 已发现运行环境和模型文件。点「开启常驻」，等显示「本机千问常驻中」再试说一句 |
+| 允许清语在后台运行 | 点「前往登录项」，按 macOS 提示允许清语后台运行，再回清语检测 |
+| 端口冲突、服务待确认 | 查看下方冲突处理说明，保留原来的进程和数据 |
+| 模型加载失败 | 核对模型文件、Python 依赖和文件夹权限。再试「关闭清语常驻」和「开启常驻」 |
 
-### 给 AI 助手的安装步骤
+## 给 AI 助手的配置步骤
 
-先用 `curl -fsS http://127.0.0.1:8412/health` 检查现有服务。若已有兼容服务，直接复用并做转写测试。若端口被其他程序占用，请为新服务选一个空闲本机端口，并告诉用户在清语中填写的完整地址。
+目标是在 Apple Silicon Mac 上使用 Qwen3-ASR-0.6B。先看现状，再决定是否需要安装。说明需要下载的内容、磁盘和内存占用，尊重用户对安装、联网、登录项和文件位置的选择。清语本身不会自动下载依赖和模型。
 
-Apple Silicon 上可按下文建立独立 Python 环境，用 `mlx_qwen3_asr.Session` 加载 0.6B 权重，按接口约定编写轻量服务。用 macOS 合成音验证两个接口，最后说明服务所在目录、启动和停止方式。已有本机模型和环境无需重复下载。
+### 1. 优先复用已有服务
 
-## 接口约定（极简 2 个端点）
+默认地址是清语与现有 TaroBird 服务的约定。其他千问工具可能使用不同端口或协议。
 
-任何监听在 `127.0.0.1` / `localhost` / `[::1]` 的本地服务，只要实现以下两个接口，即可被清语「本机千问」模式直接复用：
+~~~bash
+curl --noproxy '*' -fsS --max-time 5 http://127.0.0.1:8412/health
+~~~
 
-### 1. 健康检查 `GET /health`
+- 如果已返回成功和千问 ASR 模型名，直接做第 4 步。无需修改 TaroBird、设置新的登录项或重装环境。
+- 如果正在加载、超时或出现冲突，先向用户说明。不要抢占端口、终止进程或改动原服务。已有兼容服务在其他端口时，在清语「识别与润色 → 本机千问 → 本机服务地址（高级）」填写基础地址，再点「重新检测」。不要附加 /health 或 /transcribe。
+- 若已开启清语常驻，可用同一命令检查 18412。清语自己的服务带有 service 字段 qingyu-local-v1。该端口被其他服务占用时清语会提示，不会接管。
+- 没有兼容服务时再做下面的步骤。旧版 v0.4.1 及更早版本可先升级独立版。只下载权重或单独运行另一套上传协议的 serve 命令，无法完成本机接入。
 
-返回 `200 OK` 与 JSON：
+### 2. 只补齐缺少的文件
 
-```json
-{
-  "ok": true,
-  "model": "Qwen3-ASR-0.6B"
-}
-```
+使用 Apple Silicon 原生 Python 和 [mlx-qwen3-asr](https://pypi.org/project/mlx-qwen3-asr/) 支持的 Python 版本。推荐目录为当前用户的应用支持目录。清语也识别旧指南中 ~/qwen3-asr-server/.venv 下的环境。已有可用环境时跳过安装，避免覆盖其他工具的环境。
 
-### 2. 转写 `POST /transcribe`
+~~~bash
+ROOT="$HOME/Library/Application Support/QingYuIME/LocalASR"
+mkdir -p "$ROOT"
+# 仅在需要新环境时执行
+python3 -m venv "$ROOT/.venv"
+"$ROOT/.venv/bin/python3" -m pip install mlx-qwen3-asr
+"$ROOT/.venv/bin/python3" -I -c 'from mlx_qwen3_asr import Session'
+~~~
 
-请求头：`Content-Type: application/json`  
-请求体（本机临时 WAV 文件的绝对路径，16 kHz / 单声道 / PCM16）：
+在 [Qwen 官方模型文件页](https://huggingface.co/Qwen/Qwen3-ASR-0.6B/tree/main) 获取完整模型，包含配置、分词器和权重。已有模型可点「选择模型文件夹」指定原目录，无需复制。清语也会检查默认 Hugging Face 快照、ModelScope 模型目录以及旧指南目录。模型文件约 1.7 GB，常驻时会占用额外的统一内存。
 
-```json
-{
-  "path": "/tmp/qingyu-recording.wav"
-}
-```
+仅在没有现成模型且用户需要下载时执行以下示例。所用 Python 环境需有 huggingface_hub。
 
-返回 `200 OK`，响应体为 UTF-8 纯文本转写结果。若未检测到有效语音，可返回空字符串或 `4xx` 并在响应体中包含 `empty transcript`。
+~~~bash
+"$ROOT/.venv/bin/python3" -c 'from huggingface_hub import snapshot_download; import sys; snapshot_download("Qwen/Qwen3-ASR-0.6B", local_dir=sys.argv[1])' "$ROOT/model"
+~~~
 
-## 示例：在 Apple Silicon Mac 上用 `mlx-qwen3-asr` 搭建独立服务（可选）
+### 3. 回到清语开启常驻
 
-下面为参考步骤（按需在独立目录执行，模型约 1.7 GB）：
+把清语放到「应用程序」，回到「本机千问」点「重新检测」。看到「本机千问已安装」后，用户可以点「开启常驻」。清语通过 macOS 登录项管理自己的服务，无需另写启动脚本或配置终端。
 
-```bash
-mkdir -p ~/qwen3-asr-server && cd ~/qwen3-asr-server
-python3 -m venv .venv
-source .venv/bin/activate
-pip install mlx-qwen3-asr
-```
+清语的服务只监听 127.0.0.1 的 18412 端口。登录后启动，异常退出后由系统重新启动。已有 8412 服务可用时优先复用，清语的后台进程只待命。已有服务恢复后，清语会在处理完当前任务后释放自己的模型。退出清语不会关闭常驻。在「识别与润色 → 本机千问」点「关闭清语常驻」可停用自己的登录项，保留模型文件和其他程序的服务。切换在线引擎不会删除该登录项。
 
-在服务进程内按 [mlx-qwen3-asr 的 Python 示例](https://pypi.org/project/mlx-qwen3-asr/) 复用模型。首次加载会获取模型文件，已有权重时可用本地模型目录替换模型名。
+### 4. 用合成音验收
 
-```python
-from mlx_qwen3_asr import Session
+在空的可写目录执行以下命令。复用 TaroBird 用 8412，清语常驻用 18412，其他兼容服务按实际地址填写。核对模型名称、识别原文和清语界面状态。预期为「明天下午三点开会」或含义相同的数字写法。结束后告知用户正在使用哪项服务、模型位置及如何关闭常驻。
 
-session = Session(model="Qwen/Qwen3-ASR-0.6B")
-
-def transcribe(payload):
-    return session.transcribe(payload["path"]).text
-```
-
-使用标准库 `http.server.HTTPServer` 在 `127.0.0.1:8412` 启动服务。加载完成后按前文响应健康检查，读取 POST 的 JSON，调用上面的函数并以 UTF-8 纯文本返回。包自带的 `serve` 使用另一套上传和任务协议，直接把它的地址填进「本机千问」无法完成这个步骤。
-
-以下命令在服务所在目录生成一段合成音并验收。最后一行应返回「明天下午三点开会」或数字写法相同的句子。
-
-```bash
-say -o qingyu-check.aiff "明天下午三点开会"
+~~~bash
+BASE=http://127.0.0.1:8412
+say -v Tingting -o qingyu-check.aiff "明天下午三点开会"
 afconvert -f WAVE -d LEI16@16000 -c 1 qingyu-check.aiff qingyu-check.wav
-curl -fsS http://127.0.0.1:8412/health
+curl --noproxy '*' -fsS "$BASE/health"
 python3 -c 'import json, pathlib; print(json.dumps({"path": str(pathlib.Path("qingyu-check.wav").resolve())}))' | \
-  curl -fsS -H 'Content-Type: application/json' --data-binary @- http://127.0.0.1:8412/transcribe
-```
+  curl --noproxy '*' -fsS -H 'Content-Type: application/json' --data-binary @- "$BASE/transcribe"
+~~~
 
-## 安全提示
+## 已有服务的接口约定
 
-- 请**仅绑定 `127.0.0.1`**，不要对局域网或公网（`0.0.0.0`）暴露 `/transcribe` 端点。
-- 清语在「本机千问」模式下会硬性拒绝非回环地址与 HTTP 重定向。
-- 也可以在清语「自定义兼容接口」中填写任意遵循 OpenAI `multipart/form-data` 的本机语音服务（如 `http://127.0.0.1:8000/v1/audio/transcriptions`）。
-
-## 内存占用参考
-
-在 Apple Silicon 统一内存架构下，`Qwen3-ASR-0.6B` 权重约 1.7 GB，加载后通过 macOS `footprint` 观测的真实物理内存约 `2.4–3.1 GB`（其中大部分为 `IOAccelerator` GPU 缓冲，仅看 `ps` RSS 会低估为约 `65–70 MB`）。
+- GET /health 返回 HTTP 200 和 JSON，示例为 {"ok":true,"model":"Qwen3-ASR-0.6B"}。加载时返回 {"ok":false,"state":"loading"}。模型名称可用完整路径。默认共享地址上需能辨认出 Qwen 和 ASR，单独的 ok 标记不能证明可以听写。
+- POST /transcribe 接收 application/json，请求体示例为 {"path":"/tmp/qingyu-recording.wav"}。文件是本机 WAV 绝对路径，录音格式为 16 kHz 单声道 PCM16。返回 HTTP 200 和 UTF-8 纯文本。无语音可返回空文本，或 4xx 及 empty transcript。
+- 服务只绑定本机回环地址。清语不会接受本机接口的 HTTP 重定向。使用 OpenAI multipart 上传协议的服务可在「自定义兼容」中配置。

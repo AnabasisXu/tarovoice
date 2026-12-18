@@ -145,6 +145,10 @@ final class AppViewModel: ObservableObject {
 
     @Published var engineHealth: EngineHealth = .unknown
     @Published var isCheckingHealth = false
+    @Published var localAgent: LocalAgentStatus = .off
+    @Published var installation = LocalASRInstallation()
+    @Published var changingAgent = false
+    @Published var agentMessage: String?
     @Published var hudMode: HUDMode = .hidden
     @Published var activeDrawer: HUDDrawer? = nil
     @Published var isFloatingPanelVisible = false
@@ -252,6 +256,7 @@ final class AppViewModel: ObservableObject {
 
         if let problem = store.lastPersistenceError { showBanner(problem) }
         if enableSystemHooks {
+            syncLocalAgent()
             if !settings.hasCompletedOnboarding {
                 showOnboarding = true
             }
@@ -262,6 +267,10 @@ final class AppViewModel: ObservableObject {
                 .sink { [weak self] _ in
                     guard let self else { return }
                     self.refreshPermissions()
+                    self.syncLocalAgent()
+                    if self.settings.asrMode == .localQwenHTTP && !self.isCheckingHealth {
+                        Task { await self.refreshEngineHealth() }
+                    }
                     if self.hotkeyRegistrationFailed {
                         self.hotkeyRegistrationFailed = !self.hotkeyManager.configure(preset: self.settings.hotkeyPreset)
                     }
@@ -538,6 +547,7 @@ final class AppViewModel: ObservableObject {
             || settings.consentedCloudProviders != store.settings.consentedCloudProviders
             || settings.cloudProviderConfigs != store.settings.cloudProviderConfigs
         if engineChanged {
+            agentMessage = nil
             engineHealth = .unknown
         }
         store.settings = settings
@@ -591,11 +601,17 @@ final class AppViewModel: ObservableObject {
         if !systemHooksEnabled && !store.settings.asrMode.isCloud {
             return
         }
+        syncLocalAgent()
         let requestID = UUID()
         healthRequestID = requestID
         let snapshot = store.settings
         isCheckingHealth = true
         let status = await pipeline.makeASRClient(metadataOnly: true).checkHealth()
+        var detected: LocalASRInstallation?
+        if snapshot.asrMode == .localQwenHTTP && !status.isHealthy && localAgent != .unavailable &&
+            LocalQwenASRClient.isDefaultAddress(snapshot.localQwenURL) {
+            detected = await Task.detached(priority: .utility) { LocalASRInstallation.discover() }.value
+        }
         guard healthRequestID == requestID else { return }
         isCheckingHealth = false
         guard !Task.isCancelled,
@@ -604,7 +620,10 @@ final class AppViewModel: ObservableObject {
               snapshot.allowExternalAudioUpload == store.settings.allowExternalAudioUpload,
               snapshot.consentedCloudProviders == store.settings.consentedCloudProviders,
               snapshot.cloudProviderConfigs == store.settings.cloudProviderConfigs else { return }
+        if let detected, installation != detected { installation = detected }
+        let newConflict = status.localState?.hasConflict == true && engineHealth.localState?.hasConflict != true
         engineHealth = status
+        if newConflict && !showOnboarding { showBanner(status.detail) }
     }
 
     // MARK: - HUD Panel Control
@@ -903,6 +922,7 @@ final class AppViewModel: ObservableObject {
                 let info = makeHUDError(from: error, location: client.engineLocation, canRetryAudio: deleteOnSuccess && preservedAudioURL != nil)
                 setHUDMode(.error(info), openPanel: !inSandbox || isFloatingPanelVisible)
                 showBanner(info.title)
+                if settings.asrMode == .localQwenHTTP { await refreshEngineHealth() }
             }
         }
     }

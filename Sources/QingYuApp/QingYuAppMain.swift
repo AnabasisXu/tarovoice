@@ -9,6 +9,14 @@ struct QingYuAppMain: App {
 
     init() {
         let args = CommandLine.arguments
+        #if !MAC_APP_STORE
+        if args.dropFirst().first == "--local-asr-agent" { LocalASRService.runAgent() }
+        if args.dropFirst().first == "--local-asr-status" {
+            let status = LocalASRService.status()
+            print("QingYu local agent: \(status)")
+            exit(status == .unavailable ? 1 : 0)
+        }
+        #endif
         if let idx = args.firstIndex(of: "--render-icon"), idx + 1 < args.count {
             let outDir = args[idx + 1]
             let ok = MainActor.assumeIsolated { () -> Bool in
@@ -181,7 +189,7 @@ private enum PreviewSnapshotRenderer {
 
         vmOnboard.settings.asrMode = .localQwenHTTP
         vmOnboard.store.settings = vmOnboard.settings
-        vmOnboard.engineHealth = EngineHealth(isHealthy: false, title: "服务未启动", detail: "请启动本机服务")
+        vmOnboard.engineHealth = EngineHealth(isHealthy: false, title: "服务未启动", detail: "请启动本机服务", localState: .offline)
         func localWelcome(_ name: String, dark: Bool = false) -> Bool {
             let sheet = OnboardingView(viewModel: vmOnboard, initialStep: 0)
                 .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
@@ -195,6 +203,16 @@ private enum PreviewSnapshotRenderer {
         QingYuTheme.largeText = true
         guard localWelcome("welcome-large", dark: true) else { return false }
         QingYuTheme.largeText = false
+        vmOnboard.installation = LocalASRInstallation(python: tempData, model: tempData)
+        guard localWelcome("welcome-installed") else { return false }
+        vmOnboard.engineHealth = EngineHealth(isHealthy: false, title: "端口冲突",
+            detail: "8412 已被其他服务占用或接口不兼容，请检查本机服务地址。", localState: .conflict)
+        guard localWelcome("welcome-conflict") else { return false }
+        vmOnboard.localAgent = .enabled
+        vmOnboard.engineHealth = EngineHealth(isHealthy: true, title: "清语常驻中",
+            detail: "Qwen3-ASR-0.6B · 127.0.0.1:18412", localState: .resident)
+        guard localWelcome("welcome-resident") else { return false }
+        vmOnboard.localAgent = .off
         vmOnboard.engineHealth = vmSandbox.engineHealth
         guard localWelcome("welcome-ready") else { return false }
 

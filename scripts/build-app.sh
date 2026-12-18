@@ -20,6 +20,8 @@ BIN_DIR="$(swift build -c "$CONFIG" --show-bin-path)"
 APP_DIR="dist/QingYu.app"
 rm -rf "$APP_DIR"
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
+mkdir -p "$APP_DIR/Contents/Library/LaunchAgents"
+cp scripts/com.tarobird.qingyu.local-asr.plist "$APP_DIR/Contents/Library/LaunchAgents/"
 
 cp "$BIN_DIR/QingYuApp" "$APP_DIR/Contents/MacOS/QingYuApp"
 cp "$BIN_DIR/qingyu-cli" "$ROOT/dist/qingyu-cli"
@@ -61,9 +63,9 @@ cat > "$APP_DIR/Contents/Info.plist" <<'PLIST'
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>0.4.1</string>
+  <string>0.5.0</string>
   <key>CFBundleVersion</key>
-  <string>6</string>
+  <string>7</string>
   <key>LSApplicationCategoryType</key>
   <string>public.app-category.productivity</string>
   <key>LSMinimumSystemVersion</key>
