@@ -1,24 +1,34 @@
 <div align="center">
 
-[English](README.md)　 ·　**简体中文**　 ·　[日本語](README.ja.md)
-
-<a href="https://github.com/cloveric/tarobird-voice/releases/latest"><img src="docs/assets/hero-banner.png" width="100%" alt="清语输入法，按快捷键听写，识别完成后直接上屏" /></a>
+[English](README.md) &nbsp;·&nbsp; **简体中文** &nbsp;·&nbsp; [日本語](README.ja.md)
 
 # 清语 · QingYu
 
-**Mac 上的多语言语音输入法。按下快捷键说话，再按一次，文字就会出现在光标处。**
+Mac 上的多语言听写。用本机千问离线识别，也可用自己的 API 密钥接入在线服务。
 
-**[下载 v0.5.1 · Apple Silicon](https://github.com/cloveric/tarobird-voice/releases/download/v0.5.1/QingYu-v0.5.1-arm64.dmg)**　 ·　[所有版本与校验文件](https://github.com/cloveric/tarobird-voice/releases/latest)
+<p>
+  <a href="https://github.com/cloveric/tarobird-voice/releases/tag/v0.5.1"><img src="docs/assets/badges/tag.svg" height="22" alt="清语 v0.5.1" /></a>
+  <a href="https://github.com/cloveric/tarobird-voice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14 及以上" /></a>
+  <a href="docs/PROVIDERS.md"><img src="docs/assets/badges/asr-zh.svg" height="22" alt="本机识别和 8 种 API 接入方式" /></a>
+  <a href="https://github.com/cloveric/tarobird-voice/releases/tag/v0.5.1"><img src="docs/assets/badges/verified-zh.svg" height="22" alt="Apple 已公证" /></a>
+  <br />
+  <a href="Package.swift"><img src="docs/assets/badges/swift.svg" height="22" alt="Swift 5 和 6" /></a>
+  <a href="Package.swift"><img src="docs/assets/badges/deps-zh.svg" height="22" alt="无第三方 Swift 包依赖" /></a>
+  <a href="LICENSE"><img src="docs/assets/badges/license.svg" height="22" alt="Apache 2.0 许可证" /></a>
+  <a href="https://github.com/cloveric/tarobird-voice/actions/workflows/ci.yml"><img src="https://github.com/cloveric/tarobird-voice/actions/workflows/ci.yml/badge.svg?branch=main" height="22" alt="主分支持续集成状态" /></a>
+</p>
 
-macOS 14+　 ·　约 4.1 MB　 ·　Developer ID 签名及 Apple 公证　 ·　[Apache 2.0](LICENSE)
+<a href="https://github.com/cloveric/tarobird-voice/releases/latest"><img src="docs/assets/hero-banner.png" width="100%" alt="清语输入法，按快捷键听写，识别完成后直接上屏" /></a>
+
+<a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.5.1/QingYu-v0.5.1-arm64.dmg"><img src="docs/assets/badges/download-zh.svg" width="244" height="56" alt="下载清语 Mac 版 · Apple 芯片 · 4.1 MB DMG" /></a>
+
+[快速上手](#快速上手) &nbsp; &nbsp; [界面一览](#界面一览) &nbsp; &nbsp; [本机配置](docs/LOCAL_ASR.md) &nbsp; &nbsp; [在线接口](docs/PROVIDERS.md) &nbsp; &nbsp; [校验文件](https://github.com/cloveric/tarobird-voice/releases/tag/v0.5.1) &nbsp; &nbsp; [更新日志](CHANGELOG.md)
 
 </div>
 
-**界面语言**　下图来自开发版。点欢迎页左下角或主窗口侧栏顶部的地球图标，可跟随系统或选用简体中文、English、日本語。切换界面语言会保留原有识别设置。上方 v0.5.1 安装包为简体中文界面。
+> v0.5.1 安装包为简体中文界面。下方截图来自支持三种界面语言的开发版。
 
-**听写语言**　本机千问可自动识别中文、英语、日语等语言，无需手动切换。具体支持的语言由识别引擎决定。部分在线预设默认指定中文，可在「识别与润色 → 高级参数」中调整识别语言。
-
-## 第一次用，从这里开始
+## 快速上手
 
 1. **安装清语。** 打开 DMG，把清语拖进「应用程序」。升级时先退出旧版，原有设置会保留。
 2. **选择识别方式。** 已有 TaroBird 本机千问服务，点「重新检测」即可复用。第一次用可按[本机配置指南](docs/LOCAL_ASR.md)准备模型和环境，再点「开启常驻」。也可以[选用在线服务](docs/PROVIDERS.md)，填入自己的 API Key 并授权所选服务。在线识别可能收费。
@@ -34,7 +44,7 @@ macOS 14+　 ·　约 4.1 MB　 ·　Developer ID 签名及 Apple 公证　 ·�
 
 这三组示例来自清语本地规则的实际输出。语音识别结果会随模型、口音和录音环境变化。
 
-## 日常直接上屏，重要的逐字看
+## 界面一览
 
 <table>
 <tr>
@@ -71,6 +81,12 @@ macOS 14+　 ·　约 4.1 MB　 ·　Developer ID 签名及 Apple 公证　 ·�
 在词库里给人名、项目名和缩写添加别名，用拼音或首字母检索。导入 CSV 或 JSON 时可以先看冲突和合并结果。[查看浅色浮窗](docs/assets/hud-light.png) · [查看深色浮窗](docs/assets/hud-dark.png)
 
 </details>
+
+## 界面与听写语言
+
+**界面语言**　点欢迎页左下角或侧栏顶部的地球图标，可跟随系统或选用简体中文、英语、日语。切换界面语言会保留原有识别设置。
+
+**听写语言**　本机千问可自动识别中文、英语、日语等语言。具体支持范围取决于引擎。部分在线预设默认指定中文，可在「识别与润色 → 高级参数」中调整。
 
 ## 选一个适合你的引擎
 

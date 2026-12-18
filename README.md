@@ -1,24 +1,34 @@
 <div align="center">
 
-**English**　 ·　[简体中文](README.zh-CN.md)　 ·　[日本語](README.ja.md)
-
-<a href="https://github.com/cloveric/tarobird-voice/releases/latest"><img src="docs/assets/hero-banner-en.png" width="100%" alt="QingYu dictation on Mac, from recording to inserted text" /></a>
+**English** &nbsp;·&nbsp; [简体中文](README.zh-CN.md) &nbsp;·&nbsp; [日本語](README.ja.md)
 
 # QingYu · TaroBird Voice
 
-**Multilingual dictation for Mac. Press Option + Space, speak, and press again to type at the cursor.**
+Multilingual dictation for Mac. Run Qwen locally or use your own API key.
 
-**[Download v0.5.1 for Apple silicon](https://github.com/cloveric/tarobird-voice/releases/download/v0.5.1/QingYu-v0.5.1-arm64.dmg)** · [Releases and checksums](https://github.com/cloveric/tarobird-voice/releases/latest)
+<p>
+  <a href="https://github.com/cloveric/tarobird-voice/releases/tag/v0.5.1"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.5.1" /></a>
+  <a href="https://github.com/cloveric/tarobird-voice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14 or later" /></a>
+  <a href="docs/PROVIDERS.md"><img src="docs/assets/badges/asr-en.svg" height="22" alt="Local ASR and 8 API options" /></a>
+  <a href="https://github.com/cloveric/tarobird-voice/releases/tag/v0.5.1"><img src="docs/assets/badges/verified-en.svg" height="22" alt="Notarized by Apple" /></a>
+  <br />
+  <a href="Package.swift"><img src="docs/assets/badges/swift.svg" height="22" alt="Swift 5 and 6" /></a>
+  <a href="Package.swift"><img src="docs/assets/badges/deps-en.svg" height="22" alt="No third-party Swift packages" /></a>
+  <a href="LICENSE"><img src="docs/assets/badges/license.svg" height="22" alt="Apache License 2.0" /></a>
+  <a href="https://github.com/cloveric/tarobird-voice/actions/workflows/ci.yml"><img src="https://github.com/cloveric/tarobird-voice/actions/workflows/ci.yml/badge.svg?branch=main" height="22" alt="CI status on main" /></a>
+</p>
 
-macOS 14+ · 4.1 MB · Developer ID signed and Apple notarized · [Apache 2.0](LICENSE)
+<a href="https://github.com/cloveric/tarobird-voice/releases/latest"><img src="docs/assets/hero-banner-en.png" width="100%" alt="QingYu dictation on Mac, from recording to inserted text" /></a>
+
+<a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.5.1/QingYu-v0.5.1-arm64.dmg"><img src="docs/assets/badges/download-en.svg" width="244" height="56" alt="Download QingYu for Mac · Apple silicon · 4.1 MB DMG" /></a>
+
+[Quick&nbsp;start](#quick-start) &nbsp; &nbsp; [Screenshots](#qingyu-in-action) &nbsp; &nbsp; [Local&nbsp;setup](docs/LOCAL_ASR.md) &nbsp; &nbsp; [Cloud&nbsp;APIs](docs/PROVIDERS.md) &nbsp; &nbsp; [Checksums](https://github.com/cloveric/tarobird-voice/releases/tag/v0.5.1) &nbsp; &nbsp; [Changelog](CHANGELOG.md)
 
 </div>
 
-**Interface languages** · These screenshots show the development build. Use the globe on the welcome screen or at the top of the sidebar to follow macOS or choose English, Simplified Chinese or Japanese. Speech recognition settings stay the same. The v0.5.1 download has a Simplified Chinese interface.
+> v0.5.1 has a Simplified Chinese interface. The screenshots show the multilingual development build.
 
-**Dictation languages** · Local Qwen recognizes English, Chinese and Japanese without a language switch. The languages available depend on your engine. Some online presets start with a Chinese language hint. You can change it under **Speech & Style → Advanced**.
-
-## Your first dictation
+## Quick start
 
 1. Open the DMG and drag QingYu to Applications. Quit an older copy before replacing it.
 2. Reuse an existing TaroBird service or [prepare local Qwen3-ASR](docs/LOCAL_ASR.md) and select **Run at login**. You can also choose an [online provider](docs/PROVIDERS.md) and authorize it with your own key. Online providers may charge for usage.
@@ -32,7 +42,7 @@ To try the local formatter without a model or a key, choose **Skip to practice**
 | Please share the A P I docs by Friday. | Please share the **API** docs by Friday. |
 | Open the Swift UI project in X code. | Open the **SwiftUI** project in **Xcode**. |
 
-## From a quick message to a careful edit
+## QingYu in action
 
 <table>
 <tr>
@@ -69,6 +79,12 @@ Prefer push-to-talk? Choose **Hold Right Option** under **Permissions**. Release
 Add names and project terms, search by pinyin or initials, and preview conflicts before importing CSV or JSON. [Light panels](docs/assets/hud-light-en.png) · [Dark panels](docs/assets/hud-dark-en.png)
 
 </details>
+
+## Choosing a language
+
+**Interface language.** Use the globe on the welcome screen or in the sidebar to follow macOS or choose English, Simplified Chinese or Japanese. This leaves speech recognition settings unchanged.
+
+**Speech recognition.** Local Qwen detects English, Chinese and Japanese automatically. The languages available depend on your engine. Some cloud presets use a Chinese language hint. You can change it under **Speech & Style → Advanced**.
 
 ## Where your audio goes
 
