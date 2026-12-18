@@ -3,6 +3,49 @@ import QingYuCore
 @testable import QingYuApp
 
 final class AppViewModelTests: XCTestCase {
+    @MainActor
+    func testQuickEngineSelectionRoutesOnlyUnconfiguredProvidersToSettings() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let memory = InMemorySecretStore()
+        let vm = AppViewModel(dataDirectory: dir, enableSystemHooks: false, secretStore: memory)
+        defer { vm.shutDown() }
+        var setup: [ASREngineMode] = []
+        for mode in ASREngineMode.cloudProviders {
+            vm.selectQuickEngine(mode) { setup.append(vm.settings.asrMode) }
+            XCTAssertFalse(vm.settings.isUploadConsented(for: mode))
+            XCTAssertEqual(LexiconStore(dataDirectory: dir).settings.asrMode, mode)
+        }
+        XCTAssertEqual(setup, ASREngineMode.cloudProviders)
+        vm.setUploadConsent(true, for: .aliyunQwen)
+        try memory.save("mock", mode: .aliyunQwen, slot: .primary, storage: .keychain)
+        vm.selectQuickEngine(.aliyunQwen) { XCTFail("Already configured") }
+        XCTAssertEqual(vm.currentEngineLocation, .cloud)
+        vm.selectQuickEngine(.localQwenHTTP) { XCTFail("Local selection should stay in the panel") }
+        XCTAssertEqual(vm.currentEngineLocation, .local)
+        XCTAssertTrue(vm.settings.isUploadConsented(for: .aliyunQwen))
+        XCTAssertFalse(vm.settings.isUploadConsented(for: .googleGemini))
+        XCTAssertEqual(LexiconStore(dataDirectory: dir).settings.asrMode, .localQwenHTTP)
+    }
+
+    @MainActor
+    func testQuickEngineLoopbackPreservesDraftAndLauncher() async {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let vm = AppViewModel(dataDirectory: dir, enableSystemHooks: false)
+        defer { vm.shutDown() }
+        vm.setLauncher(.expanded)
+        vm.hudMode = .candidates(await vm.pipeline.buildSession(rawText: "明天开会"))
+        vm.updateEditedText("明早十点开会")
+        let draft = vm.hudMode
+        vm.updateCloudConfig(for: .openAICompatibleCloud) { $0.endpoint = "http://127.0.0.1:8412/v1/audio/transcriptions" }
+        vm.selectQuickEngine(.openAICompatibleCloud) { XCTFail("Loopback requires no key") }
+        XCTAssertEqual(vm.currentEngineLocation, .local)
+        XCTAssertEqual(vm.hudMode, draft)
+        XCTAssertEqual(vm.launcher, .expanded)
+        XCTAssertFalse(vm.settings.allowExternalAudioUpload)
+    }
+
     func testStableReleaseComparisonAndLocalSetup() throws {
         let next = try JSONDecoder().decode(ReleaseNotice.self, from: Data(
             #"{"tag_name":"v0.10.0","prerelease":false,"draft":false,"body":null}"#.utf8))

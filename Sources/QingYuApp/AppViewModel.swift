@@ -354,6 +354,13 @@ final class AppViewModel: ObservableObject {
         }
     }
 
+    func selectQuickEngine(_ mode: ASREngineMode, openSettings: () -> Void) {
+        selectASRProvider(mode)
+        if mode.isCloud && !isProviderQuickReady(mode) {
+            openSettings()
+        }
+    }
+
     func setUploadConsent(_ allowed: Bool, for mode: ASREngineMode) {
         guard !allowed || mode.acceptsEndpoint(settings.cloudConfig(for: mode).endpoint) else {
             showBanner("请先检查接口地址或恢复默认参数")
