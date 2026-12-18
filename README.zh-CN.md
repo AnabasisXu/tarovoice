@@ -6,7 +6,7 @@
 
 # 清语 · QingYu
 
-**Mac 上的中文语音输入法。按下快捷键说话，把消息、笔记和中英混排的技术文档写进当前输入框。**
+**Mac 上的多语言语音输入法。按下快捷键说话，再按一次，文字就会出现在光标处。**
 
 **[下载 v0.5.1 · Apple Silicon](https://github.com/cloveric/tarobird-voice/releases/download/v0.5.1/QingYu-v0.5.1-arm64.dmg)**　 ·　[所有版本与校验文件](https://github.com/cloveric/tarobird-voice/releases/latest)
 
@@ -15,6 +15,8 @@ macOS 14+　 ·　约 4.1 MB　 ·　Developer ID 签名及 Apple 公证　 ·�
 </div>
 
 **界面语言**　下图来自开发版。点欢迎页左下角或主窗口侧栏顶部的地球图标，可跟随系统或选用简体中文、English、日本語。切换界面语言会保留原有识别设置。上方 v0.5.1 安装包为简体中文界面。
+
+**听写语言**　本机千问可自动识别中文、英语、日语等语言，无需手动切换。具体支持的语言由识别引擎决定。部分在线预设默认指定中文，可在「识别与润色 → 高级参数」中调整识别语言。
 
 ## 第一次用，从这里开始
 

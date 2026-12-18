@@ -6,7 +6,7 @@
 
 # QingYu · TaroBird Voice
 
-**Chinese dictation for Mac. Press Option + Space, speak, and press again to type at the cursor.**
+**Multilingual dictation for Mac. Press Option + Space, speak, and press again to type at the cursor.**
 
 **[Download v0.5.1 for Apple silicon](https://github.com/cloveric/tarobird-voice/releases/download/v0.5.1/QingYu-v0.5.1-arm64.dmg)** · [Releases and checksums](https://github.com/cloveric/tarobird-voice/releases/latest)
 
@@ -15,6 +15,8 @@ macOS 14+ · 4.1 MB · Developer ID signed and Apple notarized · [Apache 2.0](L
 </div>
 
 **Interface languages** · These screenshots show the development build. Use the globe on the welcome screen or at the top of the sidebar to follow macOS or choose English, Simplified Chinese or Japanese. Speech recognition settings stay the same. The v0.5.1 download has a Simplified Chinese interface.
+
+**Dictation languages** · Local Qwen recognizes English, Chinese and Japanese without a language switch. The languages available depend on your engine. Some online presets start with a Chinese language hint. You can change it under **Speech & Style → Advanced**.
 
 ## Your first dictation
 
