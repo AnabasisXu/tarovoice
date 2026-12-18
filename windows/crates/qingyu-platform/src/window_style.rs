@@ -115,7 +115,8 @@ mod imp {
         IsIconic, IsWindowVisible, MessageBoxW, PostMessageW, RegisterWindowMessageW,
         SetForegroundWindow, WindowFromPoint,
         SetWindowLongPtrW, SetWindowPos, ShowWindow, GWL_EXSTYLE, HTTRANSPARENT, HWND_BOTTOM,
-        HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST, MA_NOACTIVATE, MB_ICONERROR, MB_OK, MSGFLT_ALLOW,
+        HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST, IDYES, MA_NOACTIVATE, MB_ICONERROR, MB_OK,
+        MB_YESNO, MSGFLT_ALLOW,
         SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE,
         SWP_SHOWWINDOW, SW_HIDE, SW_MINIMIZE, SW_RESTORE, SW_SHOW, SW_SHOWNA, SW_SHOWNORMAL,
         WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_NCDESTROY, WM_NCHITTEST,
@@ -543,7 +544,7 @@ mod imp {
                 ex |= WS_EX_NOACTIVATE.0;
             }
             SetWindowLongPtrW(h, GWL_EXSTYLE, ex as isize);
-            // The HUD window is recreated whenever it toggles between passive and editable.
+            // Restyling with SWP_FRAMECHANGED can reset pointer tracking even without recreating the HWND.
             HUD_CURSOR_UNPRIMED.store(true, Ordering::SeqCst);
             let _ = SetWindowSubclass(h, Some(hud_subclass_proc), HUD_SUBCLASS_ID, editable as usize);
             let _ = SetWindowPos(
@@ -650,6 +651,19 @@ mod imp {
                 PCWSTR(title_w.as_ptr()),
                 MB_OK | MB_ICONERROR,
             );
+        }
+    }
+
+    pub(super) fn confirm_error_dialog(title: &str, message: &str) -> bool {
+        let title_w = to_wide(title);
+        let msg_w = to_wide(message);
+        unsafe {
+            MessageBoxW(
+                HWND::default(),
+                PCWSTR(msg_w.as_ptr()),
+                PCWSTR(title_w.as_ptr()),
+                MB_YESNO | MB_ICONERROR,
+            ) == IDYES
         }
     }
 
@@ -1095,6 +1109,18 @@ pub fn show_error_dialog(title: &str, message: &str) {
     imp::show_error_dialog(title, message);
     #[cfg(not(windows))]
     eprintln!("{title}: {message}");
+}
+
+pub fn confirm_error_dialog(title: &str, message: &str) -> bool {
+    #[cfg(windows)]
+    {
+        imp::confirm_error_dialog(title, message)
+    }
+    #[cfg(not(windows))]
+    {
+        eprintln!("{title}: {message}");
+        false
+    }
 }
 
 pub fn all_monitors() -> Vec<MonitorInfo> {

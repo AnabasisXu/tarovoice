@@ -17,9 +17,9 @@ use qingyu_core::{
     CloudASRConfig, CommitStyle, CredentialStorageMode, DictationPipeline, EngineHealth,
     EngineLocation, FocusGuard, FocusTarget, HUDPosition, HistoryRecord, HotkeyPreset,
     ImportPreviewResult, InsertionDecision, InterfaceLanguage, LexiconCategory, LexiconEntry,
-    LexiconStore, LocalASRInstallation, LocalQwenASRClient, ProcessTextRequest, ReleaseInfo,
-    SceneMode, SecretSlot, SecretStore, StoreSnapshot, TextDiff, TranscribeRequest, UiPreferences,
-    VolcengineAuthMode, RELEASE_PAGE_URL,
+    LexiconStore, LocalASRInstallation, LocalQwenASRClient, PendingDraft, ProcessTextRequest,
+    ReleaseInfo, SceneMode, SecretSlot, SecretStore, StoreSnapshot, TextDiff, TranscribeRequest,
+    UiPreferences, VolcengineAuthMode, RELEASE_PAGE_URL,
 };
 use qingyu_platform::{
     all_monitors, clear_tray_captured_window, current_monitor_work_area, default_secret_store,
@@ -515,6 +515,7 @@ pub struct AppState {
     pub preserved_audio_delete_on_success: bool,
     pub preserved_audio_destination: Option<AudioDestination>,
     pub in_flight_owned_audio: std::collections::HashSet<PathBuf>,
+    pub last_saved_draft: Option<PendingDraft>,
     pub last_injection: Option<LastInjection>,
 
     // Sandbox
@@ -717,6 +718,7 @@ impl AppState {
             preserved_audio_delete_on_success: false,
             preserved_audio_destination: None,
             in_flight_owned_audio: std::collections::HashSet::new(),
+            last_saved_draft: None,
             last_injection: None,
             sandbox_raw_input: default_raw,
             sandbox_text: String::new(),
@@ -780,6 +782,7 @@ impl AppState {
             state.seed_preview_showcase();
         } else {
             AudioRecorder::sweep_stale_temp_files();
+            state.recover_pending_draft();
             state.refresh_permissions();
             state.refresh_all_cloud_secret_presence();
             state.init_system_hooks();
@@ -1472,6 +1475,7 @@ impl AppState {
                 },
             }
         }
+        self.sync_pending_draft();
     }
 
     // MARK: - Recording & Dictation
@@ -1585,6 +1589,12 @@ impl AppState {
             return;
         }
 
+        let is_private_target = !in_sandbox
+            && focus
+                .as_ref()
+                .is_some_and(|f| self.settings.is_private_app(&f.target.bundle_id));
+        self.recorder.set_preserve_on_panic(!in_sandbox && !is_private_target);
+
         self.locked_focus = focus;
         self.recording_in_sandbox = in_sandbox;
         self.recording_commit_style = Some(self.settings.commit_style);
@@ -1595,6 +1605,7 @@ impl AppState {
             scene,
             location,
         };
+        self.sync_pending_draft();
         if !in_sandbox && self.settings.show_floating_hud {
             self.is_floating_panel_visible = true;
         }
@@ -2361,6 +2372,100 @@ impl AppState {
         self.hud_mode = HUDMode::Hidden;
         self.is_floating_panel_visible = false;
         self.candidate_warning = None;
+        self.sync_pending_draft();
+    }
+
+    /// Mirrors uncommitted non-private external HUD drafts (`Candidates` / `FocusMismatch`) onto
+    /// disk so an unexpected UI panic never discards the user's transcript.
+    pub fn sync_pending_draft(&mut self) {
+        if self.preview.is_some() {
+            return;
+        }
+        let desired = match &self.hud_mode {
+            HUDMode::Candidates { session, .. }
+                if !(self.recording_in_sandbox && session.target.is_none())
+                    && !session.is_private_app
+                    && !session.edited_text.trim().is_empty() =>
+            {
+                Some(PendingDraft {
+                    text: session.edited_text.clone(),
+                    raw_text: session.raw_text.clone(),
+                    active_app_name: session.active_app_name.clone(),
+                    scene: session.scene,
+                    style: session.primary_style,
+                    asr_engine_label: session.asr_engine_label.clone(),
+                    engine_location: session.engine_location,
+                    asr_latency_ms: session.asr_latency_ms,
+                })
+            }
+            HUDMode::FocusMismatch(prompt)
+                if !(self.recording_in_sandbox && prompt.session.target.is_none())
+                    && !prompt.session.is_private_app
+                    && !prompt.text.trim().is_empty() =>
+            {
+                Some(PendingDraft {
+                    text: prompt.text.clone(),
+                    raw_text: prompt.raw_text.clone(),
+                    active_app_name: prompt.session.active_app_name.clone(),
+                    scene: prompt.session.scene,
+                    style: prompt.style,
+                    asr_engine_label: prompt.session.asr_engine_label.clone(),
+                    engine_location: prompt.session.engine_location,
+                    asr_latency_ms: prompt.session.asr_latency_ms,
+                })
+            }
+            _ => None,
+        };
+        if desired == self.last_saved_draft {
+            return;
+        }
+        if let Ok(guard) = self.store.lock() {
+            match &desired {
+                Some(draft) => {
+                    if guard.save_pending_draft(draft) {
+                        self.last_saved_draft = desired;
+                    }
+                }
+                None => {
+                    guard.clear_pending_draft();
+                    self.last_saved_draft = None;
+                }
+            }
+        }
+    }
+
+    fn recover_pending_draft(&mut self) {
+        let draft = self.store.lock().ok().and_then(|g| g.load_pending_draft());
+        let Some(draft) = draft else {
+            return;
+        };
+        let rec = HistoryRecord {
+            id: Uuid::new_v4(),
+            timestamp: Utc::now(),
+            active_app_name: draft.active_app_name.clone(),
+            scene: draft.scene,
+            raw_text: draft.raw_text.clone(),
+            final_text: draft.text.clone(),
+            selected_style: draft.style,
+            asr_engine_label: draft.asr_engine_label.clone(),
+            engine_location: draft.engine_location,
+            asr_latency_ms: draft.asr_latency_ms,
+            applied_replacements: Vec::new(),
+            applied_edits: Vec::new(),
+        };
+        if let Ok(mut guard) = self.store.lock() {
+            guard.append_history(rec);
+            guard.clear_pending_draft();
+        }
+        self.sync_from_store();
+        self.sandbox_raw_input = draft.raw_text;
+        self.sandbox_text = draft.text;
+        self.update_sandbox_live_associations();
+        self.sandbox_initialized = true;
+        self.show_banner(
+            ui_text("已恢复上次中断前未上屏的听写内容，已保存到历史记录与试写区"),
+            false,
+        );
     }
 
     fn record_commit_history(
@@ -3023,6 +3128,12 @@ impl AppState {
             self.recorder.cancel();
         }
         self.clear_preserved_audio();
+        if self.preview.is_none() {
+            if let Ok(guard) = self.store.lock() {
+                guard.clear_pending_draft();
+            }
+            self.last_saved_draft = None;
+        }
         for path in self.in_flight_owned_audio.drain() {
             AudioRecorder::cleanup_file(&path);
         }

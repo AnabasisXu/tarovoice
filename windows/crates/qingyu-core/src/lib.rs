@@ -57,7 +57,9 @@ pub use rewrite::{
     RewriteResult,
 };
 pub use scene::AppSceneDetector;
-pub use store::{ImportApplyResult, JsonImportResult, LexiconStore, StoreSnapshot, HISTORY_CAP};
+pub use store::{
+    ImportApplyResult, JsonImportResult, LexiconStore, PendingDraft, StoreSnapshot, HISTORY_CAP,
+};
 pub use update_check::{
     check_latest_release, should_auto_check, ReleaseAsset, ReleaseInfo, SemVer, UpdateCheckError,
     AUTO_CHECK_INTERVAL_SECS, DEFAULT_GITHUB_API_BASE, RELEASE_PAGE_URL, RELEASE_REPOSITORY,

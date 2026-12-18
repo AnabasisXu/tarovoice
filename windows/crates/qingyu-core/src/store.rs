@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use chrono::Utc;
 use serde::de::DeserializeOwned;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::diff::TextDiff;
@@ -13,9 +13,10 @@ use crate::formatter::ChineseFormatter;
 use crate::i18n::{ui_text, ui_text_fmt};
 use crate::local_install::replace_file_atomically;
 use crate::models::{
-    AppSettings, AssociationRule, AssociationSource, ConflictSeverity, HistoryRecord,
-    ImportPreviewResult, ImportPreviewRow, ImportRowStatus, LexiconCategory, LexiconConflict,
-    LexiconConflictKind, LexiconEntry, LexiconExportBundle, UiPreferences,
+    AppSettings, AssociationRule, AssociationSource, CandidateStyle, ConflictSeverity,
+    EngineLocation, HistoryRecord, ImportPreviewResult, ImportPreviewRow, ImportRowStatus,
+    LexiconCategory, LexiconConflict, LexiconConflictKind, LexiconEntry, LexiconExportBundle,
+    SceneMode, UiPreferences,
 };
 use crate::pinyin::PinyinHelper;
 
@@ -25,6 +26,22 @@ const ASSOCIATIONS_FILE: &str = "associations.json";
 const HISTORY_FILE: &str = "history.json";
 const SETTINGS_FILE: &str = "settings.json";
 const UI_PREFERENCES_FILE: &str = "ui-preferences.json";
+const PENDING_DRAFT_FILE: &str = "pending-draft.json";
+const MAX_PENDING_DRAFT_BYTES: u64 = 256 * 1024;
+
+/// Uncommitted dictation held in the candidate or focus-mismatch HUD, persisted only for
+/// non-private external targets so an unexpected UI crash does not discard the transcript.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PendingDraft {
+    pub text: String,
+    pub raw_text: String,
+    pub active_app_name: String,
+    pub scene: SceneMode,
+    pub style: CandidateStyle,
+    pub asr_engine_label: String,
+    pub engine_location: EngineLocation,
+    pub asr_latency_ms: i64,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ImportApplyResult {
@@ -970,6 +987,46 @@ impl LexiconStore {
     pub fn clear_history(&mut self) {
         self.history.clear();
         self.save_history();
+    }
+
+    pub fn save_pending_draft(&self, draft: &PendingDraft) -> bool {
+        let path = self.data_directory.join(PENDING_DRAFT_FILE);
+        let Ok(bytes) = serde_json::to_vec(draft) else {
+            return false;
+        };
+        if let Some(parent) = path.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        let tmp = append_ext(&path, &format!(".{}.tmp", Uuid::new_v4().simple()));
+        if fs::write(&tmp, &bytes)
+            .and_then(|()| replace_file_atomically(&tmp, &path))
+            .is_err()
+        {
+            let _ = fs::remove_file(&tmp);
+            return false;
+        }
+        true
+    }
+
+    pub fn load_pending_draft(&self) -> Option<PendingDraft> {
+        let path = self.data_directory.join(PENDING_DRAFT_FILE);
+        let meta = fs::metadata(&path).ok()?;
+        if !meta.is_file() || meta.len() > MAX_PENDING_DRAFT_BYTES {
+            let _ = fs::remove_file(&path);
+            return None;
+        }
+        let bytes = fs::read(&path).ok()?;
+        match serde_json::from_slice::<PendingDraft>(&bytes) {
+            Ok(draft) if !draft.text.trim().is_empty() => Some(draft),
+            _ => {
+                let _ = fs::remove_file(&path);
+                None
+            }
+        }
+    }
+
+    pub fn clear_pending_draft(&self) {
+        let _ = fs::remove_file(self.data_directory.join(PENDING_DRAFT_FILE));
     }
 
     pub fn search_entries(

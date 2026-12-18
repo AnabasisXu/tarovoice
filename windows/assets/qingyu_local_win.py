@@ -82,7 +82,11 @@ class _QwenASRSess:
         dtype = torch.bfloat16 if device.startswith("cuda") and torch.cuda.is_bf16_supported() else (
             torch.float16 if device.startswith("cuda") else torch.float32
         )
-        self._model = Qwen3ASRModel.from_pretrained(path, dtype=dtype, device_map=device)
+        # qwen-asr defaults to max_new_tokens=512, which truncates multi-minute dictation;
+        # match the macOS MLX backend default (4096).
+        self._model = Qwen3ASRModel.from_pretrained(
+            path, dtype=dtype, device_map=device, max_new_tokens=4096
+        )
 
     def transcribe(self, path):
         results = self._model.transcribe(audio=path, language=None)

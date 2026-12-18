@@ -2,6 +2,7 @@ use std::fs;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use reqwest::redirect::Policy;
@@ -10,8 +11,8 @@ use serde_json::json;
 use url::Url;
 
 use crate::cloud_asr::{
-    AliyunQwenASRClient, DeepgramASRClient, GoogleCloudSTTASRClient, GoogleGeminiASRClient,
-    OpenAICompatibleASRClient, VolcengineDoubaoASRClient, MAX_AUDIO_BYTES,
+    AliyunQwenASRClient, CloudASRSupport, DeepgramASRClient, GoogleCloudSTTASRClient,
+    GoogleGeminiASRClient, OpenAICompatibleASRClient, VolcengineDoubaoASRClient, MAX_AUDIO_BYTES,
 };
 use crate::i18n::{ui_text, ui_text_fmt};
 use crate::models::{
@@ -260,13 +261,26 @@ impl LocalQwenASRClient {
         Ok(url)
     }
 
-    fn build_http_client(timeout_secs: f64) -> Result<reqwest::Client, ASRError> {
-        reqwest::Client::builder()
-            .timeout(Duration::from_secs_f64(timeout_secs))
-            .redirect(Policy::none())
-            .no_proxy()
-            .build()
-            .map_err(|e| ASRError::ServiceUnavailable(e.to_string()))
+    // Windows loopback TCP connect() to a closed port stalls ~2 s before returning ECONNREFUSED.
+    // Cap connect_timeout so probing 8412 before falling back to 18412 stays snappy, while keeping
+    // the full per-request timeout for slow responses from a listening server.
+    const LOOPBACK_CONNECT_TIMEOUT: Duration = Duration::from_millis(300);
+    const POOL_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
+
+    fn shared_http_client() -> Result<&'static reqwest::Client, ASRError> {
+        static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+        CLIENT
+            .get_or_init(|| {
+                reqwest::Client::builder()
+                    .connect_timeout(Self::LOOPBACK_CONNECT_TIMEOUT)
+                    .pool_idle_timeout(Self::POOL_IDLE_TIMEOUT)
+                    .redirect(Policy::none())
+                    .no_proxy()
+                    .build()
+                    .map_err(|e| e.to_string())
+            })
+            .as_ref()
+            .map_err(|e| ASRError::ServiceUnavailable(e.clone()))
     }
 
     async fn probe(&self, base: &Url, expect_agent: bool) -> EngineHealth {
@@ -301,17 +315,19 @@ impl LocalQwenASRClient {
             )
         };
 
-        let Ok(client) = Self::build_http_client(self.timeout_seconds.min(5.0)) else {
+        let Ok(client) = Self::shared_http_client() else {
             return result(
                 LocalServiceState::Busy,
                 ui_text("服务未响应"),
                 ui_text_fmt("{0} 暂未响应，稍后自动重试。", &[&address]),
             );
         };
+        let probe_timeout = Duration::from_secs_f64(self.timeout_seconds.min(5.0));
 
         let health_url = join_route(base, "health");
         let resp = match client
             .get(health_url)
+            .timeout(probe_timeout)
             .header("Cache-Control", "no-cache")
             .send()
             .await
@@ -352,6 +368,7 @@ impl LocalQwenASRClient {
             let status_url = join_route(base, "status");
             let status_resp = match client
                 .get(status_url)
+                .timeout(probe_timeout)
                 .header("Cache-Control", "no-cache")
                 .send()
                 .await
@@ -587,7 +604,8 @@ impl LocalQwenASRClient {
             (shared.clone(), false)
         };
 
-        match self.post(&path_str, &target).await {
+        let timeout_secs = CloudASRSupport::effective_timeout(self.timeout_seconds, meta.len());
+        match self.post(&path_str, &target, timeout_secs).await {
             Ok(res) => Ok(res),
             Err(ASRError::ServerError(503, body))
                 if body == "model not ready" && self.local_agent_enabled && is_resident =>
@@ -596,18 +614,19 @@ impl LocalQwenASRClient {
                 if status.local_state != Some(LocalServiceState::Shared) {
                     return Err(ASRError::ServiceUnavailable(status.detail));
                 }
-                self.post(&path_str, &shared).await
+                self.post(&path_str, &shared, timeout_secs).await
             }
             Err(err) => Err(err),
         }
     }
 
-    async fn post(&self, path: &str, base: &Url) -> Result<ASRResult, ASRError> {
-        let client = Self::build_http_client(self.timeout_seconds)?;
+    async fn post(&self, path: &str, base: &Url, timeout_secs: f64) -> Result<ASRResult, ASRError> {
+        let client = Self::shared_http_client()?;
         let url = join_route(base, "transcribe");
         let start = Instant::now();
         let resp = match client
             .post(url)
+            .timeout(Duration::from_secs_f64(timeout_secs))
             .header("Content-Type", "application/json")
             .json(&json!({ "path": path }))
             .send()
@@ -615,15 +634,17 @@ impl LocalQwenASRClient {
         {
             Ok(r) => r,
             Err(err) => {
-                if err.is_timeout() {
-                    return Err(ASRError::Timeout(self.timeout_seconds));
-                }
+                // Check is_connect before is_timeout so a 300 ms loopback connect_timeout reports
+                // the service as unreachable rather than a full transcription timeout.
                 if err.is_connect() {
                     let base_str = base.as_str().trim_end_matches('/');
                     return Err(ASRError::ServiceUnavailable(ui_text_fmt(
                         "无法连接 {0}，请确认本机 Qwen3-ASR 服务正在运行",
                         &[base_str],
                     )));
+                }
+                if err.is_timeout() {
+                    return Err(ASRError::Timeout(timeout_secs));
                 }
                 return Err(ASRError::ServiceUnavailable(err.to_string()));
             }
