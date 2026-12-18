@@ -1,24 +1,34 @@
 <div align="center">
 
-[English](README.md)　 ·　[简体中文](README.zh-CN.md)　 ·　**日本語**
-
-<a href="https://github.com/cloveric/tarobird-voice/releases/latest"><img src="docs/assets/hero-banner-ja.png" width="100%" alt="清語で録音を始め、話した内容を入力するまで" /></a>
+[English](README.md) &nbsp;·&nbsp; [简体中文](README.zh-CN.md) &nbsp;·&nbsp; **日本語**
 
 # 清語 · QingYu
 
-**Mac で使える多言語対応の音声入力アプリ。Option とスペースを押して話し、もう一度押すとカーソルの位置に文字が入ります。**
+Mac で多言語の音声入力。ローカルの Qwen か、お手持ちの API キーで利用できます。
 
-**[v0.5.1 をダウンロード（Apple シリコン）](https://github.com/cloveric/tarobird-voice/releases/download/v0.5.1/QingYu-v0.5.1-arm64.dmg)**　 ·　[リリースノートとチェックサム](https://github.com/cloveric/tarobird-voice/releases/latest)
+<p>
+  <a href="https://github.com/cloveric/tarobird-voice/releases/tag/v0.5.1"><img src="docs/assets/badges/tag.svg" height="22" alt="清語 v0.5.1" /></a>
+  <a href="https://github.com/cloveric/tarobird-voice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14 以降" /></a>
+  <a href="docs/PROVIDERS.md"><img src="docs/assets/badges/asr-ja.svg" height="22" alt="端末内での認識と 8 種類の API" /></a>
+  <a href="https://github.com/cloveric/tarobird-voice/releases/tag/v0.5.1"><img src="docs/assets/badges/verified-ja.svg" height="22" alt="Apple 公証済み" /></a>
+  <br />
+  <a href="Package.swift"><img src="docs/assets/badges/swift.svg" height="22" alt="Swift 5 と 6" /></a>
+  <a href="Package.swift"><img src="docs/assets/badges/deps-ja.svg" height="22" alt="外部の Swift パッケージに依存しません" /></a>
+  <a href="LICENSE"><img src="docs/assets/badges/license.svg" height="22" alt="Apache ライセンス 2.0" /></a>
+  <a href="https://github.com/cloveric/tarobird-voice/actions/workflows/ci.yml"><img src="https://github.com/cloveric/tarobird-voice/actions/workflows/ci.yml/badge.svg?branch=main" height="22" alt="main ブランチの CI ステータス" /></a>
+</p>
 
-macOS 14 以降　 ·　約 4.1 MB　 ·　Developer ID 署名済み・Apple 公証済み　 ·　[Apache 2.0](LICENSE)
+<a href="https://github.com/cloveric/tarobird-voice/releases/latest"><img src="docs/assets/hero-banner-ja.png" width="100%" alt="清語で録音を始め、話した内容を入力するまで" /></a>
+
+<a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.5.1/QingYu-v0.5.1-arm64.dmg"><img src="docs/assets/badges/download-ja.svg" width="244" height="56" alt="清語 Mac 版をダウンロード · Apple シリコン · 4.1 MB DMG" /></a>
+
+[使い方](#使い方) &nbsp; &nbsp; [画面紹介](#画面紹介) &nbsp; &nbsp; [ローカル設定](docs/LOCAL_ASR.md) &nbsp; &nbsp; [クラウド&nbsp;API](docs/PROVIDERS.md) &nbsp; &nbsp; [チェックサム](https://github.com/cloveric/tarobird-voice/releases/tag/v0.5.1) &nbsp; &nbsp; [更新履歴](CHANGELOG.md)
 
 </div>
 
-**表示言語について**　画像は開発版のものです。ようこそ画面の左下かサイドバー上部の地球アイコンから、日本語、英語、簡体字中国語、またはシステムの言語を選べます。音声認識の設定はそのままです。配布中の v0.5.1 は簡体字中国語の表示にのみ対応しています。
+> v0.5.1 の表示言語は簡体字中国語です。以下の画像は日本語を含む 3 言語に対応した開発版のものです。
 
-**音声入力の言語**　ローカルの Qwen は日本語、英語、中国語などを自動で認識します。対応言語はエンジンによって異なります。オンラインサービスによっては初期設定が中国語です。「認識と文章整形」の詳細設定で認識言語を変更できます。
-
-## はじめての音声入力
+## 使い方
 
 1. **清語をインストールする**　DMG を開き、アプリを「アプリケーション」にドラッグします。更新時は先に旧版を終了してください。設定は引き継がれます。
 2. **認識エンジンを選ぶ**　TaroBird のローカルサービスを利用中なら「再検出」を押します。初めて使う場合は[設定ガイド](docs/LOCAL_ASR.md)に沿って Qwen3-ASR を準備し、「常駐を有効にする」を選びます。[オンラインサービス](docs/PROVIDERS.md)を使う場合は、ご自身の API キーを入力して音声の送信を許可してください。利用料がかかる場合があります。
@@ -32,7 +42,7 @@ macOS 14 以降　 ·　約 4.1 MB　 ·　Developer ID 署名済み・Apple 公
 | 金曜日までに A P I の資料を共有してください。 | 金曜日までに **API** の資料を共有してください。 |
 | X code で Swift UI のプロジェクトを開きます。 | **Xcode** で **SwiftUI** のプロジェクトを開きます。 |
 
-## すぐに入力するか、確認してから入力するか
+## 画面紹介
 
 <table>
 <tr>
@@ -69,6 +79,12 @@ macOS 14 以降　 ·　約 4.1 MB　 ·　Developer ID 署名済み・Apple 公
 人名やプロジェクト名に別名を登録し、ピンインや頭文字で検索できます。CSV や JSON の読み込み前に重複や競合を確認できます。[ライト表示](docs/assets/hud-light-ja.png) · [ダーク表示](docs/assets/hud-dark-ja.png)
 
 </details>
+
+## 表示言語と音声認識の言語
+
+**表示言語**　ようこそ画面の左下かサイドバー上部の地球アイコンから、日本語、英語、簡体字中国語、またはシステムの言語を選べます。音声認識の設定はそのままです。
+
+**音声認識の言語**　ローカルの Qwen は日本語、英語、中国語などを自動で認識します。対応言語はエンジンによって異なります。オンラインサービスによっては初期設定が中国語です。「認識と文章整形」の詳細設定で認識言語を変更できます。
 
 ## 音声とテキストの扱い
 
