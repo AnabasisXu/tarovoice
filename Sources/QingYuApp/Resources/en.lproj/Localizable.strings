@@ -499,6 +499,8 @@
 "开始听写" = "Dictate";
 "清语" = "QingYu";
 "展开清语面板" = "Expand QingYu";
+"按住拖动浮窗" = "Drag to move the floating window";
+"点击展开，按住拖动浮标" = "Click to expand or drag to move";
 "已开启" = "On";
 "已关闭" = "Off";
 "收起为浮标" = "Collapse to widget";

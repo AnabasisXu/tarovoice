@@ -62,6 +62,7 @@ struct FloatingLauncher: View {
             .buttonStyle(.plain)
             .help(uiText("展开清语面板"))
             .accessibilityLabel(uiText("展开清语面板"))
+            .overlay { HUDDragArea(onClick: { viewModel.setLauncher(.expanded) }) }
             Button { viewModel.toggleRecording(inSandbox: false) } label: {
                 Image(systemName: recording ? "stop.fill" : "mic.fill")
                     .font(.qingYu(.editor, weight: .semibold))
@@ -127,8 +128,10 @@ struct QuickPanel: View {
         VStack(alignment: .leading, spacing: floating ? 14 : 11) {
             HStack(spacing: 11) {
                 QingYuLogoMark(size: 42)
+                    .overlay { if floating { HUDDragArea() } }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(uiText("清语输入法")).font(.qingYu(.editor, weight: .semibold))
+                        .overlay { if floating { HUDDragArea() } }
                     if busy || recording {
                         Text(viewModel.engineStatusLine)
                             .font(.qingYu(.note))

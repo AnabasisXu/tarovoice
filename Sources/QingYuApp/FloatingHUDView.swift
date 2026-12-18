@@ -148,32 +148,35 @@ struct RecordingCapsuleView: View {
     var body: some View {
         let displayLevels = Array(levels.suffix(14))
         HStack(spacing: 10) {
-            QingYuLogoMark(size: 26, isRecording: true)
+            HStack(spacing: 10) {
+                QingYuLogoMark(size: 26, isRecording: true)
 
-            HStack(spacing: 4) {
-                Image(systemName: "record.circle.fill")
-                    .font(.qingYu(.caption))
-                Text(uiText("录音中"))
-                    .font(.qingYu(.action, weight: .semibold))
-            }
-            .foregroundStyle(QingYuTheme.danger)
-            .fixedSize()
-
-            HStack(alignment: .center, spacing: 2.2) {
-                ForEach(Array(displayLevels.enumerated()), id: \.offset) { _, level in
-                    Capsule()
-                        .fill(QingYuTheme.birdFlame)
-                        .frame(width: 2.8, height: max(4, level * 23))
+                HStack(spacing: 4) {
+                    Image(systemName: "record.circle.fill")
+                        .font(.qingYu(.caption))
+                    Text(uiText("录音中"))
+                        .font(.qingYu(.action, weight: .semibold))
                 }
-            }
-            .frame(height: 24)
-            .accessibilityHidden(true)
-
-            Text(formattedElapsed)
-                .font(.qingYu(.action, weight: .medium, design: .rounded))
-                .monospacedDigit()
-                .foregroundStyle(QingYuTheme.inkSecondary)
+                .foregroundStyle(QingYuTheme.danger)
                 .fixedSize()
+
+                HStack(alignment: .center, spacing: 2.2) {
+                    ForEach(Array(displayLevels.enumerated()), id: \.offset) { _, level in
+                        Capsule()
+                            .fill(QingYuTheme.birdFlame)
+                            .frame(width: 2.8, height: max(4, level * 23))
+                    }
+                }
+                .frame(height: 24)
+                .accessibilityHidden(true)
+
+                Text(formattedElapsed)
+                    .font(.qingYu(.action, weight: .medium, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(QingYuTheme.inkSecondary)
+                    .fixedSize()
+            }
+            .overlay { HUDDragArea() }
 
             Rectangle()
                 .fill(QingYuTheme.border)
@@ -235,14 +238,18 @@ struct TranscribingCapsuleView: View {
 
     var body: some View {
         HStack(spacing: 9) {
-            QingYuLogoMark(size: 24)
-            ProgressView()
-                .controlSize(.regular)
-                .scaleEffect(0.8)
-            Text(uiText("识别中…"))
-                .font(.qingYu(.action, weight: .medium))
-                .foregroundStyle(QingYuTheme.ink)
-                .fixedSize()
+            HStack(spacing: 9) {
+                QingYuLogoMark(size: 24)
+                ProgressView()
+                    .controlSize(.regular)
+                    .scaleEffect(0.8)
+                Text(uiText("识别中…"))
+                    .font(.qingYu(.action, weight: .medium))
+                    .foregroundStyle(QingYuTheme.ink)
+                    .fixedSize()
+            }
+            .overlay { HUDDragArea() }
+
             HStack(spacing: 3) {
                 Image(systemName: location.symbolName)
                     .font(.qingYu(.caption))
@@ -366,6 +373,7 @@ struct CompactCandidateHUD: View {
     private var candidateHeader: some View {
         HStack(spacing: 6) {
             QingYuLogoMark(size: 22)
+                .overlay { HUDDragArea() }
 
             Menu {
                 ForEach(SceneMode.concreteCases) { mode in
@@ -393,6 +401,7 @@ struct CompactCandidateHUD: View {
                 .font(.qingYu(.note))
                 .foregroundStyle(QingYuTheme.inkTertiary)
                 .lineLimit(1)
+                .overlay { HUDDragArea() }
 
             if session.hasManualEdits {
                 Text(uiText("· 已编辑"))
@@ -825,6 +834,7 @@ struct FocusMismatchCard: View {
                 Spacer()
                 PillTag(text: uiText("防误插入"), foreground: QingYuTheme.warning, background: QingYuTheme.warningSoft, icon: "shield.lefthalf.filled")
             }
+            .overlay { HUDDragArea() }
 
             Text(uiText("录音开始时你在「\(prompt.expected.appName)」，当前前台是「\(prompt.actual.appName)」。请选择上屏目标，或只复制文本。"))
                 .font(.qingYu(.action))
@@ -882,25 +892,28 @@ struct CommittedToastCapsule: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            PillTag(
-                text: toast.outcomeTitle,
-                foreground: QingYuTheme.success,
-                background: QingYuTheme.successSoft,
-                icon: "checkmark.circle.fill"
-            )
+            HStack(spacing: 10) {
+                PillTag(
+                    text: toast.outcomeTitle,
+                    foreground: QingYuTheme.success,
+                    background: QingYuTheme.successSoft,
+                    icon: "checkmark.circle.fill"
+                )
 
-            VStack(alignment: .leading, spacing: 1) {
-                Text(toast.outcomeNote)
-                    .lineLimit(1)
-                    .frame(maxWidth: 185, alignment: .leading)
-                    .font(.qingYu(.action, weight: .medium))
-                    .foregroundStyle(QingYuTheme.ink)
-                Text(toast.text)
-                    .font(.qingYu(.caption))
-                    .foregroundStyle(QingYuTheme.inkTertiary)
-                    .lineLimit(1)
-                    .frame(maxWidth: 185, alignment: .leading)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(toast.outcomeNote)
+                        .lineLimit(1)
+                        .frame(maxWidth: 185, alignment: .leading)
+                        .font(.qingYu(.action, weight: .medium))
+                        .foregroundStyle(QingYuTheme.ink)
+                    Text(toast.text)
+                        .font(.qingYu(.caption))
+                        .foregroundStyle(QingYuTheme.inkTertiary)
+                        .lineLimit(1)
+                        .frame(maxWidth: 185, alignment: .leading)
+                }
             }
+            .overlay { HUDDragArea() }
 
             if !toast.isClipboardFallback {
                 Button(uiText("撤销"), action: onUndo)
@@ -956,6 +969,7 @@ struct ErrorRecoveryCard: View {
                 Spacer()
                 EngineLocationBadge(location: info.location, compact: true)
             }
+            .overlay { HUDDragArea() }
 
             Text(info.message)
                 .font(.qingYu(.action))
