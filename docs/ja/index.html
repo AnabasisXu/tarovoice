@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>清語 · Mac で多言語の音声入力 | TaroBird Voice</title>
+  <meta name="description" content="Mac で多言語の音声入力。話し終えるとカーソルの位置にテキストが入ります。ローカル認識とオンライン認識を選べます。">
+  <meta property="og:title" content="清語 | TaroBird Voice">
+  <meta property="og:description" content="Mac で多言語の音声入力。話し終えるとカーソルの位置にテキストが入ります。ローカル認識とオンライン認識を選べます。">
+  <meta property="og:image" content="https://raw.githubusercontent.com/cloveric/tarobird-voice/main/docs/assets/hero-banner-ja.png">
+  <meta property="og:type" content="website">
+  <link rel="alternate" hreflang="en" href="../index.html">
+  <link rel="alternate" hreflang="zh-CN" href="../zh-CN/index.html">
+  <link rel="alternate" hreflang="ja" href="index.html">
+  <link rel="icon" href="../assets/app-icon-macos.png">
+  <link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<header>
+  <nav class="wrap">
+    <a class="brand" href="index.html"><img src="../assets/app-icon-macos.png" width="39" height="39" alt="">清語 <small>TaroBird Voice</small></a>
+    <a class="wide" href="#features">整形例</a>
+    <a class="wide" href="#providers">認識エンジン</a>
+    <a class="wide" href="#install">導入手順</a>
+    <a href="../index.html" lang="en">English</a>
+    <a href="../zh-CN/index.html" lang="zh-CN">简体中文</a>
+    <a class="repo" href="https://github.com/cloveric/tarobird-voice">GitHub ↗</a>
+  </nav>
+  <div class="wrap pair hero">
+    <div>
+      <p class="eyebrow">macOS 14+ &nbsp; / &nbsp; Apple silicon</p>
+      <h1>話すだけで、<br><em>文字になる。</em></h1>
+      <p><kbd>Option</kbd> と <kbd>スペース</kbd> を押して話し、もう一度押すとカーソルの位置に文字が入ります。ローカルの Qwen は言語を自動で認識します。対応言語はエンジンによって異なります。</p>
+      <div class="actions"><a class="button" href="https://github.com/cloveric/tarobird-voice/releases/download/v0.5.1/QingYu-v0.5.1-arm64.dmg">清語をダウンロード <span>↓</span></a><a href="#install">導入手順 →</a></div>
+      <small>v0.5.1 &nbsp; · &nbsp; 4.1 MB &nbsp; · &nbsp; Apple 公証済み・簡体字中国語表示<br>画像は日本語・英語・簡体字中国語に対応した開発版のものです。</small>
+    </div>
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="../assets/panels-dark-ja.png">
+      <img src="../assets/panels-light-ja.png" width="1920" height="1320" alt="自動入力がオンになったデスクトップとメニューバーのパネル">
+    </picture>
+  </div>
+</header>
+<main class="wrap">
+  <section class="pair" id="features">
+    <div>
+      <p class="eyebrow">ローカルでの整形例</p>
+      <h2>どこが変わるか、見比べる。</h2>
+      <p>例を選ぶと、音声認識の結果と清語が端末内で整えた中国語の文章を比較できます。</p>
+      <div class="examples" role="group" aria-label="整形例を選択">
+        <button aria-pressed="false" aria-controls="example-0">メッセージ</button>
+        <button aria-pressed="true" aria-controls="example-1">英語の略語</button>
+        <button aria-pressed="false" aria-controls="example-2">箇条書き</button>
+      </div>
+    </div>
+    <div class="paper" aria-live="polite">
+      <div id="example-0" lang="zh-CN" hidden>
+        <small>原文</small><p>嗯，那个，我们周六下午三点在咖啡店见。</p>
+        <hr><small>整形後</small><p>我们周六下午三点在咖啡店见。</p>
+      </div>
+      <div id="example-1" lang="zh-CN">
+        <small>原文</small><p>嗯，周五前请把 A P I 文档发到项目群。</p>
+        <hr><small>整形後</small><p>周五前请把 <strong>API</strong> 文档发到项目群。</p>
+      </div>
+      <div id="example-2" lang="zh-CN" hidden>
+        <small>原文</small><p>第一，检查文档。第二，更新词库。第三，发布新版。</p>
+        <hr><small>整形後</small><p>1. 检查文档。<br>2. 更新词库。<br>3. 发布新版。</p>
+      </div>
+    </div>
+  </section>
+  <section class="pair" id="screenshots">
+    <img loading="lazy" src="../assets/edit-ja.png" width="1240" height="960" alt="変更箇所ごとに元に戻せる編集画面">
+    <div>
+      <p class="eyebrow">原文と比較</p>
+      <h2>直したいところだけ、元に戻す。</h2>
+      <p>「変更」を開き、API の表記を残したまま GitHub の変更だけを取り消せます。よく使う人名や専門用語は辞書に登録できます。</p>
+      <a href="../assets/lexicon-light-ja.png">ユーザー辞書を見る ↗</a>
+    </div>
+  </section>
+  <section class="pair" id="providers">
+    <div>
+      <p class="eyebrow">標準はローカル認識</p>
+      <h2>音声の処理先を選ぶ。</h2>
+      <p>既存の Qwen3-ASR を利用するか、設定後に清語専用のサービスを常駐させられます。ご自身のキーで Alibaba Qwen、Doubao、Gemini、Google STT、OpenAI、Groq、Deepgram や互換サービスも使えます。オンライン認識には個別の許可が必要で、利用料がかかる場合があります。</p>
+      <div class="actions"><a href="https://github.com/cloveric/tarobird-voice/blob/main/docs/LOCAL_ASR.md">ローカル設定 ↗</a><a href="https://github.com/cloveric/tarobird-voice/blob/main/docs/PROVIDERS.md">オンライン設定 ↗</a></div>
+    </div>
+    <a href="../assets/engines-light-ja.png"><img loading="lazy" src="../assets/engines-light-ja.png" width="2360" height="1600" alt="認識エンジンの設定"></a>
+  </section>
+  <section id="install">
+    <p class="eyebrow">使い方</p>
+    <h2>3 ステップで音声入力。</h2>
+    <ol>
+      <li><h3><a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.5.1/QingYu-v0.5.1-arm64.dmg">清語をダウンロード ↓</a></h3>DMG を開いて清語を「アプリケーション」にドラッグします。旧版は先に終了してください。</li>
+      <li><h3>認識エンジンを選ぶ</h3>ローカル認識またはオンライン認識を設定します。モデルと API キーは付属していません。例文だけで整形を試すこともできます。</li>
+      <li><h3>ショートカットを押す</h3>マイクとアクセシビリティを許可します。「権限とキー設定」で「右 Option 長押し」を選ぶと、キーを押している間だけ録音します。</li>
+    </ol>
+    <a href="https://github.com/cloveric/tarobird-voice/releases/latest">リリースノートとチェックサム ↗</a>
+  </section>
+  <section id="status">
+    <h2>ソースコードとテストを公開。</h2>
+    <p>SwiftUI と AppKit を使用し、サードパーティの Swift パッケージには依存していません。v0.5.1 は Swift 75 件、Python 11 件のテストに合格しました。クラウド API はオフラインで模擬し、回帰テストには合成音声を使用しています。</p>
+    <div class="actions"><a href="https://github.com/cloveric/tarobird-voice/blob/main/docs/DEVELOPMENT.md">ビルドとテスト ↗</a><a href="https://github.com/cloveric/tarobird-voice/blob/main/SECURITY.md">プライバシーとセキュリティ ↗</a></div>
+  </section>
+</main>
+<footer class="wrap">
+  <span>QingYu · TaroBird Voice &nbsp; / &nbsp; <a href="https://github.com/cloveric/tarobird-voice/blob/main/LICENSE">Apache 2.0</a></span>
+  <span><a href="https://linux.do/">LINUX DO</a> コミュニティの皆さまに感謝します</span>
+</footer>
+<script>
+  const buttons = document.querySelectorAll('.examples button');
+  for (const button of buttons) {
+    button.addEventListener('click', () => {
+      for (const item of buttons) {
+        item.setAttribute('aria-pressed', String(item === button));
+        document.getElementById(item.getAttribute('aria-controls')).hidden = item !== button;
+      }
+    });
+  }
+</script>
+</body>
+</html>

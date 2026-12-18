@@ -38,10 +38,10 @@ struct LexiconView: View {
             // Header
             HStack(alignment: .center, spacing: 8) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("词库管理")
+                    Text(uiText("词库管理"))
                         .font(.qingYu(.title, weight: .bold))
                         .foregroundStyle(QingYuTheme.ink)
-                    Text("管理常用词和别名，高风险替换只作建议。")
+                    Text(uiText("管理常用词和别名，高风险替换只作建议。"))
                         .font(.qingYu(.body))
                         .foregroundStyle(QingYuTheme.inkSecondary)
                 }
@@ -51,7 +51,7 @@ struct LexiconView: View {
                     Button {
                         viewModel.undoLexiconAction()
                     } label: {
-                        Label("撤销", systemImage: "arrow.uturn.backward")
+                        Label(uiText("撤销"), systemImage: "arrow.uturn.backward")
                             .font(.qingYu(.action, weight: .semibold))
                             .foregroundStyle(QingYuTheme.accent)
                             .padding(.horizontal, 11)
@@ -61,14 +61,14 @@ struct LexiconView: View {
                     }
                     .buttonStyle(.plain)
                     .keyboardShortcut(searchFocused ? nil : KeyboardShortcut("z", modifiers: [.command]))
-                    .help("撤销：\(undo.label) (⌘Z)")
-                    .accessibilityLabel("撤销上一步词库操作：\(undo.label)")
+                    .help(uiText("撤销：\(undo.label) (⌘Z)"))
+                    .accessibilityLabel(uiText("撤销上一步词库操作：\(undo.label)"))
                 }
 
                 Button {
                     isImporting = true
                 } label: {
-                    Label("导入词库", systemImage: "square.and.arrow.down")
+                    Label(uiText("导入词库"), systemImage: "square.and.arrow.down")
                         .font(.qingYu(.action, weight: .medium))
                         .foregroundStyle(QingYuTheme.ink)
                         .padding(.horizontal, 11)
@@ -77,12 +77,12 @@ struct LexiconView: View {
                         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(QingYuTheme.border, lineWidth: 1))
                 }
                 .buttonStyle(.plain)
-                .help("支持粘贴或读取 TXT、TSV、CSV 和清语 JSON，导入前先预览新增、合并与冲突")
+                .help(uiText("支持粘贴或读取 TXT、TSV、CSV 和清语 JSON，导入前先预览新增、合并与冲突"))
 
                 Button {
                     exportJSON()
                 } label: {
-                    Label("导出 JSON", systemImage: "square.and.arrow.up")
+                    Label(uiText("导出 JSON"), systemImage: "square.and.arrow.up")
                         .font(.qingYu(.action, weight: .medium))
                         .foregroundStyle(QingYuTheme.ink)
                         .padding(.horizontal, 11)
@@ -95,7 +95,7 @@ struct LexiconView: View {
                 Button {
                     isAddingNew = true
                 } label: {
-                    Label("新建词条", systemImage: "plus")
+                    Label(uiText("新建词条"), systemImage: "plus")
                         .font(.qingYu(.action, weight: .semibold))
                         .foregroundStyle(QingYuTheme.accentButtonFg)
                         .padding(.horizontal, 13)
@@ -104,7 +104,7 @@ struct LexiconView: View {
                 }
                 .buttonStyle(.plain)
                 .keyboardShortcut("n", modifiers: [.command])
-                .help("新建词条 (⌘N)")
+                .help(uiText("新建词条 (⌘N)"))
             }
 
             // Global conflict banner (when any duplicate/alias collision exists)
@@ -113,7 +113,7 @@ struct LexiconView: View {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .foregroundStyle(QingYuTheme.warning)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("检测到 \(allConflicts.count) 处词条重复或别名冲突")
+                        Text(uiText("检测到 \(allConflicts.count) 处词条重复或别名冲突"))
                             .font(.qingYu(.action, weight: .semibold))
                             .foregroundStyle(QingYuTheme.ink)
                         Text(allConflicts.prefix(2).map(\.message).joined(separator: "；"))
@@ -122,7 +122,7 @@ struct LexiconView: View {
                             .lineLimit(2)
                     }
                     Spacer()
-                    Button(showConflictsOnly ? "显示全部词条" : "仅看冲突词条") {
+                    Button(showConflictsOnly ? uiText("显示全部词条") : uiText("仅看冲突词条")) {
                         showConflictsOnly.toggle()
                     }
                     .font(.qingYu(.action, weight: .semibold))
@@ -144,7 +144,7 @@ struct LexiconView: View {
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass")
                         .foregroundStyle(QingYuTheme.inkTertiary)
-                    TextField("搜索词条、拼音、首字母或别名  ⌘F", text: $searchText)
+                    TextField(uiText("搜索词条、拼音、首字母或别名  ⌘F"), text: $searchText)
                         .textFieldStyle(.plain)
                         .font(.qingYu(.body))
                         .focused($searchFocused)
@@ -152,17 +152,17 @@ struct LexiconView: View {
                             selectedEntryID = filteredEntries.first?.id
                             listFocused = true
                         }
-                        .accessibilityLabel("搜索词库词条")
+                        .accessibilityLabel(uiText("搜索词库词条"))
                     if !searchText.isEmpty {
                         Button {
                             searchText = ""
                         } label: {
-                            Label("清除", systemImage: "xmark.circle.fill")
+                            Label(uiText("清除"), systemImage: "xmark.circle.fill")
                                 .labelStyle(.iconOnly)
                                 .foregroundStyle(QingYuTheme.inkTertiary)
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("清除搜索词")
+                        .accessibilityLabel(uiText("清除搜索词"))
                     }
                 }
                 .padding(.horizontal, 12)
@@ -178,7 +178,7 @@ struct LexiconView: View {
                     .accessibilityHidden(true)
 
                 FlowLayout(spacing: 6, lineSpacing: 6) {
-                    categoryChip(nil, title: "全部 (\(viewModel.entries.count))")
+                    categoryChip(nil, title: uiText("全部 (\(viewModel.entries.count))"))
                     ForEach(LexiconCategory.allCases) { cat in
                         let cnt = viewModel.entries.filter { $0.category == cat }.count
                         categoryChip(cat, title: "\(cat.title) (\(cnt))")
@@ -190,11 +190,11 @@ struct LexiconView: View {
             SectionCard(padding: 0) {
                 VStack(spacing: 0) {
                     HStack(spacing: 8) {
-                        Text("词条 / 拼音 / 状态").frame(width: 162, alignment: .leading)
-                        Text("分类").frame(width: 84, alignment: .leading)
-                        Text("别名与备注").frame(maxWidth: .infinity, alignment: .leading)
-                        Text("词频").frame(width: 46, alignment: .trailing)
-                        Text("操作").frame(width: QingYuTheme.largeText ? 302 : 276, alignment: .trailing)
+                        Text(uiText("词条 / 拼音 / 状态")).frame(width: 162, alignment: .leading)
+                        Text(uiText("分类")).frame(width: 84, alignment: .leading)
+                        Text(uiText("别名与备注")).frame(maxWidth: .infinity, alignment: .leading)
+                        Text(uiText("词频")).frame(width: 46, alignment: .trailing)
+                        Text(uiText("操作")).frame(width: QingYuTheme.largeText ? 302 : 276, alignment: .trailing)
                     }
                     .font(.qingYu(.note, weight: .semibold))
                     .foregroundStyle(QingYuTheme.inkSecondary)
@@ -206,10 +206,10 @@ struct LexiconView: View {
 
                     if filteredEntries.isEmpty {
                         VStack(spacing: 8) {
-                            Text(showConflictsOnly ? "当前没有冲突词条" : "没有匹配的词条")
+                            Text(showConflictsOnly ? uiText("当前没有冲突词条") : uiText("没有匹配的词条"))
                                 .font(.qingYu(.section, weight: .medium))
                                 .foregroundStyle(QingYuTheme.inkSecondary)
-                            Text("可尝试按拼音首字母搜索，或点击右上角「新建词条」。")
+                            Text(uiText("可尝试按拼音首字母搜索，或点击右上角「新建词条」。"))
                                 .font(.qingYu(.action))
                                 .foregroundStyle(QingYuTheme.inkTertiary)
                         }
@@ -254,11 +254,11 @@ struct LexiconView: View {
                         Image(systemName: "keyboard")
                             .font(.qingYu(.caption))
                             .foregroundStyle(QingYuTheme.inkTertiary)
-                        Text("快捷键：⌘F 搜索 · ⌘N 新建 · ⌘Z 撤销 · ↑↓ 选择行 · 回车编辑（所有按钮均支持 Tab 聚焦）")
+                        Text(uiText("快捷键：⌘F 搜索 · ⌘N 新建 · ⌘Z 撤销 · ↑↓ 选择行 · 回车编辑（所有按钮均支持 Tab 聚焦）"))
                             .font(.qingYu(.caption))
                             .foregroundStyle(QingYuTheme.inkTertiary)
                         Spacer()
-                        Text("共显示 \(filteredEntries.count) 条")
+                        Text(uiText("共显示 \(filteredEntries.count) 条"))
                             .font(.qingYu(.caption, weight: .medium))
                             .monospacedDigit()
                             .foregroundStyle(QingYuTheme.inkSecondary)
@@ -314,7 +314,7 @@ struct LexiconView: View {
                 .overlay(Capsule().strokeBorder(active ? QingYuTheme.accentBorder : QingYuTheme.border, lineWidth: 1))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("筛选分类：\(title)")
+        .accessibilityLabel(uiText("筛选分类：\(title)"))
     }
 
     private func lexiconRow(_ entry: LexiconEntry, hasConflict: Bool) -> some View {
@@ -327,16 +327,16 @@ struct LexiconView: View {
                         .font(.qingYu(.body, weight: .semibold))
                         .foregroundStyle(entry.enabled ? QingYuTheme.ink : QingYuTheme.inkTertiary)
                     if entry.pinned {
-                        PillTag(text: "置顶", foreground: QingYuTheme.accent, background: QingYuTheme.accentSoft, icon: "pin.fill")
+                        PillTag(text: uiText("置顶"), foreground: QingYuTheme.accent, background: QingYuTheme.accentSoft, icon: "pin.fill")
                     }
                     if !entry.enabled {
-                        PillTag(text: "已停用", foreground: QingYuTheme.inkTertiary, background: QingYuTheme.surfaceSubtle, icon: "pause.circle")
+                        PillTag(text: uiText("已停用"), foreground: QingYuTheme.inkTertiary, background: QingYuTheme.surfaceSubtle, icon: "pause.circle")
                     }
                     if hasConflict {
-                        PillTag(text: "冲突", foreground: QingYuTheme.warning, background: QingYuTheme.warningSoft, icon: "exclamationmark.triangle")
+                        PillTag(text: uiText("冲突"), foreground: QingYuTheme.warning, background: QingYuTheme.warningSoft, icon: "exclamationmark.triangle")
                     }
                 }
-                Text("\(entry.pinyin) · 首字母 \(entry.initials)")
+                Text(uiText("\(entry.pinyin) · 首字母 \(entry.initials)"))
                     .font(.qingYu(.caption))
                     .foregroundStyle(QingYuTheme.inkTertiary)
                     .lineLimit(1)
@@ -364,7 +364,7 @@ struct LexiconView: View {
                             .padding(.vertical, 2)
                             .background(RoundedRectangle(cornerRadius: 5).fill(risk == .high ? QingYuTheme.warningSoft : QingYuTheme.surfaceSubtle))
                             .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(risk == .high ? QingYuTheme.warningBorder : QingYuTheme.border, lineWidth: 0.8))
-                            .help(risk == .high ? "高风险别名：命中时仅作为建议，不静默替换" : "低风险别名：命中时自动替换并可撤销")
+                            .help(risk == .high ? uiText("高风险别名：命中时仅作为建议，不静默替换") : uiText("低风险别名：命中时自动替换并可撤销"))
                         }
                     }
                 }
@@ -375,7 +375,7 @@ struct LexiconView: View {
                         .lineLimit(1)
                 }
                 if entry.aliases.isEmpty && entry.note.isEmpty {
-                    Text("仅参与同音建议与热词提示")
+                    Text(uiText("仅参与同音建议与热词提示"))
                         .font(.qingYu(.note))
                         .foregroundStyle(QingYuTheme.inkTertiary)
                 }
@@ -391,49 +391,49 @@ struct LexiconView: View {
             // Clear, labeled, comfortably sized, keyboard-accessible action buttons
             HStack(spacing: 5) {
                 rowActionButton(
-                    title: entry.pinned ? "取消置顶" : "置顶",
-                    shortTitle: "置顶",
+                    title: entry.pinned ? uiText("取消置顶") : uiText("置顶"),
+                    shortTitle: uiText("置顶"),
                     icon: entry.pinned ? "pin.fill" : "pin",
                     active: entry.pinned,
                     tint: QingYuTheme.accent,
                     softBg: QingYuTheme.accentSoft,
-                    accessibility: entry.pinned ? "取消置顶词条「\(entry.term)」" : "置顶词条「\(entry.term)」以提高优先级"
+                    accessibility: entry.pinned ? uiText("取消置顶词条「\(entry.term)」") : uiText("置顶词条「\(entry.term)」以提高优先级")
                 ) {
                     viewModel.toggleEntryPinned(id: entry.id)
                 }
 
                 rowActionButton(
-                    title: "编辑",
-                    shortTitle: "编辑",
+                    title: uiText("编辑"),
+                    shortTitle: uiText("编辑"),
                     icon: "pencil",
                     active: false,
                     tint: QingYuTheme.ink,
                     softBg: QingYuTheme.surfaceSubtle,
-                    accessibility: "编辑词条「\(entry.term)」"
+                    accessibility: uiText("编辑词条「\(entry.term)」")
                 ) {
                     editingEntry = entry
                 }
 
                 rowActionButton(
-                    title: entry.enabled ? "已启用" : "已停用",
-                    shortTitle: entry.enabled ? "启用" : "停用",
+                    title: entry.enabled ? uiText("已启用") : uiText("已停用"),
+                    shortTitle: entry.enabled ? uiText("启用") : uiText("停用"),
                     icon: entry.enabled ? "checkmark.circle.fill" : "pause.circle",
                     active: entry.enabled,
                     tint: entry.enabled ? QingYuTheme.success : QingYuTheme.inkTertiary,
                     softBg: entry.enabled ? QingYuTheme.successSoft : QingYuTheme.surfaceSubtle,
-                    accessibility: entry.enabled ? "停用词条「\(entry.term)」" : "启用词条「\(entry.term)」"
+                    accessibility: entry.enabled ? uiText("停用词条「\(entry.term)」") : uiText("启用词条「\(entry.term)」")
                 ) {
                     viewModel.toggleEntryEnabled(id: entry.id)
                 }
 
                 rowActionButton(
-                    title: "删除",
-                    shortTitle: "删除",
+                    title: uiText("删除"),
+                    shortTitle: uiText("删除"),
                     icon: "trash",
                     active: false,
                     tint: QingYuTheme.danger,
                     softBg: QingYuTheme.dangerSoft,
-                    accessibility: "删除词条「\(entry.term)」，删除后可按 ⌘Z 撤销"
+                    accessibility: uiText("删除词条「\(entry.term)」，删除后可按 ⌘Z 撤销")
                 ) {
                     viewModel.deleteEntry(id: entry.id)
                 }
@@ -486,16 +486,16 @@ struct LexiconView: View {
 
     private func exportJSON() {
         let panel = NSSavePanel()
-        panel.title = "导出清语词库与联想规则"
+        panel.title = uiText("导出清语词库与联想规则")
         panel.nameFieldStringValue = "qingyu-lexicon.json"
         panel.allowedContentTypes = [.json]
         if panel.runModal() == .OK, let url = panel.url {
             do {
                 let data = try viewModel.store.exportJSONData()
                 try data.write(to: url, options: .atomic)
-                viewModel.showBanner("已导出词库到 \(url.lastPathComponent)")
+                viewModel.showBanner(uiText("已导出词库到 \(url.lastPathComponent)"))
             } catch {
-                viewModel.showBanner("导出失败：\(error.localizedDescription)")
+                viewModel.showBanner(uiText("导出失败：\(error.localizedDescription)"))
             }
         }
     }
@@ -546,16 +546,16 @@ private struct LexiconEditorSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(entry == nil ? "新建词条" : "编辑词条")
+            Text(entry == nil ? uiText("新建词条") : uiText("编辑词条"))
                 .font(.qingYu(.heading, weight: .bold))
                 .foregroundStyle(QingYuTheme.ink)
 
             VStack(alignment: .leading, spacing: 5) {
-                Text("标准词条").font(.qingYu(.action, weight: .medium)).foregroundStyle(QingYuTheme.inkSecondary)
-                TextField("例如：清语输入法 / Qwen3-ASR / 产品评审", text: $term)
+                Text(uiText("标准词条")).font(.qingYu(.action, weight: .medium)).foregroundStyle(QingYuTheme.inkSecondary)
+                TextField(uiText("例如：清语输入法 / Qwen3-ASR / 产品评审"), text: $term)
                     .textFieldStyle(.roundedBorder)
                 if !draftEntry.term.isEmpty {
-                    Text("自动拼音：\(draftEntry.pinyin)   首字母：\(draftEntry.initials)")
+                    Text(uiText("自动拼音：\(draftEntry.pinyin)   首字母：\(draftEntry.initials)"))
                         .font(.qingYu(.note))
                         .foregroundStyle(QingYuTheme.accent)
                 }
@@ -563,7 +563,7 @@ private struct LexiconEditorSheet: View {
 
             HStack {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text("分类").font(.qingYu(.action, weight: .medium)).foregroundStyle(QingYuTheme.inkSecondary)
+                    Text(uiText("分类")).font(.qingYu(.action, weight: .medium)).foregroundStyle(QingYuTheme.inkSecondary)
                     Picker("", selection: $category) {
                         ForEach(LexiconCategory.allCases) { cat in
                             Text(cat.title).tag(cat)
@@ -573,22 +573,22 @@ private struct LexiconEditorSheet: View {
                     .frame(width: 150)
                 }
                 Spacer()
-                Toggle("置顶（提高热词与同音排序优先级）", isOn: $pinned)
+                Toggle(uiText("置顶（提高热词与同音排序优先级）"), isOn: $pinned)
                     .toggleStyle(.checkbox)
                     .padding(.top, 16)
             }
 
             VStack(alignment: .leading, spacing: 5) {
-                Text("误识别别名（用逗号分隔；拼写差异大或含数字/否定词时默认仅作建议）")
+                Text(uiText("误识别别名（用逗号分隔；拼写差异大或含数字/否定词时默认仅作建议）"))
                     .font(.qingYu(.action, weight: .medium))
                     .foregroundStyle(QingYuTheme.inkSecondary)
-                TextField("例如：Git Hub, git hub, github", text: $aliasesText)
+                TextField(uiText("例如：Git Hub, git hub, github"), text: $aliasesText)
                     .textFieldStyle(.roundedBorder)
             }
 
             VStack(alignment: .leading, spacing: 5) {
-                Text("备注（可选）").font(.qingYu(.action, weight: .medium)).foregroundStyle(QingYuTheme.inkSecondary)
-                TextField("例如：常与某个同音词混淆", text: $note)
+                Text(uiText("备注（可选）")).font(.qingYu(.action, weight: .medium)).foregroundStyle(QingYuTheme.inkSecondary)
+                TextField(uiText("例如：常与某个同音词混淆"), text: $note)
                     .textFieldStyle(.roundedBorder)
             }
 
@@ -617,13 +617,13 @@ private struct LexiconEditorSheet: View {
 
             HStack {
                 if hasBlockingDuplicate {
-                    Text("请修改词条名，或点击「合并到已有词条」")
+                    Text(uiText("请修改词条名，或点击「合并到已有词条」"))
                         .font(.qingYu(.note))
                         .foregroundStyle(QingYuTheme.danger)
                 }
                 Spacer()
-                Button("取消") { dismiss() }
-                Button(hasBlockingDuplicate ? "合并到已有词条" : "保存") {
+                Button(uiText("取消")) { dismiss() }
+                Button(hasBlockingDuplicate ? uiText("合并到已有词条") : uiText("保存")) {
                     onSave(draftEntry)
                     dismiss()
                 }
@@ -674,21 +674,21 @@ struct LexiconImportSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("批量导入词库（带预览）")
+                    Text(uiText("批量导入词库（带预览）"))
                         .font(.qingYu(.heading, weight: .bold))
-                    Text("支持纯词、误识别 -> 标准词、TSV、CSV 和清语 JSON（只导入词条，不导入联想）。")
+                    Text(uiText("支持纯词、误识别 -> 标准词、TSV、CSV 和清语 JSON（只导入词条，不导入联想）。"))
                         .font(.qingYu(.action))
                         .foregroundStyle(QingYuTheme.inkSecondary)
                 }
                 Spacer()
-                Button("从文件读取…") { loadFromFile() }
+                Button(uiText("从文件读取…")) { loadFromFile() }
                     .buttonStyle(.bordered)
                     .controlSize(.regular)
             }
 
             HStack(spacing: 14) {
                 HStack(spacing: 6) {
-                    Text("默认分类：").font(.qingYu(.action))
+                    Text(uiText("默认分类：")).font(.qingYu(.action))
                     Picker("", selection: $category) {
                         ForEach(LexiconCategory.allCases) { cat in
                             Text(cat.title).tag(cat)
@@ -697,14 +697,14 @@ struct LexiconImportSheet: View {
                     .labelsHidden()
                     .frame(width: 120)
                 }
-                Toggle("跳过冲突行", isOn: $skipConflicts).font(.qingYu(.action))
-                Toggle("已有词条合并新增别名", isOn: $mergeExisting).font(.qingYu(.action))
+                Toggle(uiText("跳过冲突行"), isOn: $skipConflicts).font(.qingYu(.action))
+                Toggle(uiText("已有词条合并新增别名"), isOn: $mergeExisting).font(.qingYu(.action))
                 Spacer()
             }
 
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("输入内容").font(.qingYu(.action, weight: .semibold)).foregroundStyle(QingYuTheme.inkSecondary)
+                    Text(uiText("输入内容")).font(.qingYu(.action, weight: .semibold)).foregroundStyle(QingYuTheme.inkSecondary)
                     if let readError { Text(readError).foregroundStyle(QingYuTheme.danger) }
                     TextEditor(text: $rawText)
                         .font(.qingYu(.action, design: .monospaced))
@@ -715,13 +715,13 @@ struct LexiconImportSheet: View {
 
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 6) {
-                        Text("导入预览").font(.qingYu(.action, weight: .semibold)).foregroundStyle(QingYuTheme.inkSecondary)
+                        Text(uiText("导入预览")).font(.qingYu(.action, weight: .semibold)).foregroundStyle(QingYuTheme.inkSecondary)
                         Spacer()
-                        PillTag(text: "新增 \(preview.addCount)", foreground: QingYuTheme.success, background: QingYuTheme.successSoft)
-                        PillTag(text: "合并 \(preview.mergeCount)", foreground: QingYuTheme.accent, background: QingYuTheme.accentSoft)
-                        PillTag(text: "跳过 \(preview.duplicateCount)", foreground: QingYuTheme.inkSecondary, background: QingYuTheme.surfaceSubtle)
+                        PillTag(text: uiText("新增 \(preview.addCount)"), foreground: QingYuTheme.success, background: QingYuTheme.successSoft)
+                        PillTag(text: uiText("合并 \(preview.mergeCount)"), foreground: QingYuTheme.accent, background: QingYuTheme.accentSoft)
+                        PillTag(text: uiText("跳过 \(preview.duplicateCount)"), foreground: QingYuTheme.inkSecondary, background: QingYuTheme.surfaceSubtle)
                         if preview.conflictCount + preview.invalidCount > 0 {
-                            PillTag(text: "异常 \(preview.conflictCount + preview.invalidCount)", foreground: QingYuTheme.warning, background: QingYuTheme.warningSoft)
+                            PillTag(text: uiText("异常 \(preview.conflictCount + preview.invalidCount)"), foreground: QingYuTheme.warning, background: QingYuTheme.warningSoft)
                         }
                     }
 
@@ -762,8 +762,8 @@ struct LexiconImportSheet: View {
 
             HStack {
                 Spacer()
-                Button("取消") { dismiss() }
-                Button("确认导入 \(effectiveImportCount) 项") {
+                Button(uiText("取消")) { dismiss() }
+                Button(uiText("确认导入 \(effectiveImportCount) 项")) {
                     onApply(preview, skipConflicts, mergeExisting)
                     dismiss()
                 }
@@ -797,7 +797,7 @@ struct LexiconImportSheet: View {
             } catch {
                 rawText = ""
                 fileExtension = nil
-                readError = "无法读取文件，请检查 UTF-8 编码"
+                readError = uiText("无法读取文件，请检查 UTF-8 编码")
             }
         }
     }

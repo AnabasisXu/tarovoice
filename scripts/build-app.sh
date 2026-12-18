@@ -41,13 +41,21 @@ if [[ -f "$ROOT/Sources/QingYuApp/Resources/AppIcon.png" ]]; then
   cp "$ROOT/Sources/QingYuApp/Resources/AppIcon.png" "$APP_DIR/Contents/Resources/AppIcon.png"
 fi
 
+# macOS reads app names and privacy prompts from the main bundle.
+for locale in zh-Hans en ja; do
+  mkdir -p "$APP_DIR/Contents/Resources/$locale.lproj"
+  cp "Sources/QingYuApp/Resources/$locale.lproj/InfoPlist.strings" "$APP_DIR/Contents/Resources/$locale.lproj/"
+done
+
 cat > "$APP_DIR/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
   <key>CFBundleDevelopmentRegion</key>
-  <string>zh_CN</string>
+  <string>zh-Hans</string>
+  <key>CFBundleLocalizations</key>
+  <array><string>zh-Hans</string><string>en</string><string>ja</string></array>
   <key>CFBundleDisplayName</key>
   <string>清语输入法</string>
   <key>CFBundleExecutable</key>

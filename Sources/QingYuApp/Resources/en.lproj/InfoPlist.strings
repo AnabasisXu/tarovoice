@@ -1,0 +1,3 @@
+"CFBundleDisplayName" = "QingYu";
+"CFBundleName" = "QingYu";
+"NSMicrophoneUsageDescription" = "QingYu uses the microphone when you start dictation. Speech is processed on this Mac by default. Audio goes to an online provider only with your permission.";

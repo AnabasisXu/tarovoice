@@ -23,7 +23,7 @@ struct EnginesView: View {
                 SectionCard(padding: 18) {
                     VStack(alignment: .leading, spacing: 14) {
                         HStack {
-                            Label("语音识别（ASR）", systemImage: "waveform")
+                            Label(uiText("语音识别（ASR）"), systemImage: "waveform")
                                 .font(.qingYu(.editor, weight: .semibold))
                                 .foregroundStyle(QingYuTheme.ink)
                             Spacer()
@@ -31,7 +31,7 @@ struct EnginesView: View {
                                 Task { await viewModel.refreshEngineHealth() }
                             } label: {
                                 Label(
-                                    viewModel.isCheckingHealth ? "检测中…" : (activeMode.isCloud ? "检查配置" : "测试连接"),
+                                    viewModel.isCheckingHealth ? uiText("检测中…") : (activeMode.isCloud ? uiText("检查配置") : uiText("测试连接")),
                                     systemImage: "arrow.clockwise"
                                 )
                                 .font(.qingYu(.action, weight: .medium))
@@ -46,7 +46,7 @@ struct EnginesView: View {
 
                         // Local offline card
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("本地离线 · 免费且音频不出电脑")
+                            Text(uiText("本地离线 · 免费且音频不出电脑"))
                                 .font(.qingYu(.note, weight: .semibold))
                                 .foregroundStyle(QingYuTheme.inkTertiary)
                             localProviderCard
@@ -55,11 +55,11 @@ struct EnginesView: View {
                         // Online cloud grid
                         VStack(alignment: .leading, spacing: 8) {
                             HStack(spacing: 6) {
-                                Text("在线云端 · 免装模型，粘贴 API Key 即用")
+                                Text(uiText("在线云端 · 免装模型，粘贴 API Key 即用"))
                                     .font(.qingYu(.note, weight: .semibold))
                                     .foregroundStyle(QingYuTheme.inkTertiary)
                                 Spacer()
-                                Text("所有云端默认关闭，需逐项授权")
+                                Text(uiText("所有云端默认关闭，需逐项授权"))
                                     .font(.qingYu(.caption))
                                     .foregroundStyle(QingYuTheme.inkTertiary)
                             }
@@ -116,10 +116,10 @@ struct EnginesView: View {
     private var header: some View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("识别与润色引擎")
+                Text(uiText("识别与润色引擎"))
                     .font(.qingYu(.title, weight: .bold))
                     .foregroundStyle(QingYuTheme.ink)
-                Text("本地免费离线与主流在线识别自由切换。密钥仅存于本机钥匙串、内存或环境变量，绝不写入配置文件。")
+                Text(uiText("本地免费离线与主流在线识别自由切换。密钥仅存于本机钥匙串、内存或环境变量，绝不写入配置文件。"))
                     .font(.qingYu(.body))
                     .foregroundStyle(QingYuTheme.inkSecondary)
             }
@@ -127,7 +127,7 @@ struct EnginesView: View {
             Button {
                 viewModel.showOnboarding = true
             } label: {
-                Label("快速上手向导", systemImage: "sparkles")
+                Label(uiText("快速上手向导"), systemImage: "sparkles")
                     .font(.qingYu(.action, weight: .medium))
                     .foregroundStyle(QingYuTheme.ink)
                     .padding(.horizontal, 12)
@@ -175,7 +175,7 @@ struct EnginesView: View {
                 Spacer()
                 if localReady {
                     PillTag(
-                        text: "本机已就绪",
+                        text: uiText("本机已就绪"),
                         foreground: QingYuTheme.success,
                         background: QingYuTheme.successSoft,
                         icon: "checkmark.circle.fill"
@@ -197,7 +197,7 @@ struct EnginesView: View {
             )
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("选择\(mode.title)")
+        .accessibilityLabel(uiText("选择\(mode.title)"))
     }
 
     private func cloudProviderCard(_ mode: ASREngineMode) -> some View {
@@ -215,7 +215,7 @@ struct EnginesView: View {
                     Spacer()
                     if ready {
                         PillTag(
-                            text: "已就绪",
+                            text: uiText("已就绪"),
                             foreground: QingYuTheme.success,
                             background: QingYuTheme.successSoft,
                             icon: "checkmark"
@@ -260,21 +260,21 @@ struct EnginesView: View {
             )
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("选择\(mode.title)")
+        .accessibilityLabel(uiText("选择\(mode.title)"))
     }
 
     private func compactSummary(for mode: ASREngineMode) -> String {
         let selected = viewModel.cloudConfig(for: mode).model
         switch mode {
-        case .aliyunQwen: return "\(selected) · 中文与方言"
-        case .volcengineDoubao: return "豆包极速版 · 口语与混排佳"
-        case .googleGemini: return "\(selected) · 原生音频理解"
-        case .googleCloudSTT: return "Speech v1 · 稳定多语标准转写"
-        case .openai: return "\(selected) · 多语言"
-        case .groq: return "\(selected) · 语音转写"
-        case .deepgram: return "\(selected) · 智能标点"
-        case .openAICompatibleCloud: return "任意 OpenAI 兼容或本机服务"
-        case .localQwenHTTP: return "本机离线"
+        case .aliyunQwen: return uiText("\(selected) · 中文与方言")
+        case .volcengineDoubao: return uiText("豆包极速版 · 口语与混排佳")
+        case .googleGemini: return uiText("\(selected) · 原生音频理解")
+        case .googleCloudSTT: return uiText("Speech v1 · 稳定多语标准转写")
+        case .openai: return uiText("\(selected) · 多语言")
+        case .groq: return uiText("\(selected) · 语音转写")
+        case .deepgram: return uiText("\(selected) · 智能标点")
+        case .openAICompatibleCloud: return uiText("任意 OpenAI 兼容或本机服务")
+        case .localQwenHTTP: return uiText("本机离线")
         }
     }
 
@@ -284,13 +284,13 @@ struct EnginesView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 8)
 
-            DisclosureGroup("本机服务地址（高级）", isExpanded: $showLocalAdvanced) {
+            DisclosureGroup(uiText("本机服务地址（高级）"), isExpanded: $showLocalAdvanced) {
                 VStack(alignment: .leading, spacing: 8) {
-                    labeledField("本机服务地址（仅限 127.0.0.1 / localhost）", text: Binding(
+                    labeledField(uiText("本机服务地址（仅限 127.0.0.1 / localhost）"), text: Binding(
                         get: { viewModel.settings.localQwenURL },
                         set: { viewModel.settings.localQwenURL = $0; viewModel.persistSettings() }
                     ))
-                    Button("恢复默认地址") {
+                    Button(uiText("恢复默认地址")) {
                         viewModel.settings.localQwenURL = LocalQwenASRClient.sharedAddress
                         viewModel.persistSettings()
                         Task { await viewModel.refreshEngineHealth() }
@@ -341,7 +341,7 @@ struct EnginesView: View {
             // Explicit per-provider consent + privacy assurance
             if !isLoopbackCustom {
                 HStack(alignment: .center, spacing: 10) {
-                    Toggle("允许向「\(viewModel.uploadRecipient(for: mode))」上传音频", isOn: Binding(
+                    Toggle(uiText("允许向「\(viewModel.uploadRecipient(for: mode))」上传音频"), isOn: Binding(
                         get: { consented },
                         set: { viewModel.setUploadConsent($0, for: mode) }
                     ))
@@ -349,7 +349,7 @@ struct EnginesView: View {
                     .foregroundStyle(QingYuTheme.ink)
                     Spacer()
                     PillTag(
-                        text: "隐私应用仍强制本机",
+                        text: uiText("隐私应用仍强制本机"),
                         foreground: QingYuTheme.success,
                         background: QingYuTheme.successSoft,
                         icon: "lock.shield.fill"
@@ -362,7 +362,7 @@ struct EnginesView: View {
                 // Storage mode picker
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 10) {
-                        Text("密钥存放方式")
+                        Text(uiText("密钥存放方式"))
                             .font(.qingYu(.action, weight: .medium))
                             .foregroundStyle(QingYuTheme.inkSecondary)
                         Picker("", selection: Binding(
@@ -392,7 +392,7 @@ struct EnginesView: View {
                 // Volcengine auth mode toggle
                 if mode == .volcengineDoubao {
                     HStack(spacing: 10) {
-                        Text("火山鉴权方式")
+                        Text(uiText("火山鉴权方式"))
                             .font(.qingYu(.action, weight: .medium))
                             .foregroundStyle(QingYuTheme.inkSecondary)
                         Picker("", selection: Binding(
@@ -416,25 +416,25 @@ struct EnginesView: View {
                 // Key input (empty by default; never read back into UI)
                 if cfg.credentialMode == .environment {
                     HStack(spacing: 12) {
-                        labeledField("API Key 环境变量名", text: Binding(
+                        labeledField(uiText("API Key 环境变量名"), text: Binding(
                             get: { cfg.apiKeyEnvVar },
                             set: { val in viewModel.updateCloudConfig(for: mode) { $0.apiKeyEnvVar = val } }
                         ))
                         if mode == .volcengineDoubao && cfg.volcAuthMode == .appKeyPair {
-                            labeledField("App ID 环境变量名", text: Binding(
+                            labeledField(uiText("App ID 环境变量名"), text: Binding(
                                 get: { cfg.secondaryKeyEnvVar },
                                 set: { val in viewModel.updateCloudConfig(for: mode) { $0.secondaryKeyEnvVar = val } }
                             ))
                         }
                     }
-                    Text(hasPrimary ? "✓ 当前进程已检测到环境变量 \(cfg.apiKeyEnvVar)。" : "尚未检测到环境变量 \(cfg.apiKeyEnvVar)。普通用户建议改用上方「钥匙串保存」，无需配置终端。")
+                    Text(hasPrimary ? uiText("✓ 当前进程已检测到环境变量 \(cfg.apiKeyEnvVar)。") : uiText("尚未检测到环境变量 \(cfg.apiKeyEnvVar)。普通用户建议改用上方「钥匙串保存」，无需配置终端。"))
                         .font(.qingYu(.note))
                         .foregroundStyle(hasPrimary ? QingYuTheme.success : QingYuTheme.inkSecondary)
                 } else {
                     if mode == .volcengineDoubao && cfg.volcAuthMode == .appKeyPair {
                         secretRow(
                             label: "App ID",
-                            placeholder: hasSecondary ? "已保存（输入新值可覆盖）" : "粘贴火山引擎 App ID",
+                            placeholder: hasSecondary ? uiText("已保存（输入新值可覆盖）") : uiText("粘贴火山引擎 App ID"),
                             isSaved: hasSecondary,
                             draft: $secondaryDraft,
                             onSave: {
@@ -450,7 +450,7 @@ struct EnginesView: View {
                     }
                     secretRow(
                         label: (mode == .volcengineDoubao && cfg.volcAuthMode == .appKeyPair) ? "Access Token" : "API Key",
-                        placeholder: hasPrimary ? "已保存（输入新密钥可覆盖）" : "粘贴 \(mode.shortTitle) 的 API Key",
+                        placeholder: hasPrimary ? uiText("已保存（输入新密钥可覆盖）") : uiText("粘贴 \(mode.shortTitle) 的 API Key"),
                         isSaved: hasPrimary,
                         draft: $primaryDraft,
                         onSave: {
@@ -465,25 +465,25 @@ struct EnginesView: View {
                     )
                 }
             } else {
-                Text("当前地址为本机回环（\(cfg.endpoint)），无需 API Key，音频不会离开本机。")
+                Text(uiText("当前地址为本机回环（\(cfg.endpoint)），无需 API Key，音频不会离开本机。"))
                     .font(.qingYu(.action))
                     .foregroundStyle(QingYuTheme.success)
             }
 
             // Collapsible advanced parameters
-            DisclosureGroup("高级参数（模型 / 接口地址 / 语言）", isExpanded: $showAdvanced) {
+            DisclosureGroup(uiText("高级参数（模型 / 接口地址 / 语言）"), isExpanded: $showAdvanced) {
                 VStack(alignment: .leading, spacing: 10) {
                     if mode == .aliyunQwen {
                         HStack(spacing: 8) {
-                            Text("地域节点")
+                            Text(uiText("地域节点"))
                                 .font(.qingYu(.note, weight: .medium))
                                 .foregroundStyle(QingYuTheme.inkSecondary)
-                            quickChip("中国北京（默认）") {
+                            quickChip(uiText("中国北京（默认）")) {
                                 viewModel.updateCloudConfig(for: mode) {
                                     $0.endpoint = "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions"
                                 }
                             }
-                            quickChip("国际新加坡") {
+                            quickChip(uiText("国际新加坡")) {
                                 viewModel.updateCloudConfig(for: mode) {
                                     $0.endpoint = "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions"
                                 }
@@ -492,33 +492,33 @@ struct EnginesView: View {
                     }
 
                     if mode == .openAICompatibleCloud {
-                        labeledField("接口地址（HTTPS 或本机回环，不含查询参数）", text: Binding(
+                        labeledField(uiText("接口地址（HTTPS 或本机回环，不含查询参数）"), text: Binding(
                             get: { cfg.endpoint },
                             set: { val in viewModel.updateCloudConfig(for: mode) { $0.endpoint = val } }
                         ))
-                        Text("更换地址后需重新授权，并为新地址保存密钥。")
+                        Text(uiText("更换地址后需重新授权，并为新地址保存密钥。"))
                             .font(.qingYu(.note)).foregroundStyle(QingYuTheme.inkSecondary)
                     } else {
                         let address = mode == .aliyunQwen
                             ? (try? AliyunQwenASRClient.requestURL(endpoint: cfg.endpoint, model: cfg.model))?.absoluteString
                             : (mode.acceptsEndpoint(cfg.endpoint) ? cfg.endpoint : nil)
-                        Text(address ?? "接口地址无效，请恢复默认参数")
+                        Text(address ?? uiText("接口地址无效，请恢复默认参数"))
                             .font(.qingYu(.note)).foregroundStyle(QingYuTheme.inkSecondary).textSelection(.enabled)
                     }
 
                     HStack(spacing: 12) {
                         if mode == .volcengineDoubao {
-                            labeledField("Resource ID（如 volc.bigasr.auc_turbo）", text: Binding(
+                            labeledField(uiText("Resource ID（如 volc.bigasr.auc_turbo）"), text: Binding(
                                 get: { cfg.resourceID },
                                 set: { val in viewModel.updateCloudConfig(for: mode) { $0.resourceID = val } }
                             ))
                         } else {
-                            labeledField("模型名", text: Binding(
+                            labeledField(uiText("模型名"), text: Binding(
                                 get: { cfg.model },
                                 set: { val in viewModel.updateCloudConfig(for: mode) { $0.model = val } }
                             ))
                         }
-                        labeledField("识别语言（如 zh / cmn-Hans-CN / multi）", text: Binding(
+                        labeledField(uiText("识别语言（如 zh / cmn-Hans-CN / multi）"), text: Binding(
                             get: { cfg.language },
                             set: { val in viewModel.updateCloudConfig(for: mode) { $0.language = val } }
                         ))
@@ -526,7 +526,7 @@ struct EnginesView: View {
 
                     if mode.presetModels.count > 1 && mode != .volcengineDoubao {
                         FlowLayout(spacing: 6, lineSpacing: 6) {
-                            Text("常用模型：")
+                            Text(uiText("常用模型："))
                                 .font(.qingYu(.caption))
                                 .foregroundStyle(QingYuTheme.inkTertiary)
                             ForEach(mode.presetModels, id: \.self) { m in
@@ -537,7 +537,7 @@ struct EnginesView: View {
                         }
                     } else if mode == .volcengineDoubao {
                         FlowLayout(spacing: 6, lineSpacing: 6) {
-                            Text("常用资源 ID：")
+                            Text(uiText("常用资源 ID："))
                                 .font(.qingYu(.caption))
                                 .foregroundStyle(QingYuTheme.inkTertiary)
                             quickChip("volc.bigasr.auc_turbo") {
@@ -548,14 +548,14 @@ struct EnginesView: View {
 
                     HStack {
                         if (mode == .aliyunQwen && !AliyunQwenASRClient.usesNativeAPI(cfg.model)) || mode == .volcengineDoubao || mode == .deepgram {
-                            Toggle(mode == .deepgram ? "启用智能格式与标点（smart_format）" : "启用云端数字与标点规整（ITN）", isOn: Binding(
+                            Toggle(mode == .deepgram ? uiText("启用智能格式与标点（smart_format）") : uiText("启用云端数字与标点规整（ITN）"), isOn: Binding(
                                 get: { cfg.enableITN },
                                 set: { val in viewModel.updateCloudConfig(for: mode) { $0.enableITN = val } }
                             ))
                             .font(.qingYu(.action))
                         }
                         Spacer()
-                        Button("恢复默认参数") {
+                        Button(uiText("恢复默认参数")) {
                             viewModel.resetCloudConfig(for: mode)
                         }
                         .font(.qingYu(.note, weight: .medium))
@@ -568,7 +568,7 @@ struct EnginesView: View {
             .font(.qingYu(.action, weight: .medium))
             .foregroundStyle(QingYuTheme.inkSecondary)
 
-            Text("提示：「检查配置」仅校验地址、授权与密钥是否填写，不会上传语音或产生 API 费用。个人词库与历史记录不会随在线请求外发。")
+            Text(uiText("提示：「检查配置」仅校验地址、授权与密钥是否填写，不会上传语音或产生 API 费用。个人词库与历史记录不会随在线请求外发。"))
                 .font(.qingYu(.caption))
                 .foregroundStyle(QingYuTheme.inkTertiary)
         }
@@ -597,7 +597,7 @@ struct EnginesView: View {
                         onSave()
                     }
                 }
-            Button("保存密钥", action: onSave)
+            Button(uiText("保存密钥"), action: onSave)
                 .font(.qingYu(.action, weight: .semibold))
                 .foregroundStyle(QingYuTheme.accentButtonFg)
                 .padding(.horizontal, 12)
@@ -607,7 +607,7 @@ struct EnginesView: View {
                 .disabled(draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .opacity(draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.55 : 1)
             if isSaved {
-                Button("清除", action: onClear)
+                Button(uiText("清除"), action: onClear)
                     .font(.qingYu(.action, weight: .medium))
                     .buttonStyle(.bordered)
                     .controlSize(.regular)
@@ -629,7 +629,7 @@ struct EnginesView: View {
     private var rewriteSection: some View {
         SectionCard(padding: 18) {
             VStack(alignment: .leading, spacing: 14) {
-                Label("口语润色（后处理）", systemImage: "text.badge.star")
+                Label(uiText("口语润色（后处理）"), systemImage: "text.badge.star")
                     .font(.qingYu(.editor, weight: .semibold))
                     .foregroundStyle(QingYuTheme.ink)
 
@@ -664,27 +664,27 @@ struct EnginesView: View {
 
                 if viewModel.settings.rewriteMode == .openAICompatibleLLM {
                     VStack(alignment: .leading, spacing: 10) {
-                        Toggle("明确允许向非本机 LLM 接口发送转写文本（仅文本，不含音频）", isOn: Binding(
+                        Toggle(uiText("明确允许向非本机 LLM 接口发送转写文本（仅文本，不含音频）"), isOn: Binding(
                             get: { viewModel.settings.allowExternalTextPolish },
                             set: { viewModel.settings.allowExternalTextPolish = $0; viewModel.persistSettings() }
                         ))
                         .font(.qingYu(.action, weight: .medium))
 
-                        labeledField("Chat Completions 地址（支持本机 Ollama 如 http://127.0.0.1:11434/v1/chat/completions）", text: Binding(
+                        labeledField(uiText("Chat Completions 地址（支持本机 Ollama 如 http://127.0.0.1:11434/v1/chat/completions）"), text: Binding(
                             get: { viewModel.settings.remoteLLMEndpoint },
                             set: { viewModel.settings.remoteLLMEndpoint = $0; viewModel.persistSettings() }
                         ))
                         HStack(spacing: 12) {
-                            labeledField("模型名（如 qwen-turbo）", text: Binding(
+                            labeledField(uiText("模型名（如 qwen-turbo）"), text: Binding(
                                 get: { viewModel.settings.remoteLLMModel },
                                 set: { viewModel.settings.remoteLLMModel = $0; viewModel.persistSettings() }
                             ))
-                            labeledField("API Key 环境变量名", text: Binding(
+                            labeledField(uiText("API Key 环境变量名"), text: Binding(
                                 get: { viewModel.settings.remoteLLMKeyEnvVar },
                                 set: { viewModel.settings.remoteLLMKeyEnvVar = $0; viewModel.persistSettings() }
                             ))
                         }
-                        Text("更换外部地址后，请重新填写环境变量名并授权。未授权、超时或在隐私应用中听写时，使用本地规则。")
+                        Text(uiText("更换外部地址后，请重新填写环境变量名并授权。未授权、超时或在隐私应用中听写时，使用本地规则。"))
                             .font(.qingYu(.note))
                             .foregroundStyle(QingYuTheme.inkTertiary)
                     }
@@ -692,7 +692,7 @@ struct EnginesView: View {
 
                 Divider().overlay(QingYuTheme.border)
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("隐私应用强制本地列表（仅本机识别和规则整理，不记录历史）")
+                    Text(uiText("隐私应用强制本地列表（仅本机识别和规则整理，不记录历史）"))
                         .font(.qingYu(.action, weight: .medium))
                         .foregroundStyle(QingYuTheme.inkSecondary)
                     FlowLayout(spacing: 6, lineSpacing: 6) {

@@ -25,10 +25,10 @@ struct HistoryView: View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("历史记录")
+                    Text(uiText("历史记录"))
                         .font(.qingYu(.title, weight: .bold))
                         .foregroundStyle(QingYuTheme.ink)
-                    Text("仅保存在本机独立目录中，方便回查、复制，以及为续写联想提供个人习惯参考。")
+                    Text(uiText("仅保存在本机独立目录中，方便回查、复制，以及为续写联想提供个人习惯参考。"))
                         .font(.qingYu(.body))
                         .foregroundStyle(QingYuTheme.inkSecondary)
                 }
@@ -37,7 +37,7 @@ struct HistoryView: View {
                     Button {
                         viewModel.clearHistory()
                     } label: {
-                        Label("清空历史", systemImage: "trash")
+                        Label(uiText("清空历史"), systemImage: "trash")
                             .font(.qingYu(.action, weight: .medium))
                             .foregroundStyle(QingYuTheme.danger)
                             .padding(.horizontal, 11)
@@ -50,7 +50,7 @@ struct HistoryView: View {
 
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(QingYuTheme.inkTertiary)
-                TextField("搜索历史转写内容或目标应用…", text: $query)
+                TextField(uiText("搜索历史转写内容或目标应用…"), text: $query)
                     .textFieldStyle(.plain)
                     .font(.qingYu(.body))
             }
@@ -63,10 +63,10 @@ struct HistoryView: View {
                 SectionCard {
                     VStack(spacing: 10) {
                         TaroBirdSilhouette(size: 44)
-                        Text(viewModel.history.isEmpty ? "还没有上屏记录" : "没有匹配的历史记录")
+                        Text(viewModel.history.isEmpty ? uiText("还没有上屏记录") : uiText("没有匹配的历史记录"))
                             .font(.qingYu(.section, weight: .medium))
                             .foregroundStyle(QingYuTheme.inkSecondary)
-                        Text("在「试写与浮窗」中确认一次候选上屏后，这里会保留原文与润色结果对比。")
+                        Text(uiText("在「试写与浮窗」中确认一次候选上屏后，这里会保留原文与润色结果对比。"))
                             .font(.qingYu(.action))
                             .foregroundStyle(QingYuTheme.inkTertiary)
                     }
@@ -97,7 +97,7 @@ struct HistoryView: View {
                                             .font(.qingYu(.caption))
                                             .monospacedDigit()
                                             .foregroundStyle(QingYuTheme.inkTertiary)
-                                        Button("复制") { viewModel.copyText(rec.finalText) }
+                                        Button(uiText("复制")) { viewModel.copyText(rec.finalText) }
                                             .font(.qingYu(.note, weight: .medium))
                                             .foregroundStyle(QingYuTheme.accent)
                                             .buttonStyle(.plain)
@@ -109,7 +109,7 @@ struct HistoryView: View {
                                         .lineSpacing(4)
 
                                     if rec.rawText != rec.finalText {
-                                        Text("原文：\(rec.rawText)")
+                                        Text(uiText("原文：\(rec.rawText)"))
                                             .font(.qingYu(.note))
                                             .foregroundStyle(QingYuTheme.inkTertiary)
                                             .lineSpacing(3)

@@ -104,7 +104,7 @@ public final class LexiconStore {
                 conflicts.append(LexiconConflict(
                     severity: .error,
                     kind: .duplicateTerm,
-                    message: "与已有词条「\(other.term)」重复（忽略大小写）",
+                    message: uiText("与已有词条「\(other.term)」重复（忽略大小写）"),
                     entryIDs: [other.id]
                 ))
             }
@@ -112,7 +112,7 @@ public final class LexiconStore {
                 conflicts.append(LexiconConflict(
                     severity: .warning,
                     kind: .aliasMatchesExistingTerm,
-                    message: "词条「\(term)」同时是「\(other.term)」的替换别名，可能触发意外改写",
+                    message: uiText("词条「\(term)」同时是「\(other.term)」的替换别名，可能触发意外改写"),
                     entryIDs: [other.id]
                 ))
             }
@@ -121,7 +121,7 @@ public final class LexiconStore {
                     conflicts.append(LexiconConflict(
                         severity: .warning,
                         kind: .aliasMatchesExistingTerm,
-                        message: "别名「\(alias)」与已有词条「\(other.term)」同名，可能覆盖标准词",
+                        message: uiText("别名「\(alias)」与已有词条「\(other.term)」同名，可能覆盖标准词"),
                         entryIDs: [other.id]
                     ))
                 }
@@ -129,7 +129,7 @@ public final class LexiconStore {
                     conflicts.append(LexiconConflict(
                         severity: .warning,
                         kind: .duplicateAlias,
-                        message: "别名「\(alias)」已被词条「\(other.term)」使用，归属冲突",
+                        message: uiText("别名「\(alias)」已被词条「\(other.term)」使用，归属冲突"),
                         entryIDs: [other.id]
                     ))
                 }
@@ -139,7 +139,7 @@ public final class LexiconStore {
                 conflicts.append(LexiconConflict(
                     severity: .info,
                     kind: .samePinyinInfo,
-                    message: "与已有词条「\(other.term)」同音（\(candidate.pinyin)），将按置顶与词频排序",
+                    message: uiText("与已有词条「\(other.term)」同音（\(candidate.pinyin)），将按置顶与词频排序"),
                     entryIDs: [other.id]
                 ))
             }
@@ -150,7 +150,7 @@ public final class LexiconStore {
                 conflicts.append(LexiconConflict(
                     severity: .warning,
                     kind: .riskyAlias,
-                    message: "别名「\(alias) → \(term)」\(risk)，系统将默认供确认而非静默替换",
+                    message: uiText("别名「\(alias) → \(term)」\(risk)，系统将默认供确认而非静默替换"),
                     entryIDs: []
                 ))
             }
@@ -178,7 +178,7 @@ public final class LexiconStore {
 
         for (_, list) in termOwners where list.count > 1 {
             let names = list.map(\.term).joined(separator: " / ")
-            let msg = "存在重复词条：\(names)"
+            let msg = uiText("存在重复词条：\(names)")
             if seen.insert(msg).inserted {
                 out.append(LexiconConflict(severity: .error, kind: .duplicateTerm, message: msg, entryIDs: list.map(\.id)))
             }
@@ -188,7 +188,7 @@ public final class LexiconStore {
             if owners.count > 1 {
                 let sampleAlias = owners[0].aliases.first { $0.lowercased() == aliasLower } ?? aliasLower
                 let names = owners.map(\.term).joined(separator: "、")
-                let msg = "别名「\(sampleAlias)」同时指向：\(names)"
+                let msg = uiText("别名「\(sampleAlias)」同时指向：\(names)")
                 if seen.insert(msg).inserted {
                     out.append(LexiconConflict(severity: .warning, kind: .duplicateAlias, message: msg, entryIDs: owners.map(\.id)))
                 }
@@ -198,7 +198,7 @@ public final class LexiconStore {
                     let otherOwners = owners.filter { $0.id != t.id }
                     if !otherOwners.isEmpty {
                         let names = otherOwners.map(\.term).joined(separator: "、")
-                        let msg = "「\(t.term)」既是标准词，又是「\(names)」的别名"
+                        let msg = uiText("「\(t.term)」既是标准词，又是「\(names)」的别名")
                         if seen.insert(msg).inserted {
                             out.append(LexiconConflict(severity: .warning, kind: .aliasMatchesExistingTerm, message: msg, entryIDs: [t.id] + otherOwners.map(\.id)))
                         }
@@ -264,7 +264,7 @@ public final class LexiconStore {
             var row = input
             row.term = row.term.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !row.term.isEmpty, row.frequency >= 0, row.frequency <= 1_000_000_000 else {
-                rows.append(invalid(row.lineNumber, row.rawLine, "词条为空或词频超出范围"))
+                rows.append(invalid(row.lineNumber, row.rawLine, uiText("词条为空或词频超出范围")))
                 return
             }
             let key = row.term.lowercased()
@@ -273,13 +273,13 @@ public final class LexiconStore {
                 .filter { !$0.isEmpty && $0 != row.term && seen.insert($0.lowercased()).inserted }
             var reasons: [String] = []
             if let other = owners[key]?.first(where: { $0 != key }) {
-                reasons.append("词条已是「\(other)」的别名")
+                reasons.append(uiText("词条已是「\(other)」的别名"))
             }
             for alias in row.aliases {
                 let a = alias.lowercased()
-                if a != key && terms[a] != nil { reasons.append("别名「\(alias)」与标准词相同") }
+                if a != key && terms[a] != nil { reasons.append(uiText("别名「\(alias)」与标准词相同")) }
                 if let other = owners[a]?.first(where: { $0 != key }) {
-                    reasons.append("别名「\(alias)」已归属「\(other)」")
+                    reasons.append(uiText("别名「\(alias)」已归属「\(other)」"))
                 }
             }
             if !reasons.isEmpty {
@@ -288,10 +288,10 @@ public final class LexiconStore {
             } else if let known = terms[key] {
                 let additions = row.aliases.filter { !known.contains($0.lowercased()) }
                 row.status = additions.isEmpty ? .duplicate : .merge
-                row.detail = additions.isEmpty ? "词条已存在，无新增别名" : "合并别名「\(additions.joined(separator: "、"))」"
+                row.detail = additions.isEmpty ? uiText("词条已存在，无新增别名") : uiText("合并别名「\(additions.joined(separator: "、"))」")
             } else {
                 row.status = .add
-                row.detail = "新增词条（\(row.category.title)）及 \(row.aliases.count) 个别名"
+                row.detail = uiText("新增词条（\(row.category.title)）及 \(row.aliases.count) 个别名")
             }
             if row.status != .conflict {
                 terms[key, default: []].formUnion(seen)
@@ -307,7 +307,7 @@ public final class LexiconStore {
             let bundle = try? decoder.decode(LexiconExportBundle.self, from: data)
             guard let jsonEntries = bundle?.entries ?? (try? decoder.decode([LexiconEntry].self, from: data)),
                   (bundle?.version ?? 1) == 1 else {
-                return ImportPreviewResult(rows: [invalid(1, "JSON", "请使用清语导出的 JSON 词库")])
+                return ImportPreviewResult(rows: [invalid(1, "JSON", uiText("请使用清语导出的 JSON 词库"))])
             }
             for (i, e) in jsonEntries.enumerated() {
                 var row = ImportPreviewRow(lineNumber: i + 1, rawLine: e.term, status: .add,
@@ -329,15 +329,15 @@ public final class LexiconStore {
                                        category: defaultCategory, detail: "")
             if csv || line.contains("\t") {
                 guard let fields = csv ? Self.csvColumns(line) : line.components(separatedBy: "\t") else {
-                    return ImportPreviewResult(rows: [invalid(n, line, "CSV 引号不配对或含多行字段")])
+                    return ImportPreviewResult(rows: [invalid(n, line, uiText("CSV 引号不配对或含多行字段"))])
                 }
                 let cols = fields.map { $0.trimmingCharacters(in: .whitespaces) }
                 if cols.first?.lowercased() == "term", cols.dropFirst().first?.lowercased() == "category" { continue }
-                guard cols.count <= 6 else { rows.append(invalid(n, line, "列数超过 6")); continue }
+                guard cols.count <= 6 else { rows.append(invalid(n, line, uiText("列数超过 6"))); continue }
                 row.term = cols[0]
                 if cols.count > 1, !cols[1].isEmpty {
                     guard let category = LexiconCategory(rawValue: cols[1]) else {
-                        rows.append(invalid(n, line, "分类无法识别")); continue
+                        rows.append(invalid(n, line, uiText("分类无法识别"))); continue
                     }
                     row.category = category
                 }
@@ -346,7 +346,7 @@ public final class LexiconStore {
                 if cols.count > 4 {
                     let flag = cols[4].lowercased()
                     guard ["", "1", "0", "true", "false"].contains(flag) else {
-                        rows.append(invalid(n, line, "置顶值无效")); continue
+                        rows.append(invalid(n, line, uiText("置顶值无效"))); continue
                     }
                     row.pinned = ["1", "true"].contains(flag)
                 }
@@ -354,7 +354,7 @@ public final class LexiconStore {
             } else if trimmed.contains("->") {
                 let parts = trimmed.components(separatedBy: "->").map { $0.trimmingCharacters(in: .whitespaces) }
                 guard parts.count == 2 && !parts[0].isEmpty && !parts[1].isEmpty else {
-                    rows.append(invalid(n, line, "请使用「误识别 -> 标准词」格式")); continue
+                    rows.append(invalid(n, line, uiText("请使用「误识别 -> 标准词」格式"))); continue
                 }
                 row.term = parts[1]
                 row.aliases = [parts[0]]
@@ -661,7 +661,7 @@ public final class LexiconStore {
             return nil
         } catch {
             unreadable.insert(url)
-            lastPersistenceError = "无法读取 \(url.lastPathComponent)，已保留原文件"
+            lastPersistenceError = uiText("无法读取 \(url.lastPathComponent)，已保留原文件")
             return nil
         }
     }
@@ -669,7 +669,7 @@ public final class LexiconStore {
     @discardableResult
     private func writeJSON<T: Encodable>(_ value: T, to url: URL) -> Bool {
         guard !unreadable.contains(url) else {
-            lastPersistenceError = "\(url.lastPathComponent) 未能读取，已停止覆盖"
+            lastPersistenceError = uiText("\(url.lastPathComponent) 未能读取，已停止覆盖")
             return false
         }
         do {
@@ -677,7 +677,7 @@ public final class LexiconStore {
             if unreadable.isEmpty { lastPersistenceError = nil }
             return true
         } catch {
-            lastPersistenceError = "保存 \(url.lastPathComponent) 失败，\(error.localizedDescription)"
+            lastPersistenceError = uiText("保存 \(url.lastPathComponent) 失败，\(error.localizedDescription)")
             return false
         }
     }

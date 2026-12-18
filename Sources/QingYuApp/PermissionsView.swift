@@ -9,26 +9,26 @@ struct PermissionsView: View {
             VStack(alignment: .leading, spacing: 18) {
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("权限与快捷键")
+                        Text(uiText("权限与快捷键"))
                             .font(.qingYu(.title, weight: .bold))
                             .foregroundStyle(QingYuTheme.ink)
-                        Text("录音需要麦克风权限。向其他应用直接上屏还需要辅助功能权限。")
+                        Text(uiText("录音需要麦克风权限。向其他应用直接上屏还需要辅助功能权限。"))
                             .font(.qingYu(.body))
                             .foregroundStyle(QingYuTheme.inkSecondary)
                     }
                     Spacer()
-                    Button("刷新状态") { viewModel.refreshPermissions() }
+                    Button(uiText("刷新状态")) { viewModel.refreshPermissions() }
                         .buttonStyle(.bordered)
                 }
 
                 // Permission cards
                 HStack(spacing: 14) {
                     permissionCard(
-                        title: "麦克风权限",
+                        title: uiText("麦克风权限"),
                         status: viewModel.micPermission.title,
                         granted: viewModel.micPermission == .authorized,
-                        reason: "仅在你开始听写后录音。识别成功后删除录音，失败时暂存以便重试。",
-                        primaryTitle: viewModel.micPermission == .notDetermined ? "请求麦克风权限" : "打开系统设置",
+                        reason: uiText("仅在你开始听写后录音。识别成功后删除录音，失败时暂存以便重试。"),
+                        primaryTitle: viewModel.micPermission == .notDetermined ? uiText("请求麦克风权限") : uiText("打开系统设置"),
                         primaryAction: {
                             if viewModel.micPermission == .notDetermined {
                                 viewModel.requestMicrophonePermission()
@@ -39,11 +39,11 @@ struct PermissionsView: View {
                     )
 
                     permissionCard(
-                        title: "辅助功能权限",
-                        status: viewModel.accessibilityTrusted ? "已授权" : "未授权",
+                        title: uiText("辅助功能权限"),
+                        status: viewModel.accessibilityTrusted ? uiText("已授权") : uiText("未授权"),
                         granted: viewModel.accessibilityTrusted,
-                        reason: "在其他应用中自动粘贴文字。未授权时只复制到剪贴板，仍可使用试写区。",
-                        primaryTitle: "打开系统授权",
+                        reason: uiText("在其他应用中自动粘贴文字。未授权时只复制到剪贴板，仍可使用试写区。"),
+                        primaryTitle: uiText("打开系统授权"),
                         primaryAction: {
                             viewModel.requestAccessibilityPermission()
                         }
@@ -53,7 +53,7 @@ struct PermissionsView: View {
                 // Hotkey preset
                 SectionCard {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("全局语音触发快捷键")
+                        Text(uiText("全局语音触发快捷键"))
                             .font(.qingYu(.section, weight: .semibold))
                         HStack(spacing: 10) {
                             ForEach(HotkeyPreset.allCases) { preset in
@@ -63,7 +63,7 @@ struct PermissionsView: View {
                                 } label: {
                                     VStack(alignment: .leading, spacing: 6) {
                                         HStack {
-                                            Text(preset.title)
+                                            Text(preset.keyNames)
                                                 .font(.qingYu(.body, weight: .semibold, design: .rounded))
                                                 .foregroundStyle(QingYuTheme.ink)
                                             Spacer()
@@ -84,22 +84,22 @@ struct PermissionsView: View {
                         }
 
                         if viewModel.hotkeyRegistrationFailed {
-                            Label("快捷键注册失败，请检查按键冲突或切换组合后重试", systemImage: "exclamationmark.triangle")
+                            Label(uiText("快捷键注册失败，请检查按键冲突或切换组合后重试"), systemImage: "exclamationmark.triangle")
                                 .foregroundStyle(QingYuTheme.warning)
                         }
-                        Toggle("说完直接把文字插入当前输入框（关闭则先弹出浮窗确认）", isOn: Binding(
+                        Toggle(uiText("说完直接把文字插入当前输入框（关闭则先弹出浮窗确认）"), isOn: Binding(
                             get: { viewModel.settings.commitStyle == .directWithUndo },
                             set: { viewModel.settings.commitStyle = $0 ? .directWithUndo : .candidateBar; viewModel.persistSettings() }
                         ))
                         .font(.qingYu(.action, weight: .medium))
 
-                        Toggle("手动上屏前也检测前台应用变化（自动上屏始终检测）", isOn: Binding(
+                        Toggle(uiText("手动上屏前也检测前台应用变化（自动上屏始终检测）"), isOn: Binding(
                             get: { viewModel.settings.guardFocusChange },
                             set: { viewModel.settings.guardFocusChange = $0; viewModel.persistSettings() }
                         ))
                         .font(.qingYu(.action))
 
-                        Toggle("显示录音、识别和完成浮窗（需确认或处理错误时仍会显示）", isOn: Binding(
+                        Toggle(uiText("显示录音、识别和完成浮窗（需确认或处理错误时仍会显示）"), isOn: Binding(
                             get: { viewModel.settings.showFloatingHUD },
                             set: { viewModel.settings.showFloatingHUD = $0; viewModel.persistSettings() }
                         ))
@@ -110,13 +110,13 @@ struct PermissionsView: View {
                 // Data isolation & IMKit roadmap note
                 SectionCard {
                     VStack(alignment: .leading, spacing: 8) {
-                        Label("本机数据", systemImage: "folder.badge.gearshape")
+                        Label(uiText("本机数据"), systemImage: "folder.badge.gearshape")
                             .font(.qingYu(.section, weight: .semibold))
-                        Text("词库、联想、设置和历史记录保存在\n\(viewModel.displayedDataDirectory)")
+                        Text(uiText("词库、联想、设置和历史记录保存在\n\(viewModel.displayedDataDirectory)"))
                             .font(.qingYu(.note, design: .monospaced))
                             .foregroundStyle(QingYuTheme.inkSecondary)
                             .textSelection(.enabled)
-                        Text("清语通过全局快捷键工作，无需在系统设置中添加输入法。")
+                        Text(uiText("清语通过全局快捷键工作，无需在系统设置中添加输入法。"))
                             .font(.qingYu(.action))
                             .foregroundStyle(QingYuTheme.inkSecondary)
                             .lineSpacing(4)

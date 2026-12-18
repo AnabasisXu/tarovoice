@@ -41,10 +41,10 @@ public enum FocusGuard {
             return .copyOnlyNoPermission
         }
         guard let expected else {
-            return .copyOnlyTargetGone("目标应用未知")
+            return .copyOnlyTargetGone(uiText("目标应用未知"))
         }
         guard isTargetAlive else {
-            return .copyOnlyTargetGone("原目标应用「\(expected.appName)」已退出")
+            return .copyOnlyTargetGone(uiText("原目标应用「\(expected.appName)」已退出"))
         }
         guard let frontmost else {
             return .reactivateTargetFirst(expected)

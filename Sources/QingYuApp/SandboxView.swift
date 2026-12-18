@@ -36,21 +36,21 @@ struct SandboxView: View {
     private var headerRow: some View {
         HStack(alignment: .center) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("试写与浮窗")
+                Text(uiText("试写与浮窗"))
                     .font(.qingYu(.title, weight: .bold))
                     .foregroundStyle(QingYuTheme.ink)
-                Text("在这里练习听写和整理文字，无需辅助功能权限。")
+                Text(uiText("在这里练习听写和整理文字，无需辅助功能权限。"))
                     .font(.qingYu(.body))
                     .foregroundStyle(QingYuTheme.inkSecondary)
             }
             Spacer()
 
-            Picker("上屏模式", selection: Binding(
+            Picker(uiText("上屏模式"), selection: Binding(
                 get: { viewModel.settings.commitStyle },
                 set: { viewModel.settings.commitStyle = $0; viewModel.persistSettings() }
             )) {
-                Text("直接上屏").tag(CommitStyle.directWithUndo)
-                Text("浮窗确认").tag(CommitStyle.candidateBar)
+                Text(uiText("直接上屏")).tag(CommitStyle.directWithUndo)
+                Text(uiText("浮窗确认")).tag(CommitStyle.candidateBar)
             }
             .labelsHidden()
             .pickerStyle(.segmented)
@@ -63,8 +63,8 @@ struct SandboxView: View {
         let recording = viewModel.recorder.isRecording
         let status: String
         switch viewModel.hudMode {
-        case .recording: status = "正在听写"
-        case .transcribing: status = "正在识别"
+        case .recording: status = uiText("正在听写")
+        case .transcribing: status = uiText("正在识别")
         default: status = viewModel.settings.asrMode.shortTitle
         }
         let tint = recording ? QingYuTheme.danger : QingYuTheme.accent
@@ -81,8 +81,8 @@ struct SandboxView: View {
                 }
                 HStack(spacing: 9) {
                     KeycapBadge(text: viewModel.settings.hotkeyPreset.title)
-                    Text(viewModel.hotkeyRegistrationFailed ? "快捷键不可用" :
-                            (viewModel.settings.hotkeyPreset == .rightOptionHold ? "按住说话，松开结束" : "按一下开始，再按一下结束"))
+                    Text(viewModel.hotkeyRegistrationFailed ? uiText("快捷键不可用") :
+                            (viewModel.settings.hotkeyPreset == .rightOptionHold ? uiText("按住说话，松开结束") : uiText("按一下开始，再按一下结束")))
                         .font(.qingYu(.action))
                         .foregroundStyle(QingYuTheme.inkSecondary)
                 }
@@ -94,7 +94,7 @@ struct SandboxView: View {
             Button {
                 viewModel.toggleRecording(inSandbox: true)
             } label: {
-                Label(recording ? "结束听写" : "开始听写", systemImage: recording ? "stop.fill" : "mic.fill")
+                Label(recording ? uiText("结束听写") : uiText("开始听写"), systemImage: recording ? "stop.fill" : "mic.fill")
                     .font(.qingYu(.section, weight: .semibold))
                     .foregroundStyle(recording ? Color.white : QingYuTheme.accentButtonFg)
                     .frame(minWidth: 142, minHeight: 48)
@@ -102,7 +102,7 @@ struct SandboxView: View {
                                 in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
             .buttonStyle(.plain)
-            .help("在试写区录音，使用当前选择的识别引擎")
+            .help(uiText("在试写区录音，使用当前选择的识别引擎"))
         }
         .padding(.horizontal, 22)
         .padding(.vertical, 19)
@@ -116,11 +116,11 @@ struct SandboxView: View {
         SectionCard(padding: 16) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Label("听写原文", systemImage: "waveform")
+                    Label(uiText("听写原文"), systemImage: "waveform")
                         .font(.qingYu(.body, weight: .semibold))
                         .foregroundStyle(QingYuTheme.ink)
                     Spacer()
-                    Picker("场景", selection: $viewModel.sandboxScene) {
+                    Picker(uiText("场景"), selection: $viewModel.sandboxScene) {
                         ForEach(SceneMode.concreteCases) { mode in
                             Text(mode.title).tag(mode)
                         }
@@ -144,7 +144,7 @@ struct SandboxView: View {
                     Button {
                         viewModel.simulateRawText(viewModel.sandboxRawInput, scene: viewModel.sandboxScene)
                     } label: {
-                        Label("整理文字", systemImage: "wand.and.stars")
+                        Label(uiText("整理文字"), systemImage: "wand.and.stars")
                             .font(.qingYu(.action, weight: .semibold))
                             .foregroundStyle(QingYuTheme.accentButtonFg)
                             .padding(.horizontal, 13)
@@ -156,7 +156,7 @@ struct SandboxView: View {
                     Button {
                         pickAudioFile()
                     } label: {
-                        Label("音频文件", systemImage: "folder")
+                        Label(uiText("音频文件"), systemImage: "folder")
                             .font(.qingYu(.action, weight: .medium))
                             .foregroundStyle(QingYuTheme.ink)
                             .padding(.horizontal, 11)
@@ -167,7 +167,7 @@ struct SandboxView: View {
                     .buttonStyle(.plain)
 
                     Spacer(minLength: 0)
-                    Menu("样例") {
+                    Menu(uiText("样例")) {
                         ForEach(AppViewModel.demoSamples) { sample in
                             Button("\(sample.title) · \(sample.tag)") { viewModel.loadDemoSample(sample) }
                         }
@@ -175,7 +175,7 @@ struct SandboxView: View {
                     .menuStyle(.borderlessButton)
                     .fixedSize()
                     .font(.qingYu(.action, weight: .medium))
-                    .help("载入试写样例")
+                    .help(uiText("载入试写样例"))
                 }
             }
         }
@@ -185,16 +185,16 @@ struct SandboxView: View {
         SectionCard(padding: 16) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Label("试写结果", systemImage: "text.alignleft")
+                    Label(uiText("试写结果"), systemImage: "text.alignleft")
                         .font(.qingYu(.body, weight: .semibold))
                         .foregroundStyle(QingYuTheme.ink)
                     Spacer()
                     if !viewModel.sandboxText.isEmpty {
-                        Button("复制") { viewModel.copyText(viewModel.sandboxText) }
+                        Button(uiText("复制")) { viewModel.copyText(viewModel.sandboxText) }
                             .font(.qingYu(.action, weight: .medium))
                             .buttonStyle(.plain)
                             .foregroundStyle(QingYuTheme.accent)
-                        Button("清空") { viewModel.sandboxText = "" }
+                        Button(uiText("清空")) { viewModel.sandboxText = "" }
                             .font(.qingYu(.action))
                             .buttonStyle(.plain)
                             .foregroundStyle(QingYuTheme.inkSecondary)
@@ -213,7 +213,7 @@ struct SandboxView: View {
                         .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(QingYuTheme.border, lineWidth: 1))
 
                     if viewModel.sandboxText.isEmpty {
-                        Text(viewModel.settings.commitStyle == .directWithUndo ? "听写或整理后的文字会直接出现在这里。也可以自己输入文字试试联想。" : "在下方浮窗确认后，文字会出现在这里。")
+                        Text(viewModel.settings.commitStyle == .directWithUndo ? uiText("听写或整理后的文字会直接出现在这里。也可以自己输入文字试试联想。") : uiText("在下方浮窗确认后，文字会出现在这里。"))
                             .font(.qingYu(.body))
                             .foregroundStyle(QingYuTheme.inkTertiary)
                             .lineSpacing(4)
@@ -224,7 +224,7 @@ struct SandboxView: View {
 
                 if !viewModel.sandboxLiveAssociations.isEmpty {
                     VStack(alignment: .leading, spacing: 5) {
-                        Text("点击补全")
+                        Text(uiText("点击补全"))
                             .font(.qingYu(.caption, weight: .medium))
                             .foregroundStyle(QingYuTheme.inkSecondary)
                         FlowLayout(spacing: 6, lineSpacing: 5) {
@@ -253,7 +253,7 @@ struct SandboxView: View {
                         Image(systemName: "lightbulb")
                             .font(.qingYu(.note))
                             .foregroundStyle(QingYuTheme.inkTertiary)
-                        Text("试试输入「收到」或「产品评」，查看联想。")
+                        Text(uiText("试试输入「收到」或「产品评」，查看联想。"))
                             .font(.qingYu(.note))
                             .foregroundStyle(QingYuTheme.inkTertiary)
                     }
@@ -265,7 +265,7 @@ struct SandboxView: View {
     private var candidateStage: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("浮窗预览")
+                Text(uiText("浮窗预览"))
                     .font(.qingYu(.section, weight: .semibold))
                     .foregroundStyle(QingYuTheme.ink)
                 Spacer()
@@ -273,7 +273,7 @@ struct SandboxView: View {
                     viewModel.showFloatingPanel(!viewModel.isFloatingPanelVisible)
                 } label: {
                     Label(
-                        viewModel.isFloatingPanelVisible ? "收回桌面浮窗" : "在桌面预览",
+                        viewModel.isFloatingPanelVisible ? uiText("收回桌面浮窗") : uiText("在桌面预览"),
                         systemImage: "arrow.up.forward.app"
                     )
                     .font(.qingYu(.action, weight: .medium))
@@ -294,10 +294,10 @@ struct SandboxView: View {
                     if viewModel.hudMode == .hidden {
                         VStack(spacing: 10) {
                             TaroBirdSilhouette(size: 42)
-                            Text("加载一个样例，试试编辑、对比和逐项撤销。")
+                            Text(uiText("加载一个样例，试试编辑、对比和逐项撤销。"))
                                 .font(.qingYu(.body))
                                 .foregroundStyle(QingYuTheme.inkSecondary)
-                            Button("加载默认样例预览") {
+                            Button(uiText("加载默认样例预览")) {
                                 viewModel.simulateRawText(viewModel.sandboxRawInput, scene: viewModel.sandboxScene, previewOnly: true)
                             }
                             .buttonStyle(.plain)
@@ -320,7 +320,7 @@ struct SandboxView: View {
 
     private func pickAudioFile() {
         let panel = NSOpenPanel()
-        panel.title = "选择本地音频文件（将发往 \(viewModel.settings.asrMode.shortTitle)）"
+        panel.title = uiText("选择本地音频文件（将发往 \(viewModel.settings.asrMode.shortTitle)）")
         panel.allowedContentTypes = [.wav, .mp3, .mpeg4Audio, .aiff, .audio]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false

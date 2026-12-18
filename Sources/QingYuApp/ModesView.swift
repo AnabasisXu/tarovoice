@@ -19,10 +19,10 @@ struct ModesView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("场景与排版")
+                    Text(uiText("场景与排版"))
                         .font(.qingYu(.title, weight: .bold))
                         .foregroundStyle(QingYuTheme.ink)
-                    Text("按当前前台应用自动切换中文语气与标点，并精细控制混排空格、口水词与分点规则。")
+                    Text(uiText("按当前前台应用自动切换中文语气与标点，并精细控制混排空格、口水词与分点规则。"))
                         .font(.qingYu(.body))
                         .foregroundStyle(QingYuTheme.inkSecondary)
                 }
@@ -31,10 +31,10 @@ struct ModesView: View {
                 SectionCard {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
-                            Text("外观配色（TaroBird 系列）")
+                            Text(uiText("外观配色（TaroBird 系列）"))
                                 .font(.qingYu(.section, weight: .semibold))
                             Spacer()
-                            Text("默认跟随 TaroBird 黑白 · 浅暖灰，深浅色随系统")
+                            Text(uiText("默认跟随 TaroBird 黑白 · 浅暖灰，深浅色随系统"))
                                 .font(.qingYu(.note))
                                 .foregroundStyle(QingYuTheme.inkTertiary)
                         }
@@ -58,10 +58,10 @@ struct ModesView: View {
                                                 .frame(width: 12, height: 12)
                                         }
                                         VStack(alignment: .leading, spacing: 1) {
-                                            Text(p == .monoWarmGray ? "浅暖灰" : p.title)
+                                            Text(p == .monoWarmGray ? uiText("浅暖灰") : p.title)
                                                 .font(.qingYu(.action, weight: .semibold))
                                                 .foregroundStyle(QingYuTheme.ink)
-                                            Text(p == .monoWarmGray ? "默认" : p.subtitle)
+                                            Text(p == .monoWarmGray ? uiText("默认") : p.subtitle)
                                                 .font(.qingYu(.caption))
                                                 .foregroundStyle(QingYuTheme.inkTertiary)
                                         }
@@ -87,7 +87,7 @@ struct ModesView: View {
                 SectionCard {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack {
-                            Text("默认场景模式")
+                            Text(uiText("默认场景模式"))
                                 .font(.qingYu(.section, weight: .semibold))
                             Spacer()
                             Picker("", selection: Binding(
@@ -116,7 +116,7 @@ struct ModesView: View {
                                                 .font(.qingYu(.body, weight: .semibold))
                                                 .foregroundStyle(QingYuTheme.ink)
                                             Spacer()
-                                            Text("首选：\(mode.defaultStyle.title)")
+                                            Text(uiText("首选：\(mode.defaultStyle.title)"))
                                                 .font(.qingYu(.caption))
                                                 .foregroundStyle(QingYuTheme.accent)
                                         }
@@ -141,29 +141,29 @@ struct ModesView: View {
                 HStack(alignment: .top, spacing: 14) {
                     SectionCard {
                         VStack(alignment: .leading, spacing: 12) {
-                            Text("中文整理规则")
+                            Text(uiText("中文整理规则"))
                                 .font(.qingYu(.section, weight: .semibold))
-                            ruleToggle("去除句首/独立口水词", desc: "清理「嗯、啊、那个、就是说」，保留「那个文件」等正常用语", binding: Binding(
+                            ruleToggle(uiText("去除句首/独立口水词"), desc: uiText("清理「嗯、啊、那个、就是说」，保留「那个文件」等正常用语"), binding: Binding(
                                 get: { viewModel.settings.removeFillers },
                                 set: { viewModel.settings.removeFillers = $0; viewModel.persistSettings() }
                             ))
-                            ruleToggle("检测中途改口（默认仅作建议）", desc: "如「……不对，是……」，默认放入「建议」抽屉供确认，不静默覆盖", binding: Binding(
+                            ruleToggle(uiText("检测中途改口（默认仅作建议）"), desc: uiText("如「……不对，是……」，默认放入「建议」抽屉供确认，不静默覆盖"), binding: Binding(
                                 get: { viewModel.settings.applySelfCorrection },
                                 set: { viewModel.settings.applySelfCorrection = $0; viewModel.persistSettings() }
                             ))
-                            ruleToggle("允许自动应用高风险改写（不推荐）", desc: "开启后会自动应用改口删句与高风险别名；默认关闭以保护原意、数字与否定词", binding: Binding(
+                            ruleToggle(uiText("允许自动应用高风险改写（不推荐）"), desc: uiText("开启后会自动应用改口删句与高风险别名；默认关闭以保护原意、数字与否定词"), binding: Binding(
                                 get: { viewModel.settings.autoApplyHighRiskEdits },
                                 set: { viewModel.settings.autoApplyHighRiskEdits = $0; viewModel.persistSettings() }
                             ))
-                            ruleToggle("中英文之间自动加空格", desc: "在 Mac 上用 Swift 开发（盘古之白）", binding: Binding(
+                            ruleToggle(uiText("中英文之间自动加空格"), desc: uiText("在 Mac 上用 Swift 开发（盘古之白）"), binding: Binding(
                                 get: { viewModel.settings.autoSpaceCJK },
                                 set: { viewModel.settings.autoSpaceCJK = $0; viewModel.persistSettings() }
                             ))
-                            ruleToggle("规范中文全角标点", desc: "紧邻中文的 , ? ! : 转为中文标点，保护 URL 与数字", binding: Binding(
+                            ruleToggle(uiText("规范中文全角标点"), desc: uiText("紧邻中文的 , ? ! : 转为中文标点，保护 URL 与数字"), binding: Binding(
                                 get: { viewModel.settings.normalizePunctuation },
                                 set: { viewModel.settings.normalizePunctuation = $0; viewModel.persistSettings() }
                             ))
-                            ruleToggle("自动分点排版", desc: "识别「第一/第二/第三」「首先/其次/最后」并生成列表", binding: Binding(
+                            ruleToggle(uiText("自动分点排版"), desc: uiText("识别「第一/第二/第三」「首先/其次/最后」并生成列表"), binding: Binding(
                                 get: { viewModel.settings.autoBulletedList },
                                 set: { viewModel.settings.autoBulletedList = $0; viewModel.persistSettings() }
                             ))
@@ -174,13 +174,13 @@ struct ModesView: View {
                     SectionCard {
                         VStack(alignment: .leading, spacing: 12) {
                             HStack {
-                                Text("实时排版对比（\(previewScene.title)）")
+                                Text(uiText("实时排版对比（\(previewScene.title)）"))
                                     .font(.qingYu(.section, weight: .semibold))
                                 Spacer()
-                                PillTag(text: "离线 < 5 ms", foreground: QingYuTheme.success, background: QingYuTheme.successSoft)
+                                PillTag(text: uiText("离线 < 5 ms"), foreground: QingYuTheme.success, background: QingYuTheme.successSoft)
                             }
                             VStack(alignment: .leading, spacing: 4) {
-                                Text("原始听写").font(.qingYu(.caption, weight: .semibold)).foregroundStyle(QingYuTheme.inkTertiary)
+                                Text(uiText("原始听写")).font(.qingYu(.caption, weight: .semibold)).foregroundStyle(QingYuTheme.inkTertiary)
                                 Text(sampleRaw)
                                     .font(.qingYu(.action))
                                     .foregroundStyle(QingYuTheme.inkSecondary)
@@ -190,7 +190,7 @@ struct ModesView: View {
                                     .background(RoundedRectangle(cornerRadius: 8).fill(QingYuTheme.surfaceSubtle))
                             }
                             VStack(alignment: .leading, spacing: 4) {
-                                Text("整理首选（\(previewOutput.candidates.first?.style.title ?? "-")）")
+                                Text(uiText("整理首选（\(previewOutput.candidates.first?.style.title ?? "-")）"))
                                     .font(.qingYu(.caption, weight: .semibold))
                                     .foregroundStyle(QingYuTheme.accent)
                                 Text(previewOutput.candidates.first?.text ?? "")
@@ -211,7 +211,7 @@ struct ModesView: View {
                 // Commit style
                 SectionCard {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("上屏交互方式")
+                        Text(uiText("上屏交互方式"))
                             .font(.qingYu(.section, weight: .semibold))
                         HStack(spacing: 12) {
                             ForEach(CommitStyle.allCases) { style in
@@ -241,7 +241,7 @@ struct ModesView: View {
                             }
                         }
 
-                        Toggle("自动上屏粘贴后恢复原剪贴板内容", isOn: Binding(
+                        Toggle(uiText("自动上屏粘贴后恢复原剪贴板内容"), isOn: Binding(
                             get: { viewModel.settings.restoreClipboard },
                             set: { viewModel.settings.restoreClipboard = $0; viewModel.persistSettings() }
                         ))

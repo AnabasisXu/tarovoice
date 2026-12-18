@@ -42,7 +42,7 @@
 ```text
 tarobird-voice/
 ├── Package.swift
-├── README.md / README.en.md
+├── README.md / README.zh-CN.md / README.ja.md
 ├── docs/
 │   ├── DESIGN.md / PROVIDERS.md / LOCAL_ASR.md
 │   └── assets/                  # 宣传头图、1024px 应用图标与 2x 界面截图

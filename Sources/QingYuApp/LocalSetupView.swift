@@ -4,7 +4,7 @@ import QingYuCore
 enum LocalSetup {
     static let modelURL = URL(string: "https://huggingface.co/Qwen/Qwen3-ASR-0.6B/tree/main")!
     static let guideURL = URL(string: "https://github.com/cloveric/tarobird-voice/blob/main/docs/LOCAL_ASR.md")!
-    static let prompt = "请按 \(guideURL.absoluteString) 配置本机千问，先复用，冲突先告知，合成音验收。"
+    static var prompt: String { uiText("请按 \(guideURL.absoluteString) 配置本机千问，先复用，冲突先告知，合成音验收。") }
 }
 
 struct LocalSetupView: View {
@@ -25,41 +25,41 @@ struct LocalSetupView: View {
     }
 
     private var title: String {
-        if ready && health.localState == .residentWithConflict { return "端口冲突，已切换到清语常驻" }
-        if ready { return health.localState == .resident ? "本机千问常驻中" : "本机千问已就绪" }
-        if agent == .approval && standard { return "允许清语在后台运行" }
+        if ready && health.localState == .residentWithConflict { return uiText("端口冲突，已切换到清语常驻") }
+        if ready { return health.localState == .resident ? uiText("本机千问常驻中") : uiText("本机千问已就绪") }
+        if agent == .approval && standard { return uiText("允许清语在后台运行") }
         if offline && standard {
-            if agent == .enabled { return "等待常驻服务连接" }
-            if offerAgent { return "本机千问已安装" }
-            if install.model != nil { return "已找到千问模型" }
-            return "设置本机千问"
+            if agent == .enabled { return uiText("等待常驻服务连接") }
+            if offerAgent { return uiText("本机千问已安装") }
+            if install.model != nil { return uiText("已找到千问模型") }
+            return uiText("设置本机千问")
         }
-        return health.localState == nil ? "正在检测本机千问" : health.title
+        return health.localState == nil ? uiText("正在检测本机千问") : health.title
     }
 
     private var description: String {
         if ready || warning || (!offline && health.localState != nil) || !standard { return health.detail }
-        return "Qwen3-ASR-0.6B · 语音在这台 Mac 上识别"
+        return uiText("Qwen3-ASR-0.6B · 语音在这台 Mac 上识别")
     }
 
     private var hint: String {
         if let message = viewModel.agentMessage { return message }
         if ready {
-            if health.localState == .residentWithConflict { return "原有程序仍在运行，无需更改它的设置。" }
-            if health.localState == .resident { return "登录后自动启动，退出清语也能保持运行。" }
-            return agent == .enabled ? "优先使用已有服务，清语常驻待命。" : "正在复用已有服务，无需重复安装。"
+            if health.localState == .residentWithConflict { return uiText("原有程序仍在运行，无需更改它的设置。") }
+            if health.localState == .resident { return uiText("登录后自动启动，退出清语也能保持运行。") }
+            return agent == .enabled ? uiText("优先使用已有服务，清语常驻待命。") : uiText("正在复用已有服务，无需重复安装。")
         }
-        if agent == .approval && standard { return "在「登录项与扩展」中允许清语在后台运行。" }
-        if health.localState == .conflict { return "可在「识别与润色」更改地址。清语不会停止已有服务。" }
-        if health.localState == .failed { return "请按安装指南检查，完成后点「重新检测」。" }
+        if agent == .approval && standard { return uiText("在「登录项与扩展」中允许清语在后台运行。") }
+        if health.localState == .conflict { return uiText("可在「识别与润色」更改地址。清语不会停止已有服务。") }
+        if health.localState == .failed { return uiText("请按安装指南检查，完成后点「重新检测」。") }
         if !offline { return "" }
-        if !standard { return "请检查自定义地址，或在「识别与润色」恢复默认地址。" }
-        if agent == .enabled { return "正在自动检测。若长时间未连接，请检查运行环境和登录项。" }
-        if offerAgent { return "开启后随登录启动，退出清语仍可使用。随时可以关闭。" }
-        if agent == .unavailable { return "按指南启动本机服务，或请 AI 助手代为配置。" }
-        if install.model != nil { return "还需配置运行环境。把提示词交给 AI 助手，已有模型可复用。" }
-        if install.python != nil { return "运行环境已找到。请选择模型文件夹，或按指南下载模型。" }
-        return "可请 AI 助手帮你配置，也可以按指南安装。完成后自动检测。"
+        if !standard { return uiText("请检查自定义地址，或在「识别与润色」恢复默认地址。") }
+        if agent == .enabled { return uiText("正在自动检测。若长时间未连接，请检查运行环境和登录项。") }
+        if offerAgent { return uiText("开启后随登录启动，退出清语仍可使用。随时可以关闭。") }
+        if agent == .unavailable { return uiText("按指南启动本机服务，或请 AI 助手代为配置。") }
+        if install.model != nil { return uiText("还需配置运行环境。把提示词交给 AI 助手，已有模型可复用。") }
+        if install.python != nil { return uiText("运行环境已找到。请选择模型文件夹，或按指南下载模型。") }
+        return uiText("可请 AI 助手帮你配置，也可以按指南安装。完成后自动检测。")
     }
 
     var body: some View {
@@ -85,37 +85,37 @@ struct LocalSetupView: View {
                     Button {
                         copied = viewModel.copyText(LocalSetup.prompt)
                     } label: {
-                        action(copied == true ? "已复制提示词" : "复制安装提示词",
+                        action(copied == true ? uiText("已复制提示词") : uiText("复制安装提示词"),
                                copied == true ? "checkmark" : "doc.on.doc")
                     }
                     .help(LocalSetup.prompt)
                     if install.model == nil {
-                        Link(destination: LocalSetup.modelURL) { action("模型下载页", "arrow.up.right", secondary: true) }
+                        Link(destination: LocalSetup.modelURL) { action(uiText("模型下载页"), "arrow.up.right", secondary: true) }
                             .help(LocalSetup.modelURL.absoluteString)
                     }
                 }
                 if copied == false { Text(LocalSetup.prompt).textSelection(.enabled).font(.qingYu(.note)) }
             } else if offerAgent {
                 Button { Task { await viewModel.changeLocalAgent(enable: true) } } label: {
-                    action(viewModel.changingAgent ? "正在检测…" : "开启常驻", "power")
+                    action(viewModel.changingAgent ? uiText("正在检测…") : uiText("开启常驻"), "power")
                 }.disabled(viewModel.changingAgent)
             } else if agent == .approval {
-                Button { viewModel.openLoginItems() } label: { action("前往登录项", "arrow.up.right") }
+                Button { viewModel.openLoginItems() } label: { action(uiText("前往登录项"), "arrow.up.right") }
             }
             HStack(spacing: 20) {
-                Link("安装指南", destination: LocalSetup.guideURL)
+                Link(uiText("安装指南"), destination: LocalSetup.guideURL)
                 if (needsSetup || offerAgent) && agent != .unavailable {
-                    Button("选择模型文件夹") { viewModel.chooseLocalModel() }
+                    Button(uiText("选择模型文件夹")) { viewModel.chooseLocalModel() }
                 }
                 if agent.registered {
-                    Button("关闭清语常驻") { Task { await viewModel.changeLocalAgent(enable: false) } }
+                    Button(uiText("关闭清语常驻")) { Task { await viewModel.changeLocalAgent(enable: false) } }
                         .disabled(viewModel.changingAgent)
                 }
                 Button {
                     viewModel.agentMessage = nil
                     Task { await viewModel.refreshEngineHealth() }
                 } label: {
-                    Label(viewModel.isCheckingHealth ? "检测中…" : "重新检测", systemImage: "arrow.clockwise")
+                    Label(viewModel.isCheckingHealth ? uiText("检测中…") : uiText("重新检测"), systemImage: "arrow.clockwise")
                         .frame(minHeight: 30).contentShape(Rectangle())
                 }
             }

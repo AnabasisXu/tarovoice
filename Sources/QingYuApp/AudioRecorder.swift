@@ -1,3 +1,4 @@
+import QingYuCore
 import Foundation
 import AVFoundation
 
@@ -8,9 +9,9 @@ enum MicrophonePermissionState {
 
     var title: String {
         switch self {
-        case .authorized: return "已授权"
-        case .notDetermined: return "未申请"
-        case .denied: return "已拒绝"
+        case .authorized: return uiText("已授权")
+        case .notDetermined: return uiText("未申请")
+        case .denied: return uiText("已拒绝")
         }
     }
 }
@@ -22,9 +23,9 @@ enum RecorderError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .permissionDenied:
-            return "尚未获得麦克风权限，请在「权限与快捷键」或系统设置中授权后再录音。"
+            return uiText("尚未获得麦克风权限，请在「权限与快捷键」或系统设置中授权后再录音。")
         case .failedToStart:
-            return "无法启动麦克风录音，请检查当前默认输入设备。"
+            return uiText("无法启动麦克风录音，请检查当前默认输入设备。")
         }
     }
 }

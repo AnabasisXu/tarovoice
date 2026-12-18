@@ -17,13 +17,13 @@ enum NavSection: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .sandbox: return "试写与浮窗"
-        case .lexicon: return "词库管理"
-        case .associations: return "联想与短语"
-        case .modes: return "场景与排版"
-        case .engines: return "识别与润色"
-        case .history: return "历史记录"
-        case .permissions: return "权限与快捷键"
+        case .sandbox: return uiText("试写与浮窗")
+        case .lexicon: return uiText("词库管理")
+        case .associations: return uiText("联想与短语")
+        case .modes: return uiText("场景与排版")
+        case .engines: return uiText("识别与润色")
+        case .history: return uiText("历史记录")
+        case .permissions: return uiText("权限与快捷键")
         }
     }
 
@@ -137,6 +137,28 @@ struct DemoSample: Identifiable {
 
 @MainActor
 final class AppViewModel: ObservableObject {
+    @Published private(set) var interfaceLanguage = InterfaceLanguage.active
+
+    func selectLanguage(_ selection: InterfaceLanguage, defaults: UserDefaults = .standard) {
+        guard selection != interfaceLanguage else { return }
+        let usesDefaultName = sandboxTargetAppName == uiText("沙盒试写区")
+        selection.activate()
+        interfaceLanguage = selection
+        defaults.set(selection.rawValue, forKey: InterfaceLanguage.preference)
+        if usesDefaultName { sandboxTargetAppName = uiText("沙盒试写区") }
+        statusBanner = nil
+        agentMessage = nil
+        engineHealth = .unknown
+        if systemHooksEnabled {
+            Task { await refreshEngineHealth() }
+            if isFloatingPanelVisible || launcher != .closed {
+                DispatchQueue.main.async { [weak self] in
+                    self?.hudController?.resizeAndPosition(keepOriginIfMoved: true)
+                }
+            }
+        }
+    }
+
     @Published var selectedSection: NavSection = .sandbox
     @Published var entries: [LexiconEntry] = []
     @Published var associations: [AssociationRule] = []
@@ -159,7 +181,7 @@ final class AppViewModel: ObservableObject {
     @Published var sandboxText: String = ""
     @Published var sandboxRawInput: String = "嗯，那个，我们今天把 Mac 上的 Typeless 替代原型跑通。不对，是先用 Quin三 A S R 测一下延迟，然后再接 A P I 做口语润色，顺便支持一下 Git Hub。"
     @Published var sandboxScene: SceneMode = .general
-    @Published var sandboxTargetAppName: String = "沙盒试写区"
+    @Published var sandboxTargetAppName: String = uiText("沙盒试写区")
     @Published var sandboxLiveAssociations: [AssociationItem] = []
 
     @Published var statusBanner: String?
@@ -200,36 +222,36 @@ final class AppViewModel: ObservableObject {
     private var preservedAudioSandbox: Bool = true
     private var cancellables = Set<AnyCancellable>()
 
-    static let demoSamples: [DemoSample] = [
+    static var demoSamples: [DemoSample] { [
         DemoSample(
             id: "mixed",
-            title: "中英混输 + 改口",
-            tag: "高风险不静默",
+            title: uiText("中英混输 + 改口"),
+            tag: uiText("高风险不静默"),
             scene: .general,
             rawText: "嗯，那个，我们今天把 Mac 上的 Typeless 替代原型跑通。不对，是先用 Quin三 A S R 测一下延迟，然后再接 A P I 做口语润色，顺便支持一下 Git Hub。"
         ),
         DemoSample(
             id: "homophone",
-            title: "分点 + 同音词",
-            tag: "逐项撤销",
+            title: uiText("分点 + 同音词"),
+            tag: uiText("逐项撤销"),
             scene: .notes,
             rawText: "第一，按住快捷键就能开始说话。第二，日常沟通里经常会夹杂很多“嗯啊”之类的口水话，还需要一层清亮的上下文润色。第三，涉及私人备忘录时，完全在本地完成识别更安心。"
         ),
         DemoSample(
             id: "protected",
-            title: "人名/数字/否定保护",
-            tag: "安全边界",
+            title: uiText("人名/数字/否定保护"),
+            tag: uiText("安全边界"),
             scene: .general,
             rawText: "明天不要发给李明，等张总确认 3.14 版本和 ¥1200 预算后，再把 https://example.com:8412 贴过去。明天两点开会，不对，是三点。"
         ),
         DemoSample(
             id: "meeting",
-            title: "会议短句 + 联想",
-            tag: "聊天模式",
+            title: uiText("会议短句 + 联想"),
+            tag: uiText("聊天模式"),
             scene: .chat,
             rawText: "明天下午三点半开产品评审会。"
         )
-    ]
+    ] }
 
     init(dataDirectory: URL? = nil, enableSystemHooks: Bool = true, secretStore: SecretStoring? = nil) {
         let store = LexiconStore(dataDirectory: dataDirectory)
@@ -299,8 +321,8 @@ final class AppViewModel: ObservableObject {
 
     var engineStatusLine: String {
         switch hudMode {
-        case .recording(_, _, let location): return location.label + " · 正在听写"
-        case .transcribing(let engine, _): return engine + " · 正在识别"
+        case .recording(_, _, let location): return location.label + uiText(" · 正在听写")
+        case .transcribing(let engine, _): return engine + uiText(" · 正在识别")
         default: return settings.asrMode.shortTitle + " · " + engineHealth.title
         }
     }
@@ -334,7 +356,7 @@ final class AppViewModel: ObservableObject {
         var cfg = settings.cloudConfig(for: mode)
         mutate(&cfg)
         guard !cfg.endpoint.contains(where: { "?#@".contains($0) }) else {
-            showBanner("接口地址不能包含查询参数、账号或密钥，请使用单独的密钥输入框")
+            showBanner(uiText("接口地址不能包含查询参数、账号或密钥，请使用单独的密钥输入框"))
             return
         }
         settings.setCloudConfig(cfg, for: mode)
@@ -348,7 +370,7 @@ final class AppViewModel: ObservableObject {
         guard mode.isCloud else { return }
         settings.setCloudConfig(mode.defaultConfig, for: mode)
         persistSettings()
-        showBanner("已恢复「\(mode.shortTitle)」默认接口参数")
+        showBanner(uiText("已恢复「\(mode.shortTitle)」默认接口参数"))
         Task { await refreshEngineHealth() }
     }
 
@@ -372,7 +394,7 @@ final class AppViewModel: ObservableObject {
 
     func setUploadConsent(_ allowed: Bool, for mode: ASREngineMode) {
         guard !allowed || mode.acceptsEndpoint(settings.cloudConfig(for: mode).endpoint) else {
-            showBanner("请先检查接口地址或恢复默认参数")
+            showBanner(uiText("请先检查接口地址或恢复默认参数"))
             return
         }
         settings.setUploadConsent(allowed, for: mode)
@@ -403,7 +425,7 @@ final class AppViewModel: ObservableObject {
     func uploadRecipient(for mode: ASREngineMode) -> String {
         guard mode == .openAICompatibleCloud || mode == .aliyunQwen else { return mode.shortTitle }
         let endpoint = settings.cloudConfig(for: mode).endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard mode.acceptsEndpoint(endpoint), let host = URL(string: endpoint)?.host else { return "无效接口" }
+        guard mode.acceptsEndpoint(endpoint), let host = URL(string: endpoint)?.host else { return uiText("无效接口") }
         return "\(mode.shortTitle) · \(host)"
     }
 
@@ -447,16 +469,16 @@ final class AppViewModel: ObservableObject {
         guard mode.isCloud else { return false }
         let cfg = settings.cloudConfig(for: mode)
         guard cfg.credentialMode != .environment else {
-            showBanner("当前为环境变量模式，请在终端中设置 \(cfg.apiKeyEnvVar)")
+            showBanner(uiText("当前为环境变量模式，请在终端中设置 \(cfg.apiKeyEnvVar)"))
             return false
         }
         guard mode.acceptsEndpoint(cfg.endpoint) else {
-            showBanner("请先检查接口地址或恢复默认参数")
+            showBanner(uiText("请先检查接口地址或恢复默认参数"))
             return false
         }
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            showBanner("请先粘贴有效的密钥")
+            showBanner(uiText("请先粘贴有效的密钥"))
             return false
         }
         do {
@@ -473,8 +495,8 @@ final class AppViewModel: ObservableObject {
                 guard store.lastPersistenceError == nil else { return false }
             }
             secretPresenceCache[SecretCacheKey(mode: mode, slot: slot, storage: cfg.credentialMode)] = true
-            let whereText = cfg.credentialMode == .keychain ? "macOS 钥匙串" : "本次会话内存"
-            showBanner("已将「\(mode.shortTitle)」密钥存入\(whereText)")
+            let whereText = cfg.credentialMode == .keychain ? uiText("macOS 钥匙串") : uiText("本次会话内存")
+            showBanner(uiText("已将「\(mode.shortTitle)」密钥存入\(whereText)"))
             Task { await refreshEngineHealth() }
             return true
         } catch {
@@ -490,7 +512,7 @@ final class AppViewModel: ObservableObject {
         do {
             try secretStore.delete(mode: mode, slot: slot, storage: cfg.credentialMode)
             secretPresenceCache[SecretCacheKey(mode: mode, slot: slot, storage: cfg.credentialMode)] = false
-            showBanner("已清除「\(mode.shortTitle)」\(cfg.credentialMode.title)中的密钥")
+            showBanner(uiText("已清除「\(mode.shortTitle)」\(cfg.credentialMode.title)中的密钥"))
             Task { await refreshEngineHealth() }
         } catch {
             showBanner(error.localizedDescription)
@@ -526,7 +548,7 @@ final class AppViewModel: ObservableObject {
         if changedURLs.contains(where: { new, old in new != old && new.contains(where: { "?#@".contains($0) }) }) {
             settings.localQwenURL = store.settings.localQwenURL
             settings.remoteLLMEndpoint = store.settings.remoteLLMEndpoint
-            showBanner("请勿在接口地址中填写查询参数、账号或密钥")
+            showBanner(uiText("请勿在接口地址中填写查询参数、账号或密钥"))
             return
         }
         if settings.remoteLLMEndpoint != store.settings.remoteLLMEndpoint {
@@ -762,7 +784,7 @@ final class AppViewModel: ObservableObject {
             capturedTarget = nil
         }
 
-        let appName = activeRecordingTargetSandbox ? sandboxTargetAppName : (capturedTarget?.appName ?? "当前应用")
+        let appName = activeRecordingTargetSandbox ? sandboxTargetAppName : (capturedTarget?.appName ?? uiText("当前应用"))
         let bundleID = activeRecordingTargetSandbox ? "local.qingyu.sandbox" : (capturedTarget?.bundleID ?? "")
         let scene: SceneMode = activeRecordingTargetSandbox
             ? sandboxScene
@@ -771,8 +793,8 @@ final class AppViewModel: ObservableObject {
                 : settings.defaultScene)
         recordingFocus = capturedTarget.flatMap { TextInjector.inputFocus(for: $0) }
         if recordingFocus?.secure == true {
-            let info = HUDErrorInfo(kind: .generic, title: "密码输入框已暂停听写",
-                                    message: "未开始录音。请将光标移至普通输入框后重试。",
+            let info = HUDErrorInfo(kind: .generic, title: uiText("密码输入框已暂停听写"),
+                                    message: uiText("未开始录音。请将光标移至普通输入框后重试。"),
                                     location: .local, canRetryAudio: false, canRetryRecording: false,
                                     canOpenMicSettings: false, canOpenAccessibilitySettings: false,
                                     canRecheckEngine: false, preservedText: nil)
@@ -796,7 +818,7 @@ final class AppViewModel: ObservableObject {
                 let isMicErr = (error as? RecorderError) == .permissionDenied
                 let info = HUDErrorInfo(
                     kind: isMicErr ? .noMicrophone : .generic,
-                    title: isMicErr ? "缺少麦克风权限" : "无法启动录音",
+                    title: isMicErr ? uiText("缺少麦克风权限") : uiText("无法启动录音"),
                     message: error.localizedDescription,
                     location: loc,
                     canRetryAudio: false,
@@ -828,8 +850,8 @@ final class AppViewModel: ObservableObject {
             try? FileManager.default.removeItem(at: rec.url)
             let info = HUDErrorInfo(
                 kind: .emptyTranscript,
-                title: "录音时间过短",
-                message: "录音不足 0.25 秒，已忽略。请稍长按并靠近麦克风重试。",
+                title: uiText("录音时间过短"),
+                message: uiText("录音不足 0.25 秒，已忽略。请稍长按并靠近麦克风重试。"),
                 location: currentEngineLocation,
                 canRetryAudio: false,
                 canRetryRecording: true,
@@ -853,7 +875,7 @@ final class AppViewModel: ObservableObject {
     func retryPreservedAudio() {
         guard case .error = hudMode, !recorder.isRecording, startTask == nil,
               let url = preservedAudioURL, FileManager.default.fileExists(atPath: url.path) else {
-            showBanner("没有可重试的暂存录音")
+            showBanner(uiText("没有可重试的暂存录音"))
             return
         }
         runTranscription(
@@ -882,7 +904,7 @@ final class AppViewModel: ObservableObject {
         target: FocusTarget?,
         deleteOnSuccess: Bool
     ) {
-        let appName = inSandbox ? sandboxTargetAppName : (target?.appName ?? "当前应用")
+        let appName = inSandbox ? sandboxTargetAppName : (target?.appName ?? uiText("当前应用"))
         let bundleID = inSandbox ? "local.qingyu.sandbox" : (target?.bundleID ?? "")
         let rawInputAtStart = sandboxInputAtCapture ?? sandboxRawInput
         let client = pipeline.makeASRClient(for: bundleID, metadataOnly: true)
@@ -899,7 +921,7 @@ final class AppViewModel: ObservableObject {
                 let actualLocation = pipeline.makeASRClient(for: bundleID, metadataOnly: true).engineLocation
                 let current = AudioDestination(settings: store.settings, location: actualLocation)
                 guard original?.permits(current) == true, selected.permits(current) else {
-                    throw ASRError.serviceUnavailable("识别目标已改变，未上传音频。请切回原接口或改用本机识别")
+                    throw ASRError.serviceUnavailable(uiText("识别目标已改变，未上传音频。请切回原接口或改用本机识别"))
                 }
                 let session = try await pipeline.processAudioFile(
                     url: url,
@@ -913,7 +935,7 @@ final class AppViewModel: ObservableObject {
                 if deleteOnSuccess { clearPreservedAudio() }
                 finishAudioSession(session, inSandbox: inSandbox, rawInputAtStart: rawInputAtStart)
                 if !deleteOnSuccess {
-                    showBanner("已完成识别（\(session.asrLatencyMs) ms）")
+                    showBanner(uiText("已完成识别（\(session.asrLatencyMs) ms）"))
                 }
             } catch is CancellationError {
                 return
@@ -938,8 +960,8 @@ final class AppViewModel: ObservableObject {
             case .serviceUnavailable(let detail):
                 return HUDErrorInfo(
                     kind: .engineUnavailable,
-                    title: "识别服务不可用",
-                    message: canRetryAudio ? "\(detail)。你的录音已暂存，服务恢复后可直接重试。" : detail,
+                    title: uiText("识别服务不可用"),
+                    message: canRetryAudio ? uiText("\(detail)。你的录音已暂存，服务恢复后可直接重试。") : detail,
                     location: location,
                     canRetryAudio: canRetryAudio,
                     canRetryRecording: false,
@@ -951,8 +973,8 @@ final class AppViewModel: ObservableObject {
             case .timeout(let sec):
                 return HUDErrorInfo(
                     kind: .timeout,
-                    title: "识别请求超时",
-                    message: "超过 \(Int(sec)) 秒未响应。\(canRetryAudio ? "录音已暂存，可点击重试。" : "请检查服务状态后重试。")",
+                    title: uiText("识别请求超时"),
+                    message: uiText("超过 \(Int(sec)) 秒未响应。\(canRetryAudio ? uiText("录音已暂存，可点击重试。") : uiText("请检查服务状态后重试。"))"),
                     location: location,
                     canRetryAudio: canRetryAudio,
                     canRetryRecording: false,
@@ -964,8 +986,8 @@ final class AppViewModel: ObservableObject {
             case .emptyTranscript:
                 return HUDErrorInfo(
                     kind: .emptyTranscript,
-                    title: "未检测到清晰语音",
-                    message: "识别结果为空，请检查环境噪声或麦克风输入后重试。",
+                    title: uiText("未检测到清晰语音"),
+                    message: uiText("识别结果为空，请检查环境噪声或麦克风输入后重试。"),
                     location: location,
                     canRetryAudio: canRetryAudio,
                     canRetryRecording: true,
@@ -977,8 +999,8 @@ final class AppViewModel: ObservableObject {
             case .externalUploadDisabled:
                 return HUDErrorInfo(
                     kind: .engineUnavailable,
-                    title: "未开启在线上传授权",
-                    message: "请打开「识别与润色」，开启当前在线服务的音频上传授权后重试。",
+                    title: uiText("未开启在线上传授权"),
+                    message: uiText("请打开「识别与润色」，开启当前在线服务的音频上传授权后重试。"),
                     location: location,
                     canRetryAudio: canRetryAudio,
                     canRetryRecording: false,
@@ -990,8 +1012,8 @@ final class AppViewModel: ObservableObject {
             case .missingAPIKey(_, let hint), .missingAPIKeyEnv(let hint):
                 return HUDErrorInfo(
                     kind: .engineUnavailable,
-                    title: "缺少 API Key",
-                    message: canRetryAudio ? "\(hint)。你的录音已暂存，填好密钥后可直接重试。" : hint,
+                    title: uiText("缺少 API Key"),
+                    message: canRetryAudio ? uiText("\(hint)。你的录音已暂存，填好密钥后可直接重试。") : hint,
                     location: location,
                     canRetryAudio: canRetryAudio,
                     canRetryRecording: false,
@@ -1006,7 +1028,7 @@ final class AppViewModel: ObservableObject {
         }
         return HUDErrorInfo(
             kind: .generic,
-            title: "识别失败",
+            title: uiText("识别失败"),
             message: error.localizedDescription,
             location: location,
             canRetryAudio: canRetryAudio,
@@ -1098,7 +1120,7 @@ final class AppViewModel: ObservableObject {
         guard !(edit.kind == .llmRewrite && edit.applied && baseline != edit.original),
               result != baseline,
               let recomputed = TextDiff.mergingToggle(baseline: baseline, draft: session.editedText, result: result) else {
-            showCandidateWarning("这项改动与当前文本冲突，已保留编辑内容")
+            showCandidateWarning(uiText("这项改动与当前文本冲突，已保留编辑内容"))
             return
         }
         session.editedText = recomputed
@@ -1121,15 +1143,15 @@ final class AppViewModel: ObservableObject {
         if edit.applied && edit.learnablePair && !session.isPrivateApp && settings.autoLearnCorrections {
             learnPair(from: edit.original, to: edit.replacement)
         } else {
-            showBanner(edit.applied ? "已应用：\(edit.kind.label)" : "已撤销：\(edit.kind.label)")
+            showBanner(edit.applied ? uiText("已应用：\(edit.kind.label)") : uiText("已撤销：\(edit.kind.label)"))
         }
     }
 
     func learnPair(from wrong: String, to right: String) {
-        pushLexiconUndo("记住纠错「\(wrong) → \(right)」")
+        pushLexiconUndo(uiText("记住纠错「\(wrong) → \(right)」"))
         store.learnCorrection(from: wrong, to: right, category: .custom)
         syncFromStore()
-        showBanner("已记入个人词库：\(wrong) → \(right)")
+        showBanner(uiText("已记入个人词库：\(wrong) → \(right)"))
     }
 
     func restoreRawText() {
@@ -1153,7 +1175,7 @@ final class AppViewModel: ObservableObject {
         }
         hudMode = .candidates(session)
         refreshFloatingPanelSizeIfVisible(editable: true)
-        showBanner("已恢复原始听写文本")
+        showBanner(uiText("已恢复原始听写文本"))
     }
 
     func useAlternativeCandidate(_ candidate: CandidateItem) {
@@ -1183,7 +1205,7 @@ final class AppViewModel: ObservableObject {
     func switchCandidateScene(to scene: SceneMode) {
         guard case .candidates(let session) = hudMode else { return }
         guard !session.hasManualEdits else {
-            showCandidateWarning("切换场景会覆盖手动编辑，请先复制或上屏")
+            showCandidateWarning(uiText("切换场景会覆盖手动编辑，请先复制或上屏"))
             return
         }
         transcriptionTask?.cancel()
@@ -1251,7 +1273,7 @@ final class AppViewModel: ObservableObject {
         guard case .candidates(let session) = hudMode else { return }
         let text = session.editedText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else {
-            showBanner("当前内容为空，已取消上屏")
+            showBanner(uiText("当前内容为空，已取消上屏"))
             return
         }
         commitText(
@@ -1296,8 +1318,8 @@ final class AppViewModel: ObservableObject {
                     text: text,
                     rawText: session.rawText,
                     inSandbox: true,
-                    title: "已上屏",
-                    note: "已插入到试写区",
+                    title: uiText("已上屏"),
+                    note: uiText("已插入到试写区"),
                     isClipboardFallback: false,
                     previousSandbox: prev,
                     location: session.engineLocation,
@@ -1305,7 +1327,7 @@ final class AppViewModel: ObservableObject {
                 )
             } else {
                 hudMode = .hidden
-                showBanner("已上屏到试写区")
+                showBanner(uiText("已上屏到试写区"))
             }
             return
         }
@@ -1334,7 +1356,7 @@ final class AppViewModel: ObservableObject {
                 hasAccessibility: trusted
             )
         } else {
-            decision = trusted ? (frontmost.map { .insertNow($0) } ?? .copyOnlyTargetGone("目标应用未知")) : .copyOnlyNoPermission
+            decision = trusted ? (frontmost.map { .insertNow($0) } ?? .copyOnlyTargetGone(uiText("目标应用未知"))) : .copyOnlyNoPermission
         }
 
         switch decision {
@@ -1346,7 +1368,7 @@ final class AppViewModel: ObservableObject {
             // Only an explicit commit may bring an application back to the foreground.
             guard !automatic else {
                 setHUDMode(.candidates(session), openPanel: true)
-                showCandidateWarning("焦点已变化，请确认上屏目标")
+                showCandidateWarning(uiText("焦点已变化，请确认上屏目标"))
                 return
             }
             activateAndPaste(text: text, session: session, style: style, target: target)
@@ -1367,8 +1389,8 @@ final class AppViewModel: ObservableObject {
                 text: text,
                 session: session,
                 style: style,
-                title: "未授辅助功能权限，已复制",
-                message: "内容已安全保存到剪贴板，请按 ⌘V 粘贴；或前往系统设置开启辅助功能以支持自动上屏。",
+                title: uiText("未授辅助功能权限，已复制"),
+                message: uiText("内容已安全保存到剪贴板，请按 ⌘V 粘贴；或前往系统设置开启辅助功能以支持自动上屏。"),
                 openAccessibility: true
             )
 
@@ -1377,8 +1399,8 @@ final class AppViewModel: ObservableObject {
                 text: text,
                 session: session,
                 style: style,
-                title: "目标窗口不可用，已复制",
-                message: "\(reason)。文本已安全复制到剪贴板，避免误插入。",
+                title: uiText("目标窗口不可用，已复制"),
+                message: uiText("\(reason)。文本已安全复制到剪贴板，避免误插入。"),
                 openAccessibility: false
             )
         }
@@ -1399,7 +1421,7 @@ final class AppViewModel: ObservableObject {
             activateAndPaste(text: prompt.text, session: prompt.session, style: prompt.style, target: target)
         case .copyOnly:
             guard injector.copyToClipboard(prompt.text) else {
-                showBanner("剪贴板写入失败，请重试")
+                showBanner(uiText("剪贴板写入失败，请重试"))
                 return
             }
             recordHistory(text: prompt.text, session: prompt.session, style: prompt.style)
@@ -1407,8 +1429,8 @@ final class AppViewModel: ObservableObject {
                 text: prompt.text,
                 rawText: prompt.rawText,
                 inSandbox: false,
-                title: "已复制到剪贴板",
-                note: "已暂停自动粘贴，请手动 ⌘V",
+                title: uiText("已复制到剪贴板"),
+                note: uiText("已暂停自动粘贴，请手动 ⌘V"),
                 isClipboardFallback: true,
                 previousSandbox: nil,
                 location: prompt.session.engineLocation,
@@ -1429,8 +1451,8 @@ final class AppViewModel: ObservableObject {
             guard !Task.isCancelled, hudMode == expectedMode else { return }
             guard activated, target.matches(TextInjector.frontmostTarget()) else {
                 fallbackCopyWithError(text: text, session: destinationSession, style: style,
-                                      title: "未能切回「\(target.appName)」",
-                                      message: "已停止自动上屏，文本已复制，请手动粘贴。",
+                                      title: uiText("未能切回「\(target.appName)」"),
+                                      message: uiText("已停止自动上屏，文本已复制，请手动粘贴。"),
                                       openAccessibility: false)
                 return
             }
@@ -1447,7 +1469,7 @@ final class AppViewModel: ObservableObject {
         switch outcome {
         case .interrupted:
             setHUDMode(.candidates(session), openPanel: true)
-            showCandidateWarning("焦点或剪贴板已变化，未发送粘贴，请确认后重试")
+            showCandidateWarning(uiText("焦点或剪贴板已变化，未发送粘贴，请确认后重试"))
         case .pastedToApp:
             var actualSession = session
             actualSession.activeAppName = target.appName
@@ -1458,8 +1480,8 @@ final class AppViewModel: ObservableObject {
                 text: text,
                 rawText: session.rawText,
                 inSandbox: false,
-                title: "已发送",
-                note: "已向 \(targetName) 发送粘贴",
+                title: uiText("已发送"),
+                note: uiText("已向 \(targetName) 发送粘贴"),
                 isClipboardFallback: false,
                 previousSandbox: nil,
                 location: session.engineLocation,
@@ -1470,8 +1492,8 @@ final class AppViewModel: ObservableObject {
                 text: text,
                 session: session,
                 style: style,
-                title: "未授辅助功能权限，已复制",
-                message: "文本已保存到剪贴板，请按 ⌘V 粘贴。",
+                title: uiText("未授辅助功能权限，已复制"),
+                message: uiText("文本已保存到剪贴板，请按 ⌘V 粘贴。"),
                 openAccessibility: true
             )
         }
@@ -1489,8 +1511,8 @@ final class AppViewModel: ObservableObject {
         if copied { recordHistory(text: text, session: session, style: style) }
         let info = HUDErrorInfo(
             kind: .injectionFailed,
-            title: copied ? title : "上屏和复制均失败",
-            message: copied ? message : "文本仍在此处，请重试复制。",
+            title: copied ? title : uiText("上屏和复制均失败"),
+            message: copied ? message : uiText("文本仍在此处，请重试复制。"),
             location: session.engineLocation,
             canRetryAudio: false,
             canRetryRecording: false,
@@ -1554,8 +1576,8 @@ final class AppViewModel: ObservableObject {
     }
 
     private func preserveForManualEdit(_ text: String, location: EngineLocation) {
-        let info = HUDErrorInfo(kind: .injectionFailed, title: "请在原输入框中手动处理",
-                                message: "无法核实光标或撤销结果，已暂停自动操作。请先检查原输入框。",
+        let info = HUDErrorInfo(kind: .injectionFailed, title: uiText("请在原输入框中手动处理"),
+                                message: uiText("无法核实光标或撤销结果，已暂停自动操作。请先检查原输入框。"),
                                 location: location, canRetryAudio: false, canRetryRecording: false,
                                 canOpenMicSettings: false, canOpenAccessibilitySettings: false,
                                 canRecheckEngine: false, preservedText: text)
@@ -1566,12 +1588,12 @@ final class AppViewModel: ObservableObject {
         guard case .committed(let toast) = hudMode, pasteTask == nil else { return }
         if toast.insertedIntoSandbox, let prev = toast.previousSandboxText {
             guard sandboxText == toast.committedSandboxText else {
-                showBanner("试写区已修改，未覆盖后续输入")
+                showBanner(uiText("试写区已修改，未覆盖后续输入"))
                 return
             }
             sandboxText = prev
             updateSandboxLiveAssociations()
-            showBanner("已撤销上次上屏")
+            showBanner(uiText("已撤销上次上屏"))
         } else if let target = toast.target, !injector.sendUndo(to: target) {
             preserveForManualEdit(toast.rawText, location: toast.location)
             return
@@ -1583,12 +1605,12 @@ final class AppViewModel: ObservableObject {
         guard case .committed(let toast) = hudMode, pasteTask == nil else { return }
         if toast.insertedIntoSandbox, let prev = toast.previousSandboxText {
             guard sandboxText == toast.committedSandboxText else {
-                showBanner("试写区已修改，未覆盖后续输入")
+                showBanner(uiText("试写区已修改，未覆盖后续输入"))
                 return
             }
             sandboxText = appendingSandboxText(toast.rawText, to: prev)
             updateSandboxLiveAssociations()
-            showBanner("已切回原始识别文本")
+            showBanner(uiText("已切回原始识别文本"))
         } else if let target = toast.target, injector.sendUndo(to: target) {
             toastDismissTask?.cancel()
             pasteTask = Task {
@@ -1602,7 +1624,7 @@ final class AppViewModel: ObservableObject {
                 let outcome = injector.insertIntoActiveApp(toast.rawText, target: target,
                                                            restoreClipboard: settings.restoreClipboard, expectedFocus: focus)
                 if case .pastedToApp = outcome {
-                    showBanner("已发送原文粘贴请求")
+                    showBanner(uiText("已发送原文粘贴请求"))
                 } else {
                     preserveForManualEdit(toast.rawText, location: toast.location)
                     return
@@ -1635,30 +1657,30 @@ final class AppViewModel: ObservableObject {
         if let rules = item.previousAssociations { store.replaceAssociations(rules) }
         syncFromStore()
         updateSandboxLiveAssociations()
-        showBanner("已撤销：\(item.label)")
+        showBanner(uiText("已撤销：\(item.label)"))
     }
 
     func saveEntry(_ entry: LexiconEntry) {
         let existed = store.entries.contains { $0.id == entry.id }
-        pushLexiconUndo(existed ? "编辑「\(entry.term)」" : "新增「\(entry.term)」")
+        pushLexiconUndo(existed ? uiText("编辑「\(entry.term)」") : uiText("新增「\(entry.term)」"))
         store.upsertEntry(entry)
         syncFromStore()
         updateSandboxLiveAssociations()
-        showBanner(existed ? "已更新词条「\(entry.term)」" : "已添加词条「\(entry.term)」")
+        showBanner(existed ? uiText("已更新词条「\(entry.term)」") : uiText("已添加词条「\(entry.term)」"))
     }
 
     func deleteEntry(id: UUID) {
         guard let target = store.entries.first(where: { $0.id == id }) else { return }
-        pushLexiconUndo("删除「\(target.term)」")
+        pushLexiconUndo(uiText("删除「\(target.term)」"))
         store.deleteEntry(id: id)
         syncFromStore()
         updateSandboxLiveAssociations()
-        showBanner("已删除词条「\(target.term)」（可点击撤销）")
+        showBanner(uiText("已删除词条「\(target.term)」（可点击撤销）"))
     }
 
     func toggleEntryEnabled(id: UUID) {
         guard let target = store.entries.first(where: { $0.id == id }) else { return }
-        pushLexiconUndo(target.enabled ? "停用「\(target.term)」" : "启用「\(target.term)」")
+        pushLexiconUndo(target.enabled ? uiText("停用「\(target.term)」") : uiText("启用「\(target.term)」"))
         store.toggleEntryEnabled(id: id)
         syncFromStore()
         updateSandboxLiveAssociations()
@@ -1666,7 +1688,7 @@ final class AppViewModel: ObservableObject {
 
     func toggleEntryPinned(id: UUID) {
         guard let target = store.entries.first(where: { $0.id == id }) else { return }
-        pushLexiconUndo(target.pinned ? "取消置顶「\(target.term)」" : "置顶「\(target.term)」")
+        pushLexiconUndo(target.pinned ? uiText("取消置顶「\(target.term)」") : uiText("置顶「\(target.term)」"))
         store.toggleEntryPinned(id: id)
         syncFromStore()
     }
@@ -1675,13 +1697,13 @@ final class AppViewModel: ObservableObject {
         let before = store.entries
         let res = store.applyImportPreview(preview, skipConflicts: skipConflicts, mergeExisting: mergeExisting)
         guard res.added + res.merged > 0 else {
-            showBanner(store.lastPersistenceError ?? "没有可导入的词条")
+            showBanner(store.lastPersistenceError ?? uiText("没有可导入的词条"))
             return
         }
-        pushLexiconUndo("批量导入词库", previous: before)
+        pushLexiconUndo(uiText("批量导入词库"), previous: before)
         syncFromStore()
         updateSandboxLiveAssociations()
-        showBanner("导入完成：新增 \(res.added) 条、合并 \(res.merged) 条、跳过 \(res.skipped) 条（可撤销）")
+        showBanner(uiText("导入完成：新增 \(res.added) 条、合并 \(res.merged) 条、跳过 \(res.skipped) 条（可撤销）"))
     }
 
     func saveAssociation(_ rule: AssociationRule) {
@@ -1703,24 +1725,24 @@ final class AppViewModel: ObservableObject {
     }
 
     func resetDefaultLexicon() {
-        pushLexiconUndo("恢复默认词库", includeAssociations: true)
+        pushLexiconUndo(uiText("恢复默认词库"), includeAssociations: true)
         store.resetDefaults()
         syncFromStore()
         updateSandboxLiveAssociations()
-        showBanner("已恢复默认内置词库与联想规则（可撤销）")
+        showBanner(uiText("已恢复默认内置词库与联想规则（可撤销）"))
     }
 
     @discardableResult
     func copyText(_ text: String) -> Bool {
         let copied = injector.copyToClipboard(text)
-        showBanner(copied ? "已复制到剪贴板" : "剪贴板写入失败，请重试")
+        showBanner(copied ? uiText("已复制到剪贴板") : uiText("剪贴板写入失败，请重试"))
         return copied
     }
 
     func clearHistory() {
         store.clearHistory()
         syncFromStore()
-        showBanner("已清空历史记录")
+        showBanner(uiText("已清空历史记录"))
     }
 
     private func showCandidateWarning(_ message: String) {

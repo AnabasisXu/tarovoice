@@ -24,7 +24,7 @@ public final class DictationPipeline {
     public func resolveCredentials(for mode: ASREngineMode, config: CloudASRConfig? = nil, metadataOnly: Bool = false) -> ResolvedCloudCredentials {
         let cfg = config ?? store.settings.cloudConfig(for: mode)
         guard store.settings.credentialMatchesEndpoint(for: mode, config: cfg) else {
-            return ResolvedCloudCredentials(missingHint: "请为当前自定义接口单独保存密钥")
+            return ResolvedCloudCredentials(missingHint: uiText("请为当前自定义接口单独保存密钥"))
         }
         let needsPair = mode == .volcengineDoubao && cfg.volcAuthMode == .appKeyPair
         switch cfg.credentialMode {
@@ -41,8 +41,8 @@ public final class DictationPipeline {
                 secondary: metadataOnly ? nil : s,
                 hasPrimary: hasP,
                 hasSecondary: hasS,
-                sourceLabel: pName.isEmpty ? "环境变量" : "环境变量 \(pName)",
-                missingHint: pName.isEmpty ? "请填写环境变量名" : "未检测到环境变量 \(pName)"
+                sourceLabel: pName.isEmpty ? uiText("环境变量") : uiText("环境变量 \(pName)"),
+                missingHint: pName.isEmpty ? uiText("请填写环境变量名") : uiText("未检测到环境变量 \(pName)")
             )
         case .keychain, .sessionOnly:
             if metadataOnly {
@@ -53,25 +53,25 @@ public final class DictationPipeline {
                     hasPrimary: presence(mode, .primary, cfg.credentialMode),
                     hasSecondary: needsPair && presence(mode, .secondary, cfg.credentialMode),
                     sourceLabel: cfg.credentialMode.title,
-                    missingHint: "请在「识别与润色」中粘贴并保存 API Key"
+                    missingHint: uiText("请在「识别与润色」中粘贴并保存 API Key")
                 )
             }
             guard let resolver = secretResolver else {
-                let fallbackEnv = cfg.apiKeyEnvVar.isEmpty ? "对应 API Key" : cfg.apiKeyEnvVar
+                let fallbackEnv = cfg.apiKeyEnvVar.isEmpty ? uiText("对应 API Key") : cfg.apiKeyEnvVar
                 return ResolvedCloudCredentials(
                     primary: nil,
                     secondary: nil,
                     hasPrimary: false,
                     hasSecondary: false,
                     sourceLabel: cfg.credentialMode.title,
-                    missingHint: "当前环境无法读取应用密钥库，请在设置中切换为环境变量 \(fallbackEnv)"
+                    missingHint: uiText("当前环境无法读取应用密钥库，请在设置中切换为环境变量 \(fallbackEnv)")
                 )
             }
             return ResolvedCloudCredentials(
                 primary: resolver(mode, .primary, cfg.credentialMode),
                 secondary: needsPair ? resolver(mode, .secondary, cfg.credentialMode) : nil,
                 sourceLabel: cfg.credentialMode.title,
-                missingHint: "请在「识别与润色」中粘贴并保存 API Key"
+                missingHint: uiText("请在「识别与润色」中粘贴并保存 API Key")
             )
         }
     }
@@ -196,7 +196,7 @@ public final class DictationPipeline {
     public func processAudioFile(
         url: URL,
         audioDurationMs: Int = 0,
-        activeAppName: String = "沙盒试写区",
+        activeAppName: String = uiText("沙盒试写区"),
         activeBundleID: String = "local.qingyu.sandbox",
         target: FocusTarget? = nil,
         sceneOverride: SceneMode? = nil
@@ -231,9 +231,9 @@ public final class DictationPipeline {
         rawText: String,
         audioDurationMs: Int = 0,
         asrLatencyMs: Int = 0,
-        asrEngineLabel: String = "本地模拟",
+        asrEngineLabel: String = uiText("本地模拟"),
         engineLocation: EngineLocation = .simulated,
-        activeAppName: String = "沙盒试写区",
+        activeAppName: String = uiText("沙盒试写区"),
         activeBundleID: String = "local.qingyu.sandbox",
         target: FocusTarget? = nil,
         sceneOverride: SceneMode? = nil,
@@ -249,7 +249,7 @@ public final class DictationPipeline {
 
         let start = Date()
         var externalText: String?
-        var rewriteLabel = "本地安全规则"
+        var rewriteLabel = uiText("本地安全规则")
 
         if !Task.isCancelled && !localRulesOnly && !privateApp && settings.rewriteMode == .openAICompatibleLLM {
             let rewriter = makeRewriter()
@@ -268,7 +268,7 @@ public final class DictationPipeline {
                     }
                 }
             } catch {
-                rewriteLabel = "本地规则（外置润色降级）"
+                rewriteLabel = uiText("本地规则（外置润色降级）")
             }
         }
 

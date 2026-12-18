@@ -326,7 +326,7 @@ struct EngineLocationBadge: View {
             background: bg,
             icon: location.symbolName
         )
-        .accessibilityLabel("识别位置：\(location.detailLabel)")
+        .accessibilityLabel(uiText("识别位置：\(location.detailLabel)"))
     }
 }
 
@@ -363,7 +363,7 @@ struct InlineDiffView: View {
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .textSelection(.enabled)
-            .accessibilityLabel("原文与当前结果差异对比")
+            .accessibilityLabel(uiText("原文与当前结果差异对比"))
     }
 }
 

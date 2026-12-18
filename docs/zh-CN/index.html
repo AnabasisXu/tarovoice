@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>清语 · Mac 多语言语音输入法 | TaroBird Voice</title>
+  <meta name="description" content="Mac 多语言语音输入。按快捷键说话，识别完成后文字自动插入输入框。选择本机千问或自备密钥的在线服务。">
+  <meta property="og:title" content="清语 · QingYu | TaroBird Voice">
+  <meta property="og:description" content="Mac 多语言语音输入。按快捷键说话，识别完成后文字自动插入输入框。选择本机千问或自备密钥的在线服务。">
+  <meta property="og:image" content="https://raw.githubusercontent.com/cloveric/tarobird-voice/main/docs/assets/hero-banner.png">
+  <meta property="og:type" content="website">
+  <link rel="alternate" hreflang="en" href="../index.html">
+  <link rel="alternate" hreflang="zh-CN" href="index.html">
+  <link rel="alternate" hreflang="ja" href="../ja/index.html">
+  <link rel="icon" href="../assets/app-icon-macos.png">
+  <link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<header>
+  <nav class="wrap">
+    <a class="brand" href="index.html"><img src="../assets/app-icon-macos.png" width="39" height="39" alt="">清语 <small>TaroBird Voice</small></a>
+    <a class="wide" href="#features">试试看</a>
+    <a class="wide" href="#providers">引擎</a>
+    <a class="wide" href="#install">安装</a>
+    <a href="../index.html" lang="en">English</a>
+    <a href="../ja/index.html" lang="ja">日本語</a>
+    <a class="repo" href="https://github.com/cloveric/tarobird-voice">GitHub ↗</a>
+  </nav>
+  <div class="wrap pair hero">
+    <div>
+      <p class="eyebrow">macOS 14+ &nbsp; / &nbsp; Apple silicon</p>
+      <h1>开口说话。<br><em>落笔成文。</em></h1>
+      <p>按 <kbd>⌥</kbd> <kbd>空格</kbd> 开始听写，再按一次结束。清语把识别结果写进当前输入框。本机千问可自动识别多种语言，具体支持范围取决于所选引擎。</p>
+      <div class="actions"><a class="button" href="https://github.com/cloveric/tarobird-voice/releases/download/v0.5.1/QingYu-v0.5.1-arm64.dmg">下载清语 <span>↓</span></a><a href="#install">安装指南 →</a></div>
+      <small>v0.5.1 &nbsp; · &nbsp; 4.1 MB &nbsp; · &nbsp; 已签名及 Apple 公证<br>截图来自开发版，可在欢迎页或侧栏切换界面语言。</small>
+    </div>
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="../assets/panels-dark.png">
+      <img src="../assets/panels-light.png" width="1920" height="1320" alt="清语浮标和菜单栏面板，直接上屏默认已开启">
+    </picture>
+  </div>
+</header>
+<main class="wrap">
+  <section class="pair" id="features">
+    <div>
+      <p class="eyebrow">本地整理示例</p>
+      <h2>一句话，看看清语怎么写。</h2>
+      <p>从一条约会消息到一份待办清单，选个例子，对照清语的实际整理结果。</p>
+      <div class="examples" role="group" aria-label="选择示例">
+        <button aria-pressed="false" aria-controls="example-0">日常消息</button>
+        <button aria-pressed="true" aria-controls="example-1">中英混排</button>
+        <button aria-pressed="false" aria-controls="example-2">会议清单</button>
+      </div>
+    </div>
+    <div class="paper" aria-live="polite">
+      <div id="example-0" lang="zh-CN" hidden>
+        <small>原句</small><p>嗯，那个，我们周六下午三点在咖啡店见。</p>
+        <hr><small>整理后</small><p>我们周六下午三点在咖啡店见。</p>
+      </div>
+      <div id="example-1" lang="zh-CN">
+        <small>原句</small><p>嗯，周五前请把 A P I 文档发到项目群。</p>
+        <hr><small>整理后</small><p>周五前请把 <strong>API</strong> 文档发到项目群。</p>
+      </div>
+      <div id="example-2" lang="zh-CN" hidden>
+        <small>原句</small><p>第一，检查文档。第二，更新词库。第三，发布新版。</p>
+        <hr><small>整理后</small><p>1. 检查文档。<br>2. 更新词库。<br>3. 发布新版。</p>
+      </div>
+    </div>
+  </section>
+  <section class="pair" id="screenshots">
+    <img loading="lazy" src="../assets/edit.png" width="1240" height="960" alt="浮窗展示删改标记和每一项的撤销按钮">
+    <div>
+      <p class="eyebrow">原文与改动</p>
+      <h2>想把「嗯」留下来？</h2>
+      <p>在浮窗里打开「改动」，点一下撤销就能保留句首的语气词，整理好的 API 拼写也还在。常用的人名和项目名，给它们加个词库别名。</p>
+      <a href="../assets/lexicon-light.png">查看个人词库 ↗</a>
+    </div>
+  </section>
+  <section class="pair" id="providers">
+    <div>
+      <p class="eyebrow">本机优先</p>
+      <h2>自己选，语音交给谁。</h2>
+      <p>已有 TaroBird 千问服务可直接复用。准备好模型和运行环境后，也可以让清语在登录后自动启动本机服务。也可以用自己的密钥逐项开启阿里千问、火山豆包、Gemini、Google STT、OpenAI、Groq、Deepgram，或连接自定义兼容接口。在线服务可能收费。</p>
+      <div class="actions"><a href="https://github.com/cloveric/tarobird-voice/blob/main/docs/LOCAL_ASR.md">本机部署 ↗</a><a href="https://github.com/cloveric/tarobird-voice/blob/main/docs/PROVIDERS.md">在线配置 ↗</a></div>
+    </div>
+    <a href="../assets/engines-light.png"><img loading="lazy" src="../assets/engines-light.png" width="2360" height="1600" alt="本机与在线识别引擎选择页"></a>
+  </section>
+  <section id="install">
+    <p class="eyebrow">第一次使用</p>
+    <h2>三步，试说第一句。</h2>
+    <ol>
+      <li><h3><a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.5.1/QingYu-v0.5.1-arm64.dmg">下载清语 ↓</a></h3>打开 DMG，把清语拖进「应用程序」。升级前请先退出旧版。</li>
+      <li><h3>选好识别引擎</h3>安装包不含模型或密钥。按欢迎页配置本机服务或在线引擎，也可以先用试写区的例句。</li>
+      <li><h3>按快捷键说话</h3>允许麦克风和辅助功能后，按 ⌥ 空格听写。喜欢松手结束？在「权限与快捷键」选右 Option 长按。</li>
+    </ol>
+    <a href="https://github.com/cloveric/tarobird-voice/releases/latest">发布说明与校验文件 ↗</a>
+  </section>
+  <section id="status">
+    <h2>开源，也方便你亲自验证。</h2>
+    <p>SwiftUI 与 AppKit 原生实现，无第三方 Swift 包依赖。v0.5.1 通过 75 项 Swift 测试与 11 项 Python 测试。云端协议测试使用离线模拟。合成音评测结果仅供回归对比。</p>
+    <div class="actions"><a href="https://github.com/cloveric/tarobird-voice/blob/main/docs/DEVELOPMENT.md">构建与测试 ↗</a><a href="https://github.com/cloveric/tarobird-voice/blob/main/SECURITY.md">隐私与安全 ↗</a></div>
+  </section>
+</main>
+<footer class="wrap">
+  <span>QingYu · TaroBird Voice &nbsp; / &nbsp; <a href="https://github.com/cloveric/tarobird-voice/blob/main/LICENSE">Apache 2.0</a></span>
+  <span>感谢 <a href="https://linux.do/">LINUX DO</a> 社区的分享与交流</span>
+</footer>
+<script>
+  const buttons = document.querySelectorAll('.examples button');
+  for (const button of buttons) {
+    button.addEventListener('click', () => {
+      for (const item of buttons) {
+        item.setAttribute('aria-pressed', String(item === button));
+        document.getElementById(item.getAttribute('aria-controls')).hidden = item !== button;
+      }
+    });
+  }
+</script>
+</body>
+</html>

@@ -24,15 +24,15 @@ public enum RewriteError: LocalizedError, Equatable {
     public var errorDescription: String? {
         switch self {
         case .externalPolishDisabled:
-            return "安全保护已生效：尚未开启「允许外部 LLM 文本润色」"
+            return uiText("安全保护已生效：尚未开启「允许外部 LLM 文本润色」")
         case .missingAPIKeyEnv(let env):
-            return "未检测到润色 API 环境变量：\(env)"
+            return uiText("未检测到润色 API 环境变量：\(env)")
         case .invalidEndpoint(let url):
-            return "无效的润色接口地址：\(url)"
+            return uiText("无效的润色接口地址：\(url)")
         case .serverError(let code, let body):
-            return "润色服务返回错误（HTTP \(code)）：\(body)"
+            return uiText("润色服务返回错误（HTTP \(code)）：\(body)")
         case .invalidResponse:
-            return "润色服务返回了无法解析的响应"
+            return uiText("润色服务返回了无法解析的响应")
         }
     }
 }
@@ -85,7 +85,7 @@ public final class OpenAICompatibleRewriter: TextRewriting {
             return RewriteResult(
                 text: "",
                 latencyMs: 0,
-                engineLabel: "本地规则（隐私应用自动降级）",
+                engineLabel: uiText("本地规则（隐私应用自动降级）"),
                 bypassedForPrivacy: true
             )
         }
@@ -112,7 +112,7 @@ public final class OpenAICompatibleRewriter: TextRewriting {
         2. 若用户中途改口（如“不对，是……”），只保留最终想表达的意思。
         3. 保留原意与全部关键事实，不要擅自扩写或回答用户的问题。
         4. 中英文之间保留合适空格，使用规范中文标点；若包含明显分点（第一/第二/第三），可整理为简洁列表。
-        5. 当前场景：\(scene.title)（\(scene.subtitle)）。\(hintsLine)
+        5. 当前场景：\(scene.promptTitle)（\(scene.promptSubtitle)）。\(hintsLine)
         只输出整理后的最终文本，不要加引号或解释。
         """
 
@@ -154,7 +154,7 @@ public final class OpenAICompatibleRewriter: TextRewriting {
             return RewriteResult(
                 text: clean,
                 latencyMs: latency,
-                engineLabel: isLoopback ? "本机 LLM (\(settings.remoteLLMModel))" : "在线 LLM (\(settings.remoteLLMModel))"
+                engineLabel: isLoopback ? uiText("本机 LLM (\(settings.remoteLLMModel))") : uiText("在线 LLM (\(settings.remoteLLMModel))")
             )
         }
         throw RewriteError.invalidResponse
