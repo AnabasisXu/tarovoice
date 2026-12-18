@@ -1,0 +1,100 @@
+# 清语 · QingYu for Windows（TaroBird Voice）
+
+> **100% 纯 Rust + `egui` / `eframe`（`wgpu`）** 实现的 Windows 桌面版，对齐主仓库 `v0.6.0`（macOS 版）的全部核心功能、安全护栏与界面设计——**零 Node.js、零 Electron、零 WebView2**。
+
+## 为什么选纯 Rust + `egui`
+
+- **单一原生可执行文件**：无需打包 Chromium / WebView2 运行时，启动快、常驻内存占用低。
+- **跨平台数据互通**：与 macOS 版共用 `v0.6.0` JSON 配置格式（`settings.json`、`lexicon.json`、`associations.json`、`history.json`），以及同一份 B2 图标与 838 条 `en` / `ja` 本地化词条。
+- **默认离线与安全护栏**：默认本机优先、所有云端引擎逐项显式授权、隐私应用强制退回本机、密钥不落配置文件、高风险改写默认仅作建议。
+
+## 功能对齐清单（对照 macOS `v0.6.0`）
+
+| 能力模块 | Windows 实现 |
+| --- | --- |
+| 桌面 UI 与浮窗 | `egui` / `eframe 0.31.1`（`wgpu`），4 套配色（黑白浅暖灰 / 白瓷橙 / 白瓷紫 / 白瓷蓝）× 浅/深色、标准/大字号、3 步首次引导、7 个主窗口页面、6 状态浮窗与 4 抽屉、桌面浮标与托盘速控面板 |
+| 系统托盘与单实例 | 原生 Win32 `Shell_NotifyIconW`（支持 Explorer 重启 `TaskbarCreated` 自动恢复）、左键弹出速控面板、右键快捷菜单、`CreateMutexW` 单实例唤醒 |
+| 非抢焦点浮窗 | `WS_EX_NOACTIVATE \| WS_EX_TOOLWINDOW \| WS_EX_TOPMOST` + `WM_MOUSEACTIVATE` 子类化；进入候选编辑态时自动允许聚焦 |
+| 全局快捷键 | `WH_KEYBOARD_LL`（忽略 `LLKHF_INJECTED` 与自身注入标记），支持 `右 Alt（长按）`、`Alt + Space`、`Ctrl + Shift + Space` |
+| 录音与电平 | `cpal`（WASAPI）+ `hound` 实时下混并重采样为 16 kHz 单声道 16-bit PCM WAV，24 柱电平表，`< 250 ms` 自动丢弃，识别失败暂存音频供重试 |
+| 焦点保护与上屏 | `GetForegroundWindow` + UIPI 提权窗口检测 + `IUIAutomation` 密码框/光标/RuntimeId 探测（**绝不读取输入框正文**）+ 剪贴板序列号校验 450 ms 恢复 + `SendInput` `Ctrl+V` / 光标校验后 `Ctrl+Z` 撤销 |
+| 密钥安全 | Windows 凭据管理器（`CredReadW` / `CredWriteW` / `CredDeleteW`，目标名 `QingYuIME:{provider}:{primary\|secondary}`）、仅本次生效（内存）或环境变量三种模式；绝不写入 JSON |
+| 语音识别引擎 | 本机千问 `Qwen3-ASR 0.6B`（`8412` 共用 / `18412` 常驻）+ 8 个在线/兼容引擎（阿里千问、火山豆包、Google Gemini、Google Cloud STT、OpenAI、Groq、Deepgram、自定义 OpenAI 兼容） |
+| 整理与词库 | 52 条内置词库 + 29 条联想短语、保护盾（引号/代码/URL/邮箱/POSIX 与 Windows 路径/IP/`snake_case`/人名/数字/否定词）、原文 Diff 逐项撤销与一键恢复、JSON/CSV/TSV/文本导入预览 |
+| 多语言与更新 | 自动从 `Sources/QingYuApp/Resources/{en,ja}.lproj/Localizable.strings` 同步简体中文 / English / 日本語，并叠加 Windows 术语；GitHub Releases 自动检查更新 |
+
+## 目录结构
+
+```text
+windows/
+├── Cargo.toml                  # Rust workspace（4 个 crate）
+├── assets/
+│   ├── i18n/{en,ja}.json       # 由 scripts/sync-assets.py 同步生成
+│   ├── icons/                  # qingyu.ico / icon-256.png / tray-32.png
+│   └── qingyu_local_win.py     # 可选的本机 Qwen3-ASR 常驻推理脚本（127.0.0.1:18412）
+├── crates/
+│   ├── qingyu-core/            # 纯 Rust 核心：模型、整理、词库、差分、9 个 ASR 客户端、流水线、i18n
+│   ├── qingyu-platform/        # Win32 适配层：凭据、快捷键、录音、焦点/上屏、浮窗样式、托盘、本地服务
+│   ├── qingyu-cli/             # 命令行工具（providers / health / format / transcribe / conflicts）
+│   └── qingyu-app/             # 纯 Rust egui 桌面应用（QingYu.exe）
+└── scripts/
+    ├── sync-assets.py          # 同步并校验 i18n 与 Windows 图标（--check 供 CI 使用）
+    ├── build-windows.ps1       # 一键测试、Release 编译、便携 ZIP、NSIS 安装包与 SHA-256
+    └── installer.nsi           # 每用户 NSIS 安装脚本（默认 %LOCALAPPDATA%\QingYuIME）
+```
+
+## 与 macOS 版的已知差异
+
+- **快捷键显示与映射**：JSON 内部保留与 macOS 兼容的键名（`rightOptionHold` / `optionSpace` / `controlShiftSpace`），Windows 界面显示为 `右 Alt（长按）` / `Alt + Space` / `Ctrl + Shift + Space`，确认上屏为 `Ctrl+Enter`。
+- **提权窗口（UIPI）**：普通权限运行的清语无法向“以管理员身份运行”的目标窗口自动发送 `Ctrl+V`。检测到该情况时会自动复制文本并提示手动粘贴，不会静默失败。
+- **本机千问推理后端**：macOS 使用 `mlx-qwen3-asr`；Windows 使用 `qingyu_local_win.py`（优先 `qwen-asr`，自动选择 CUDA 或 CPU，其次 `transformers`；保持 `127.0.0.1:18412` 与 `8412` 共用退让协议一致）。
+- **数据目录**：默认位于 `%APPDATA%\QingYuIME`（可通过 `QINGYU_DATA_DIR` 覆盖）；本机模型与 `agent.pid` 默认位于 `%LOCALAPPDATA%\QingYuIME\LocalASR`。
+
+## 在 Windows 上构建与打包
+
+前置条件：Rust stable（`x86_64-pc-windows-msvc`）、Python 3.9+；如需生成安装程序 `.exe`，另需 NSIS（`makensis`，GitHub Actions `windows-latest` 已预装）。
+
+```powershell
+# 1. 校验同步资源
+python windows/scripts/sync-assets.py --check
+
+# 2. 运行全部测试并打 Release 包（生成 ZIP、setup.exe 与 SHA256SUMS.txt）
+./windows/scripts/build-windows.ps1 -Version "0.6.0"
+```
+
+产物输出到 `windows/dist/`：
+
+- `QingYu-v0.6.0-win-x64.zip`（免安装便携版）
+- `QingYu-v0.6.0-win-x64-setup.exe`（每用户 NSIS 安装包，不要求管理员权限）
+- `SHA256SUMS.txt`
+
+### 从源码直接运行
+
+```powershell
+cd windows
+cargo run -p qingyu-app
+```
+
+CLI 示例：
+
+```powershell
+cd windows
+cargo run -p qingyu-cli -- providers --json
+cargo run -p qingyu-cli -- format "嗯，产品评审会定在明天下午三点半。" --scene general
+cargo run -p qingyu-cli -- health --local-agent
+```
+
+## 可选：配置 Windows 本机千问 Qwen3-ASR
+
+若想完全离线运行（不依赖任何云端 API Key）：
+
+1. 在 `%LOCALAPPDATA%\QingYuIME\LocalASR` 下准备 Python 虚拟环境（`.venv\Scripts\python.exe`）并安装 `qwen-asr`（有 NVIDIA GPU 建议配合 CUDA 版 PyTorch）。
+2. 将 `Qwen3-ASR-0.6B` 模型权重目录放入上述目录，或在清语「引导 / 识别与润色」页面点击「选择模型文件夹」。
+3. 开启常驻后，清语会以无窗口模式启动 `qingyu_local_win.py` 并监听 `127.0.0.1:18412`（若检测到 `127.0.0.1:8412` 已有共用服务，会自动退让不重复占显存/内存）。
+
+## 隐私与安全说明
+
+- 所有 HTTP 客户端禁用重定向（`redirect::Policy::none()`），非本机回环地址强制要求 `https://`。
+- 个人词库热词（`context_hints`）**仅**发送给本机千问服务，绝不随外部云端请求发送。
+- 所有错误日志与界面提示在展示前均对已知密钥执行最长优先脱敏（`[REDACTED]`）。
+- CI 见 `.github/workflows/windows-ci.yml`，在 `windows-latest` 上自动执行资源一致性校验、单元测试、Release 构建与产物上传。

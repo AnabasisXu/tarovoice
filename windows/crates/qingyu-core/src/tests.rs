@@ -1,0 +1,1574 @@
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, RwLock};
+
+use chrono::{Duration, Utc};
+use serde_json::json;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
+use url::Url;
+use uuid::Uuid;
+
+use crate::*;
+
+static I18N_LOCK: RwLock<()> = RwLock::new(());
+
+struct TempDir {
+    path: PathBuf,
+}
+
+impl TempDir {
+    fn new(prefix: &str) -> Self {
+        let path = std::env::temp_dir().join(format!("qingyu-core-{prefix}-{}", Uuid::new_v4()));
+        fs::create_dir_all(&path).expect("create temp dir");
+        Self { path }
+    }
+
+    fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.path);
+    }
+}
+
+fn make_pcm16_wav(sample_rate: u32, channels: u16, pcm_bytes: &[u8]) -> Vec<u8> {
+    let bits_per_sample: u16 = 16;
+    let byte_rate = sample_rate * u32::from(channels) * u32::from(bits_per_sample) / 8;
+    let block_align = channels * bits_per_sample / 8;
+    let data_len = pcm_bytes.len() as u32;
+    let riff_len = 36 + data_len;
+    let mut out = Vec::with_capacity(44 + pcm_bytes.len());
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&riff_len.to_le_bytes());
+    out.extend_from_slice(b"WAVE");
+    out.extend_from_slice(b"fmt ");
+    out.extend_from_slice(&16u32.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&channels.to_le_bytes());
+    out.extend_from_slice(&sample_rate.to_le_bytes());
+    out.extend_from_slice(&byte_rate.to_le_bytes());
+    out.extend_from_slice(&block_align.to_le_bytes());
+    out.extend_from_slice(&bits_per_sample.to_le_bytes());
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&data_len.to_le_bytes());
+    out.extend_from_slice(pcm_bytes);
+    out
+}
+
+#[derive(Clone, Debug)]
+struct RecordedRequest {
+    method: String,
+    target: String,
+    headers: HashMap<String, String>,
+    body: Vec<u8>,
+}
+
+#[derive(Clone, Debug)]
+struct MockResponse {
+    status: u16,
+    headers: Vec<(String, String)>,
+    body: Vec<u8>,
+}
+
+impl MockResponse {
+    fn text(status: u16, body: impl Into<String>) -> Self {
+        Self {
+            status,
+            headers: vec![("Content-Type".to_string(), "text/plain; charset=utf-8".to_string())],
+            body: body.into().into_bytes(),
+        }
+    }
+
+    fn json(status: u16, value: serde_json::Value) -> Self {
+        Self {
+            status,
+            headers: vec![("Content-Type".to_string(), "application/json".to_string())],
+            body: serde_json::to_vec(&value).unwrap(),
+        }
+    }
+
+    fn with_header(mut self, k: impl Into<String>, v: impl Into<String>) -> Self {
+        self.headers.push((k.into(), v.into()));
+        self
+    }
+}
+
+async fn spawn_mock_server<F>(handler: F) -> (String, Arc<Mutex<Vec<RecordedRequest>>>)
+where
+    F: Fn(&RecordedRequest) -> MockResponse + Send + Sync + 'static,
+{
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    let recorded = Arc::new(Mutex::new(Vec::new()));
+    let recorded_bg = Arc::clone(&recorded);
+    let handler = Arc::new(handler);
+
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut socket, _)) = listener.accept().await else {
+                break;
+            };
+            let recorded_conn = Arc::clone(&recorded_bg);
+            let handler_conn = Arc::clone(&handler);
+            tokio::spawn(async move {
+                let mut buf = Vec::new();
+                let mut chunk = [0u8; 4096];
+                let header_end;
+                loop {
+                    let Ok(n) = socket.read(&mut chunk).await else {
+                        return;
+                    };
+                    if n == 0 {
+                        return;
+                    }
+                    buf.extend_from_slice(&chunk[..n]);
+                    if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                        header_end = pos + 4;
+                        break;
+                    }
+                }
+                let header_text = String::from_utf8_lossy(&buf[..header_end]).into_owned();
+                let mut lines = header_text.split("\r\n");
+                let request_line = lines.next().unwrap_or("");
+                let mut parts = request_line.split_whitespace();
+                let method = parts.next().unwrap_or("").to_string();
+                let target = parts.next().unwrap_or("").to_string();
+                let mut headers = HashMap::new();
+                let mut content_length = 0usize;
+                for line in lines {
+                    if let Some((k, v)) = line.split_once(':') {
+                        let lk = k.trim().to_ascii_lowercase();
+                        let val = v.trim().to_string();
+                        if lk == "content-length" {
+                            content_length = val.parse().unwrap_or(0);
+                        }
+                        headers.insert(lk, val);
+                    }
+                }
+                while buf.len() < header_end + content_length {
+                    let Ok(n) = socket.read(&mut chunk).await else {
+                        return;
+                    };
+                    if n == 0 {
+                        break;
+                    }
+                    buf.extend_from_slice(&chunk[..n]);
+                }
+                let body = buf[header_end..buf.len().min(header_end + content_length)].to_vec();
+                let req = RecordedRequest {
+                    method,
+                    target,
+                    headers,
+                    body,
+                };
+                recorded_conn.lock().unwrap().push(req.clone());
+                let resp = handler_conn(&req);
+                let mut wire = format!(
+                    "HTTP/1.1 {} OK\r\nContent-Length: {}\r\nConnection: close\r\n",
+                    resp.status,
+                    resp.body.len()
+                );
+                for (k, v) in resp.headers {
+                    wire.push_str(&format!("{k}: {v}\r\n"));
+                }
+                wire.push_str("\r\n");
+                let _ = socket.write_all(wire.as_bytes()).await;
+                let _ = socket.write_all(&resp.body).await;
+                let _ = socket.shutdown().await;
+            });
+        }
+    });
+
+    (format!("http://127.0.0.1:{}", addr.port()), recorded)
+}
+
+async fn unused_loopback_url() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    drop(listener);
+    format!("http://127.0.0.1:{port}")
+}
+
+// MARK: - i18n
+
+#[test]
+fn test_i18n_counts_and_lookups() {
+    assert_eq!(translation_count(InterfaceLanguage::En), 838);
+    assert_eq!(translation_count(InterfaceLanguage::Ja), 838);
+    assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::ZhHans, false), "AI 润色");
+    assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::En, false), "AI edit");
+    assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::Ja, false), "AI 整形");
+    assert_eq!(
+        InterfaceLanguage::System.resolved_with(&["fr-FR", "ja-JP"]),
+        InterfaceLanguage::Ja
+    );
+    assert_eq!(
+        InterfaceLanguage::System.resolved_with(&["en_US.UTF-8"]),
+        InterfaceLanguage::En
+    );
+    assert_eq!(
+        InterfaceLanguage::System.resolved_with(&["de-DE"]),
+        InterfaceLanguage::ZhHans
+    );
+}
+
+#[test]
+fn test_i18n_single_pass_interpolation_and_windows_terminology() {
+    // Single-pass: `{1}` inside arg 0 must NOT be expanded to arg 1.
+    assert_eq!(
+        ui_text_fmt_for("a={0}, b={1}", &["{1}", "SECRET"], InterfaceLanguage::ZhHans, true),
+        "a={1}, b=SECRET"
+    );
+    // Out-of-range placeholder stays literal.
+    assert_eq!(
+        ui_text_fmt_for("x={0} y={5}", &["ok"], InterfaceLanguage::ZhHans, true),
+        "x=ok y={5}"
+    );
+    // Dictated argument containing "Mac" or "钥匙串" is NOT rewritten by terminology overlay.
+    assert_eq!(
+        ui_text_fmt_for("删除词条「{0}」，删除后可按 ⌘Z 撤销", &["Mac"], InterfaceLanguage::ZhHans, true),
+        "删除词条「Mac」，删除后可按 Ctrl+Z 撤销"
+    );
+    // Raw vs Windows terminology overlay.
+    assert_eq!(
+        ui_text_for("Option + 空格键", InterfaceLanguage::En, false),
+        "Option + Space"
+    );
+    assert_eq!(
+        ui_text_for("Option + 空格键", InterfaceLanguage::En, true),
+        "Alt + Space"
+    );
+    assert_eq!(
+        ui_text_for("右 Option（长按）", InterfaceLanguage::ZhHans, true),
+        "右 Alt（长按）"
+    );
+    assert_eq!(
+        ui_text_for("右 Option（长按）", InterfaceLanguage::En, true),
+        "Hold Right Alt"
+    );
+    assert_eq!(
+        ui_text_for("钥匙串保存", InterfaceLanguage::ZhHans, true),
+        "凭据管理器保存"
+    );
+    assert_eq!(
+        ui_text_for("钥匙串保存", InterfaceLanguage::En, true),
+        "Credential Manager"
+    );
+    assert_eq!(
+        ui_text_for("钥匙串保存", InterfaceLanguage::Ja, true),
+        "資格情報マネージャー"
+    );
+    assert_eq!(
+        ui_text_for("打开辅助功能设置", InterfaceLanguage::ZhHans, true),
+        "打开自动输入设置"
+    );
+    assert_eq!(
+        ui_text_for("前往登录项", InterfaceLanguage::ZhHans, true),
+        "前往开机启动"
+    );
+    assert_eq!(
+        apply_windows_terminology("Light and dark modes follow macOS.", InterfaceLanguage::En),
+        "Light and dark modes follow Windows."
+    );
+    assert_eq!(
+        apply_windows_terminology("菜单栏图标", InterfaceLanguage::ZhHans),
+        "系统托盘图标"
+    );
+    // Preserve `macOS` identifier while mapping standalone `Mac`.
+    assert_eq!(
+        apply_windows_terminology("在 macOS 和这台 Mac 上运行", InterfaceLanguage::ZhHans),
+        "在 macOS 和这台电脑上运行"
+    );
+    assert_eq!(
+        apply_windows_terminology("MacBook / Macro / Mac", InterfaceLanguage::ZhHans),
+        "MacBook / Macro / 电脑"
+    );
+}
+
+#[test]
+fn test_i18n_global_state_toggle() {
+    let _guard = I18N_LOCK.write().unwrap();
+    let prev_lang = current_interface_language();
+    let prev_win = windows_terminology_enabled();
+
+    set_interface_language(InterfaceLanguage::En);
+    assert_eq!(current_interface_language(), InterfaceLanguage::En);
+    assert_eq!(resolved_interface_language(), InterfaceLanguage::En);
+    set_windows_terminology(false);
+    assert_eq!(ui_text("钥匙串保存"), "Keychain");
+    set_windows_terminology(true);
+    assert_eq!(ui_text("钥匙串保存"), "Credential Manager");
+
+    set_interface_language(prev_lang);
+    set_windows_terminology(prev_win);
+}
+
+// MARK: - Models & Security
+
+#[test]
+fn test_models_serde_round_trip_and_raw_values() {
+    let expected_raw = [
+        (ASREngineMode::LocalQwenHTTP, "localQwenHTTP"),
+        (ASREngineMode::AliyunQwen, "aliyunQwen"),
+        (ASREngineMode::VolcengineDoubao, "volcengineDoubao"),
+        (ASREngineMode::GoogleGemini, "googleGemini"),
+        (ASREngineMode::GoogleCloudSTT, "googleCloudSTT"),
+        (ASREngineMode::OpenAI, "openai"),
+        (ASREngineMode::Groq, "groq"),
+        (ASREngineMode::Deepgram, "deepgram"),
+        (ASREngineMode::OpenAICompatibleCloud, "openAICompatibleCloud"),
+    ];
+    for (mode, raw) in expected_raw {
+        let s = serde_json::to_string(&mode).unwrap();
+        assert_eq!(s, format!("\"{raw}\""));
+        let back: ASREngineMode = serde_json::from_str(&s).unwrap();
+        assert_eq!(back, mode);
+    }
+
+    let mut settings = AppSettings::default();
+    assert!(settings.is_private_app("1password.exe"));
+    assert!(settings.is_private_app("1PASSWORD.EXE"));
+    assert!(settings.is_private_app("keepassxc.exe"));
+    assert!(settings.is_private_app("windowsterminal.exe"));
+    assert!(settings.is_private_app("wt.exe"));
+    assert!(settings.is_private_app("credentialuibroker.exe"));
+    assert!(settings.is_private_app("mstsc.exe"));
+    assert!(settings.is_private_app("com.apple.Terminal"));
+    assert!(settings.is_private_app("com.apple.keychainaccess"));
+
+    settings.asr_mode = ASREngineMode::GoogleGemini;
+    settings.set_upload_consent(ASREngineMode::GoogleGemini, true);
+    let mut cfg = ASREngineMode::VolcengineDoubao.default_config();
+    cfg.volc_auth_mode = VolcengineAuthMode::AppKeyPair;
+    settings.set_cloud_config(ASREngineMode::VolcengineDoubao, cfg);
+
+    let json = serde_json::to_value(&settings).unwrap();
+    assert!(json.get("localQwenURL").is_some());
+    assert!(json.get("privateAppBundleIDs").is_some());
+    assert!(json.get("autoSpaceCJK").is_some());
+    assert!(json.get("showFloatingHUD").is_some());
+    assert!(json.get("remoteLLMEndpoint").is_some());
+    let volc = &json["cloudProviderConfigs"]["volcengineDoubao"];
+    assert_eq!(volc["resourceID"], "volc.bigasr.auc_turbo");
+    assert_eq!(volc["enableITN"], true);
+    assert_eq!(volc["volcAuthMode"], "appKeyPair");
+
+    let decoded: AppSettings = serde_json::from_value(json).unwrap();
+    assert_eq!(decoded, settings);
+}
+
+#[test]
+fn private_app_entries_are_normalized_to_something_that_can_match() {
+    use crate::models::normalize_private_app_entry as norm;
+    assert_eq!(norm(" keepass ").as_deref(), Some("keepass.exe"));
+    assert_eq!(norm("KeePass.exe").as_deref(), Some("KeePass.exe"));
+    assert_eq!(norm(r#""C:\Program Files\KeePass\KeePass.exe""#).as_deref(), Some("KeePass.exe"));
+    assert_eq!(norm("com.apple.Terminal").as_deref(), Some("com.apple.Terminal"));
+    assert_eq!(norm(r"C:\Tools\"), None);
+    assert_eq!(norm("  "), None);
+
+    // Pre-existing unnormalized entries loaded from settings.json must still match safely.
+    let mut settings = AppSettings::default();
+    settings.private_app_bundle_ids = vec![
+        "custompass".to_string(),
+        r#""C:\Tools\VaultApp.exe""#.to_string(),
+        "com.apple.Terminal".to_string(),
+    ];
+    assert!(settings.is_private_app("CustomPass.exe"));
+    assert!(settings.is_private_app("vaultapp.exe"));
+    assert!(settings.is_private_app("com.apple.Terminal"));
+    assert!(!settings.is_private_app("terminal.exe"));
+}
+
+#[test]
+fn private_apps_list_windows_processes_first_without_touching_settings() {
+    use crate::models::{default_private_apps, is_bundle_identifier, private_app_display_order};
+    let apps = default_private_apps();
+    let order = private_app_display_order(&apps);
+    let shown: Vec<&str> = order.iter().map(|&i| apps[i].as_str()).collect();
+    assert_eq!(shown[0], "1password.exe");
+    let first_bundle = shown.iter().position(|a| is_bundle_identifier(a)).unwrap();
+    assert!(shown[..first_bundle].iter().all(|a| a.ends_with(".exe")));
+    assert!(shown[first_bundle..].iter().all(|a| is_bundle_identifier(a)));
+
+    let mut sorted = order.clone();
+    sorted.sort_unstable();
+    assert_eq!(sorted, (0..apps.len()).collect::<Vec<_>>(), "every entry shown exactly once");
+    assert_eq!(apps, default_private_apps(), "stored order is unchanged");
+}
+
+#[test]
+fn test_settings_safe_endpoint_mutations_and_legacy_migration() {
+    let mut settings = AppSettings::default();
+    let custom = ASREngineMode::OpenAICompatibleCloud;
+    let mut cfg = settings.cloud_config(custom);
+    cfg.endpoint = "https://a.example.com/v1/audio/transcriptions".to_string();
+    cfg.api_key_env_var = "CUSTOM_A_KEY".to_string();
+    settings.set_cloud_config(custom, cfg.clone());
+    settings.set_upload_consent(custom, true);
+    settings.bind_custom_credential_endpoint(CredentialStorageMode::Keychain, &cfg.endpoint);
+    assert!(settings.is_upload_consented(custom));
+    assert!(settings.credential_matches_endpoint(custom, &cfg));
+
+    // Change endpoint keeping api_key_env_var unchanged -> clears consent, env var, custom binding, returns old origin.
+    let mut cfg2 = cfg.clone();
+    cfg2.endpoint = "https://b.example.com/v1/audio/transcriptions".to_string();
+    let stale = settings.set_cloud_config(custom, cfg2);
+    assert_eq!(stale.as_deref(), Some("https://a.example.com"));
+    assert!(!settings.is_upload_consented(custom));
+    assert!(!settings.allow_external_audio_upload);
+    assert_eq!(settings.cloud_config(custom).api_key_env_var, "");
+    assert!(settings.custom_credential_endpoints.is_empty());
+
+    // Changing remote LLM endpoint resets allow_external_text_polish and remote_llm_key_env_var.
+    settings.allow_external_text_polish = true;
+    settings.remote_llm_key_env_var = "MY_LLM_KEY".to_string();
+    assert!(settings.set_remote_llm_endpoint("https://llm.example.com/v1?x=1").is_err());
+    assert!(settings.set_remote_llm_endpoint("https://user@llm.example.com/v1").is_err());
+    assert!(settings.allow_external_text_polish);
+    assert!(settings.set_remote_llm_endpoint("https://llm.example.com/v1").unwrap());
+    assert!(!settings.allow_external_text_polish);
+    assert_eq!(settings.remote_llm_key_env_var, "");
+
+    // Legacy v0.1/v0.2 decode preserves consent only for active openAICompatibleCloud.
+    let legacy = json!({
+        "asrMode": "openAICompatibleCloud",
+        "allowExternalAudioUpload": true,
+        "cloudASREndpoint": "https://api.openai.com/v1/audio/transcriptions",
+        "cloudASRModel": "whisper-1",
+        "cloudASRKeyEnvVar": "OPENAI_API_KEY",
+        "hotkeyPreset": "rightOptionHold"
+    });
+    let migrated: AppSettings = serde_json::from_value(legacy).unwrap();
+    assert!(migrated.is_upload_consented(ASREngineMode::OpenAICompatibleCloud));
+    assert_eq!(migrated.hotkey_mode, HotkeyTriggerMode::PushToTalk);
+    assert_eq!(
+        migrated.cloud_config(ASREngineMode::OpenAICompatibleCloud).credential_mode,
+        CredentialStorageMode::Environment
+    );
+
+    // Malformed cloudProviderConfigs revokes upload consent.
+    let corrupt_cfg = json!({
+        "allowExternalAudioUpload": true,
+        "consentedCloudProviders": ["openai"],
+        "cloudProviderConfigs": "not-an-object"
+    });
+    let safe: AppSettings = serde_json::from_value(corrupt_cfg).unwrap();
+    assert!(!safe.allow_external_audio_upload);
+    assert!(safe.consented_cloud_providers.is_empty());
+}
+
+#[test]
+fn test_engine_endpoint_security_matrix() {
+    let allowed = [
+        "http://127.0.0.1:8412",
+        "https://127.0.0.1:8412",
+        "http://localhost:8412",
+        "http://[::1]:8412",
+        "https://api.openai.com/v1/audio/transcriptions",
+    ];
+    for raw in allowed {
+        assert!(
+            EngineEndpoint::is_valid_config_endpoint(raw),
+            "expected allowed: {raw}"
+        );
+    }
+
+    let rejected = [
+        "http://example.com/v1",
+        "file://localhost/etc/passwd",
+        "ftp://127.0.0.1:8412",
+        "http://127.0.0.2:8412",
+        "https://127.0.0.2:8412",
+        "http://127.1:8412",
+        "http://2130706433:8412",
+        "http://0x7f000001:8412",
+        "http://foo.localhost:8412",
+        "https://foo.localhost",
+        "https://localhost.",
+        "http://[::ffff:127.0.0.1]:8412",
+        "https://[::ffff:127.0.0.1]/v1",
+        "http://[0:0:0:0:0:0:0:1]:8412",
+        "https://user:pass@api.openai.com/v1",
+        "https://user@api.openai.com/v1",
+        "https://@api.openai.com/v1",
+        "http://user@127.0.0.1:8412",
+        "https://api.openai.com/v1?key=abc",
+        "https://api.openai.com/v1#",
+        "http://127.0.0.1:8412?",
+    ];
+    for raw in rejected {
+        assert!(
+            !EngineEndpoint::is_valid_config_endpoint(raw),
+            "expected rejected: {raw}"
+        );
+    }
+
+    // Verify Url::parse level check too.
+    assert!(!EngineEndpoint::allowed(&Url::parse("https://127.0.0.2/").unwrap()));
+    assert!(!EngineEndpoint::allowed(&Url::parse("https://[::ffff:127.0.0.1]/").unwrap()));
+    assert!(!EngineEndpoint::allowed(&Url::parse("https://foo.localhost/").unwrap()));
+    assert!(EngineEndpoint::allowed(&Url::parse("http://[::1]:8412/").unwrap()));
+
+    // Provider-specific endpoint checks.
+    assert!(ASREngineMode::AliyunQwen.accepts_endpoint(
+        "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions"
+    ));
+    assert!(!ASREngineMode::AliyunQwen.accepts_endpoint("https://evil.example.com/v1"));
+    assert!(!ASREngineMode::LocalQwenHTTP.accepts_endpoint("https://api.openai.com/v1"));
+    assert!(ASREngineMode::LocalQwenHTTP.accepts_endpoint("http://127.0.0.1:8412"));
+}
+
+#[test]
+fn test_redact_secrets_longest_first_and_truncation() {
+    let text = "error with sk-abc123456 and   sk-abc\n\tand more";
+    let redacted = redact_secrets(text, &["sk-abc", "sk-abc123456", ""]);
+    assert_eq!(redacted, "error with [REDACTED] and [REDACTED] and more");
+    assert!(!redacted.contains("123456"));
+
+    let long_cjk = "测试".repeat(150); // 300 Unicode chars
+    let trunc = redact_secrets(&long_cjk, &[]);
+    assert_eq!(trunc.chars().count(), 241);
+    assert!(trunc.ends_with('…'));
+}
+
+// MARK: - Scene, FocusGuard, Pinyin, Diff
+
+#[test]
+fn test_scene_detector_windows_and_macos() {
+    assert_eq!(AppSceneDetector::detect("code.exe", "Visual Studio Code"), SceneMode::Coding);
+    assert_eq!(AppSceneDetector::detect("wt.exe", "Terminal"), SceneMode::Coding);
+    assert_eq!(AppSceneDetector::detect("pwsh.exe", ""), SceneMode::Coding);
+    assert_eq!(AppSceneDetector::detect("idea64.exe", ""), SceneMode::Coding);
+    assert_eq!(AppSceneDetector::detect("devenv.exe", ""), SceneMode::Coding);
+    assert_eq!(AppSceneDetector::detect("wechat.exe", "WeChat"), SceneMode::Chat);
+    assert_eq!(AppSceneDetector::detect("ms-teams.exe", ""), SceneMode::Chat);
+    assert_eq!(AppSceneDetector::detect("olk.exe", ""), SceneMode::Email);
+    assert_eq!(AppSceneDetector::detect("outlook.exe", ""), SceneMode::Email);
+    assert_eq!(AppSceneDetector::detect("winword.exe", ""), SceneMode::Notes);
+    assert_eq!(AppSceneDetector::detect("wps.exe", ""), SceneMode::Notes);
+    assert_eq!(AppSceneDetector::detect("notepad.exe", ""), SceneMode::Notes);
+    assert_eq!(AppSceneDetector::detect("com.apple.dt.Xcode", "Xcode"), SceneMode::Coding);
+    assert_eq!(AppSceneDetector::detect("com.apple.mail", "Mail"), SceneMode::Email);
+    // Avoid false positive on `barcode.exe` / `newt.exe`.
+    assert_eq!(AppSceneDetector::detect("barcode.exe", "Barcode"), SceneMode::General);
+    assert_eq!(AppSceneDetector::detect("newt.exe", "Newt"), SceneMode::General);
+}
+
+#[test]
+fn test_focus_guard_and_diff_merge() {
+    let a = FocusTarget::new(42, "notepad.exe", "Notepad");
+    let b = FocusTarget::new(99, "chrome.exe", "Chrome");
+    let me = FocusTarget::new(10, "qingyu.exe", "QingYu");
+
+    assert!(a.matches(Some(&FocusTarget::new(42, "notepad.exe", "Other"))));
+    assert!(!a.matches(Some(&FocusTarget::new(42, "other.exe", "Notepad"))));
+    assert!(!FocusTarget::new(0, "notepad.exe", "N").matches(Some(&FocusTarget::new(0, "notepad.exe", "N"))));
+
+    assert_eq!(
+        FocusGuard::evaluate(Some(&a), Some(&a), "qingyu.exe", true, false),
+        InsertionDecision::CopyOnlyNoPermission
+    );
+    assert_eq!(
+        FocusGuard::evaluate(Some(&a), Some(&a), "qingyu.exe", true, true),
+        InsertionDecision::InsertNow(a.clone())
+    );
+    assert_eq!(
+        FocusGuard::evaluate(Some(&a), Some(&me), "qingyu.exe", true, true),
+        InsertionDecision::ReactivateTargetFirst(a.clone())
+    );
+    assert_eq!(
+        FocusGuard::evaluate(Some(&a), None, "qingyu.exe", true, true),
+        InsertionDecision::ReactivateTargetFirst(a.clone())
+    );
+    assert_eq!(
+        FocusGuard::evaluate(Some(&a), Some(&b), "qingyu.exe", true, true),
+        InsertionDecision::ConfirmFocusSwitch {
+            expected: a.clone(),
+            actual: b.clone()
+        }
+    );
+    assert!(matches!(
+        FocusGuard::evaluate(Some(&a), Some(&a), "qingyu.exe", false, true),
+        InsertionDecision::CopyOnlyTargetGone(_)
+    ));
+
+    let baseline = "用 GitHub 发给我。";
+    let undo = "用 Git Hub 发给我。";
+    assert_eq!(
+        TextDiff::merging_toggle(baseline, "🔍用 GitHub 发给你。🌤️", undo).as_deref(),
+        Some("🔍用 Git Hub 发给你。🌤️")
+    );
+    assert_eq!(TextDiff::merging_toggle(baseline, "用 GitLab 发给我。", undo), None);
+    assert_eq!(TextDiff::merging_toggle("甲乙", "甲丙乙", "甲丁乙"), None);
+}
+
+#[test]
+fn test_pinyin_helper() {
+    let a = PinyinHelper::analyze("清语 IME");
+    assert_eq!(a.syllables, vec!["qing", "yu", "ime"]);
+    assert_eq!(a.joined, "qing yu ime");
+    assert_eq!(a.initials, "qyi");
+    assert_eq!(PinyinHelper::compare_chinese_pinyin("原型", "圆形", false), MatchQuality::Exact);
+    assert_eq!(PinyinHelper::compare_chinese_pinyin("轻量", "清亮", false), MatchQuality::Exact);
+    assert_eq!(PinyinHelper::compare_chinese_pinyin("部署", "部属", false), MatchQuality::Exact);
+    assert_eq!(PinyinHelper::compare_chinese_pinyin("复用", "附用", false), MatchQuality::Exact);
+    assert_eq!(PinyinHelper::compare_chinese_pinyin("评审", "平审", false), MatchQuality::Exact);
+    assert_eq!(PinyinHelper::compare_chinese_pinyin("评审", "频审", false), MatchQuality::None);
+    assert_eq!(PinyinHelper::compare_chinese_pinyin("评审", "频审", true), MatchQuality::Fuzzy);
+    assert_eq!(PinyinHelper::compare_chinese_pinyin("智能", "自能", false), MatchQuality::None);
+    assert_eq!(PinyinHelper::compare_chinese_pinyin("智能", "自能", true), MatchQuality::Fuzzy);
+    assert_eq!(PinyinHelper::compare_chinese_pinyin("智能", "自冷", true), MatchQuality::None); // 2 diffs
+    assert_eq!(PinyinHelper::fuzzy_normalize("zhang"), "zan");
+    assert_eq!(PinyinHelper::fuzzy_normalize("ling"), "nin");
+    assert_eq!(PinyinHelper::joined("绿茶"), "lu cha");
+}
+
+// MARK: - Formatter
+
+#[test]
+fn test_formatter_protects_spans_windows_paths_names_and_no_cascade() {
+    let entry = |term: &str, aliases: &[&str]| {
+        LexiconEntry::with_options(
+            Uuid::new_v4(),
+            term,
+            LexiconCategory::General,
+            aliases.iter().map(|s| s.to_string()).collect(),
+            10,
+            None,
+            false,
+            true,
+            "",
+        )
+    };
+    let entries = vec![
+        entry("甲乙", &["测试词"]),
+        entry("丙丁", &["甲乙"]),
+        entry("黎明", &["李明"]),
+        entry("API", &["api"]),
+    ];
+    let raw = r#"测试词和甲乙，请发给李明。api `api` https://api.test/api “api” a@api.test /tmp/api C:\foo\api.txt my_api_key"#;
+    let expected = r#"甲乙和丙丁，请发给李明。API `api` https://api.test/api “api” a@api.test /tmp/api C:\foo\api.txt my_api_key"#;
+    let (out_str, _) = ChineseFormatter::apply_aliases(raw, &entries);
+    assert_eq!(out_str, expected);
+
+    let settings = AppSettings::default();
+    let formatted = ChineseFormatter::format(raw, SceneMode::General, &settings, &entries, None);
+    assert_eq!(
+        ChineseFormatter::reapply_with_decisions(raw, &formatted.edits, &settings, SceneMode::General),
+        expected
+    );
+
+    // Windows path must not be mangled by punctuation/spacing rules.
+    let win_raw = r#"打开 C:\demo\foo_bar.txt 查看。"#;
+    let win_out = ChineseFormatter::format(win_raw, SceneMode::Coding, &settings, &[], None);
+    assert!(win_out.primary_text.contains(r#"C:\demo\foo_bar.txt"#));
+}
+
+#[test]
+fn test_formatter_fillers_enumeration_spoken_numbers_and_reapply() {
+    let settings = AppSettings::default();
+    let raw = "第一名是李明，第二名是张总。标注“甲，嗯，乙”和 `甲，嗯，乙`。";
+    let out = ChineseFormatter::format(raw, SceneMode::Notes, &settings, &[], None);
+    assert_eq!(out.primary_text, raw);
+    assert_eq!(ChineseFormatter::format_enumeration("「第一，原文。第二，原文。」"), None);
+    assert_eq!(ChineseFormatter::format_enumeration("先说。第一，第二，完毕。"), None);
+    assert_eq!(
+        ChineseFormatter::format_enumeration("第一，甲。第二，乙。").as_deref(),
+        Some("1. 甲。\n2. 乙。")
+    );
+    assert_eq!(
+        ChineseFormatter::strip_fillers("“甲，嗯，乙”。好，嗯，继续。"),
+        "“甲，嗯，乙”。好，继续。"
+    );
+
+    // Independent identical filler edits.
+    let dup_raw = "甲，嗯，乙。丙，嗯，丁。";
+    let mut edits = ChineseFormatter::format(dup_raw, SceneMode::General, &settings, &[], None).edits;
+    let first = edits.iter().position(|e| e.kind == EditKind::FillerRemoval).unwrap();
+    edits[first].applied = false;
+    assert_eq!(
+        ChineseFormatter::recompute_text(dup_raw, &edits, &settings, SceneMode::General),
+        "甲，嗯，乙。丙，丁。"
+    );
+
+    // Spoken numbers 0..=65535 and suggestion-only behavior.
+    assert_eq!(parse_chinese_cardinal("零"), Some(0));
+    assert_eq!(parse_chinese_cardinal("十"), Some(10));
+    assert_eq!(parse_chinese_cardinal("八千四百一十二"), Some(8412));
+    assert_eq!(parse_chinese_cardinal("六万五千五百三十五"), Some(65535));
+    assert_eq!(parse_chinese_cardinal("六万五千五百三十六"), None);
+    assert_eq!(parse_chinese_cardinal("两百"), Some(200));
+    assert_eq!(parse_chinese_cardinal("一一"), None);
+    assert_eq!(parse_chinese_cardinal("八四一二"), None);
+
+    let sp_raw = "请核对三点一四版本和百分之一百覆盖率。本地端口八千四百一十二，不要改动。";
+    let mut auto_hi = AppSettings::default();
+    auto_hi.auto_apply_high_risk_edits = true;
+    let sp_out = ChineseFormatter::format(sp_raw, SceneMode::Coding, &auto_hi, &[], None);
+    assert_eq!(sp_out.primary_text, sp_raw);
+    let mut sp_edits: Vec<TextEditItem> = sp_out
+        .edits
+        .into_iter()
+        .filter(|e| e.kind == EditKind::SpokenNumber)
+        .collect();
+    assert_eq!(sp_edits.len(), 3);
+    assert!(sp_edits.iter().all(|e| !e.applied && e.risk == EditRisk::High));
+    for e in &mut sp_edits {
+        e.applied = true;
+    }
+    assert_eq!(
+        ChineseFormatter::reapply_with_decisions(sp_raw, &sp_edits, &auto_hi, SceneMode::Coding),
+        "请核对 3.14 版本和 100% 覆盖率。本地端口 8412，不要改动。"
+    );
+
+    // Negation & number safety blocks auto-apply on LLM rewrite.
+    assert!(ChineseFormatter::number_or_negation_risk("不要发，不要删", "不要发，删").is_some());
+    assert!(ChineseFormatter::number_or_negation_risk("-3.14", "3.14").is_some());
+    let blocked = ChineseFormatter::format("不要删", SceneMode::General, &auto_hi, &[], Some("删"));
+    assert_eq!(blocked.primary_text, "不要删");
+}
+
+#[test]
+fn test_formatter_homophone_and_high_risk_alias() {
+    let entries = LexiconStore::default_entries();
+    let settings = AppSettings::default();
+    // "A T I" -> "API" is high-risk (different ASCII letters), must be suggested not auto-applied.
+    let ati = ChineseFormatter::format("这个 A T I 很好用", SceneMode::General, &settings, &entries, None);
+    assert!(ati.primary_text.contains("A T I"));
+    assert!(ati.edits.iter().any(|e| e.kind == EditKind::AliasCorrection && e.risk == EditRisk::High && !e.applied && e.replacement == "API"));
+
+    // "Git Hub" -> "GitHub" is low-risk, auto-applied.
+    let gh = ChineseFormatter::format("发到 Git Hub 上", SceneMode::General, &settings, &entries, None);
+    assert!(gh.primary_text.contains("GitHub"));
+
+    // Homophone "圆形" -> "原型" suggested only, never auto-applied.
+    let homo = ChineseFormatter::format("先看圆形方案", SceneMode::General, &settings, &entries, None);
+    assert!(homo.primary_text.contains("圆形"));
+    assert!(homo.edits.iter().any(|e| e.kind == EditKind::Homophone && e.original == "圆形" && e.replacement == "原型" && !e.applied));
+}
+
+#[test]
+fn test_formatter_self_correction_and_associations() {
+    let settings = AppSettings::default();
+    let sc_raw = "明天两点开会，不对，是三点";
+    let sc_out = ChineseFormatter::format(sc_raw, SceneMode::General, &settings, &[], None);
+    // Suggestion-only by default.
+    assert_eq!(sc_out.primary_text, sc_raw);
+    let mut sc_edits = sc_out.edits.clone();
+    let sc_idx = sc_edits.iter().position(|e| e.kind == EditKind::SelfCorrection).unwrap();
+    assert_eq!(sc_edits[sc_idx].risk, EditRisk::High);
+    assert!(!sc_edits[sc_idx].applied);
+    assert_eq!(sc_edits[sc_idx].replacement, "明天三点开会");
+    sc_edits[sc_idx].applied = true;
+    assert_eq!(
+        ChineseFormatter::reapply_with_decisions(sc_raw, &sc_edits, &settings, SceneMode::General),
+        "明天三点开会"
+    );
+
+    // Clause-level self-correction with leading subject+time preservation.
+    assert_eq!(
+        ChineseFormatter::resolve_self_corrections("我们今天把原型跑通。不对，是先用测一下延迟"),
+        "我们今天先用测一下延迟"
+    );
+
+    // Partial association continuation & trailing whitespace preservation.
+    let rules = vec![
+        AssociationRule::new("明天", "上午方便吗？", "日程", 13),
+        AssociationRule::new("明天", "下午我把更新版发给你。", "日程", 12),
+    ];
+    let suggestions = ChineseFormatter::predict_associations("明天下午", &rules, &[], &[], 5);
+    assert_eq!(suggestions.len(), 1);
+    assert_eq!(suggestions[0].display_text, "我把更新版发给你。");
+    assert_eq!(
+        ChineseFormatter::apply_association(&suggestions[0], "明天下午"),
+        "明天下午我把更新版发给你。"
+    );
+    let lex = vec![LexiconEntry::new("GitHub"), LexiconEntry::new("清语")];
+    for (input, expected) in [("请看 Git  ", "请看 GitHub  "), ("开始清\n", "开始清语\n")] {
+        let items = ChineseFormatter::predict_associations(input, &[], &lex, &[], 5);
+        assert_eq!(ChineseFormatter::apply_association(&items[0], input), expected);
+    }
+}
+
+// MARK: - Store
+
+#[test]
+fn test_store_defaults_persistence_corrupt_refusal_and_history_cap() {
+    let dir = TempDir::new("store");
+    let mut store = LexiconStore::open(Some(dir.path().to_path_buf()), true);
+    assert_eq!(store.entries.len(), 52);
+    assert_eq!(store.associations.len(), 29);
+
+    // Undo snapshot round-trip.
+    let snap = store.snapshot_entries("before delete");
+    let first_id = store.entries[0].id;
+    store.delete_entry(first_id);
+    assert_eq!(store.entries.len(), 51);
+    assert!(store.restore_snapshot(snap));
+    assert_eq!(store.entries.len(), 52);
+
+    // History cap 300.
+    for i in 0..315 {
+        store.append_history(HistoryRecord {
+            id: Uuid::new_v4(),
+            timestamp: Utc::now(),
+            active_app_name: "Notepad".to_string(),
+            scene: SceneMode::Notes,
+            raw_text: format!("raw {i}"),
+            final_text: format!("final {i}"),
+            selected_style: CandidateStyle::Polished,
+            asr_engine_label: "local".to_string(),
+            engine_location: EngineLocation::Local,
+            asr_latency_ms: 100,
+            applied_replacements: Vec::new(),
+            applied_edits: Vec::new(),
+        });
+    }
+    assert_eq!(store.history.len(), 300);
+    assert_eq!(store.history[0].raw_text, "raw 314");
+
+    // Reload preserves everything.
+    let reloaded = LexiconStore::open(Some(dir.path().to_path_buf()), false);
+    assert_eq!(reloaded.entries.len(), 52);
+    assert_eq!(reloaded.history.len(), 300);
+
+    // Corrupt JSON must not be overwritten.
+    let corrupt_dir = TempDir::new("store-corrupt");
+    let lex_path = corrupt_dir.path().join("lexicon.json");
+    fs::write(&lex_path, b"{partial").unwrap();
+    let mut cstore = LexiconStore::open(Some(corrupt_dir.path().to_path_buf()), true);
+    assert!(cstore.last_persistence_error.is_some());
+    assert!(cstore.unreadable_files.contains("lexicon.json"));
+    assert!(cstore.entries.is_empty());
+    let preview = cstore.preview_import("新词", LexiconCategory::Custom, None);
+    let applied = cstore.apply_import_preview(&preview, true, true);
+    assert_eq!(applied.added, 0);
+    assert_eq!(fs::read(&lex_path).unwrap(), b"{partial");
+}
+
+#[test]
+fn test_store_imports_and_conflicts() {
+    let dir = TempDir::new("store-import");
+    let mut store = LexiconStore::open(Some(dir.path().to_path_buf()), false);
+    store.upsert_entry(LexiconEntry::with_options(
+        Uuid::new_v4(),
+        "API",
+        LexiconCategory::Tech,
+        vec!["api".to_string()],
+        1,
+        None,
+        false,
+        false,
+        "",
+    ));
+    let preview = store.preview_import(
+        "Foo\nfoo -> Bar\nBAZ -> Foo\nbaz\nA P I -> API\na p i -> api\nRust=锈语言,rustlang",
+        LexiconCategory::Custom,
+        None,
+    );
+    let statuses: Vec<ImportRowStatus> = preview.rows.iter().map(|r| r.status).collect();
+    assert_eq!(
+        statuses,
+        vec![
+            ImportRowStatus::Add,
+            ImportRowStatus::Conflict,
+            ImportRowStatus::Merge,
+            ImportRowStatus::Conflict,
+            ImportRowStatus::Merge,
+            ImportRowStatus::Duplicate,
+            ImportRowStatus::Add,
+        ]
+    );
+    let res = store.apply_import_preview(&preview, true, true);
+    assert_eq!(res.added, 2);
+    assert_eq!(res.merged, 2);
+    assert_eq!(res.skipped, 3);
+
+    // CSV with BOM + CRLF + quoted comma.
+    let csv = "\u{FEFF}term,category,aliases,frequency,pinned,note\r\nTool,tech,\"tool x,Tool X,另名\",12,true,\"说明,详细\"";
+    let cp = store.preview_import(csv, LexiconCategory::Custom, Some("csv"));
+    assert_eq!(cp.add_count(), 1);
+    assert_eq!(cp.rows[0].aliases, vec!["tool x", "另名"]);
+    assert_eq!(cp.rows[0].note, "说明,详细");
+
+    // TSV export + JSON export/import round-trip.
+    let tsv = store.export_tsv();
+    assert!(tsv.contains("Rust\tcustom\t"));
+    let exported = store.export_json().unwrap();
+    let dir2 = TempDir::new("store-import-2");
+    let mut store2 = LexiconStore::open(Some(dir2.path().to_path_buf()), false);
+    let jres = store2.import_json(&exported).unwrap();
+    assert_eq!(jres.entries_added, 3);
+
+    // Duplicate alias conflict detection.
+    store2.entries.push(LexiconEntry::with_options(
+        Uuid::new_v4(),
+        "Dup",
+        LexiconCategory::Custom,
+        vec!["api".to_string()],
+        1,
+        None,
+        false,
+        true,
+        "",
+    ));
+    assert!(store2
+        .find_conflicts()
+        .iter()
+        .any(|c| c.kind == LexiconConflictKind::DuplicateAlias));
+
+    // Stale preview cannot override newly introduced conflict.
+    let dir3 = TempDir::new("store-stale");
+    let mut store3 = LexiconStore::open(Some(dir3.path().to_path_buf()), false);
+    let stale_preview = store3.preview_import("代称 -> 清语", LexiconCategory::Custom, None);
+    store3.upsert_entry(LexiconEntry::new("代称"));
+    assert_eq!(store3.apply_import_preview(&stale_preview, true, true).skipped, 1);
+    assert_eq!(store3.entries.len(), 1);
+    assert_eq!(store3.entries[0].term, "代称");
+
+    // Imported JSON cannot overwrite local UUIDs.
+    let local_id = store3.entries[0].id;
+    let foreign = LexiconEntry::with_options(
+        local_id,
+        "外来词",
+        LexiconCategory::Custom,
+        vec![],
+        1,
+        None,
+        false,
+        true,
+        "",
+    );
+    let bundle_json = serde_json::to_string(&LexiconExportBundle::new(vec![foreign], vec![])).unwrap();
+    assert_eq!(store3.import_json(&bundle_json).unwrap().entries_added, 1);
+    assert_eq!(store3.entries.iter().find(|e| e.id == local_id).unwrap().term, "代称");
+    assert_eq!(store3.entries.len(), 2);
+}
+
+// MARK: - LocalQwenASRClient & Cloud ASR
+
+#[tokio::test]
+async fn test_local_qwen_tarobird_and_agent_states() {
+    let status_mode = Arc::new(Mutex::new("ready"));
+    let sm = Arc::clone(&status_mode);
+    let (tb_url, _) = spawn_mock_server(move |req| match req.target.as_str() {
+        "/health" => MockResponse::text(200, "ok"),
+        "/status" => match *sm.lock().unwrap() {
+            "ready" => MockResponse::json(200, json!({"service": "tarobot-qwen3-asr", "format": 1, "exiting": false, "modelPresent": true})),
+            "exiting" => MockResponse::json(200, json!({"service": "tarobot-qwen3-asr", "format": 1, "exiting": true})),
+            "missing" => MockResponse::json(200, json!({"service": "tarobot-qwen3-asr", "format": 1, "modelPresent": false})),
+            "foreign" => MockResponse::json(200, json!({"service": "other", "format": 1})),
+            _ => MockResponse::text(500, "boom"),
+        },
+        _ => MockResponse::text(404, "not found"),
+    })
+    .await;
+
+    let client = LocalQwenASRClient::new(&tb_url, 5.0, false);
+    assert_eq!(client.check_health().await.local_state, Some(LocalServiceState::Shared));
+    *status_mode.lock().unwrap() = "exiting";
+    assert_eq!(client.check_health().await.local_state, Some(LocalServiceState::Loading));
+    *status_mode.lock().unwrap() = "missing";
+    assert_eq!(client.check_health().await.local_state, Some(LocalServiceState::Failed));
+    *status_mode.lock().unwrap() = "foreign";
+    assert_eq!(client.check_health().await.local_state, Some(LocalServiceState::Conflict));
+
+    // qingyu-local-v1 states.
+    let agent_state = Arc::new(Mutex::new("standby"));
+    let ag = Arc::clone(&agent_state);
+    let (agent_url, _) = spawn_mock_server(move |_| {
+        let st = *ag.lock().unwrap();
+        MockResponse::json(200, json!({"service": "qingyu-local-v1", "model": "Qwen3-ASR-0.6B", "ok": st == "ready", "state": st}))
+    })
+    .await;
+    let ac = LocalQwenASRClient::new(&agent_url, 5.0, false);
+    assert_eq!(ac.check_health().await.local_state, Some(LocalServiceState::Loading));
+    *agent_state.lock().unwrap() = "loading";
+    assert_eq!(ac.check_health().await.local_state, Some(LocalServiceState::Loading));
+    *agent_state.lock().unwrap() = "failed";
+    assert_eq!(ac.check_health().await.local_state, Some(LocalServiceState::Failed));
+    *agent_state.lock().unwrap() = "ready";
+    assert_eq!(ac.check_health().await.local_state, Some(LocalServiceState::Resident));
+
+    // 8412 conflict + 18412 ready -> ResidentWithConflict.
+    let (bad_url, _) = spawn_mock_server(|_| MockResponse::text(200, "not-json")).await;
+    let dual = LocalQwenASRClient::with_test_resident(&bad_url, &agent_url, 5.0, true, true);
+    let h = dual.check_health().await;
+    assert_eq!(h.local_state, Some(LocalServiceState::ResidentWithConflict));
+    assert!(h.is_healthy);
+}
+
+#[tokio::test]
+async fn test_local_qwen_503_replay_422_redirect_and_size_limit() {
+    let dir = TempDir::new("local-asr");
+    let wav_path = dir.path().join("sample.wav");
+    fs::write(&wav_path, make_pcm16_wav(16_000, 1, &[0u8; 320])).unwrap();
+
+    // Shared starts conflict (simulating unavailable on initial resolve), then flips to Shared when resident returns 503.
+    let shared_ready = Arc::new(Mutex::new(false));
+    let sr = Arc::clone(&shared_ready);
+    let (shared_url, shared_reqs) = spawn_mock_server(move |req| match req.target.as_str() {
+        "/health" => {
+            if *sr.lock().unwrap() {
+                MockResponse::text(200, "ok")
+            } else {
+                MockResponse::text(404, "not ready")
+            }
+        }
+        "/status" => MockResponse::json(200, json!({"service": "tarobot-qwen3-asr", "format": 1})),
+        "/transcribe" => MockResponse::text(200, "已切换成功"),
+        _ => MockResponse::text(404, "nope"),
+    })
+    .await;
+
+    let sr_agent = Arc::clone(&shared_ready);
+    let (resident_url, resident_reqs) = spawn_mock_server(move |req| match req.target.as_str() {
+        "/health" => MockResponse::json(200, json!({"service": "qingyu-local-v1", "model": "Qwen3-ASR-0.6B", "ok": true, "state": "ready"})),
+        "/transcribe" => {
+            *sr_agent.lock().unwrap() = true;
+            MockResponse::text(503, "model not ready")
+        }
+        _ => MockResponse::text(404, "nope"),
+    })
+    .await;
+
+    let client = LocalQwenASRClient::with_test_resident(&shared_url, &resident_url, 5.0, true, true);
+    let res = client.transcribe(&wav_path, &[], Some("zh")).await.unwrap();
+    assert_eq!(res.text, "已切换成功");
+    assert_eq!(resident_reqs.lock().unwrap().iter().filter(|r| r.method == "POST").count(), 1);
+    assert_eq!(shared_reqs.lock().unwrap().iter().filter(|r| r.method == "POST").count(), 1);
+
+    // 422 empty transcript.
+    let (empty_url, _) = spawn_mock_server(|_| MockResponse::text(422, "no speech recognized")).await;
+    let ec = LocalQwenASRClient::new(&empty_url, 5.0, false);
+    assert_eq!(ec.transcribe(&wav_path, &[], None).await, Err(ASRError::EmptyTranscript));
+
+    // Redirect must NOT be followed.
+    let (sink_url, sink_reqs) = spawn_mock_server(|_| MockResponse::text(200, "leaked")).await;
+    let sink_clone = sink_url.clone();
+    let (redir_url, _) = spawn_mock_server(move |_| {
+        MockResponse::text(307, "redirect").with_header("Location", format!("{sink_clone}/transcribe"))
+    })
+    .await;
+    let rc = LocalQwenASRClient::new(&redir_url, 5.0, false);
+    assert_eq!(rc.check_health().await.local_state, Some(LocalServiceState::Conflict));
+    assert!(matches!(rc.transcribe(&wav_path, &[], None).await, Err(ASRError::ServerError(307, _))));
+    assert!(sink_reqs.lock().unwrap().is_empty());
+
+    // >25 MB audio rejected without network call.
+    let big_path = dir.path().join("big.wav");
+    let f = fs::File::create(&big_path).unwrap();
+    f.set_len((26 * 1024 * 1024) as u64).unwrap();
+    drop(f);
+    assert!(matches!(
+        ec.transcribe(&big_path, &[], None).await,
+        Err(ASRError::AudioTooLarge(_, 25))
+    ));
+
+    // Offline server & 503 without ready shared must NOT replay.
+    let dead = unused_loopback_url().await;
+    assert_eq!(
+        LocalQwenASRClient::new(&dead, 3.0, false).check_health().await.local_state,
+        Some(LocalServiceState::Offline)
+    );
+    let (res_503, _) = spawn_mock_server(|req| match req.target.as_str() {
+        "/health" => MockResponse::json(200, json!({"service": "qingyu-local-v1", "model": "Qwen3-ASR-0.6B", "ok": true, "state": "ready"})),
+        _ => MockResponse::text(503, "model not ready"),
+    })
+    .await;
+    let no_replay = LocalQwenASRClient::with_test_resident(&dead, &res_503, 5.0, true, true);
+    assert!(matches!(no_replay.transcribe(&wav_path, &[], None).await, Err(ASRError::ServiceUnavailable(_))));
+    assert!(LocalQwenASRClient::is_default_address("http://127.0.0.1:8412"));
+    assert!(LocalQwenASRClient::is_default_address("http://127.0.0.1:8412/"));
+    assert!(!LocalQwenASRClient::is_default_address("http://127.0.0.1:8413"));
+    assert!(!LocalQwenASRClient::is_default_address("http://localhost:8412"));
+    assert!(!LocalQwenASRClient::is_default_address("http://127.1:8412"));
+}
+
+#[tokio::test]
+async fn test_cloud_asr_providers_and_no_context_hint_leak() {
+    let dir = TempDir::new("cloud-asr");
+    let wav_path = dir.path().join("test.wav");
+    fs::write(&wav_path, make_pcm16_wav(16_000, 1, &[1u8, 2, 3, 4])).unwrap();
+    let secret_hints = vec!["PRIVATE_HOTWORD_XYZ".to_string()];
+
+    // WAV header parsing.
+    assert_eq!(
+        CloudASRSupport::parse_wav_pcm16(&make_pcm16_wav(44_100, 2, &[0u8; 8])),
+        Some(WavPcm16Info { sample_rate: 44_100, channels: 2 })
+    );
+    assert_eq!(CloudASRSupport::parse_wav_pcm16(b"not a wav"), None);
+    let mut bad_fmt = make_pcm16_wav(16_000, 1, &[0u8; 8]);
+    bad_fmt[20] = 3; // IEEE float, not PCM
+    assert_eq!(CloudASRSupport::parse_wav_pcm16(&bad_fmt), None);
+
+    // 1. Aliyun compatible vs native routing.
+    let (ali_url, ali_reqs) = spawn_mock_server(|req| {
+        if req.target.contains("multimodal-generation") {
+            MockResponse::json(200, json!({"output": {"sentences": [{"text": "原生"}, {"text": "成功"}]}}))
+        } else {
+            MockResponse::json(200, json!({"choices": [{"message": {"content": "兼容成功"}}]}))
+        }
+    })
+    .await;
+    let creds = ResolvedCloudCredentials::new(Some("sk-ali-secret".into()), None, None, None, "test", "");
+    let ali_compat = AliyunQwenASRClient::new(
+        ASREngineMode::AliyunQwen.default_config().endpoint,
+        "qwen3-asr-flash",
+        "zh",
+        true,
+        creds.clone(),
+        true,
+        10.0,
+    )
+    .with_test_origin(&ali_url);
+    assert_eq!(ali_compat.transcribe(&wav_path, &secret_hints, None).await.unwrap().text, "兼容成功");
+
+    let ali_native = AliyunQwenASRClient::new(
+        ASREngineMode::AliyunQwen.default_config().endpoint,
+        "qwen-audio-3.1-asr-flash",
+        "zh",
+        true,
+        creds,
+        true,
+        10.0,
+    )
+    .with_test_origin(&ali_url);
+    assert_eq!(ali_native.transcribe(&wav_path, &secret_hints, None).await.unwrap().text, "原生成功");
+    {
+        let reqs = ali_reqs.lock().unwrap();
+        assert_eq!(reqs[0].target, "/compatible-mode/v1/chat/completions");
+        assert_eq!(reqs[1].target, "/api/v1/services/aigc/multimodal-generation/generation");
+        for r in reqs.iter() {
+            assert!(!String::from_utf8_lossy(&r.body).contains("PRIVATE_HOTWORD_XYZ"));
+        }
+        let native_body: serde_json::Value = serde_json::from_slice(&reqs[1].body).unwrap();
+        assert_eq!(native_body["parameters"]["sample_rate"], "16000");
+    }
+
+    // 2. Volcengine Doubao status code & secret redaction.
+    let volc_code = Arc::new(Mutex::new("20000000"));
+    let vc = Arc::clone(&volc_code);
+    let (volc_url, volc_reqs) = spawn_mock_server(move |_| {
+        let code = *vc.lock().unwrap();
+        if code == "20000000" {
+            MockResponse::json(200, json!({"result": {"text": "豆包你好"}}))
+                .with_header("X-Api-Status-Code", "20000000")
+        } else {
+            MockResponse::text(200, "")
+                .with_header("X-Api-Status-Code", code)
+                .with_header("X-Api-Message", "bad token volc-secret-999")
+        }
+    })
+    .await;
+    let vcreds = ResolvedCloudCredentials::new(
+        Some("volc-secret-999".into()),
+        Some("app-id-123".into()),
+        None,
+        None,
+        "test",
+        "",
+    );
+    let volc = VolcengineDoubaoASRClient::new(
+        ASREngineMode::VolcengineDoubao.default_config().endpoint,
+        "volc.bigasr.auc_turbo",
+        VolcengineAuthMode::AppKeyPair,
+        true,
+        "zh",
+        vcreds,
+        true,
+        10.0,
+    )
+    .with_test_origin(&volc_url);
+    assert_eq!(volc.transcribe(&wav_path, &secret_hints, None).await.unwrap().text, "豆包你好");
+    assert_eq!(volc_reqs.lock().unwrap()[0].headers.get("x-api-app-key").map(String::as_str), Some("app-id-123"));
+    assert_eq!(volc_reqs.lock().unwrap()[0].headers.get("x-api-access-key").map(String::as_str), Some("volc-secret-999"));
+    assert!(!String::from_utf8_lossy(&volc_reqs.lock().unwrap()[0].body).contains("PRIVATE_HOTWORD_XYZ"));
+    *volc_code.lock().unwrap() = "45000001";
+    let verr = volc.transcribe(&wav_path, &[], None).await.unwrap_err();
+    match verr {
+        ASRError::ServerError(45000001, msg) => assert!(!msg.contains("volc-secret-999") && msg.contains("[REDACTED]")),
+        other => panic!("unexpected: {other:?}"),
+    }
+
+    // 3. Google Gemini thought:true filtering.
+    let (gem_url, gem_reqs) = spawn_mock_server(|_| {
+        MockResponse::json(200, json!({
+            "candidates": [{"content": {"parts": [
+                {"text": "thinking...", "thought": true},
+                {"text": "正式转写"}
+            ]}}]
+        }))
+    })
+    .await;
+    let gcreds = ResolvedCloudCredentials::new(Some("AIza-gem".into()), None, None, None, "test", "");
+    let gem = GoogleGeminiASRClient::new(
+        ASREngineMode::GoogleGemini.default_config().endpoint,
+        "gemini-3.5-flash-lite",
+        "zh",
+        gcreds.clone(),
+        true,
+        10.0,
+    )
+    .with_test_origin(&gem_url);
+    assert_eq!(gem.transcribe(&wav_path, &secret_hints, None).await.unwrap().text, "正式转写");
+    {
+        let r = &gem_reqs.lock().unwrap()[0];
+        assert_eq!(r.headers.get("x-goog-api-key").map(String::as_str), Some("AIza-gem"));
+        assert!(!r.target.contains("AIza-gem"));
+        assert!(!String::from_utf8_lossy(&r.body).contains("PRIVATE_HOTWORD_XYZ"));
+    }
+
+    // 4. Google Cloud STT WAV PCM16 + alternativeLanguageCodes.
+    let (stt_url, stt_reqs) = spawn_mock_server(|_| {
+        MockResponse::json(200, json!({"results": [{"alternatives": [{"transcript": "谷歌识别"}]}]}))
+    })
+    .await;
+    let stt = GoogleCloudSTTASRClient::new(
+        ASREngineMode::GoogleCloudSTT.default_config().endpoint,
+        "default",
+        "cmn-Hans-CN",
+        gcreds.clone(),
+        true,
+        10.0,
+    )
+    .with_test_origin(&stt_url);
+    assert_eq!(stt.transcribe(&wav_path, &secret_hints, None).await.unwrap().text, "谷歌识别");
+    {
+        let r = &stt_reqs.lock().unwrap()[0];
+        let body: serde_json::Value = serde_json::from_slice(&r.body).unwrap();
+        assert_eq!(body["config"]["encoding"], "LINEAR16");
+        assert_eq!(body["config"]["sampleRateHertz"], 16000);
+        assert_eq!(body["config"]["alternativeLanguageCodes"], json!(["en-US"]));
+        assert!(!String::from_utf8_lossy(&r.body).contains("PRIVATE_HOTWORD_XYZ"));
+    }
+
+    // 5. Deepgram.
+    let (dg_url, dg_reqs) = spawn_mock_server(|_| {
+        MockResponse::json(200, json!({"results": {"channels": [{"alternatives": [{"transcript": "deepgram ok"}]}]}}))
+    })
+    .await;
+    let dg = DeepgramASRClient::new(
+        ASREngineMode::Deepgram.default_config().endpoint,
+        "nova-3",
+        "multi",
+        true,
+        gcreds,
+        true,
+        10.0,
+    )
+    .with_test_origin(&dg_url);
+    assert_eq!(dg.transcribe(&wav_path, &secret_hints, None).await.unwrap().text, "deepgram ok");
+    assert_eq!(dg_reqs.lock().unwrap()[0].headers.get("authorization").map(String::as_str), Some("Token AIza-gem"));
+    assert!(dg_reqs.lock().unwrap()[0].target.contains("smart_format=true"));
+
+    // 6. OpenAICompatibleCloud loopback without key or consent.
+    let (oa_url, oa_reqs) = spawn_mock_server(|_| MockResponse::json(200, json!({"text": "本机兼容"}))).await;
+    let oa = OpenAICompatibleASRClient::new(
+        format!("{oa_url}/v1/audio/transcriptions"),
+        "whisper-1",
+        "OPENAI_API_KEY",
+        false,
+        10.0,
+        "Custom",
+        Some("zh".into()),
+        None,
+        true,
+        None,
+    );
+    assert_eq!(oa.engine_location(), EngineLocation::Local);
+    let oa_res = oa.transcribe(&wav_path, &secret_hints, None).await.unwrap();
+    assert_eq!(oa_res.text, "本机兼容");
+    assert_eq!(oa_res.location, EngineLocation::Local);
+    assert!(!oa_reqs.lock().unwrap()[0].headers.contains_key("authorization"));
+    assert!(!String::from_utf8_lossy(&oa_reqs.lock().unwrap()[0].body).contains("PRIVATE_HOTWORD_XYZ"));
+
+    // 7. Error edge cases: Gemini `..`, OpenAI non-loopback no-consent, OpenAI redirect, Volcengine missing header.
+    let bad_gem = GoogleGeminiASRClient::new(
+        ASREngineMode::GoogleGemini.default_config().endpoint,
+        "../secret",
+        "zh",
+        ResolvedCloudCredentials::new(Some("k".into()), None, None, None, "t", ""),
+        true,
+        10.0,
+    );
+    assert!(matches!(bad_gem.transcribe(&wav_path, &[], None).await, Err(ASRError::InvalidEndpoint(_))));
+
+    let unconsented_oa = OpenAICompatibleASRClient::new(
+        ASREngineMode::OpenAI.default_config().endpoint,
+        "whisper-1",
+        "OPENAI_API_KEY",
+        false,
+        10.0,
+        "OpenAI",
+        None,
+        None,
+        false,
+        Some(ASREngineMode::OpenAI),
+    );
+    assert_eq!(
+        unconsented_oa.transcribe(&wav_path, &[], None).await,
+        Err(ASRError::ExternalUploadDisabled)
+    );
+
+    let (oa_redir, _) = spawn_mock_server(|_| {
+        MockResponse::text(302, "").with_header("Location", "https://example.invalid/steal")
+    })
+    .await;
+    let redir_oa = OpenAICompatibleASRClient::new(
+        format!("{oa_redir}/v1/audio/transcriptions"),
+        "whisper-1",
+        "",
+        false,
+        10.0,
+        "Custom",
+        None,
+        None,
+        true,
+        None,
+    );
+    assert!(matches!(redir_oa.transcribe(&wav_path, &[], None).await, Err(ASRError::ServerError(302, _))));
+
+    let (volc_no_hdr, _) = spawn_mock_server(|_| MockResponse::json(200, json!({"result": {"text": "x"}}))).await;
+    let v_bad = VolcengineDoubaoASRClient::new(
+        ASREngineMode::VolcengineDoubao.default_config().endpoint,
+        "volc.bigasr.auc_turbo",
+        VolcengineAuthMode::ApiKey,
+        true,
+        "zh",
+        ResolvedCloudCredentials::new(Some("k".into()), None, None, None, "t", ""),
+        true,
+        10.0,
+    )
+    .with_test_origin(&volc_no_hdr);
+    assert_eq!(v_bad.transcribe(&wav_path, &[], None).await, Err(ASRError::InvalidResponse));
+}
+
+#[tokio::test]
+async fn test_pipeline_privacy_and_rewrite() {
+    let _read_guard = I18N_LOCK.read().unwrap();
+    let dir = TempDir::new("pipeline");
+    let store = Arc::new(Mutex::new(LexiconStore::open(Some(dir.path().to_path_buf()), true)));
+    {
+        let mut g = store.lock().unwrap();
+        g.settings.asr_mode = ASREngineMode::OpenAICompatibleCloud;
+        g.settings.rewrite_mode = RewriteEngineMode::OpenAICompatibleLLM;
+    }
+    let keychain = Arc::new(InMemorySecretStore::new());
+    keychain.set(ASREngineMode::OpenAI, false, "sk-kc").unwrap();
+    let pipeline = DictationPipeline::new(Arc::clone(&store), Some(keychain));
+    pipeline.session_store().set(ASREngineMode::Groq, false, "gsk-sess").unwrap();
+
+    assert_eq!(pipeline.make_asr_client(Some("1password.exe"), None, false).engine_location(), EngineLocation::Local);
+    assert_eq!(pipeline.make_asr_client(Some("com.apple.Terminal"), None, false).engine_location(), EngineLocation::Local);
+    assert_eq!(pipeline.make_asr_client(Some("notepad.exe"), None, false).engine_location(), EngineLocation::Cloud);
+
+    let mut req = ProcessTextRequest::new("测试");
+    req.active_bundle_id = "1password.exe".to_string();
+    let session = pipeline.process_text(req).await;
+    assert!(session.is_private_app);
+    assert_eq!(session.rewrite_engine_label, ui_text("本地安全规则"));
+
+    // Credentials resolution (metadata_only vs full).
+    let meta = pipeline.resolve_credentials(ASREngineMode::OpenAI, None, true);
+    assert!(meta.has_primary && meta.primary.is_none());
+    let full = pipeline.resolve_credentials(ASREngineMode::OpenAI, None, false);
+    assert_eq!(full.primary.as_deref(), Some("sk-kc"));
+    let mut groq_cfg = ASREngineMode::Groq.default_config();
+    groq_cfg.credential_mode = CredentialStorageMode::SessionOnly;
+    let groq_full = pipeline.resolve_credentials(ASREngineMode::Groq, Some(&groq_cfg), false);
+    assert_eq!(groq_full.primary.as_deref(), Some("gsk-sess"));
+
+    // Loopback LLM rewriter works without key & without external flag, private app bypasses.
+    let (llm_url, _) = spawn_mock_server(|_| {
+        MockResponse::json(200, json!({"choices": [{"message": {"content": "润色结果"}}]}))
+    })
+    .await;
+    let mut r_settings = AppSettings::default();
+    r_settings.remote_llm_endpoint = format!("{llm_url}/v1/chat/completions");
+    r_settings.allow_external_text_polish = false;
+    let rewriter = OpenAICompatibleLLMRewriteProvider::new(r_settings);
+    let bypassed = rewriter.rewrite("hi", SceneMode::General, &[], "keepassxc.exe").await.unwrap().unwrap();
+    assert!(bypassed.bypassed_for_privacy);
+    let ok = rewriter.rewrite("hi", SceneMode::General, &[], "notepad.exe").await.unwrap().unwrap();
+    assert_eq!(ok.text, "润色结果");
+
+    // transcribe_and_process with loopback OpenAICompatibleCloud never sends lexicon context_hints.
+    let (asr_url, asr_reqs) = spawn_mock_server(|_| MockResponse::json(200, json!({"text": "嗯，发到 Git Hub"}))).await;
+    {
+        let mut g = store.lock().unwrap();
+        g.settings.rewrite_mode = RewriteEngineMode::LocalRules;
+        g.upsert_entry(LexiconEntry::new("SUPER_SECRET_USER_TERM"));
+        let mut cfg = ASREngineMode::OpenAICompatibleCloud.default_config();
+        cfg.endpoint = format!("{asr_url}/v1/audio/transcriptions");
+        g.settings.set_cloud_config(ASREngineMode::OpenAICompatibleCloud, cfg);
+        g.settings.asr_mode = ASREngineMode::OpenAICompatibleCloud;
+    }
+    let wav = dir.path().join("pipe.wav");
+    fs::write(&wav, make_pcm16_wav(16_000, 1, &[0u8; 64])).unwrap();
+    let t_session = pipeline.transcribe_and_process(TranscribeRequest::new(&wav)).await.unwrap();
+    assert!(t_session.edited_text.contains("GitHub"));
+    assert!(!String::from_utf8_lossy(&asr_reqs.lock().unwrap()[0].body).contains("SUPER_SECRET_USER_TERM"));
+
+    // UiPreferences serde round-trip.
+    let prefs = UiPreferences {
+        interface_language: InterfaceLanguage::Ja,
+        automatically_check_for_updates: false,
+        last_release_check: Some(Utc::now()),
+    };
+    let pj = serde_json::to_string(&prefs).unwrap();
+    let pb: UiPreferences = serde_json::from_str(&pj).unwrap();
+    assert_eq!(pb.interface_language, InterfaceLanguage::Ja);
+    assert!(!pb.automatically_check_for_updates);
+    assert!(pb.last_release_check.is_some());
+}
+
+// MARK: - Local Install
+
+#[test]
+fn test_local_install_validation_and_discovery() {
+    let root = TempDir::new("local-install");
+    let lad = root.path().join("LocalAppData");
+    let home = root.path().join("Home");
+
+    let valid_model = root.path().join("custom-model");
+    fs::create_dir_all(&valid_model).unwrap();
+    fs::write(valid_model.join("config.json"), r#"{"model_type":"qwen3_asr","architectures":["Qwen3ASRForConditionalGeneration"]}"#).unwrap();
+    fs::write(valid_model.join("model.safetensors"), b"\x10\x00\x00\x00\x00\x00\x00\x00{\"w\":{}}").unwrap();
+    assert!(is_valid_model_dir(&valid_model));
+
+    // Git LFS pointer (< 200 bytes) rejected.
+    let lfs_model = root.path().join("lfs-model");
+    fs::create_dir_all(&lfs_model).unwrap();
+    fs::write(lfs_model.join("config.json"), r#"{"model_type":"qwen3_asr"}"#).unwrap();
+    fs::write(
+        lfs_model.join("model.safetensors"),
+        "version https://git-lfs.github.com/spec/v1\noid sha256:abc\nsize 1234\n",
+    )
+    .unwrap();
+    assert!(!is_valid_model_dir(&lfs_model));
+
+    // Non-qwen model rejected.
+    let whisper_model = root.path().join("whisper");
+    fs::create_dir_all(&whisper_model).unwrap();
+    fs::write(whisper_model.join("config.json"), r#"{"model_type":"whisper"}"#).unwrap();
+    fs::write(whisper_model.join("model.safetensors"), b"12345678").unwrap();
+    assert!(!is_valid_model_dir(&whisper_model));
+
+    // Missing shard rejected, present shard accepted.
+    let sharded = root.path().join("sharded");
+    fs::create_dir_all(&sharded).unwrap();
+    fs::write(sharded.join("config.json"), r#"{"model_type":"qwen3_asr"}"#).unwrap();
+    fs::write(sharded.join("model-00001-of-00002.safetensors"), b"12345678").unwrap();
+    fs::write(
+        sharded.join("model.safetensors.index.json"),
+        r#"{"weight_map":{"a":"model-00001-of-00002.safetensors","b":"model-00002-of-00002.safetensors"}}"#,
+    )
+    .unwrap();
+    assert!(!is_valid_model_dir(&sharded));
+    fs::write(sharded.join("model-00002-of-00002.safetensors"), b"12345678").unwrap();
+    assert!(is_valid_model_dir(&sharded));
+
+    // Venv discovery + save_selected_model_in.
+    let venv = lad.join("QingYuIME").join("LocalASR").join(".venv");
+    fs::create_dir_all(venv.join("Scripts")).unwrap();
+    fs::write(venv.join("Scripts").join("python.exe"), b"").unwrap();
+    fs::create_dir_all(venv.join("Lib").join("site-packages").join("qwen_asr")).unwrap();
+    assert!(LocalASRInstallation::save_selected_model_in(&lad, &lfs_model).is_err());
+    LocalASRInstallation::save_selected_model_in(&lad, &valid_model).unwrap();
+
+    let found = LocalASRInstallation::discover_in(Some(&lad), Some(&home));
+    assert!(found.is_complete());
+    assert_eq!(found.model.as_deref(), Some(valid_model.as_path()));
+    assert_eq!(found.python.as_deref(), Some(venv.join("Scripts").join("python.exe").as_path()));
+
+    let prompt = setup_prompt();
+    assert!(prompt.contains("pip install qwen-asr"));
+    assert!(prompt.contains("qingyu_local_win.py"));
+    assert!(!prompt.contains("/Users/"));
+}
+
+// MARK: - HUD Position & Update Check
+
+#[test]
+fn test_hud_position_default_roundtrip_and_clamp() {
+    let work = ScreenRect::new(0.0, 0.0, 1920.0, 1040.0);
+    let default_frame = HUDPosition::frame_for(400.0, 100.0, work, None);
+    assert_eq!(default_frame.x, 760.0);
+    assert_eq!(default_frame.bottom(), 1040.0 - 64.0);
+
+    // Secondary monitor with offset origin.
+    let monitor2 = ScreenRect::new(1920.0, 100.0, 1280.0, 720.0);
+    let pos = HUDPosition::from_frame(ScreenRect::new(2800.0, 150.0, 300.0, 80.0), monitor2, Some(2));
+    assert_eq!(pos.display_id, Some(2));
+    let restored = HUDPosition::frame_for(300.0, 80.0, monitor2, Some(&pos));
+    assert_eq!(restored.x, 2800.0);
+    assert_eq!(restored.y, 150.0);
+
+    // Out-of-bounds clamps inside work area.
+    let clamped = HUDPosition::frame_for(
+        400.0,
+        100.0,
+        work,
+        Some(&HUDPosition { display_id: None, x_frac: 5.0, y_frac: -2.0 }),
+    );
+    assert_eq!(clamped.x, 1520.0);
+    assert_eq!(clamped.y, 0.0);
+
+    // Tiny work area clamps default margin to top.
+    let tiny = ScreenRect::new(0.0, 0.0, 300.0, 80.0);
+    let tf = HUDPosition::frame_for(400.0, 100.0, tiny, None);
+    assert_eq!(tf.x, 0.0);
+    assert_eq!(tf.y, 0.0);
+}
+
+#[tokio::test]
+async fn test_update_check_semver_and_mock_api() {
+    assert!(SemVer::parse("v0.6.1").unwrap() > SemVer::parse("0.6.0").unwrap());
+    assert!(SemVer::parse("1.0.0").unwrap() > SemVer::parse("0.99.9").unwrap());
+    assert_eq!(SemVer::parse("v0.6"), None);
+    assert_eq!(SemVer::parse("v0.6.0-beta.1"), None);
+
+    let now = Utc::now();
+    assert!(should_auto_check(None, now));
+    assert!(!should_auto_check(Some(now - Duration::hours(12)), now));
+    assert!(should_auto_check(Some(now - Duration::hours(25)), now));
+
+    let mode = Arc::new(Mutex::new("ok"));
+    let m = Arc::clone(&mode);
+    let (api_url, _) = spawn_mock_server(move |_| match *m.lock().unwrap() {
+        "ok" => MockResponse::json(200, json!({
+            "tag_name": "v0.7.0",
+            "prerelease": false,
+            "draft": false,
+            "body": "Notes",
+            "assets": [
+                {"name": "QingYu-0.7.0.dmg", "browser_download_url": "https://example.com/a.dmg"},
+                {"name": "QingYu-0.7.0-win-x64.zip", "browser_download_url": "https://example.com/a.zip"},
+                {"name": "QingYu-0.7.0-setup.exe", "browser_download_url": "https://example.com/a.exe"}
+            ]
+        })),
+        "draft" => MockResponse::json(200, json!({"tag_name": "v0.8.0", "prerelease": false, "draft": true})),
+        "pre" => MockResponse::json(200, json!({"tag_name": "v0.8.0", "prerelease": true, "draft": false})),
+        _ => MockResponse::text(302, "").with_header("Location", "https://example.com/elsewhere"),
+    })
+    .await;
+
+    let rel = check_latest_release(Some(&api_url)).await.unwrap().unwrap();
+    assert!(rel.is_newer_than("0.6.0"));
+    assert!(!rel.is_newer_than("0.7.0"));
+    assert_eq!(rel.preferred_windows_asset().unwrap().name, "QingYu-0.7.0-setup.exe");
+
+    *mode.lock().unwrap() = "draft";
+    assert_eq!(check_latest_release(Some(&api_url)).await.unwrap(), None);
+    *mode.lock().unwrap() = "pre";
+    assert_eq!(check_latest_release(Some(&api_url)).await.unwrap(), None);
+    *mode.lock().unwrap() = "redir";
+    assert!(matches!(check_latest_release(Some(&api_url)).await, Err(UpdateCheckError::HttpStatus(302))));
+}

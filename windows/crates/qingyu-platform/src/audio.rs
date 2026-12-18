@@ -1,0 +1,765 @@
+use std::fs::File;
+use std::io::BufWriter;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc, Mutex};
+use std::thread::JoinHandle;
+use std::time::Instant;
+
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::SampleFormat;
+use qingyu_core::ui_text;
+
+pub(crate) const TARGET_SAMPLE_RATE: u32 = 16_000;
+const METER_BARS: usize = 24;
+const METER_WINDOW_SAMPLES: usize = 667; // ~24 Hz at 16 kHz
+const MIN_RECORDING_SECS: f32 = 0.25;
+const IDLE_BAR_LEVEL: f32 = 0.12;
+const ACTIVE_BAR_LEVEL: f32 = 0.14;
+const MIN_BAR_LEVEL: f32 = 0.10;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MicPermissionStatus {
+    Granted,
+    Denied,
+    Restricted,
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct AudioLevelSample {
+    pub level: f32,
+    pub elapsed_secs: f32,
+}
+
+#[derive(Debug, Clone)]
+pub struct RecordedAudio {
+    pub path: PathBuf,
+    pub duration_secs: f32,
+}
+
+struct MeterState {
+    bars: [f32; METER_BARS],
+    current_level: f32,
+    started_at: Option<Instant>,
+}
+
+impl Default for MeterState {
+    fn default() -> Self {
+        Self {
+            bars: [IDLE_BAR_LEVEL; METER_BARS],
+            current_level: 0.0,
+            started_at: None,
+        }
+    }
+}
+
+struct ActiveCapture {
+    stop_tx: mpsc::Sender<()>,
+    path: PathBuf,
+    handle: JoinHandle<Result<(PathBuf, f32), String>>,
+}
+
+pub struct AudioRecorder {
+    recording: Arc<AtomicBool>,
+    meter: Arc<Mutex<MeterState>>,
+    active: Mutex<Option<ActiveCapture>>,
+}
+
+impl Default for AudioRecorder {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl AudioRecorder {
+    pub fn new() -> Self {
+        Self {
+            recording: Arc::new(AtomicBool::new(false)),
+            meter: Arc::new(Mutex::new(MeterState::default())),
+            active: Mutex::new(None),
+        }
+    }
+
+    pub fn check_permission() -> MicPermissionStatus {
+        #[cfg(windows)]
+        {
+            use crate::win_util::reg_read_string_hkcu;
+            const BASE: &str =
+                r"SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone";
+            const NON_PACKAGED: &str =
+                r"SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone\NonPackaged";
+            let global = reg_read_string_hkcu(BASE, "Value");
+            if global
+                .as_deref()
+                .is_some_and(|v| v.eq_ignore_ascii_case("Deny"))
+            {
+                return MicPermissionStatus::Denied;
+            }
+            let desktop = reg_read_string_hkcu(NON_PACKAGED, "Value");
+            if desktop
+                .as_deref()
+                .is_some_and(|v| v.eq_ignore_ascii_case("Deny"))
+            {
+                return MicPermissionStatus::Denied;
+            }
+            if global
+                .as_deref()
+                .is_some_and(|v| v.eq_ignore_ascii_case("Allow"))
+                || desktop
+                    .as_deref()
+                    .is_some_and(|v| v.eq_ignore_ascii_case("Allow"))
+            {
+                return MicPermissionStatus::Granted;
+            }
+            MicPermissionStatus::Unknown
+        }
+        #[cfg(not(windows))]
+        {
+            // Never trigger a macOS microphone permission sheet on passive checks.
+            MicPermissionStatus::Unknown
+        }
+    }
+
+    pub fn has_input_device() -> bool {
+        cpal::default_host().default_input_device().is_some()
+    }
+
+    pub fn start(&self) -> Result<(), String> {
+        let mut active_guard = self.active.lock().map_err(|_| ui_text("录音状态锁异常"))?;
+        if active_guard.is_some() && self.recording.load(Ordering::Acquire) {
+            return Ok(());
+        }
+        // Clean up any stale finished thread if present.
+        if let Some(prev) = active_guard.take() {
+            let _ = prev.stop_tx.send(());
+            let _ = prev.handle.join();
+            Self::cleanup_file(&prev.path);
+        }
+
+        if Self::check_permission() == MicPermissionStatus::Denied {
+            return Err(ui_text(
+                "尚未获得麦克风权限，请在「权限与快捷键」或系统设置中授权后再录音。",
+            ));
+        }
+
+        let temp_dir = std::env::temp_dir().join("qingyu-audio");
+        create_private_dir(&temp_dir)?;
+        let path = temp_dir.join(format!("rec-{}.wav", uuid::Uuid::new_v4()));
+        let worker_path = path.clone();
+
+        let (stop_tx, stop_rx) = mpsc::channel::<()>();
+        let (ready_tx, ready_rx) = mpsc::sync_channel::<Result<(), String>>(1);
+        let meter = Arc::clone(&self.meter);
+        let recording_flag = Arc::clone(&self.recording);
+
+        let handle = std::thread::Builder::new()
+            .name("qingyu-audio-capture".to_string())
+            .spawn(move || {
+                let res = run_capture_worker(&worker_path, ready_tx, stop_rx, meter, &recording_flag);
+                recording_flag.store(false, Ordering::Release);
+                res
+            })
+            .map_err(|e| qingyu_core::ui_text_fmt("无法启动录音线程：{0}", &[&e.to_string()]))?;
+
+        match ready_rx.recv() {
+            Ok(Ok(())) => {
+                self.recording.store(true, Ordering::Release);
+                *active_guard = Some(ActiveCapture {
+                    stop_tx,
+                    path,
+                    handle,
+                });
+                Ok(())
+            }
+            Ok(Err(err)) => {
+                let _ = handle.join();
+                if let Ok(mut m) = self.meter.lock() {
+                    m.bars = [IDLE_BAR_LEVEL; METER_BARS];
+                    m.current_level = 0.0;
+                    m.started_at = None;
+                }
+                Self::cleanup_file(&path);
+                Err(err)
+            }
+            Err(_) => {
+                let _ = handle.join();
+                if let Ok(mut m) = self.meter.lock() {
+                    m.bars = [IDLE_BAR_LEVEL; METER_BARS];
+                    m.current_level = 0.0;
+                    m.started_at = None;
+                }
+                Self::cleanup_file(&path);
+                Err(ui_text("无法启动麦克风录音，请检查当前默认输入设备。"))
+            }
+        }
+    }
+
+    pub fn stop(&self) -> Result<Option<RecordedAudio>, String> {
+        let capture = self.active.lock().ok().and_then(|mut g| g.take());
+        self.recording.store(false, Ordering::Release);
+        if let Ok(mut m) = self.meter.lock() {
+            m.bars = [IDLE_BAR_LEVEL; METER_BARS];
+            m.current_level = 0.0;
+            m.started_at = None;
+        }
+        let Some(capture) = capture else {
+            return Ok(None);
+        };
+        let _ = capture.stop_tx.send(());
+        let outcome = match capture.handle.join() {
+            Ok(res) => res,
+            Err(_) => {
+                Self::cleanup_file(&capture.path);
+                return Err(ui_text("录音线程异常终止"));
+            }
+        };
+        match outcome {
+            Ok((path, duration_secs)) => {
+                if duration_secs < MIN_RECORDING_SECS {
+                    Self::cleanup_file(&path);
+                    Ok(None)
+                } else {
+                    Ok(Some(RecordedAudio {
+                        path,
+                        duration_secs,
+                    }))
+                }
+            }
+            Err(err) => {
+                Self::cleanup_file(&capture.path);
+                Err(err)
+            }
+        }
+    }
+
+    pub fn cancel(&self) {
+        if let Ok(Some(rec)) = self.stop() {
+            Self::cleanup_file(&rec.path);
+        }
+    }
+
+    pub fn is_recording(&self) -> bool {
+        self.recording.load(Ordering::Acquire)
+    }
+
+    pub fn elapsed_secs(&self) -> f32 {
+        if !self.is_recording() {
+            return 0.0;
+        }
+        self.meter
+            .lock()
+            .ok()
+            .and_then(|m| m.started_at.map(|t| t.elapsed().as_secs_f32()))
+            .unwrap_or(0.0)
+    }
+
+    pub fn meter_bars(&self) -> [f32; METER_BARS] {
+        self.meter
+            .lock()
+            .map(|m| m.bars)
+            .unwrap_or([IDLE_BAR_LEVEL; METER_BARS])
+    }
+
+    pub fn current_level(&self) -> f32 {
+        self.meter.lock().map(|m| m.current_level).unwrap_or(0.0)
+    }
+
+    pub fn cleanup_file(path: &Path) {
+        let _ = std::fs::remove_file(path);
+    }
+
+    /// Removes recordings left behind by a crash or a killed process. Only call this while holding
+    /// the single-instance guard, so no other QingYu process can own a file in the directory.
+    pub fn sweep_stale_temp_files() {
+        sweep_recordings_in(&std::env::temp_dir().join("qingyu-audio"));
+    }
+}
+
+/// Deletes `rec-*.wav` regular files directly inside `dir` and returns how many were removed.
+/// Anything else (other files, sub-directories, symlinks) is left alone.
+fn sweep_recordings_in(dir: &Path) -> usize {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|t| t.is_file()))
+        .filter(|entry| {
+            entry
+                .file_name()
+                .to_str()
+                .is_some_and(|n| n.starts_with("rec-") && n.ends_with(".wav"))
+        })
+        .filter(|entry| std::fs::remove_file(entry.path()).is_ok())
+        .count()
+}
+
+impl Drop for AudioRecorder {
+    fn drop(&mut self) {
+        self.cancel();
+    }
+}
+
+fn create_private_dir(dir: &Path) -> Result<(), String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(dir)
+            .map_err(|e| qingyu_core::ui_text_fmt("无法创建临时录音目录：{0}", &[&e.to_string()]))
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::create_dir_all(dir).map_err(|e| qingyu_core::ui_text_fmt("无法创建临时录音目录：{0}", &[&e.to_string()]))
+    }
+}
+
+struct CaptureSink {
+    writer: Option<hound::WavWriter<BufWriter<File>>>,
+    resampler: MonoResampler,
+    meter_acc: MeterAccumulator,
+    scratch_mono: Vec<f32>,
+    scratch_resampled: Vec<f32>,
+    samples_written: u64,
+    write_error: Option<String>,
+}
+
+impl CaptureSink {
+    fn new(
+        writer: hound::WavWriter<BufWriter<File>>,
+        src_rate: u32,
+        channels: usize,
+        meter: Arc<Mutex<MeterState>>,
+    ) -> Self {
+        Self {
+            writer: Some(writer),
+            resampler: MonoResampler::new(src_rate, TARGET_SAMPLE_RATE, channels),
+            meter_acc: MeterAccumulator::new(meter),
+            scratch_mono: Vec::with_capacity(2048),
+            scratch_resampled: Vec::with_capacity(2048),
+            samples_written: 0,
+            write_error: None,
+        }
+    }
+
+    fn push_f32(&mut self, interleaved: &[f32]) {
+        if self.write_error.is_some() {
+            return;
+        }
+        self.scratch_resampled.clear();
+        self.resampler
+            .push_interleaved_with_scratch(interleaved, &mut self.scratch_mono, &mut self.scratch_resampled);
+        self.meter_acc.push(&self.scratch_resampled);
+        if let Some(writer) = self.writer.as_mut() {
+            for &sample in &self.scratch_resampled {
+                if let Err(e) = writer.write_sample(f32_to_i16(sample)) {
+                    self.write_error = Some(qingyu_core::ui_text_fmt("写入录音文件失败：{0}", &[&e.to_string()]));
+                    return;
+                }
+            }
+            self.samples_written = self
+                .samples_written
+                .saturating_add(self.scratch_resampled.len() as u64);
+        }
+    }
+}
+
+fn run_capture_worker(
+    path: &Path,
+    ready_tx: mpsc::SyncSender<Result<(), String>>,
+    stop_rx: mpsc::Receiver<()>,
+    meter: Arc<Mutex<MeterState>>,
+    recording_flag: &AtomicBool,
+) -> Result<(PathBuf, f32), String> {
+    let host = cpal::default_host();
+    let device = match host.default_input_device() {
+        Some(d) => d,
+        None => {
+            let msg = ui_text("无法启动麦克风录音，请检查当前默认输入设备。");
+            let _ = ready_tx.send(Err(msg.clone()));
+            return Err(msg);
+        }
+    };
+    let supported = match device.default_input_config() {
+        Ok(c) => c,
+        Err(e) => {
+            let msg = qingyu_core::ui_text_fmt("无法读取默认麦克风配置：{0}", &[&e.to_string()]);
+            let _ = ready_tx.send(Err(msg.clone()));
+            return Err(msg);
+        }
+    };
+    let sample_format = supported.sample_format();
+    let src_rate = supported.sample_rate().0;
+    let channels = supported.channels() as usize;
+    let stream_config: cpal::StreamConfig = supported.into();
+
+    let writer = match create_wav_writer(path) {
+        Ok(w) => w,
+        Err(e) => {
+            let _ = ready_tx.send(Err(e.clone()));
+            return Err(e);
+        }
+    };
+
+    if let Ok(mut m) = meter.lock() {
+        m.bars = [ACTIVE_BAR_LEVEL; METER_BARS];
+        m.current_level = ACTIVE_BAR_LEVEL;
+        m.started_at = Some(Instant::now());
+    }
+    let sink = Arc::new(Mutex::new(CaptureSink::new(writer, src_rate, channels, meter)));
+    let stream_err = Arc::new(Mutex::new(None::<String>));
+    let err_slot = Arc::clone(&stream_err);
+    let err_fn = move |err: cpal::StreamError| {
+        if let Ok(mut g) = err_slot.lock() {
+            if g.is_none() {
+                *g = Some(qingyu_core::ui_text_fmt("音频流中断：{0}", &[&err.to_string()]));
+            }
+        }
+    };
+
+    let build_res = match sample_format {
+        SampleFormat::F32 => {
+            let s = Arc::clone(&sink);
+            device.build_input_stream(
+                &stream_config,
+                move |data: &[f32], _| {
+                    if let Ok(mut guard) = s.lock() {
+                        guard.push_f32(data);
+                    }
+                },
+                err_fn,
+                None,
+            )
+        }
+        SampleFormat::I16 => {
+            let s = Arc::clone(&sink);
+            let mut conv = Vec::new();
+            device.build_input_stream(
+                &stream_config,
+                move |data: &[i16], _| {
+                    conv.clear();
+                    conv.extend(data.iter().map(|&v| v as f32 / 32768.0));
+                    if let Ok(mut guard) = s.lock() {
+                        guard.push_f32(&conv);
+                    }
+                },
+                err_fn,
+                None,
+            )
+        }
+        SampleFormat::U16 => {
+            let s = Arc::clone(&sink);
+            let mut conv = Vec::new();
+            device.build_input_stream(
+                &stream_config,
+                move |data: &[u16], _| {
+                    conv.clear();
+                    conv.extend(data.iter().map(|&v| (v as f32 - 32768.0) / 32768.0));
+                    if let Ok(mut guard) = s.lock() {
+                        guard.push_f32(&conv);
+                    }
+                },
+                err_fn,
+                None,
+            )
+        }
+        other => {
+            let msg = qingyu_core::ui_text_fmt("不支持的麦克风采样格式：{0}", &[&format!("{other:?}")]);
+            let _ = ready_tx.send(Err(msg.clone()));
+            return Err(msg);
+        }
+    };
+
+    let stream = match build_res {
+        Ok(st) => st,
+        Err(e) => {
+            let msg = qingyu_core::ui_text_fmt("无法打开麦克风输入流：{0}", &[&e.to_string()]);
+            let _ = ready_tx.send(Err(msg.clone()));
+            return Err(msg);
+        }
+    };
+
+    if let Err(e) = stream.play() {
+        let msg = qingyu_core::ui_text_fmt("无法开始录制音频：{0}", &[&e.to_string()]);
+        let _ = ready_tx.send(Err(msg.clone()));
+        return Err(msg);
+    }
+
+    recording_flag.store(true, Ordering::Release);
+    let _ = ready_tx.send(Ok(()));
+
+    let _ = stop_rx.recv();
+    drop(stream);
+
+    let mut guard = sink.lock().map_err(|_| ui_text("录音写入锁异常"))?;
+    let samples = guard.samples_written;
+    let write_err = guard.write_error.take();
+    if let Some(writer) = guard.writer.take() {
+        writer
+            .finalize()
+            .map_err(|e| qingyu_core::ui_text_fmt("完成 WAV 文件头写入失败：{0}", &[&e.to_string()]))?;
+    }
+    drop(guard);
+
+    if let Some(err) = write_err {
+        return Err(err);
+    }
+    if samples == 0 {
+        if let Some(err) = stream_err.lock().ok().and_then(|mut g| g.take()) {
+            return Err(err);
+        }
+    }
+    let duration_secs = samples as f32 / TARGET_SAMPLE_RATE as f32;
+    Ok((path.to_path_buf(), duration_secs))
+}
+
+pub(crate) fn create_wav_writer(path: &Path) -> Result<hound::WavWriter<BufWriter<File>>, String> {
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: TARGET_SAMPLE_RATE,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    hound::WavWriter::create(path, spec).map_err(|e| qingyu_core::ui_text_fmt("无法创建录音文件：{0}", &[&e.to_string()]))
+}
+
+#[inline]
+pub(crate) fn f32_to_i16(sample: f32) -> i16 {
+    (sample.clamp(-1.0, 1.0) * 32767.0).round() as i16
+}
+
+/// Converts linear RMS amplitude (`0.0..=1.0`) to a normalized `0.10..=1.0` meter bar level,
+/// matching `AudioRecorder.swift` (`-52..-2 dB`, `norm.powf(0.78)`).
+pub(crate) fn rms_to_meter_level(rms: f32) -> f32 {
+    let db = if rms > 1e-8 {
+        20.0 * rms.log10()
+    } else {
+        -160.0
+    };
+    let clamped = db.clamp(-52.0, -2.0);
+    let norm = ((clamped + 52.0) / 50.0).clamp(0.0, 1.0);
+    norm.powf(0.78).max(MIN_BAR_LEVEL)
+}
+
+struct MeterAccumulator {
+    meter: Arc<Mutex<MeterState>>,
+    sum_sq: f64,
+    count: usize,
+}
+
+impl MeterAccumulator {
+    fn new(meter: Arc<Mutex<MeterState>>) -> Self {
+        Self {
+            meter,
+            sum_sq: 0.0,
+            count: 0,
+        }
+    }
+
+    fn push(&mut self, samples: &[f32]) {
+        for &s in samples {
+            let v = s as f64;
+            self.sum_sq += v * v;
+            self.count += 1;
+            if self.count >= METER_WINDOW_SAMPLES {
+                let rms = (self.sum_sq / self.count as f64).sqrt() as f32;
+                let level = rms_to_meter_level(rms);
+                if let Ok(mut state) = self.meter.lock() {
+                    state.bars.rotate_left(1);
+                    state.bars[METER_BARS - 1] = level;
+                    state.current_level = level;
+                }
+                self.sum_sq = 0.0;
+                self.count = 0;
+            }
+        }
+    }
+}
+
+/// Stateful mono downmixer + linear resampler preserving continuity across chunk boundaries.
+pub(crate) struct MonoResampler {
+    src_rate: u32,
+    dst_rate: u32,
+    channels: usize,
+    pos: f64,
+    prev_sample: Option<f32>,
+}
+
+impl MonoResampler {
+    pub(crate) fn new(src_rate: u32, dst_rate: u32, channels: usize) -> Self {
+        Self {
+            src_rate: src_rate.max(1),
+            dst_rate: dst_rate.max(1),
+            channels: channels.max(1),
+            pos: 0.0,
+            prev_sample: None,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn push_interleaved(&mut self, interleaved: &[f32], out: &mut Vec<f32>) {
+        let mut scratch = Vec::new();
+        self.push_interleaved_with_scratch(interleaved, &mut scratch, out);
+    }
+
+    pub(crate) fn push_interleaved_with_scratch(
+        &mut self,
+        interleaved: &[f32],
+        mono: &mut Vec<f32>,
+        out: &mut Vec<f32>,
+    ) {
+        mono.clear();
+        let ch = self.channels;
+        if ch == 1 {
+            mono.extend_from_slice(interleaved);
+        } else {
+            let inv = 1.0 / ch as f32;
+            for frame in interleaved.chunks_exact(ch) {
+                let sum: f32 = frame.iter().copied().sum();
+                mono.push(sum * inv);
+            }
+        }
+        if mono.is_empty() {
+            return;
+        }
+        if self.src_rate == self.dst_rate {
+            out.extend_from_slice(mono);
+            self.prev_sample = mono.last().copied();
+            return;
+        }
+
+        let step = self.src_rate as f64 / self.dst_rate as f64;
+        let has_prev = self.prev_sample.is_some();
+        let prev = self.prev_sample.unwrap_or(0.0);
+        let total = mono.len() + usize::from(has_prev);
+        let sample_at = |idx: usize| -> f32 {
+            if has_prev {
+                if idx == 0 {
+                    prev
+                } else {
+                    mono[idx - 1]
+                }
+            } else {
+                mono[idx]
+            }
+        };
+
+        if total >= 2 {
+            let limit = (total - 1) as f64;
+            while self.pos < limit {
+                let idx = self.pos as usize;
+                let frac = (self.pos - idx as f64) as f32;
+                let a = sample_at(idx);
+                let b = sample_at(idx + 1);
+                out.push(a + (b - a) * frac);
+                self.pos += step;
+            }
+            self.pos -= limit;
+        }
+        self.prev_sample = Some(sample_at(total - 1));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sweep_removes_only_our_recordings() {
+        let dir = std::env::temp_dir().join(format!("qingyu-sweep-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("rec-folder.wav")).unwrap();
+        for name in ["rec-1.wav", "rec-2.wav", "rec-1.txt", "notes.wav", "rec-1.wav.bak"] {
+            std::fs::write(dir.join(name), b"x").unwrap();
+        }
+
+        assert_eq!(sweep_recordings_in(&dir), 2);
+        assert!(!dir.join("rec-1.wav").exists());
+        assert!(!dir.join("rec-2.wav").exists());
+        for kept in ["rec-folder.wav", "rec-1.txt", "notes.wav", "rec-1.wav.bak"] {
+            assert!(dir.join(kept).exists(), "{kept} must be kept");
+        }
+        assert_eq!(sweep_recordings_in(&dir), 0);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(sweep_recordings_in(&dir), 0, "a missing folder is not an error");
+    }
+
+    #[test]
+    fn downmix_stereo_to_mono_and_resample_48k_to_16k() {
+        let mut r = MonoResampler::new(48_000, 16_000, 2);
+        // 10 stereo frames: (0.0, 0.2), (0.2, 0.4), ... -> mono averages 0.1, 0.3, ...
+        let mut stereo = Vec::new();
+        for i in 0..10 {
+            let v = i as f32 * 0.1;
+            stereo.push(v);
+            stereo.push(v);
+        }
+        let mut out = Vec::new();
+        // Feed in two split chunks to verify boundary continuity.
+        r.push_interleaved(&stereo[..10], &mut out);
+        r.push_interleaved(&stereo[10..], &mut out);
+        assert_eq!(out.len(), 3);
+        assert!((out[0] - 0.0).abs() < 1e-5);
+        assert!((out[1] - 0.3).abs() < 1e-5);
+        assert!((out[2] - 0.6).abs() < 1e-5);
+    }
+
+    #[test]
+    fn resample_44100_to_16000_approximates_expected_length() {
+        let mut r = MonoResampler::new(44_100, 16_000, 1);
+        let input = vec![0.5f32; 44_100];
+        let mut out = Vec::new();
+        for chunk in input.chunks(512) {
+            r.push_interleaved(chunk, &mut out);
+        }
+        assert!((out.len() as i32 - 16_000).abs() <= 2);
+        assert!(out.iter().all(|&v| (v - 0.5).abs() < 1e-4));
+    }
+
+    #[test]
+    fn rms_meter_normalization_bounds_and_curve() {
+        assert!((rms_to_meter_level(0.0) - 0.10).abs() < 1e-6);
+        assert!((rms_to_meter_level(1e-6) - 0.10).abs() < 1e-6);
+        assert!((rms_to_meter_level(1.0) - 1.0).abs() < 1e-6);
+        // -27 dB is midpoint between -52 and -2 dB -> 0.5^0.78 ~= 0.58237
+        let mid_rms = 10.0f32.powf(-27.0 / 20.0);
+        assert!((rms_to_meter_level(mid_rms) - 0.5f32.powf(0.78)).abs() < 1e-4);
+    }
+
+    #[test]
+    fn wav_writer_produces_16k_mono_pcm16() {
+        let path = std::env::temp_dir().join(format!("qingyu-test-{}.wav", uuid::Uuid::new_v4()));
+        {
+            let mut w = create_wav_writer(&path).unwrap();
+            for i in 0..4000 {
+                let s = ((i as f32 / 16_000.0) * std::f32::consts::TAU * 440.0).sin() * 0.5;
+                w.write_sample(f32_to_i16(s)).unwrap();
+            }
+            w.finalize().unwrap();
+        }
+        let reader = hound::WavReader::open(&path).unwrap();
+        let spec = reader.spec();
+        assert_eq!(spec.channels, 1);
+        assert_eq!(spec.sample_rate, 16_000);
+        assert_eq!(spec.bits_per_sample, 16);
+        assert_eq!(spec.sample_format, hound::SampleFormat::Int);
+        assert_eq!(reader.len(), 4000);
+        AudioRecorder::cleanup_file(&path);
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn meter_accumulator_shifts_24_bars() {
+        let state = Arc::new(Mutex::new(MeterState::default()));
+        let mut acc = MeterAccumulator::new(Arc::clone(&state));
+        acc.push(&vec![0.8; METER_WINDOW_SAMPLES]);
+        let g = state.lock().unwrap();
+        assert!(g.bars[METER_BARS - 1] > 0.9);
+        assert!((g.bars[0] - IDLE_BAR_LEVEL).abs() < 1e-6);
+        assert!((g.current_level - g.bars[METER_BARS - 1]).abs() < 1e-6);
+    }
+}

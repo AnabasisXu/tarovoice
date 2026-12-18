@@ -1,0 +1,43 @@
+[package]
+name = "qingyu-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "QingYu"
+path = "src/main.rs"
+
+[dependencies]
+qingyu-core.workspace = true
+qingyu-platform.workspace = true
+egui.workspace = true
+image.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+uuid.workspace = true
+rfd.workspace = true
+dirs.workspace = true
+raw-window-handle.workspace = true
+# Already in the tree through ab_glyph. Used to read vertical font metrics.
+ttf-parser = "0.25"
+
+# Windows renders through wgpu on DX12 (hardware adapter, or WARP in VMs / RDP sessions) and falls
+# back to wgpu-auto and finally Glow (WGL) when a renderer fails to start. eframe's `wgpu` feature
+# only brings in wgpu's default Windows backends (Vulkan + GL), so `dx12` must be requested here;
+# without it the DX12 path can never find an adapter and every launch silently falls back.
+# Keep this on the same major version as the wgpu that eframe re-exports. wgpu-hal 24 also needs
+# gpu-allocator to resolve to the `windows` 0.58 crate (see Cargo.lock), not cpal's 0.54.
+# Non-Windows (e.g., macOS preview rendering) uses wgpu (Metal).
+[target.'cfg(windows)'.dependencies]
+eframe = { workspace = true, features = ["glow", "wgpu"] }
+wgpu = { version = "24", default-features = false, features = ["dx12"] }
+
+[target.'cfg(not(windows))'.dependencies]
+eframe = { workspace = true, features = ["wgpu"] }
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
