@@ -1,69 +1,81 @@
 <div align="center">
 
-<img src="docs/assets/hero-banner-en.png" alt="QingYu (TaroBird Voice) — Chinese-first Voice Input for macOS" width="100%" />
+<a href="https://github.com/cloveric/tarobird-voice/releases/latest"><img src="docs/assets/hero-banner-en.png" width="100%" alt="QingYu dictation on Mac, from recording to inserted text" /></a>
 
-<br /><br />
+# QingYu · 清语
 
-# QingYu · 清语 (TaroBird Voice)
+**Chinese dictation for Mac. Speak a message, outline a note or mix English terms into a Chinese sentence.**
 
-**Write Chinese as naturally as you speak.**  
-A native, Chinese-first, local-or-cloud voice input app for macOS — part of the **TaroBird** design family.
+**[Download v0.4.1 for Apple silicon](https://github.com/cloveric/tarobird-voice/releases/download/v0.4.1/QingYu-v0.4.1-arm64.dmg)** · [Releases and checksums](https://github.com/cloveric/tarobird-voice/releases/latest) · [简体中文](README.md)
 
-<p>
-  <a href="README.md">简体中文</a> · <strong>English</strong> · <a href="docs/PROVIDERS.md">Provider Guide</a> · <a href="docs/LOCAL_ASR.md">Local ASR Setup</a> · <a href="SECURITY.md">Security</a> · <a href="LICENSE">Apache-2.0 License</a>
-</p>
+macOS 14+ · 4.1 MB · Developer ID signed and Apple notarized · [Apache 2.0](LICENSE)
 
 </div>
 
----
+## Your first dictation
 
-## Highlights
+1. Open the DMG and drag QingYu to Applications. Quit an older copy before replacing it. **The app interface is in Simplified Chinese.**
+2. Set up [local Qwen3-ASR](docs/LOCAL_ASR.md) separately or choose an [online provider](docs/PROVIDERS.md) and authorize it with your own key. Online providers may charge for usage.
+3. Allow microphone access and Accessibility for cross-app insertion. Press <kbd>Option</kbd> + <kbd>Space</kbd> to speak and press again to finish. QingYu inserts the transcript into the active text field by default. Upgrades preserve your preferences.
 
-- **Built for everyone, not just power users**: Pure Swift (SwiftUI + AppKit, **zero third-party dependencies**, ~4 MB DMG) with a 3-step onboarding wizard, preset provider cards, and empty Keychain/session/env-var API key storage — no `.zshrc` editing required.
-- **Local offline + 8 cloud ASR options**:
-  - **Local (default, free & private)**: Qwen3-ASR 0.6B via loopback `127.0.0.1:8412`.
-  - **Cloud (strictly opt-in, BYOK)**: **Alibaba DashScope Qwen (`qwen3-asr-flash`)**, **Volcengine / ByteDance Doubao (v3 flash)**, **Google Gemini Audio (`gemini-3.5-flash-lite`)**, **Google Cloud STT v1**, **OpenAI (`gpt-4o-mini-transcribe`)**, **Groq (`whisper-large-v3-turbo`)**, **Deepgram (`nova-3`)**, plus any **custom OpenAI-compatible** endpoint (including local servers).
-- **Instant voice-to-cursor via global hotkey**: Defaults to **direct insert (`⌥ Space`, `⌃⇧ Space`, or hold `Right Option`)** so speech lands right inside your active input box with a non-activating undo/revert toast, or switch to the **minimal floating HUD** (single-surface borderless editor, one primary `Insert ⌘↵` button, `···` overflow for alternatives/associations/raw restore).
-- **Safe editing without silent rewrites**: Preserves raw text, highlights inline diffs, supports per-item undo (while preserving non-overlapping manual edits!) and one-click raw restore. High-risk edits (self-corrections, spoken numbers, homophones, and name/number/negation changes) are offered as suggestions instead of silently overwriting your meaning.
-- **Chinese lexicon & associations**: Pinyin & initials search, labeled keyboard-accessible buttons, bidirectional alias conflict detection, CSV/JSON import preview, atomic writes, and undo stack.
-- **Privacy & focus safety**:
-  - Per-provider explicit audio upload consent displaying the actual receiving host; built-in cloud providers are pinned to their official HTTPS endpoints (Alibaba supports Beijing and Singapore). Changing a custom OpenAI-compatible or external LLM endpoint automatically clears prior consent and requires re-configuring credentials.
-  - Recording destination is bound at recording start (including retries) so switching to another consented cloud provider mid-recording never reroutes audio there (downgrading to local remains allowed).
-  - Private apps (Passwords, Keychain Access, 1Password, Terminal, iTerm2, Ghostty) are forced to stay **local-only** with history/learning disabled.
-  - Personal dictionary hints are **never** sent to external cloud providers.
-  - API keys are never written to `settings.json`; Google APIs use `x-goog-api-key` headers (never query strings); fixed cloud providers enforce HTTPS-only and block HTTP redirects; errors are redacted and truncated.
-  - Private apps require confirmation. Recording pauses at detected secure fields. New installations default to direct insertion. Existing preferences are preserved.
-  - QingYu checks the foreground process and available Accessibility focus metadata before automatic paste. Editors that omit this metadata can hide same-app focus changes. Undo requires a matching caret position. Session events cannot confirm delivery. Failed transcriptions keep temporary audio for retry.
+To try the formatter without a model or a key, choose **跳过，先去试写区** on the welcome screen, then **整理文字**. Here are three examples from the local formatter.
 
-## Quick controls
+| Spoken text | Formatted result |
+| --- | --- |
+| 嗯，那个，我们周六下午三点在咖啡店见。 | 我们周六下午三点在咖啡店见。 |
+| 嗯，周五前请把 A P I 文档发到项目群。 | 周五前请把 **API** 文档发到项目群。 |
+| 第一，检查文档。第二，更新词库。第三，发布新版。 | 1. 检查文档。<br>2. 更新词库。<br>3. 发布新版。 |
 
-Click the menu bar bird to switch on the desktop control. Click the bird on the desktop to expand it or the microphone to dictate. The sidebar and both panels share a saved text size setting. Click the engine name under 清语输入法 in either panel to switch providers. If an online provider needs setup, QingYu opens its settings without granting upload consent. In the menu bar, click a recent dictation to copy it in full or choose 查看全部 to open history. Recent dictations stay off the floating panel.
+## From a quick message to a careful edit
 
-The welcome screen offers a [local setup guide](docs/LOCAL_ASR.md), a short agent prompt, and a choice of Qwen3-ASR or Qwen Audio 3.1 for Alibaba Cloud. The standalone app checks for stable GitHub releases daily while the main window is open after onboarding. The app menu has a manual check and an automatic check toggle.
+<table>
+<tr>
+<td width="50%" valign="top">
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/panels-dark.png" /><img src="docs/assets/panels-light.png" width="100%" alt="Menu bar and desktop controls with recent dictations" /></picture>
 
-The [Mac App Store preflight](docs/MAC_APP_STORE.md) is for local staging only. Cross-app insertion still needs sandbox testing.
+**Reuse a recent line**
 
-## Quick Build (macOS 14+, Xcode CLI Tools)
+Click a recent entry to copy its full text. Click the engine name under 清语输入法 to switch providers. The desktop panel keeps history out of view.
 
-```bash
+</td>
+<td width="50%" valign="top">
+<img src="docs/assets/edit.png" width="100%" alt="A local example with two changes you can undo separately" />
+
+**Review each edit**
+
+Turn off 直接上屏 to edit before inserting. Open 改动 to compare the original and undo individual changes. Keep the acronym and put the first word back if you like.
+
+</td>
+</tr>
+</table>
+
+Prefer push-to-talk? Choose 右 Option（长按） under 权限与快捷键. The personal dictionary supports Pinyin search, aliases, conflict previews and CSV or JSON import.
+
+## Where your audio goes
+
+- **Local by default.** QingYu connects to a separately installed Qwen3-ASR 0.6B service at `127.0.0.1:8412`. The DMG does not contain a model or credentials.
+- **Online by choice.** Configure Alibaba Qwen (including Qwen Audio 3.1), Doubao, Google Gemini, Google Cloud STT, OpenAI, Groq, Deepgram or a custom OpenAI-compatible endpoint under 识别与润色. Upload consent is per provider. Store your key in Keychain, keep it in memory for the session or use an environment variable.
+- **Editing and history.** Personal vocabulary hints stay local. External text polishing has its own opt-in. Apps on the privacy list use local recognition and local rules, require confirmation before insertion and skip history. Clipboard fallback is available when automatic insertion fails.
+- The standalone app can check GitHub daily after onboarding while the main window is open. You can turn checks off in the app menu. [Security and data handling](SECURITY.md)
+
+## Build and verify
+
+Native SwiftUI and AppKit, with no third-party Swift package dependencies. Use macOS 14 or later and a Swift 6 toolchain.
+
+```sh
 git clone https://github.com/cloveric/tarobird-voice.git
 cd tarobird-voice
-
-# Build release app bundle (dist/QingYu.app + dist/qingyu-cli)
+swift test
 ./scripts/build-app.sh release
-
-# Launch with isolated local data directory (./data)
 ./scripts/run.sh
-
-# Optional: create drag-to-Applications DMG (pass SIGN_IDENTITY / NOTARY_PROFILE for Developer ID)
-./scripts/build-dmg.sh 0.4.1
 ```
 
-## Verification & Honest Caveats
+Version 0.4.1 passed 63 Swift tests and three Python tests. Cloud protocol tests use offline mocks. The 16 synthetic audio samples are regression fixtures. Results with live speech and third-party editors may vary.
 
-- **Automated checks**: `swift test` passes **63/63** (40 core/regression/mocked-cloud + 23 app and insertion), `swift build -Xswiftc -swift-version -Xswiftc 6` succeeds, `eval` Python unit tests pass **3/3**, `codesign --verify --deep --strict` & `hdiutil verify` succeed.
-- **What is mocked / not yet live-tested**: Cloud ASR integrations are verified offline via `URLProtocol` mocks (no paid live API calls are executed in automated checks). The included 16-sample synthetic TTS baseline (`eval/results/synthetic-baseline.md`) does **not** represent real human speech, accents, or room noise. Cross-app pasting across third-party apps requires user-granted Accessibility permission.
+[Build notes and CLI](docs/DEVELOPMENT.md) · [Architecture](docs/DESIGN.md) · [Evaluation](eval/README.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
-## License
+## Thanks
 
-[Apache-2.0](LICENSE) © 2026 cloveric (see [NOTICE](NOTICE))
+Thank you to the **[LINUX DO community](https://linux.do/)** and everyone who shares hands-on experience with local models and Chinese input.
+
+QingYu is part of TaroBird. [Apache License 2.0](LICENSE) · [NOTICE](NOTICE) · [Report an issue](https://github.com/cloveric/tarobird-voice/issues)
