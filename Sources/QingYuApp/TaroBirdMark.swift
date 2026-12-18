@@ -49,22 +49,20 @@ struct QingYuLogoMark: View {
                     .clipShape(RoundedRectangle(cornerRadius: size * 0.23, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: size * 0.23, style: .continuous)
-                            .strokeBorder(
-                                isRecording ? Color(red: 0.88, green: 0.26, blue: 0.12).opacity(0.85) : Color.black.opacity(0.08),
-                                lineWidth: isRecording ? max(1.4, size * 0.045) : max(0.6, size * 0.018)
-                            )
+                            .strokeBorder(Color.black.opacity(0.08), lineWidth: max(0.6, size * 0.018))
                     )
             } else {
                 vectorMark
             }
 
-            if isRecording && !preferVector && QingYuAppIconLoader.image != nil {
-                let dot = max(6, min(14, size * 0.26))
+            if isRecording {
+                let dot = max(7, min(14, size * 0.26))
                 Circle()
-                    .fill(Color(red: 0.90, green: 0.24, blue: 0.12))
+                    .fill(Color(red: 0.98, green: 0.215, blue: 0.195))
                     .frame(width: dot, height: dot)
-                    .overlay(Circle().strokeBorder(Color.white, lineWidth: max(1.2, dot * 0.2)))
-                    .offset(x: dot * 0.18, y: -dot * 0.18)
+                    .padding(1.5)
+                    .background(QingYuTheme.hudBackground, in: Circle())
+                    .offset(x: dot * 0.35, y: -dot * 0.35)
             }
         }
         .frame(width: size, height: size)

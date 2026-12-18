@@ -15,7 +15,7 @@
   <img src="https://img.shields.io/badge/Swift-5%20%2F%206%20Ready-554C42?style=flat-square&logo=swift&logoColor=white" alt="Swift" />
   <img src="https://img.shields.io/badge/Dependencies-Zero-217038?style=flat-square" alt="Zero Dependencies" />
   <img src="https://img.shields.io/badge/ASR-Local%20%2B%208%20Cloud-5C4C73?style=flat-square" alt="Local + 8 Cloud ASR" />
-  <img src="https://img.shields.io/badge/Version-0.4.0-9A5608?style=flat-square" alt="Version 0.4.0" />
+  <img src="https://img.shields.io/badge/Version-0.4.1-9A5608?style=flat-square" alt="Version 0.4.1" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-424242?style=flat-square" alt="Apache License 2.0" /></a>
 </p>
 
@@ -56,7 +56,7 @@
 
 | 步骤 | 做什么 | 说明 |
 | :---: | :--- | :--- |
-| **1. 下载安装** | 前往 [GitHub Releases](https://github.com/cloveric/tarobird-voice/releases/latest) 下载 `QingYu-v0.4.0-arm64.dmg` | 拖入 `应用程序` 并双击打开（也可下方从源码自行编译） |
+| **1. 下载安装** | 前往 [GitHub Releases](https://github.com/cloveric/tarobird-voice/releases/latest) 下载 `QingYu-v0.4.1-arm64.dmg` | 拖入 `应用程序` 并双击打开（也可下方从源码自行编译） |
 | **2. 选引擎** | 在弹出的 **3 步新手向导** 中点选 | 有本机 **Qwen3-ASR** 直接免费离线；没有就点 **阿里千问 / 火山豆包 / Google Gemini** 等，粘贴 API Key 存入本机钥匙串 |
 | **3. 按键直接出字** | 在普通输入框按 `⌥ Space`（或 `⌃⇧ Space` / 长按右 `Option`）说话 | 再次按键结束录音（长按模式松开即可），默认直接上屏。隐私应用先确认；也支持切换为「浮窗先确认」或零权限在沙盒试写 |
 
@@ -72,13 +72,13 @@ cd tarobird-voice
 # 2. 启动应用（数据独立存于 ./data，不污染其他目录）
 ./scripts/run.sh
 
-# 3.（可选）打包成可直接拖拽安装的 DMG（dist/QingYu-v0.4.0-arm64.dmg）
-./scripts/build-dmg.sh 0.4.0
+# 3.（可选）打包成可直接拖拽安装的 DMG（dist/QingYu-v0.4.1-arm64.dmg）
+./scripts/build-dmg.sh 0.4.1
 
 # 4.（可选，维护者发布）使用本机 Apple Developer ID 签名并公证
 # SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" \
 # NOTARY_PROFILE="your-notarytool-profile" \
-#   ./scripts/build-dmg.sh 0.4.0
+#   ./scripts/build-dmg.sh 0.4.1
 ```
 
 ---
@@ -173,6 +173,8 @@ cd tarobird-voice
 - **TaroBird 同系列视觉系统**
   - 内置 4 套 TaroBird 配色（**黑白 · 浅暖灰**默认、**白瓷橙**、**白瓷紫**、**白瓷蓝**），侧边栏一键切换，完整适配 macOS 浅色与深色模式。
   - 点菜单栏小鸟打开快捷面板，开启「桌面浮标」后可点浮标左侧展开，点麦克风直接听写。浮标收起后保留在桌面，最近听写只在菜单栏和历史页展示。
+  - 在菜单栏或展开的浮标里，点「清语输入法」下方的引擎名即可切换。选择尚未配置的在线引擎时，会打开「识别与润色」页面。切换引擎不会自动授权上传。
+  - 菜单栏的「最近听写」分组显示最近三条记录。点任意一行复制全文，点「查看全部」进入历史记录。
   - 主窗口侧栏、菜单栏面板和浮标面板都可以切换「标准 / 大字」，下次启动沿用已选字号。
 
 ---
@@ -220,7 +222,7 @@ flowchart LR
 | 检查项 | 命令 | 结果 |
 | :--- | :--- | :--- |
 | 核心库单元测试（含 11 项云端协议/安全 Mock） | `swift test` (`QingYuCoreTests`) | **40 / 40 通过** |
-| 应用状态、直接上屏与密钥不落盘测试 | `swift test` (`QingYuAppTests`) | **21 / 21 通过** |
+| 应用状态、直接上屏与密钥不落盘测试 | `swift test` (`QingYuAppTests`) | **23 / 23 通过** |
 | Swift 6 严格并发模式编译 | `swift build -Xswiftc -swift-version -Xswiftc 6` | **通过** |
 | Python 评测脚本单元测试 | `python3 -B -m unittest discover -s eval -p 'test*.py'` | **3 / 3 通过** |
 | Release 打包、签名与 DMG 校验 | `build-app.sh release` + `codesign` + `build-dmg.sh` | **通过（本地 ad-hoc 构建，DMG 约 4.1 MB）** |
@@ -310,7 +312,7 @@ tarobird-voice/
 │   └── QingYuCLI/                # 命令行调试与评测工具
 ├── Tests/
 │   ├── QingYuCoreTests/          # 40 项核心、回归与离线云端 Mock 测试
-│   └── QingYuAppTests/           # 21 项状态、浮标、直接上屏与隐私落盘测试
+│   └── QingYuAppTests/           # 23 项状态、浮标、直接上屏与隐私落盘测试
 ├── scripts/
 │   ├── build-app.sh              # 编译并打包 dist/QingYu.app + AppIcon.icns
 │   ├── build-dmg.sh              # 制作可拖拽安装的 DMG 镜像

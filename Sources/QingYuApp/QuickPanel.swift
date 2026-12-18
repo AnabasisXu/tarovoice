@@ -120,22 +120,25 @@ struct QuickPanel: View {
     @ObservedObject var viewModel: AppViewModel
     var floating = false
     @Environment(\.openWindow) private var openWindow
-    @State private var copied: UUID?
     private var busy: Bool { if case .transcribing = viewModel.hudMode { return true }; return false }
     private var recording: Bool { viewModel.recorder.isRecording }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: floating ? 14 : 11) {
             HStack(spacing: 11) {
                 QingYuLogoMark(size: 42)
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 2) {
                     Text("清语输入法").font(.qingYu(.editor, weight: .semibold))
-                    Text(viewModel.engineStatusLine)
-                        .font(.qingYu(.note))
-                        .foregroundStyle(QingYuTheme.inkSecondary)
-                        .lineLimit(1)
+                    if busy || recording {
+                        Text(viewModel.engineStatusLine)
+                            .font(.qingYu(.note))
+                            .foregroundStyle(QingYuTheme.inkSecondary)
+                            .lineLimit(1)
+                    } else {
+                        engineMenu
+                    }
                 }
-                Spacer()
+                Spacer(minLength: 0)
                 if floating {
                     headerButton("chevron.down", "收起为浮标") { viewModel.setLauncher(.compact) }
                     headerButton("xmark", "关闭浮标") { viewModel.setLauncher(.closed) }
@@ -195,38 +198,13 @@ struct QuickPanel: View {
             Divider()
             ReadingSizeControl(viewModel: viewModel)
 
-            if !viewModel.history.isEmpty && !floating {
-                Divider()
-                Text("最近听写").font(.qingYu(.note, weight: .semibold))
-                    .foregroundStyle(QingYuTheme.inkSecondary)
-                VStack(spacing: 2) {
-                    ForEach(viewModel.history.prefix(3)) { item in
-                        Button {
-                            if viewModel.copyText(item.finalText) { copied = item.id }
-                        } label: {
-                            HStack(spacing: 10) {
-                                Text(item.finalText).lineLimit(1)
-                                Spacer(minLength: 0)
-                                Image(systemName: copied == item.id ? "checkmark" : "doc.on.doc")
-                                    .foregroundStyle(copied == item.id ? QingYuTheme.success : QingYuTheme.inkSecondary)
-                            }
-                            .font(.qingYu(.action))
-                            .frame(minHeight: 34)
-                            .contentShape(Rectangle())
-                        }
-                        .help("复制这条听写")
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
             Divider()
+            if !viewModel.history.isEmpty && !floating {
+                RecentDictations(items: viewModel.history.prefix(3), copy: viewModel.copyText,
+                                  showAll: { showMainWindow(.history) })
+            }
             HStack {
-                Button {
-                    if floating { viewModel.setLauncher(.compact) }
-                    if floating, let reopen = viewModel.reopenMainWindow { reopen() }
-                    else { openWindow(id: "main") }
-                    NSApp.activate(ignoringOtherApps: true)
-                } label: {
+                Button { showMainWindow() } label: {
                     Label("打开主窗口", systemImage: "rectangle.split.2x1")
                         .frame(minHeight: 32).contentShape(Rectangle())
                 }
@@ -250,7 +228,54 @@ struct QuickPanel: View {
             .fill(QingYuTheme.hudBackground)
             .shadow(color: .black.opacity(floating ? 0.14 : 0), radius: 12, y: 4))
         .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(QingYuTheme.border))
-        .onAppear { copied = nil }
+    }
+
+    private func showMainWindow(_ section: NavSection? = nil) {
+        if let section { viewModel.selectedSection = section }
+        if floating { viewModel.setLauncher(.compact) }
+        if floating, let reopen = viewModel.reopenMainWindow { reopen() }
+        else { openWindow(id: "main") }
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private var engineMenu: some View {
+        Menu {
+            Picker("识别引擎", selection: Binding(
+                get: { viewModel.settings.asrMode },
+                set: { mode in
+                    viewModel.selectQuickEngine(mode) { showMainWindow(.engines) }
+                }
+            )) {
+                ForEach(ASREngineMode.allCases) { mode in
+                    Label(mode.shortTitle, systemImage: mode.symbolName).tag(mode)
+                }
+            }
+            .pickerStyle(.inline)
+            Button { showMainWindow(.engines) } label: {
+                Label("识别与润色设置…", systemImage: "gearshape")
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Text(viewModel.settings.asrMode.shortTitle)
+                    .font(.qingYu(.action, weight: .semibold))
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 11, weight: .bold))
+                Text(viewModel.engineHealth.title)
+                    .font(.qingYu(.caption))
+                    .foregroundStyle(QingYuTheme.inkSecondary)
+                    .layoutPriority(-1)
+            }
+            .lineLimit(1)
+            .foregroundStyle(QingYuTheme.accent)
+            .frame(minHeight: 25)
+            .contentShape(Rectangle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .help("切换识别引擎 · \(viewModel.engineStatusLine)")
+        .accessibilityLabel("切换识别引擎")
+        .accessibilityValue(viewModel.engineStatusLine)
     }
 
     private func headerButton(_ symbol: String, _ label: String, _ action: @escaping () -> Void) -> some View {
@@ -262,5 +287,80 @@ struct QuickPanel: View {
         .buttonStyle(.plain)
         .accessibilityLabel(label)
         .help(label)
+    }
+}
+
+struct RecentDictations: View {
+    let items: ArraySlice<HistoryRecord>
+    let copy: (String) -> Bool
+    let showAll: () -> Void
+    @State private var hovered: UUID?
+    @State private var copied: UUID?
+    @State private var feedbackID = UUID()
+
+    var body: some View {
+        VStack(spacing: 8) {
+            HStack {
+                Label("最近听写", systemImage: "clock.arrow.circlepath")
+                    .font(.qingYu(.body, weight: .semibold))
+                Spacer()
+                Button(action: showAll) {
+                    HStack(spacing: 4) {
+                        Text("查看全部")
+                        Image(systemName: "chevron.right").imageScale(.small)
+                    }
+                    .font(.qingYu(.note, weight: .medium))
+                    .foregroundStyle(QingYuTheme.accent)
+                    .frame(minHeight: 24)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            VStack(spacing: 0) {
+                ForEach(items) { item in
+                    if item.id != items.first?.id { Divider().padding(.horizontal, 11) }
+                    row(item)
+                }
+            }
+            .background(QingYuTheme.surfaceSubtle, in: RoundedRectangle(cornerRadius: 12))
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+        }
+        .task(id: feedbackID) {
+            guard copied != nil else { return }
+            do { try await Task.sleep(for: .milliseconds(1500)) } catch { return }
+            copied = nil
+        }
+        .onDisappear { copied = nil; hovered = nil }
+    }
+
+    private func row(_ item: HistoryRecord) -> some View {
+        let done = copied == item.id
+        return Button {
+            copied = copy(item.finalText) ? item.id : nil
+            feedbackID = UUID()
+        } label: {
+            HStack(spacing: 9) {
+                Text(item.finalText)
+                    .font(.qingYu(.action))
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: done ? "checkmark.circle.fill" : "doc.on.doc")
+                    .font(.qingYu(.action, weight: .medium))
+                    .foregroundStyle(done ? QingYuTheme.success : QingYuTheme.inkSecondary)
+                    .frame(width: 19)
+            }
+            .padding(.horizontal, 11)
+            .padding(.vertical, 9)
+            .frame(minHeight: 42)
+            .background(done ? QingYuTheme.successSoft : (hovered == item.id ? QingYuTheme.accentSoft : Color.clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { inside in
+            if inside { hovered = item.id } else if hovered == item.id { hovered = nil }
+        }
+        .help(done ? "已复制" : "点击复制全文")
+        .accessibilityLabel(Text(item.finalText))
+        .accessibilityHint(done ? "已复制" : "复制全文")
     }
 }
