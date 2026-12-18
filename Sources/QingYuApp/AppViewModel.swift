@@ -212,6 +212,7 @@ final class AppViewModel: ObservableObject {
     private var recordingCommitStyle: CommitStyle?
     private var sandboxInputAtCapture: String?
     private var transcriptionTask: Task<Void, Never>?
+    private var trackingHUD = false
     private var toastDismissTask: Task<Void, Never>?
     private var bannerDismissTask: Task<Void, Never>?
 
@@ -1571,6 +1572,7 @@ final class AppViewModel: ObservableObject {
     }
 
     func trackHUDInteraction(_ active: Bool) {
+        trackingHUD = active
         guard case .committed = hudMode, pasteTask == nil else { return }
         if active { toastDismissTask?.cancel() }
         else { scheduleToastDismissal() }
@@ -1578,6 +1580,7 @@ final class AppViewModel: ObservableObject {
 
     private func scheduleToastDismissal() {
         toastDismissTask?.cancel()
+        guard !trackingHUD else { return }
         toastDismissTask = Task {
             try? await Task.sleep(nanoseconds: 4_000_000_000)
             if !Task.isCancelled, case .committed = hudMode {

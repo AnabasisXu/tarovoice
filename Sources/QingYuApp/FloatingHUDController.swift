@@ -41,6 +41,68 @@ private final class EditableHUDPanel: NSPanel {
     override var canBecomeMain: Bool { false }
     var onDrop: ((NSPoint) -> Void)?
     var onTracking: ((Bool) -> Void)?
+
+    // SwiftUI replaces the grip when recognition completes. Keep the mouse
+    // sequence on the panel so movement and mouse-up survive that replacement.
+    private struct Tracking {
+        weak var grip: HUDDragArea.Handle?
+        let anchor: NSPoint
+        let start: NSPoint
+        var pointer: NSPoint
+        var moved = false
+
+        func origin(for size: NSSize) -> NSPoint {
+            NSPoint(x: pointer.x - min(anchor.x, size.width - 16),
+                    y: pointer.y - min(anchor.y, size.height - 16))
+        }
+    }
+
+    private var tracking: Tracking?
+
+    func dragOrigin(for size: NSSize) -> NSPoint? {
+        guard let tracking, tracking.moved else { return nil }
+        return tracking.origin(for: size)
+    }
+
+    override func sendEvent(_ event: NSEvent) {
+        switch event.type {
+        case .leftMouseDown:
+            finishTracking()
+            let point = event.locationInWindow
+            guard !event.modifierFlags.contains(.control),
+                  let grip = contentView?.superview?.hitTest(point) as? HUDDragArea.Handle else { break }
+            let pointer = convertPoint(toScreen: point)
+            tracking = Tracking(grip: grip, anchor: point, start: pointer, pointer: pointer)
+            onTracking?(true)
+            return
+        case .leftMouseDragged:
+            guard var current = tracking else { break }
+            let pointer = convertPoint(toScreen: event.locationInWindow)
+            guard current.moved || hypot(pointer.x - current.start.x, pointer.y - current.start.y) >= 3 else { return }
+            current.moved = true
+            current.pointer = pointer
+            tracking = current
+            setFrameOrigin(current.origin(for: frame.size))
+            return
+        case .leftMouseUp:
+            guard let current = tracking else { break }
+            finishTracking()
+            if !current.moved, let grip = current.grip, grip.window === self,
+               grip.bounds.contains(grip.convert(event.locationInWindow, from: nil)) {
+                grip.onClick?()
+            }
+            return
+        default: break
+        }
+        super.sendEvent(event)
+    }
+
+    func finishTracking() {
+        guard let current = tracking else { return }
+        tracking = nil
+        onTracking?(false)
+        if current.moved { onDrop?(current.pointer) }
+    }
 }
 
 /// Applied only to non-editable parts of the floating UI. In the main window
@@ -70,9 +132,6 @@ struct HUDDragArea: NSViewRepresentable {
             toolTip = window is EditableHUDPanel ? hint : nil
         }
 
-        private var down: NSPoint?
-        private var didDrag = false
-
         override var mouseDownCanMoveWindow: Bool { false }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
@@ -84,40 +143,6 @@ struct HUDDragArea: NSViewRepresentable {
 
         override func resetCursorRects() {
             if window is EditableHUDPanel { addCursorRect(bounds, cursor: .openHand) }
-        }
-
-        override func mouseDown(with event: NSEvent) {
-            down = event.locationInWindow
-            didDrag = false
-            (window as? EditableHUDPanel)?.onTracking?(true)
-        }
-
-        override func mouseDragged(with event: NSEvent) {
-            guard let down, let panel = window as? EditableHUDPanel else { return }
-            let point = event.locationInWindow
-            guard didDrag || hypot(point.x - down.x, point.y - down.y) >= 3 else { return }
-            didDrag = true
-            let mouse = panel.convertPoint(toScreen: point)
-            panel.setFrameOrigin(NSPoint(x: mouse.x - down.x, y: mouse.y - down.y))
-        }
-
-        override func mouseUp(with event: NSEvent) {
-            guard down != nil else { return }
-            let click = !didDrag && bounds.contains(convert(event.locationInWindow, from: nil))
-            finish()
-            if click { onClick?() }
-        }
-
-        override func viewWillMove(toWindow newWindow: NSWindow?) {
-            if newWindow == nil { finish() }
-            super.viewWillMove(toWindow: newWindow)
-        }
-
-        private func finish() {
-            guard let down, let panel = window as? EditableHUDPanel else { return }
-            self.down = nil
-            panel.onTracking?(false)
-            if didDrag { panel.onDrop?(panel.convertPoint(toScreen: down)) }
         }
     }
 }
@@ -158,8 +183,6 @@ final class FloatingHUDController: NSObject {
                     ?? self.panel.screen ?? NSScreen.main else { return }
             self.position = HUDPosition(frame: self.panel.frame, visible: screen.visibleFrame,
                                         display: screen.hudDisplayID)
-            // The grip may be leaving the view tree during a mode change.
-            // Don't force a second SwiftUI layout while that is happening.
             self.positionPanel(size: self.panel.frame.size, screen: screen)
         }
         NotificationCenter.default.addObserver(self, selector: #selector(screenChanged),
@@ -190,6 +213,7 @@ final class FloatingHUDController: NSObject {
     }
 
     func hide() {
+        panel.finishTracking()
         panel.allowsKeyFocus = false
         panel.orderOut(nil)
     }
@@ -205,7 +229,8 @@ final class FloatingHUDController: NSObject {
     }
 
     private func positionPanel(size: NSSize, screen: NSScreen) {
-        let frame = HUDPosition.frame(for: size, in: screen.visibleFrame, position: position)
+        let frame = panel.dragOrigin(for: size).map { NSRect(origin: $0, size: size) }
+            ?? HUDPosition.frame(for: size, in: screen.visibleFrame, position: position)
         if panel.frame != frame { panel.setFrame(frame, display: true, animate: false) }
     }
 }
