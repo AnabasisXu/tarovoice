@@ -1,7 +1,7 @@
 use std::f32::consts::{FRAC_PI_2, PI};
 
 use egui::epaint::{Mesh, Vertex, WHITE_UV};
-use egui::text::{LayoutJob, TextFormat};
+use egui::text::{LayoutJob, TextFormat, TextWrapping};
 use egui::{
     pos2, vec2, Align, Align2, Color32, CornerRadius, CursorIcon, Frame, Id, Image, Layout, Margin,
     Painter, Pos2, Rect, Response, RichText, ScrollArea, Sense, Shadow, Stroke, StrokeKind,
@@ -40,6 +40,67 @@ pub fn section_card<R>(
     })
 }
 
+/// Page title, subtitle and the buttons on the right. The buttons are laid out first so that long
+/// EN/JA subtitles wrap next to them instead of running underneath.
+pub fn page_header(ui: &mut Ui, theme: &Theme, title: &str, subtitle: &str, actions: impl FnOnce(&mut Ui)) {
+    let full = ui.available_rect_before_wrap();
+    let width = ui.available_width();
+    let line = |scale| ui.painter().layout_no_wrap("Ag".to_string(), theme.font(scale), theme.ink).size().y;
+    let block_h = line(TypeScale::Title) + 4.0 + line(TypeScale::Body);
+    let mut side = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt("page_header_actions")
+            .max_rect(Rect::from_min_size(full.min, vec2(width, block_h)))
+            .layout(Layout::right_to_left(Align::Center)),
+    );
+    side.spacing_mut().item_spacing.x = 8.0;
+    actions(&mut side);
+    let side_w = side.min_rect().width();
+    let text_w = if side_w > 0.0 { width - side_w - 20.0 } else { width }.max(200.0);
+
+    ui.allocate_ui_with_layout(vec2(text_w, block_h), Layout::top_down(Align::LEFT), |ui| {
+        ui.set_width(text_w);
+        ui.set_max_width(text_w);
+        ui.spacing_mut().item_spacing.y = 4.0;
+        ui.label(RichText::new(title).font(theme.font_bold(TypeScale::Title)).color(theme.ink));
+        ui.add(
+            egui::Label::new(RichText::new(subtitle).font(theme.font(TypeScale::Body)).color(theme.ink_secondary)).wrap(),
+        );
+    });
+}
+
+/// `section_card` whose height follows the tallest card of its `group` (two columns side by side).
+///
+/// Natural heights are remembered from the previous pass. `contents` receives the height this card
+/// lacks compared to its neighbor. Pass `fills: true` if the contents use it up themselves, for
+/// example to grow an editor, otherwise the card is padded at the bottom.
+pub fn matched_card(
+    ui: &mut Ui,
+    theme: &Theme,
+    padding: i8,
+    (group, slot): (&str, usize),
+    fills: bool,
+    contents: impl FnOnce(&mut Ui, f32),
+) {
+    let key = Id::new(("matched_card", group));
+    let known: [f32; 2] = ui.data(|d| d.get_temp(key)).unwrap_or_default();
+    let missing = if known[slot] > 0.0 { (known[0].max(known[1]) - known[slot]).max(0.0) } else { 0.0 };
+    section_card(ui, theme, padding, |ui| {
+        contents(ui, missing);
+        let natural = ui.min_rect().height() - if fills { missing } else { 0.0 };
+        if !fills && missing > 0.0 {
+            // `set_min_height` counts from the cursor, not from the top of the card.
+            ui.expand_to_include_y(ui.min_rect().bottom() + missing);
+        }
+        if (natural - known[slot]).abs() > 0.5 {
+            ui.data_mut(|d| d.get_temp_mut_or_default::<[f32; 2]>(key)[slot] = natural);
+            // Lay out again before anything is shown, so the cards never jump.
+            ui.ctx().request_discard("matched card height changed");
+            ui.ctx().request_repaint();
+        }
+    });
+}
+
 pub fn hairline_divider(ui: &mut Ui, color: Color32) {
     let w = ui.available_width().max(1.0);
     let (rect, _) = ui.allocate_exact_size(vec2(w, 1.0), Sense::hover());
@@ -59,6 +120,24 @@ pub fn vertical_divider(ui: &mut Ui, height: f32, color: Color32) {
     }
 }
 
+const PILL_ICON: f32 = 12.5;
+const PILL_GAP: f32 = 4.0;
+const PILL_PAD: Vec2 = vec2(8.0, 3.5);
+
+fn pill_size_for(text: Vec2, has_icon: bool) -> Vec2 {
+    let (icon_w, icon_h) = if has_icon { (PILL_ICON + PILL_GAP, PILL_ICON) } else { (0.0, 0.0) };
+    vec2(
+        PILL_PAD.x * 2.0 + icon_w + text.x,
+        (text.y.max(icon_h) + PILL_PAD.y * 2.0).ceil(),
+    )
+}
+
+/// Size `pill_tag` will take for the same text.
+pub fn pill_size(ui: &Ui, theme: &Theme, text: &str, has_icon: bool) -> Vec2 {
+    let galley = ui.painter().layout_no_wrap(text.to_string(), theme.font(TypeScale::Caption), theme.ink);
+    pill_size_for(galley.size(), has_icon)
+}
+
 pub fn pill_tag(
     ui: &mut Ui,
     theme: &Theme,
@@ -70,14 +149,10 @@ pub fn pill_tag(
 ) -> Response {
     let font = theme.font(TypeScale::Caption);
     let galley = ui.painter().layout_no_wrap(text.to_string(), font, fg);
-    let icon_sz = if icon.is_some() { 12.5 } else { 0.0 };
-    let gap = if icon.is_some() { 4.0 } else { 0.0 };
-    let pad_x = 8.0;
-    let pad_y = 3.5;
-    let size = vec2(
-        pad_x * 2.0 + icon_sz + gap + galley.size().x,
-        (galley.size().y.max(icon_sz) + pad_y * 2.0).ceil(),
-    );
+    let icon_sz = if icon.is_some() { PILL_ICON } else { 0.0 };
+    let gap = if icon.is_some() { PILL_GAP } else { 0.0 };
+    let pad_x = PILL_PAD.x;
+    let size = pill_size_for(galley.size(), icon.is_some());
     let (rect, resp) = ui.allocate_exact_size(size, Sense::hover());
     if ui.is_rect_visible(rect) {
         let p = ui.painter();
@@ -124,6 +199,290 @@ pub fn keycap_badge(ui: &mut Ui, theme: &Theme, text: &str, highlighted: bool) -
         p.galley(rect.center() - galley.size() * 0.5, galley, fg);
     }
     resp
+}
+
+/// Thin chevron for `ComboBox::icon`, instead of egui's solid triangle.
+pub fn combo_chevron(ui: &Ui, rect: Rect, visuals: &egui::style::WidgetVisuals, open: bool, _: egui::AboveOrBelow) {
+    let icon = if open { Icon::ChevronUp } else { Icon::ChevronDown };
+    let rect = Rect::from_center_size(rect.center(), vec2(12.0, 12.0));
+    paint_icon(ui.painter(), rect, icon, visuals.fg_stroke.color);
+}
+
+pub trait HintExt {
+    /// Tooltip for the main window. The HUD, launcher and tray popover are barely larger than a
+    /// tooltip, which would cover their own controls because egui draws it inside the same window.
+    fn hint(self, text: impl AsRef<str>) -> Self;
+}
+
+impl HintExt for Response {
+    fn hint(self, text: impl AsRef<str>) -> Self {
+        let text = text.as_ref();
+        if text.is_empty() || self.ctx.viewport_id() != egui::ViewportId::ROOT {
+            self
+        } else {
+            self.on_hover_text(text)
+        }
+    }
+}
+
+/// Suggested continuation: the text in ink, where it comes from in a smaller tinted label.
+pub fn suggestion_chip(ui: &mut Ui, theme: &Theme, text: &str, source: &str, clickable: bool) -> Response {
+    const PAD: f32 = 9.0;
+    const GAP: f32 = 6.0;
+    let p = ui.painter();
+    let text = p.layout_no_wrap(text.to_string(), theme.font(TypeScale::Action), theme.ink);
+    let source = p.layout_no_wrap(source.to_string(), theme.font(TypeScale::Caption), theme.assoc);
+    let size = vec2(
+        (PAD * 2.0 + text.size().x + GAP + source.size().x).ceil(),
+        (text.size().y + 8.0).max(28.0).round(),
+    );
+    let (rect, resp) = ui.allocate_exact_size(size, if clickable { Sense::click() } else { Sense::hover() });
+    let resp = if clickable { resp.on_hover_cursor(CursorIcon::PointingHand) } else { resp };
+    if ui.is_rect_visible(rect) {
+        let fill = if resp.is_pointer_button_down_on() {
+            lerp_color(theme.assoc_soft, theme.assoc, 0.2)
+        } else if clickable && resp.hovered() {
+            lerp_color(theme.assoc_soft, theme.assoc, 0.12)
+        } else {
+            theme.assoc_soft
+        };
+        let p = ui.painter();
+        p.rect_filled(rect, CornerRadius::same(8), fill);
+        let cy = rect.center().y;
+        let tx = rect.left() + PAD;
+        let sx = tx + text.size().x + GAP;
+        p.galley(pos2(tx, cy - text.size().y * 0.5), text, theme.ink);
+        p.galley(pos2(sx, cy - source.size().y * 0.5), source, theme.assoc);
+    }
+    resp
+}
+
+/// Pill with a leading icon, a label and a `×`. Returns `true` when the `×` was clicked.
+///
+/// The size is known before anything is painted, so a row of chips wraps inside
+/// `horizontal_wrapped` instead of running off the card.
+pub fn removable_chip(ui: &mut Ui, theme: &Theme, icon: Icon, label: &str, muted: bool) -> bool {
+    const PAD_L: f32 = 9.0;
+    const ICON: f32 = 12.0;
+    const ICON_GAP: f32 = 5.0;
+    const CLOSE: f32 = 22.0;
+
+    let fg = if muted { theme.ink_tertiary } else { theme.ink_secondary };
+    let font = theme.font(TypeScale::Caption);
+    let max_text = (ui.max_rect().width() - PAD_L - ICON - ICON_GAP - CLOSE - 4.0).max(40.0);
+    let mut job = LayoutJob::simple_singleline(label.to_string(), font, fg);
+    job.wrap = TextWrapping::truncate_at_width(max_text);
+    let galley = ui.painter().layout_job(job);
+    let height = (galley.size().y + 9.0).max(26.0).round();
+    let width = (PAD_L + ICON + ICON_GAP + galley.size().x + 2.0 + CLOSE).ceil();
+
+    let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+    let close_rect = Rect::from_min_max(pos2(rect.right() - CLOSE, rect.top()), rect.max);
+    let close = ui
+        .interact(close_rect, ui.id().with(("chip_remove", label)), Sense::click())
+        .on_hover_cursor(CursorIcon::PointingHand);
+    if ui.is_rect_visible(rect) {
+        let p = ui.painter();
+        let radius = CornerRadius::same((height * 0.5) as u8);
+        p.rect_filled(rect, radius, if muted { theme.surface } else { theme.surface_subtle });
+        p.rect_stroke(rect, radius, Stroke::new(1.0_f32, theme.border), StrokeKind::Inside);
+        let cy = rect.center().y;
+        let icon_rect = Rect::from_center_size(pos2(rect.left() + PAD_L + ICON * 0.5, cy), vec2(ICON, ICON));
+        paint_icon(p, icon_rect, icon, theme.ink_tertiary);
+        let tx = icon_rect.right() + ICON_GAP;
+        p.galley(pos2(tx, cy - galley.size().y * 0.5), galley, fg);
+
+        let c = pos2(close_rect.center().x - 1.0, cy);
+        if close.hovered() {
+            p.circle_filled(c, 8.0, theme.danger_soft);
+        }
+        let stroke = Stroke::new(1.2_f32, if close.hovered() { theme.danger } else { theme.ink_tertiary });
+        let r = 2.8;
+        p.line_segment([c + vec2(-r, -r), c + vec2(r, r)], stroke);
+        p.line_segment([c + vec2(r, -r), c + vec2(-r, r)], stroke);
+    }
+    close.clicked()
+}
+
+/// Visuals of a selectable card (engine, rewrite mode, shortcut): same fill, border and radius
+/// everywhere so that selection reads the same on every page.
+pub fn choice_card(
+    ui: &mut Ui,
+    theme: &Theme,
+    size: Vec2,
+    active: bool,
+    id_salt: impl std::hash::Hash,
+    add_contents: impl FnOnce(&mut Ui),
+) -> Response {
+    const PAD: f32 = 13.0;
+    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+    let resp = resp.on_hover_cursor(CursorIcon::PointingHand);
+    if ui.is_rect_visible(rect) {
+        let radius = CornerRadius::same(10);
+        let fill = if active {
+            with_alpha(theme.accent_soft, 0.7)
+        } else if resp.hovered() {
+            lerp_color(theme.surface, theme.surface_subtle, 0.9)
+        } else {
+            lerp_color(theme.surface, theme.surface_subtle, 0.5)
+        };
+        let stroke = if active {
+            Stroke::new(1.4_f32, theme.accent_border)
+        } else {
+            Stroke::new(1.0_f32, if resp.hovered() { theme.border_strong } else { theme.border })
+        };
+        ui.painter().rect_filled(rect, radius, fill);
+        ui.painter().rect_stroke(rect, radius, stroke, StrokeKind::Inside);
+    }
+    let mut content = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt(id_salt)
+            .max_rect(rect.shrink(PAD))
+            .layout(Layout::top_down(Align::LEFT)),
+    );
+    content.spacing_mut().item_spacing = vec2(8.0, 5.0);
+    add_contents(&mut content);
+    resp
+}
+
+/// Row of radio-style cards: title and check mark on the first line, description below, all equally
+/// tall. Returns the index of the clicked card.
+pub fn option_cards(
+    ui: &mut Ui,
+    theme: &Theme,
+    id_salt: &str,
+    gap: f32,
+    items: &[(String, String, bool)],
+) -> Option<usize> {
+    let n = items.len().max(1) as f32;
+    let card_w = (ui.available_width() - gap * (n - 1.0)) / n;
+    let text_w = card_w - 26.0;
+    let note_font = theme.font(TypeScale::Note);
+    let title_font = theme.font_bold(TypeScale::Body);
+    let title_h = wrapped_height(ui, "Ag", title_font.clone(), f32::INFINITY).max(18.0);
+    let note_h = items
+        .iter()
+        .map(|(_, note, _)| wrapped_height(ui, note, note_font.clone(), text_w))
+        .fold(0.0_f32, f32::max);
+    let card_h = (26.0 + title_h + 5.0 + note_h).ceil().max(68.0);
+    let mut clicked = None;
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = gap;
+        for (i, (title, note, active)) in items.iter().enumerate() {
+            let resp = choice_card(ui, theme, vec2(card_w, card_h), *active, (id_salt, i), |ui| {
+                centered_row(ui, text_w, title_h, |ui| {
+                    ui.label(RichText::new(title).font(title_font.clone()).color(theme.ink));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| radio_mark(ui, theme, *active));
+                });
+                ui.add(egui::Label::new(RichText::new(note).font(note_font.clone()).color(theme.ink_secondary)).wrap());
+            });
+            if resp.clicked() {
+                clicked = Some(i);
+            }
+        }
+    });
+    clicked
+}
+
+/// Makes the next `ui.horizontal` start as tall as its tallest button. egui centers each widget in
+/// the height the row has so far, so text placed before a taller button would sit too high.
+pub fn set_button_row_height(ui: &mut Ui, theme: &Theme, scale: TypeScale, min_height: f32) {
+    let text_h = wrapped_height(ui, "Ag", theme.font_bold(scale), f32::INFINITY);
+    ui.spacing_mut().interact_size.y = (text_h + 10.0).max(min_height);
+}
+
+/// Fixed-size row whose widgets are all centered on the same line, whatever their own height.
+pub fn centered_row(ui: &mut Ui, width: f32, height: f32, add: impl FnOnce(&mut Ui)) {
+    ui.allocate_ui_with_layout(vec2(width, height), Layout::left_to_right(Align::Center), |ui| {
+        ui.set_min_size(vec2(width, height));
+        ui.set_max_width(width);
+        add(ui);
+    });
+}
+
+/// Text on the left, controls of a known size on the right. The text wraps in the space that is left
+/// instead of running underneath the controls, which matters for EN/JA, large text and the smallest
+/// window. `left_height` gets the width available to the left side.
+pub fn split_row(
+    ui: &mut Ui,
+    right_size: Vec2,
+    left_height: impl FnOnce(&Ui, f32) -> f32,
+    left: impl FnOnce(&mut Ui),
+    right: impl FnOnce(&mut Ui),
+) {
+    const GAP: f32 = 12.0;
+    let width = ui.available_width();
+    let left_w = (width - right_size.x - GAP).max(80.0);
+    let height = left_height(ui, left_w).max(right_size.y).ceil();
+    centered_row(ui, width, height, |ui| {
+        centered_row(ui, left_w, height, left);
+        ui.with_layout(Layout::right_to_left(Align::Center), right);
+    });
+}
+
+/// Title of a card (optionally with an icon) and a status tag on the right.
+pub fn title_row(
+    ui: &mut Ui,
+    theme: &Theme,
+    icon: Option<Icon>,
+    title: &str,
+    right_size: Vec2,
+    right: impl FnOnce(&mut Ui),
+) {
+    const ICON: f32 = 16.0;
+    let font = theme.font_bold(TypeScale::Section);
+    let icon_w = if icon.is_some() { ICON + ui.spacing().item_spacing.x } else { 0.0 };
+    split_row(
+        ui,
+        right_size,
+        |ui, w| wrapped_height(ui, title, font.clone(), w - icon_w),
+        |ui| {
+            if let Some(icon) = icon {
+                draw_icon(ui, icon, ICON, theme.ink);
+            }
+            ui.add(egui::Label::new(RichText::new(title).font(font.clone()).color(theme.ink)).wrap());
+        },
+        right,
+    );
+}
+
+pub fn radio_mark(ui: &mut Ui, theme: &Theme, active: bool) {
+    let (icon, color) = if active {
+        (Icon::CheckCircle, theme.accent)
+    } else {
+        (Icon::CircleOutline, theme.border_strong)
+    };
+    draw_icon(ui, icon, 16.0, color);
+}
+
+/// Small square `+` / `−` button.
+pub fn stepper_button(ui: &mut Ui, theme: &Theme, plus: bool, enabled: bool) -> Response {
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let (rect, resp) = ui.allocate_exact_size(vec2(26.0, 26.0), sense);
+    let resp = if enabled { resp.on_hover_cursor(CursorIcon::PointingHand) } else { resp };
+    if ui.is_rect_visible(rect) {
+        let p = ui.painter();
+        let fill = if enabled && resp.hovered() { theme.surface_subtle } else { theme.surface };
+        p.rect_filled(rect, CornerRadius::same(7), fill);
+        p.rect_stroke(rect, CornerRadius::same(7), Stroke::new(1.0_f32, theme.border), StrokeKind::Inside);
+        let ink = if enabled { theme.ink_secondary } else { with_alpha(theme.ink_tertiary, 0.45) };
+        let stroke = Stroke::new(1.4_f32, ink);
+        let c = rect.center();
+        p.line_segment([c - vec2(4.5, 0.0), c + vec2(4.5, 0.0)], stroke);
+        if plus {
+            p.line_segment([c - vec2(0.0, 4.5), c + vec2(0.0, 4.5)], stroke);
+        }
+    }
+    resp
+}
+
+pub fn text_width(ui: &Ui, text: &str, font: egui::FontId) -> f32 {
+    ui.painter().layout_no_wrap(text.to_string(), font, Color32::WHITE).size().x
+}
+
+/// Height `text` takes when wrapped to `width`. Used to give cards in one row the same height.
+pub fn wrapped_height(ui: &Ui, text: &str, font: egui::FontId, width: f32) -> f32 {
+    ui.painter().layout(text.to_string(), font, Color32::WHITE, width).size().y
 }
 
 #[derive(Clone, Copy)]
@@ -257,8 +616,9 @@ pub fn styled_button(
     let fg = if enabled { style.fg } else { with_alpha(style.fg, 0.50) };
     let galley = ui.painter().layout_no_wrap(text.to_string(), font, fg);
     let icon_sz = (theme.size(style.scale) + 1.0).clamp(13.0, 18.0);
-    let lead_w = if leading.is_some() { icon_sz + 5.0 } else { 0.0 };
-    let trail_w = if trailing.is_some() { icon_sz + 5.0 } else { 0.0 };
+    let icon_gap = if text.is_empty() { 0.0 } else { 5.0 };
+    let lead_w = if leading.is_some() { icon_sz + icon_gap } else { 0.0 };
+    let trail_w = if trailing.is_some() { icon_sz + icon_gap } else { 0.0 };
     let content_w = lead_w + galley.size().x + trail_w;
     let w = (content_w + style.pad_x * 2.0).max(style.min_width);
     let h = (galley.size().y + 10.0).max(style.min_height);
@@ -369,11 +729,7 @@ pub fn icon_button(
         let ic_rect = Rect::from_center_size(rect.center(), vec2(icon_size, icon_size));
         paint_icon(p, ic_rect, icon, fg);
     }
-    if tooltip.is_empty() {
-        resp
-    } else {
-        resp.on_hover_text(tooltip)
-    }
+    resp.hint(tooltip)
 }
 
 /// Capsule toggle with smooth animated knob and crisp checkmark inside active track.
@@ -439,12 +795,18 @@ pub fn checkbox_row(
     label: &str,
     bold: bool,
 ) -> Response {
+    const BOX: f32 = 18.0;
+    const GAP: f32 = 8.0;
     let font = if bold { theme.font_bold(TypeScale::Action) } else { theme.font(TypeScale::Action) };
+    let label_h = wrapped_height(ui, label, font.clone(), ui.available_width() - BOX - GAP);
     let mut changed = false;
+    // Start with the final height so that the box and a label of two lines share a center.
+    let row_h = ui.spacing().interact_size.y;
+    ui.spacing_mut().interact_size.y = label_h.max(row_h);
     let resp = ui
         .horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
-            let (box_rect, box_resp) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::click());
+            ui.spacing_mut().item_spacing.x = GAP;
+            let (box_rect, box_resp) = ui.allocate_exact_size(vec2(BOX, BOX), Sense::click());
             let box_resp = box_resp.on_hover_cursor(CursorIcon::PointingHand);
             if box_resp.clicked() {
                 *checked = !*checked;
@@ -469,6 +831,7 @@ pub fn checkbox_row(
             }
         })
         .response;
+    ui.spacing_mut().interact_size.y = row_h;
     let mut r = resp;
     if changed {
         r.mark_changed();
@@ -500,6 +863,8 @@ pub fn segmented_control<T: Copy + PartialEq>(
     let seg_h = (height - pad * 2.0).max(20.0);
 
     let (outer, _) = ui.allocate_exact_size(vec2(effective_width, height), Sense::hover());
+    // In dark mode `surface` is darker than the track, which made the selection look sunken.
+    let raised = if theme.dark { lerp_color(theme.surface_subtle, Color32::WHITE, 0.11) } else { theme.surface };
     if ui.is_rect_visible(outer) {
         let p = ui.painter();
         p.rect_filled(outer, CornerRadius::same(10), theme.surface_subtle);
@@ -520,10 +885,10 @@ pub fn segmented_control<T: Copy + PartialEq>(
         if ui.is_rect_visible(seg_rect) {
             let p = ui.painter();
             if selected {
-                p.rect_filled(seg_rect, CornerRadius::same(7), theme.surface);
+                p.rect_filled(seg_rect, CornerRadius::same(7), raised);
                 p.rect_stroke(seg_rect, CornerRadius::same(7), Stroke::new(1.0_f32, theme.border), StrokeKind::Inside);
             } else if resp.hovered() {
-                p.rect_filled(seg_rect, CornerRadius::same(7), with_alpha(theme.surface, 0.55));
+                p.rect_filled(seg_rect, CornerRadius::same(7), with_alpha(raised, 0.55));
             }
             let fg = if selected { theme.ink } else { theme.ink_secondary };
             let font = if selected { theme.font_bold(TypeScale::Action) } else { theme.font(TypeScale::Action) };
@@ -594,8 +959,11 @@ pub fn reading_size_control(ui: &mut Ui, theme: &Theme, large_text: &mut bool) -
     changed
 }
 
-/// Rounded-square clipped B2 studio app icon.
-/// When `recording`, draws ONLY the crisp top-right red dot badge (no red border).
+/// The bundled icon keeps a transparent margin with a soft shadow around the tile. Only the tile
+/// itself is shown, otherwise the shadow reads as a second frame around it, mostly in dark mode.
+const LOGO_TILE_UV: (f32, f32) = (26.0 / 256.0, 230.0 / 256.0);
+
+/// App icon tile. When `recording`, adds a red dot at the top right corner.
 pub fn logo_mark(
     ui: &mut Ui,
     theme: &Theme,
@@ -605,10 +973,12 @@ pub fn logo_mark(
 ) -> Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(size, size), Sense::hover());
     if ui.is_rect_visible(rect) {
-        let cr = (size * 0.23).round().clamp(3.0, 255.0) as u8;
+        let cr = (size * 0.24).round().clamp(3.0, 255.0) as u8;
         let radius = CornerRadius::same(cr);
         if let Some(tex) = texture {
+            let (lo, hi) = LOGO_TILE_UV;
             Image::new(tex)
+                .uv(Rect::from_min_max(pos2(lo, lo), pos2(hi, hi)))
                 .fit_to_exact_size(vec2(size, size))
                 .corner_radius(radius)
                 .paint_at(ui, rect);
@@ -616,12 +986,8 @@ pub fn logo_mark(
             ui.painter().rect_filled(rect, radius, Color32::from_rgb(240, 120, 40));
             ui.painter().circle_filled(rect.center(), size * 0.24, Color32::WHITE);
         }
-        ui.painter().rect_stroke(
-            rect,
-            radius,
-            Stroke::new((size * 0.018).max(0.75), Color32::from_black_alpha(20)),
-            StrokeKind::Inside,
-        );
+        let edge = if theme.dark { Color32::from_black_alpha(90) } else { Color32::from_black_alpha(26) };
+        ui.painter().rect_stroke(rect, radius, Stroke::new(1.0_f32, edge), StrokeKind::Inside);
         if recording {
             let dot = (size * 0.28).clamp(7.0, 13.0);
             let center = pos2(rect.right() - dot * 0.15, rect.top() + dot * 0.15);
@@ -893,7 +1259,7 @@ pub fn styled_text_edit(
         .inner_margin(Margin::symmetric(10, 6));
     let mut inner_resp: Option<Response> = None;
     frame.show(ui, |ui| {
-        ui.set_width((width - 20.0).max(40.0));
+        ui.set_width((width - 22.0).max(40.0)); // padding + border
         let mut te = TextEdit::singleline(value)
             .frame(false)
             .password(password)
@@ -1094,7 +1460,7 @@ pub fn modal_card<R>(
             let scrim = if theme.dark {
                 Color32::from_black_alpha(150)
             } else {
-                Color32::from_rgba_unmultiplied(40, 36, 32, 72)
+                with_alpha(Color32::from_rgb(40, 36, 32), 0.34)
             };
             ui.painter().rect_filled(screen, CornerRadius::ZERO, scrim);
             if resp.clicked() {
@@ -1118,7 +1484,7 @@ pub fn modal_card<R>(
                 .fill(theme.surface)
                 .stroke(Stroke::new(1.0_f32,
                     if theme.dark {
-                        Color32::from_white_alpha(28)
+                        with_alpha(Color32::WHITE, 0.11)
                     } else {
                         Color32::from_black_alpha(22)
                     },
@@ -1161,6 +1527,31 @@ pub fn is_loopback_host(host: &str) -> bool {
         host.to_ascii_lowercase().as_str(),
         "127.0.0.1" | "localhost" | "::1" | "[::1]"
     )
+}
+
+pub fn elided_galley(
+    painter: &egui::Painter,
+    text: &str,
+    font: egui::FontId,
+    color: Color32,
+    max_width: f32,
+) -> std::sync::Arc<egui::Galley> {
+    // Enough for any of the fixed-width panels, without laying out a whole dictation every frame.
+    let line = text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(200).collect();
+    let mut job = LayoutJob::simple_singleline(line, font, color);
+    job.wrap = TextWrapping::truncate_at_width(max_width);
+    painter.layout_job(job)
+}
+
+/// One line of text, cut with `…` at `max_width`. Unlike `Label::truncate` it never opens a tooltip,
+/// which would not fit into the small floating windows.
+pub fn elided_line(ui: &mut Ui, text: &str, font: egui::FontId, color: Color32, max_width: f32) -> Response {
+    let galley = elided_galley(ui.painter(), text, font, color, max_width);
+    let (rect, resp) = ui.allocate_exact_size(galley.size(), Sense::hover());
+    if ui.is_rect_visible(rect) {
+        ui.painter().galley(rect.min, galley, color);
+    }
+    resp
 }
 
 pub fn truncate_chars(s: &str, max_chars: usize) -> String {

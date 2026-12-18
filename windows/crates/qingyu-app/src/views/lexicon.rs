@@ -1,8 +1,8 @@
 use std::collections::HashSet;
 
 use egui::{
-    vec2, Align, Color32, CornerRadius, CursorIcon, Frame, Id, Key, Layout, Margin, RichText,
-    ScrollArea, Sense, Stroke, TextEdit, Ui,
+    pos2, vec2, Align, Color32, CornerRadius, CursorIcon, Frame, Id, Key, Layout, Margin, Rect,
+    RichText, ScrollArea, Sense, Stroke, StrokeKind, TextEdit, Ui,
 };
 use qingyu_core::{
     ui_text, ui_text_fmt, ChineseFormatter, ConflictSeverity, EditRisk, ImportRowStatus,
@@ -10,10 +10,12 @@ use qingyu_core::{
 };
 use uuid::Uuid;
 
-use crate::icons::{draw_icon, Icon};
+use crate::icons::{draw_icon, paint_icon, Icon};
 use crate::state::{AppState, LexiconEditorModal, LexiconImportModal};
 use crate::theme::{lerp_color, with_alpha, Theme, TypeScale};
 use crate::widgets::{
+    page_header, wrapped_height,
+    combo_chevron,
     checkbox_row, hairline_divider, modal_card, pill_tag, primary_button, primary_button_enabled,
     secondary_button, styled_button, styled_multiline_edit, styled_text_edit, ButtonStyle,
 };
@@ -91,23 +93,12 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
         ui.set_min_height((full_h - 48.0).max(400.0));
         ui.spacing_mut().item_spacing.y = 14.0;
 
-        // 1. Header
-        ui.horizontal(|ui| {
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 4.0;
-                ui.label(
-                    RichText::new(ui_text("词库管理"))
-                        .font(theme.font_bold(TypeScale::Title))
-                        .color(theme.ink),
-                );
-                ui.label(
-                    RichText::new(ui_text("管理常用词和别名，高风险替换只作建议。"))
-                        .font(theme.font(TypeScale::Body))
-                        .color(theme.ink_secondary),
-                );
-            });
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
+        page_header(
+            ui,
+            theme,
+            &ui_text("词库管理"),
+            &ui_text("管理常用词和别名，高风险替换只作建议。"),
+            |ui| {
                 if primary_button(ui, theme, &ui_text("新建词条"), Some(Icon::Plus))
                     .on_hover_text(ui_text("新建词条 (⌘N)"))
                     .clicked()
@@ -132,8 +123,8 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                         state.undo_lexicon_action();
                     }
                 }
-            });
-        });
+            },
+        );
 
         // 2. Conflict banner
         if !all_conflicts.is_empty() {
@@ -143,7 +134,7 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                 .corner_radius(CornerRadius::same(10))
                 .inner_margin(Margin::symmetric(14, 10))
                 .show(ui, |ui| {
-                    ui.set_width(w - 28.0);
+                    ui.set_width(w - 30.0);
                     ui.horizontal(|ui| {
                         draw_icon(ui, Icon::AlertTriangle, 16.0, theme.warning);
                         let summary: String = all_conflicts
@@ -189,7 +180,7 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
             .corner_radius(CornerRadius::same(9))
             .inner_margin(Margin::symmetric(12, 8))
             .show(ui, |ui| {
-                ui.set_width(w - 24.0);
+                ui.set_width(w - 26.0);
                 ui.horizontal(|ui| {
                     draw_icon(ui, Icon::Search, 15.0, theme.ink_tertiary);
                     let te = TextEdit::singleline(&mut state.lexicon_search)
@@ -245,8 +236,13 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
         let col_term = 172.0_f32;
         let col_cat = 86.0_f32;
         let col_freq = 48.0_f32;
-        let col_ops = if theme.large_text { 306.0_f32 } else { 278.0_f32 };
-        let col_alias = (w - 32.0 - col_term - col_cat - col_freq - col_ops - 32.0).max(160.0);
+        let fixed = 34.0 + col_term + col_cat + col_freq + 32.0;
+        // In a narrow window the row actions shrink to icons (with tooltips), otherwise the table
+        // would be wider than the window and "delete" out of reach.
+        let full_ops = if theme.large_text { 306.0_f32 } else { 278.0_f32 };
+        let icon_ops = w - fixed - full_ops < 160.0;
+        let col_ops = if icon_ops { 150.0 } else { full_ops };
+        let col_alias = (w - fixed - col_ops).max(160.0);
 
         let mut action_pin: Option<Uuid> = None;
         let mut action_edit: Option<LexiconEntry> = None;
@@ -259,6 +255,7 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
             .corner_radius(CornerRadius::same(Theme::CARD_RADIUS))
             .inner_margin(Margin::ZERO)
             .show(ui, |ui| {
+                let (w, table_h) = (w - 2.0, table_h - 2.0); // border
                 ui.set_min_size(vec2(w, table_h));
                 ui.set_max_size(vec2(w, table_h));
                 ui.spacing_mut().item_spacing.y = 0.0;
@@ -386,60 +383,14 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                                                 ui.set_width(col_alias);
                                                 ui.set_max_width(col_alias);
                                                 ui.spacing_mut().item_spacing.y = 4.0;
-                                                    if !entry.aliases.is_empty() {
-                                                        let chip_font = theme.font(TypeScale::Caption);
-                                                        let mut lines: Vec<Vec<(&String, bool)>> = Vec::new();
-                                                        let mut cur_line: Vec<(&String, bool)> = Vec::new();
-                                                        let mut cur_w = 0.0_f32;
-                                                        for alias in &entry.aliases {
-                                                            let (risk, _) = ChineseFormatter::classify_alias_risk(alias, entry);
-                                                            let high = risk == EditRisk::High;
-                                                            let tw = ui.painter().layout_no_wrap(alias.clone(), chip_font.clone(), theme.ink).size().x;
-                                                            let cw = tw + 14.0 + if high { 15.0 } else { 0.0 };
-                                                            if !cur_line.is_empty() && cur_w + 4.0 + cw > col_alias {
-                                                                lines.push(std::mem::take(&mut cur_line));
-                                                                cur_w = 0.0;
-                                                            }
-                                                            if !cur_line.is_empty() {
-                                                                cur_w += 4.0;
-                                                            }
-                                                            cur_w += cw;
-                                                            cur_line.push((alias, high));
-                                                        }
-                                                        if !cur_line.is_empty() {
-                                                            lines.push(cur_line);
-                                                        }
-                                                        for line in lines {
-                                                            ui.horizontal(|ui| {
-                                                                ui.spacing_mut().item_spacing.x = 4.0;
-                                                                for (alias, high) in line {
-                                                                    let chip = Frame::new()
-                                                                        .fill(if high { theme.warning_soft } else { theme.surface_subtle })
-                                                                        .stroke(Stroke::new(0.8_f32, if high { theme.warning_border } else { theme.border }))
-                                                                        .corner_radius(CornerRadius::same(5))
-                                                                        .inner_margin(Margin::symmetric(6, 2))
-                                                                        .show(ui, |ui| {
-                                                                            ui.horizontal(|ui| {
-                                                                                ui.spacing_mut().item_spacing.x = 3.0;
-                                                                                if high {
-                                                                                    draw_icon(ui, Icon::ShieldAlert, 11.5, theme.warning);
-                                                                                }
-                                                                                ui.label(
-                                                                                    RichText::new(alias)
-                                                                                        .font(theme.font(TypeScale::Caption))
-                                                                                        .color(if high { theme.warning } else { theme.ink_secondary }),
-                                                                                );
-                                                                            });
-                                                                        })
-                                                                        .response;
-                                                                    chip.on_hover_text(ui_text(if high {
-                                                                        "高风险别名：命中时仅作为建议，不静默替换"
-                                                                    } else {
-                                                                        "低风险别名：命中时自动替换并可撤销"
-                                                                    }));
-                                                                }
-                                                            });
-                                                        }
+                                                if !entry.aliases.is_empty() {
+                                                    alias_chips(ui, theme, entry, col_alias);
+                                                }
+                                                    if entry.aliases.is_empty() {
+                                                        // Only text: center it like the other columns.
+                                                        let note = if entry.note.is_empty() { "Ag" } else { entry.note.as_str() };
+                                                        let text_h = wrapped_height(ui, note, theme.font(TypeScale::Note), col_alias);
+                                                        ui.add_space(((36.0 - text_h) * 0.5).max(0.0));
                                                     }
                                                     if !entry.note.is_empty() {
                                                         ui.label(
@@ -473,21 +424,21 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                                                 ui.set_width(col_ops);
                                                 ui.set_max_width(col_ops);
                                                 ui.spacing_mut().item_spacing.x = 5.0;
-                                                if row_action_btn(ui, theme, &ui_text("删除"), Icon::Trash, false, theme.danger, theme.danger_soft, true).clicked() {
+                                                if row_action_btn(ui, theme, icon_ops, &ui_text("删除"), Icon::Trash, false, theme.danger, theme.danger_soft, true).clicked() {
                                                     action_delete = Some(entry.id);
                                                 }
                                                 let en_lbl = ui_text(if entry.enabled { "启用" } else { "停用" });
                                                 let en_ic = if entry.enabled { Icon::CheckCircle } else { Icon::PauseCircle };
                                                 let en_tint = if entry.enabled { theme.success } else { theme.ink_tertiary };
                                                 let en_bg = if entry.enabled { theme.success_soft } else { theme.surface_subtle };
-                                                if row_action_btn(ui, theme, &en_lbl, en_ic, entry.enabled, en_tint, en_bg, false).clicked() {
+                                                if row_action_btn(ui, theme, icon_ops, &en_lbl, en_ic, entry.enabled, en_tint, en_bg, false).clicked() {
                                                     action_toggle = Some(entry.id);
                                                 }
-                                                if row_action_btn(ui, theme, &ui_text("编辑"), Icon::Edit, false, theme.ink, theme.surface_subtle, false).clicked() {
+                                                if row_action_btn(ui, theme, icon_ops, &ui_text("编辑"), Icon::Edit, false, theme.ink, theme.surface_subtle, false).clicked() {
                                                     action_edit = Some(entry.clone());
                                                 }
                                                 let pin_ic = if entry.pinned { Icon::PinFilled } else { Icon::Pin };
-                                                if row_action_btn(ui, theme, &ui_text("置顶"), pin_ic, entry.pinned, theme.accent, theme.accent_soft, false).clicked() {
+                                                if row_action_btn(ui, theme, icon_ops, &ui_text("置顶"), pin_ic, entry.pinned, theme.accent, theme.accent_soft, false).clicked() {
                                                     action_pin = Some(entry.id);
                                                 }
                                             });
@@ -525,20 +476,28 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                     .show(ui, |ui| {
                         ui.set_width(w - 32.0);
                         ui.horizontal(|ui| {
-                            draw_icon(ui, Icon::Keyboard, 13.5, theme.ink_tertiary);
-                            ui.label(
-                                RichText::new(ui_text(
-                                    "快捷键：⌘F 搜索 · ⌘N 新建 · ⌘Z 撤销 · ↑↓ 选择行 · 回车编辑（所有按钮均支持 Tab 聚焦）",
-                                ))
-                                .font(theme.font(TypeScale::Caption))
-                                .color(theme.ink_tertiary),
-                            );
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                ui.spacing_mut().item_spacing.x = 12.0;
                                 ui.label(
                                     RichText::new(ui_text_fmt("共显示 {0} 条", &[&filtered.len().to_string()]))
                                         .font(theme.font(TypeScale::Caption))
                                         .color(theme.ink_secondary),
                                 );
+                                // The hint gets what is left, so it never runs into the count.
+                                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                                    ui.spacing_mut().item_spacing.x = 8.0;
+                                    draw_icon(ui, Icon::Keyboard, 13.5, theme.ink_tertiary);
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(ui_text(
+                                                "快捷键：⌘F 搜索 · ⌘N 新建 · ⌘Z 撤销 · ↑↓ 选择行 · 回车编辑（所有按钮均支持 Tab 聚焦）",
+                                            ))
+                                            .font(theme.font(TypeScale::Caption))
+                                            .color(theme.ink_tertiary),
+                                        )
+                                        .truncate(),
+                                    );
+                                });
                             });
                         });
                     });
@@ -580,6 +539,7 @@ fn category_chip(ui: &mut Ui, theme: &Theme, title: &str, active: bool) -> bool 
 fn row_action_btn(
     ui: &mut Ui,
     theme: &Theme,
+    icon_only: bool,
     label: &str,
     icon: Icon,
     active: bool,
@@ -608,7 +568,11 @@ fn row_action_btn(
         scale: TypeScale::Note,
         bold: active,
     };
-    styled_button(ui, theme, label, Some(icon), None, st, true)
+    if icon_only {
+        styled_button(ui, theme, "", Some(icon), None, st, true).on_hover_text(label)
+    } else {
+        styled_button(ui, theme, label, Some(icon), None, st, true)
+    }
 }
 
 fn export_json(state: &mut AppState) {
@@ -687,7 +651,7 @@ pub fn render_editor_modal(ctx: &egui::Context, theme: &Theme, state: &mut AppSt
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
                     ui.label(RichText::new(ui_text("分类")).font(theme.font(TypeScale::Action)).color(theme.ink_secondary));
-                    egui::ComboBox::from_id_salt("lex_edit_cat")
+                    egui::ComboBox::from_id_salt("lex_edit_cat").icon(combo_chevron)
                         .width(150.0)
                         .selected_text(RichText::new(modal.category.title()).font(theme.font(TypeScale::Action)))
                         .show_ui(ui, |ui| {
@@ -855,7 +819,7 @@ pub fn render_import_modal(ctx: &egui::Context, theme: &Theme, state: &mut AppSt
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 14.0;
                 ui.label(RichText::new(ui_text("默认分类：")).font(theme.font(TypeScale::Action)).color(theme.ink));
-                egui::ComboBox::from_id_salt("lex_import_cat")
+                egui::ComboBox::from_id_salt("lex_import_cat").icon(combo_chevron)
                     .width(120.0)
                     .selected_text(RichText::new(modal.category.title()).font(theme.font(TypeScale::Action)))
                     .show_ui(ui, |ui| {
@@ -981,4 +945,57 @@ pub fn render_import_modal(ctx: &egui::Context, theme: &Theme, state: &mut AppSt
     } else {
         state.lexicon_import = Some(modal);
     }
+}
+
+/// Alias chips of one entry. They wrap inside the column and are all laid out on the same line,
+/// centered in the row when a single line is enough.
+fn alias_chips(ui: &mut Ui, theme: &Theme, entry: &LexiconEntry, width: f32) {
+    const GAP: f32 = 4.0;
+    const PAD_X: f32 = 7.0;
+    const RISK_ICON: f32 = 11.5;
+    let font = theme.font(TypeScale::Caption);
+    let height = (wrapped_height(ui, "Ag", font.clone(), f32::INFINITY) + 7.0).round();
+    let chips: Vec<_> = entry
+        .aliases
+        .iter()
+        .map(|alias| {
+            let high = ChineseFormatter::classify_alias_risk(alias, entry).0 == EditRisk::High;
+            let color = if high { theme.warning } else { theme.ink_secondary };
+            let galley = ui.painter().layout_no_wrap(alias.clone(), font.clone(), color);
+            let icon_w = if high { RISK_ICON + 3.0 } else { 0.0 };
+            (high, color, icon_w, vec2((galley.size().x + icon_w + 2.0 * PAD_X).ceil(), height), galley)
+        })
+        .collect();
+
+    let total = chips.iter().map(|c| c.3.x + GAP).sum::<f32>() - GAP;
+    if total <= width && entry.note.is_empty() {
+        ui.add_space(((36.0 - height) * 0.5).max(0.0));
+    }
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(GAP, GAP);
+        for (high, color, icon_w, size, galley) in chips {
+            let (rect, resp) = ui.allocate_exact_size(size, Sense::hover());
+            if ui.is_rect_visible(rect) {
+                let p = ui.painter();
+                let (fill, border) = if high {
+                    (theme.warning_soft, theme.warning_border)
+                } else {
+                    (theme.surface_subtle, theme.border)
+                };
+                p.rect_filled(rect, CornerRadius::same(6), fill);
+                p.rect_stroke(rect, CornerRadius::same(6), Stroke::new(1.0_f32, border), StrokeKind::Inside);
+                let x = rect.left() + PAD_X;
+                if high {
+                    let center = pos2(x + RISK_ICON * 0.5, rect.center().y);
+                    paint_icon(p, Rect::from_center_size(center, vec2(RISK_ICON, RISK_ICON)), Icon::ShieldAlert, color);
+                }
+                p.galley(pos2(x + icon_w, rect.center().y - galley.size().y * 0.5), galley, color);
+            }
+            resp.on_hover_text(ui_text(if high {
+                "高风险别名：命中时仅作为建议，不静默替换"
+            } else {
+                "低风险别名：命中时自动替换并可撤销"
+            }));
+        }
+    });
 }

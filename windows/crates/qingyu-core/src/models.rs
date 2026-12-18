@@ -1609,6 +1609,31 @@ impl AppPalette {
     }
 }
 
+/// Cleans up what the user typed into the private apps list so that it can actually match a process:
+/// `C:\Tools\KeePass.exe` and `keepass` both become an executable name. macOS bundle identifiers are
+/// kept as they are.
+pub fn normalize_private_app_entry(raw: &str) -> Option<String> {
+    let name = raw.trim().trim_matches(['"', '\'']);
+    let name = name.rsplit(['\\', '/']).next().unwrap_or(name).trim();
+    if name.is_empty() {
+        return None;
+    }
+    Some(if name.contains('.') { name.to_string() } else { format!("{name}.exe") })
+}
+
+/// Indices of `apps` in the order the Windows app shows them: executables first, then macOS bundle
+/// identifiers. The stored order is left alone so settings stay interchangeable with macOS.
+pub fn private_app_display_order(apps: &[String]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..apps.len()).collect();
+    order.sort_by_key(|&i| is_bundle_identifier(&apps[i]));
+    order
+}
+
+/// `com.apple.Terminal`, as opposed to `keepass.exe`.
+pub fn is_bundle_identifier(app: &str) -> bool {
+    !app.to_ascii_lowercase().ends_with(".exe") && app.split('.').filter(|p| !p.is_empty()).count() >= 3
+}
+
 pub fn default_private_apps() -> Vec<String> {
     [
         // macOS bundle IDs (matching v0.6.0)
@@ -1901,9 +1926,14 @@ impl AppSettings {
     }
 
     pub fn is_private_app(&self, bundle_id: &str) -> bool {
-        self.private_app_bundle_ids
-            .iter()
-            .any(|p| p.eq_ignore_ascii_case(bundle_id))
+        let target = normalize_private_app_entry(bundle_id);
+        self.private_app_bundle_ids.iter().any(|p| {
+            p.eq_ignore_ascii_case(bundle_id)
+                || normalize_private_app_entry(p).is_some_and(|norm| {
+                    norm.eq_ignore_ascii_case(bundle_id)
+                        || target.as_deref().is_some_and(|t| norm.eq_ignore_ascii_case(t))
+                })
+        })
     }
 
     pub fn set_hotkey_preset(&mut self, preset: HotkeyPreset) {

@@ -16,21 +16,25 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use egui::{vec2, Color32, Frame, Key, Margin, ViewportBuilder, ViewportCommand, ViewportId, WindowLevel};
-use qingyu_core::{AppPalette, CommitStyle, InterfaceLanguage, LocalASRInstallation};
+use qingyu_core::{
+    set_system_languages, ui_text, ui_text_fmt, AppPalette, CommitStyle, InterfaceLanguage, LocalASRInstallation,
+};
 use qingyu_platform::{
     apply_hud_window_style, apply_native_rounded_corners, apply_native_titlebar_dark,
     current_monitor_work_area, disable_dwm_blur_behind, enable_per_pixel_transparency,
     find_own_window_by_title, focus_existing_window_by_title, install_main_window_subclass,
-    request_hide_main_window, request_show_main_window, set_window_position_no_activate,
-    show_error_dialog, take_show_main_requested, window_handle_from_raw, LocalServiceController,
+    last_external_foreground_window, request_hide_main_window, request_show_main_window,
+    set_window_position_no_activate, show_error_dialog, system_ui_languages, take_show_main_requested,
+    take_tray_captured_window, window_handle_from_raw, LocalServiceController,
     NativeWindowId, SingleInstanceGuard, TextInjector,
 };
 use raw_window_handle::HasWindowHandle;
 
 use crate::fonts::{install_fonts, load_app_icon_texture, load_window_icon, LOCAL_WORKER_PY};
-use crate::hud::{compute_hud_rect, render_hud_mode};
+use crate::hud::{compute_hud_rect, hud_border_color, render_hud_mode};
 use crate::quick_panel::{render_floating_launcher, render_quick_panel, QuickPanelAction};
 use crate::state::{AppState, HUDMode, LauncherState, PreviewConfig, PreviewRunner, APP_VERSION};
+use crate::theme::FloatingChrome;
 use crate::views::main_window::render_main_window;
 use crate::views::sandbox::apply_hud_actions;
 use crate::views::showcase::{render_hud_showcase, render_panels_showcase};
@@ -69,6 +73,8 @@ impl RendererChoice {
 struct CliArgs {
     render_previews: Option<PathBuf>,
     dark: bool,
+    large_text: bool,
+    preview_height: Option<f32>,
     language: Option<InterfaceLanguage>,
     palette: Option<AppPalette>,
     renderer: Option<RendererChoice>,
@@ -81,6 +87,8 @@ fn parse_args() -> CliArgs {
     let mut out = CliArgs {
         render_previews: None,
         dark: false,
+        large_text: false,
+        preview_height: None,
         language: None,
         palette: None,
         renderer: None,
@@ -97,6 +105,11 @@ fn parse_args() -> CliArgs {
                 }
             }
             "--dark" => out.dark = true,
+            "--large-text" => out.large_text = true,
+            "--preview-height" => {
+                out.preview_height = args.get(i + 1).and_then(|v| v.parse().ok());
+                i += 1;
+            }
             "--language" => {
                 if let Some(code) = args.get(i + 1) {
                     out.language = Some(InterfaceLanguage::from_code(code));
@@ -170,6 +183,8 @@ fn main() {
         std::process::exit(run_local_agent_cli());
     }
 
+    set_system_languages(&system_ui_languages());
+
     let instance_guard = if cli.render_previews.is_none() {
         match SingleInstanceGuard::acquire(r"Local\QingYuIME.SingleInstance") {
             Some(guard) => Some(guard),
@@ -189,12 +204,16 @@ fn main() {
         dark: cli.dark,
         language: cli.language.unwrap_or(InterfaceLanguage::ZhHans),
         palette: cli.palette.unwrap_or(AppPalette::MonoWarmGray),
+        large_text: cli.large_text,
+        page_height: cli.preview_height,
     });
 
-    let mut initial_size = vec2(1180.0, 780.0);
-    if cli.render_previews.is_some() {
-        initial_size = PreviewRunner::desired_size("sandbox");
-    }
+    let (initial_size, min_size) = if cli.render_previews.is_some() {
+        (PreviewRunner::desired_size("sandbox"), MIN_WINDOW_SIZE)
+    } else {
+        let area = current_monitor_work_area().work_area;
+        fit_main_window(vec2(area.width as f32, area.height as f32))
+    };
 
     // Windows defaults to wgpu on DX12 (LowPower + MemoryUsage) rather than native WGL because
     // AMD hybrid-GPU OpenGL ICD drivers (e.g. Radeon 610M atio6axx.dll on Win11 26H2) can silently
@@ -208,7 +227,7 @@ fn main() {
     let mut viewport = ViewportBuilder::default()
         .with_title(MAIN_WINDOW_TITLE)
         .with_inner_size(initial_size)
-        .with_min_inner_size(vec2(1040.0, 640.0));
+        .with_min_inner_size(min_size);
     let transparent_root = cfg!(windows) && choice == RendererChoice::GlowTransparent;
     if transparent_root {
         viewport = viewport.with_transparent(true);
@@ -218,12 +237,12 @@ fn main() {
     }
 
     #[cfg(windows)]
-    let (renderer, is_wgpu) = match choice {
-        RendererChoice::WgpuDx12 | RendererChoice::WgpuAuto => (eframe::Renderer::Wgpu, true),
-        RendererChoice::GlowTransparent | RendererChoice::GlowOpaque => (eframe::Renderer::Glow, false),
+    let renderer = match choice {
+        RendererChoice::WgpuDx12 | RendererChoice::WgpuAuto => eframe::Renderer::Wgpu,
+        RendererChoice::GlowTransparent | RendererChoice::GlowOpaque => eframe::Renderer::Glow,
     };
     #[cfg(not(windows))]
-    let (renderer, is_wgpu) = (eframe::Renderer::Wgpu, true);
+    let renderer = eframe::Renderer::Wgpu;
 
     #[cfg(windows)]
     let wgpu_options = {
@@ -238,16 +257,18 @@ fn main() {
         setup.instance_descriptor.backends = wgpu::Backends::from_env().unwrap_or(preferred_backends);
         setup.power_preference = wgpu::PowerPreference::from_env().unwrap_or(wgpu::PowerPreference::LowPower);
         setup.device_descriptor = Arc::new(|adapter| {
+            // egui only needs one uniform buffer and one sampled texture. Asking for the full
+            // default limits makes device creation fail on old or software adapters for nothing.
             let base_limits = if adapter.get_info().backend == wgpu::Backend::Gl {
                 wgpu::Limits::downlevel_webgl2_defaults()
             } else {
-                wgpu::Limits::default()
+                wgpu::Limits::downlevel_defaults()
             };
             wgpu::DeviceDescriptor {
                 label: Some("qingyu wgpu device"),
                 required_features: wgpu::Features::default(),
                 required_limits: wgpu::Limits {
-                    max_texture_dimension_2d: 8192,
+                    max_texture_dimension_2d: adapter.limits().max_texture_dimension_2d.min(8192),
                     ..base_limits
                 },
                 memory_hints: wgpu::MemoryHints::MemoryUsage,
@@ -264,12 +285,14 @@ fn main() {
         viewport,
         renderer,
         wgpu_options,
+        centered: true,
         ..Default::default()
     };
     #[cfg(not(windows))]
     let options = eframe::NativeOptions {
         viewport,
         renderer,
+        centered: true,
         ..Default::default()
     };
 
@@ -287,6 +310,10 @@ fn main() {
             options,
             Box::new(move |cc| {
                 let logo = load_app_icon_texture(&cc.egui_ctx);
+                // Native buttons have no time limit between press and release. egui measures it in
+                // frame time, so with its 0.8 s default a single stalled frame eats the click.
+                cc.egui_ctx
+                    .options_mut(|o| o.input_options.max_click_duration = f64::INFINITY);
                 let mut state = AppState::new(render_previews, preview_cfg, dark_flag);
                 if preview_cfg.is_none() {
                     if let Some(lang) = lang_override {
@@ -306,8 +333,9 @@ fn main() {
                 Ok(Box::new(QingYuEframeApp {
                     state,
                     started_ok: started_ok_app,
-                    is_wgpu,
                     transparent_root,
+                    dwm_chrome_supported: true,
+                    hud_border: None,
                     last_theme_key: None,
                     last_font_lang: Some(init_lang),
                     last_hud_mode_disc: None,
@@ -383,10 +411,10 @@ fn main() {
         }
         if cli.render_previews.is_none() {
             show_error_dialog(
-                "清语输入法 — 启动失败",
-                &format!(
-                    "图形渲染初始化失败（{}）：{msg}\n\n请确认显卡驱动或 DirectX 12 / OpenGL 2.0 运行环境正常。",
-                    choice.as_flag()
+                &ui_text("清语输入法 — 启动失败"),
+                &ui_text_fmt(
+                    "图形渲染初始化失败（{0}）：{1}\n\n请确认显卡驱动或 DirectX 12 / OpenGL 2.0 运行环境正常。",
+                    &[choice.as_flag(), &msg],
                 ),
             );
         }
@@ -395,11 +423,24 @@ fn main() {
     let _ = instance_guard;
 }
 
+/// Tall enough to show the whole "Try Dictation" page, floating window preview included.
+pub(crate) const MAIN_WINDOW_SIZE: egui::Vec2 = vec2(1180.0, 840.0);
+const MIN_WINDOW_SIZE: egui::Vec2 = vec2(1040.0, 640.0);
+
+/// Initial and minimum inner size of the main window for a monitor with `work_area` (in points).
+/// Leaves room for the title bar and a small margin so nothing starts out below the taskbar.
+fn fit_main_window(work_area: egui::Vec2) -> (egui::Vec2, egui::Vec2) {
+    let room = (work_area - vec2(24.0, 72.0)).max(vec2(480.0, 360.0));
+    (MAIN_WINDOW_SIZE.min(room), MIN_WINDOW_SIZE.min(room))
+}
+
 struct QingYuEframeApp {
     state: AppState,
     started_ok: Arc<AtomicBool>,
-    is_wgpu: bool,
     transparent_root: bool,
+    /// Cleared once DWM turns down rounded corners or border colors (Windows 10).
+    dwm_chrome_supported: bool,
+    hud_border: Option<Color32>,
     last_theme_key: Option<(AppPalette, bool, bool)>,
     last_font_lang: Option<InterfaceLanguage>,
     last_hud_mode_disc: Option<std::mem::Discriminant<HUDMode>>,
@@ -416,15 +457,9 @@ struct QingYuEframeApp {
 
 impl eframe::App for QingYuEframeApp {
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
-        let _ = (self.is_wgpu, self.transparent_root);
-        let theme = self.state.theme();
-        if cfg!(not(windows)) && (self.state.desktop_hud_should_show() || self.state.tray_popover_open) {
-            [0.0, 0.0, 0.0, 0.0]
-        } else if cfg!(windows) && (self.state.desktop_hud_should_show() || self.state.tray_popover_open) {
-            theme.hud_background.to_normalized_gamma_f32()
-        } else {
-            theme.canvas.to_normalized_gamma_f32()
-        }
+        // Only the main window is cleared with this; eframe always clears immediate viewports (HUD,
+        // tray popover) to transparent and their panels paint their own background.
+        self.state.theme().canvas.to_normalized_gamma_f32()
     }
 
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
@@ -541,6 +576,26 @@ impl eframe::App for QingYuEframeApp {
 }
 
 impl QingYuEframeApp {
+    fn floating_chrome(&self) -> FloatingChrome {
+        if cfg!(not(windows)) || self.transparent_root {
+            FloatingChrome::Painted
+        } else if self.dwm_chrome_supported {
+            FloatingChrome::Dwm
+        } else {
+            FloatingChrome::Square
+        }
+    }
+
+    /// Lets DWM draw corners and border of a floating window, or remembers that it cannot.
+    fn style_floating_window(&mut self, hwnd: NativeWindowId, dark: bool, border: Color32) {
+        if self.transparent_root {
+            enable_per_pixel_transparency(hwnd);
+        } else if cfg!(windows) {
+            self.dwm_chrome_supported =
+                apply_native_rounded_corners(hwnd, dark, (border.r(), border.g(), border.b()));
+        }
+    }
+
     fn render_hud_viewport(&mut self, ctx: &egui::Context, theme: &crate::theme::Theme) {
         if !self.state.desktop_hud_should_show() {
             self.state.hud_last_editable = None;
@@ -548,6 +603,7 @@ impl QingYuEframeApp {
             self.state.hud_drag_offset_phys = None;
             self.last_hud_mode_disc = None;
             self.hud_hwnd_styled = false;
+            self.hud_border = None;
             return;
         }
         let cur_disc = std::mem::discriminant(&self.state.hud_mode);
@@ -568,7 +624,12 @@ impl QingYuEframeApp {
 
         let use_transparent = cfg!(not(windows)) || self.transparent_root;
         let pad: i8 = if use_transparent { 14 } else { 0 };
-        let hud_theme = theme.with_native_rounded_window(cfg!(windows) && !self.transparent_root);
+        let hud_theme = theme.with_floating_chrome(self.floating_chrome());
+        let border = if show_live_hud {
+            hud_border_color(&hud_theme, &self.state.hud_mode)
+        } else {
+            hud_theme.floating_border()
+        };
         let min_est = if use_transparent { vec2(170.0, 68.0) } else { vec2(140.0, 48.0) };
         let est_size = self.state.hud_last_size.max(min_est);
         let mon = self.state.active_monitor();
@@ -665,12 +726,8 @@ impl QingYuEframeApp {
             if let Some(hwnd) = find_own_window_by_title("QingYuHUD") {
                 if editable_changed {
                     apply_hud_window_style(hwnd, editable);
-                    if self.transparent_root {
-                        enable_per_pixel_transparency(hwnd);
-                    } else {
-                        let b = hud_theme.border;
-                        apply_native_rounded_corners(hwnd, hud_theme.dark, (b.r(), b.g(), b.b()));
-                    }
+                    self.style_floating_window(hwnd, hud_theme.dark, border);
+                    self.hud_border = Some(border);
                     self.hud_hwnd_styled = true;
                     self.state.hud_last_editable = Some(editable);
                 }
@@ -697,6 +754,14 @@ impl QingYuEframeApp {
             }
         }
 
+        // Same window, new state (e.g. transcribing -> error): keep the DWM border in step.
+        if self.hud_hwnd_styled && self.hud_border.is_some_and(|b| b != border) {
+            if let Some(hwnd) = find_own_window_by_title("QingYuHUD") {
+                self.style_floating_window(hwnd, hud_theme.dark, border);
+                self.hud_border = Some(border);
+            }
+        }
+
         let started_drag = hud_actions
             .iter()
             .any(|a| matches!(a, crate::hud::HudAction::DragStarted(_)));
@@ -718,7 +783,7 @@ impl QingYuEframeApp {
         let opened_at = *self.tray_opened_at.get_or_insert_with(std::time::Instant::now);
         let use_transparent = cfg!(not(windows)) || self.transparent_root;
         let pad: i8 = if use_transparent { 8 } else { 0 };
-        let tray_theme = theme.with_native_rounded_window(cfg!(windows) && !self.transparent_root);
+        let tray_theme = theme.with_floating_chrome(self.floating_chrome());
         let panel_w = tray_theme.quick_panel_width();
         let est_w = (self.tray_last_size.x.max(panel_w + pad as f32 * 2.0)).max(260.0);
         let est_h = self.tray_last_size.y.max(220.0);
@@ -793,12 +858,7 @@ impl QingYuEframeApp {
             ctx.send_viewport_cmd_to(vp_id, ViewportCommand::OuterPosition(egui::pos2(nx as f32, ny as f32)));
             if let Some(hwnd) = find_own_window_by_title("QingYuTray") {
                 if !self.tray_hwnd_styled {
-                    if self.transparent_root {
-                        enable_per_pixel_transparency(hwnd);
-                    } else {
-                        let b = tray_theme.border;
-                        apply_native_rounded_corners(hwnd, tray_theme.dark, (b.r(), b.g(), b.b()));
-                    }
+                    self.style_floating_window(hwnd, tray_theme.dark, tray_theme.floating_border());
                     self.tray_hwnd_styled = true;
                 }
                 set_window_position_no_activate(
@@ -821,9 +881,10 @@ impl QingYuEframeApp {
             && opened_at.elapsed().as_millis() > 250
         {
             close_tray = true;
+            self.state.tray_blur_closed_at = Some(std::time::Instant::now());
         }
         if close_tray {
-            self.state.tray_popover_open = false;
+            self.state.close_tray_popover();
         }
         self.apply_quick_panel_actions(ctx, panel_actions);
     }
@@ -832,8 +893,17 @@ impl QingYuEframeApp {
         for act in actions {
             match act {
                 QuickPanelAction::ToggleRecording => {
-                    self.state.tray_popover_open = false;
-                    self.state.toggle_recording(false);
+                    // Both panels take the foreground when they open, so name the window to go back
+                    // to. The compact launcher never activates and keeps the current foreground.
+                    let target = if self.state.tray_popover_open {
+                        take_tray_captured_window()
+                    } else if self.state.launcher == LauncherState::Expanded {
+                        last_external_foreground_window()
+                    } else {
+                        None
+                    };
+                    self.state.close_tray_popover();
+                    self.state.toggle_recording_into(target);
                 }
                 QuickPanelAction::CancelTranscribing => {
                     self.state.dismiss_hud();
@@ -857,7 +927,7 @@ impl QingYuEframeApp {
                     let open_settings = self.state.select_quick_engine(mode);
                     if open_settings {
                         self.state.selected_tab = crate::state::AppTab::Engines;
-                        self.state.tray_popover_open = false;
+                        self.state.close_tray_popover();
                         self.state.main_window_visible = true;
                         if cfg!(windows) {
                             if let Some(hwnd) = self.main_hwnd {
@@ -877,7 +947,7 @@ impl QingYuEframeApp {
                     if self.state.launcher == LauncherState::Expanded {
                         self.state.launcher = LauncherState::Compact;
                     }
-                    self.state.tray_popover_open = false;
+                    self.state.close_tray_popover();
                     self.state.main_window_visible = true;
                     if cfg!(windows) {
                         if let Some(hwnd) = self.main_hwnd {
@@ -956,7 +1026,10 @@ impl QingYuEframeApp {
 
         if let Some(sc) = next_screen {
             self.state.prepare_preview_screen(sc);
-            let sz = PreviewRunner::desired_size(sc);
+            let sz = match self.state.preview {
+                Some(ref pr) => pr.size_of(sc),
+                None => PreviewRunner::desired_size(sc),
+            };
             ctx.send_viewport_cmd(ViewportCommand::InnerSize(sz));
         }
         if let Some(tag) = send_shot {
@@ -966,6 +1039,24 @@ impl QingYuEframeApp {
             ctx.send_viewport_cmd(ViewportCommand::Close);
         } else {
             ctx.request_repaint();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn main_window_fits_small_and_scaled_screens() {
+        // 1920x1080 at 100%.
+        let (size, min) = fit_main_window(vec2(1920.0, 1032.0));
+        assert_eq!((size, min), (MAIN_WINDOW_SIZE, MIN_WINDOW_SIZE));
+        // 1366x768 at 100%, and 1920x1080 at 150% (1280x680 points).
+        for area in [vec2(1366.0, 720.0), vec2(1280.0, 672.0), vec2(911.0, 480.0)] {
+            let (size, min) = fit_main_window(area);
+            assert!(size.x <= area.x && size.y + 32.0 <= area.y, "{size:?} in {area:?}");
+            assert!(min.x <= size.x && min.y <= size.y, "{min:?} vs {size:?}");
         }
     }
 }

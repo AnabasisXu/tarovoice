@@ -126,7 +126,7 @@ impl AudioRecorder {
     }
 
     pub fn start(&self) -> Result<(), String> {
-        let mut active_guard = self.active.lock().map_err(|_| "录音状态锁异常".to_string())?;
+        let mut active_guard = self.active.lock().map_err(|_| ui_text("录音状态锁异常"))?;
         if active_guard.is_some() && self.recording.load(Ordering::Acquire) {
             return Ok(());
         }
@@ -160,7 +160,7 @@ impl AudioRecorder {
                 recording_flag.store(false, Ordering::Release);
                 res
             })
-            .map_err(|e| format!("无法启动录音线程：{e}"))?;
+            .map_err(|e| qingyu_core::ui_text_fmt("无法启动录音线程：{0}", &[&e.to_string()]))?;
 
         match ready_rx.recv() {
             Ok(Ok(())) => {
@@ -211,7 +211,7 @@ impl AudioRecorder {
             Ok(res) => res,
             Err(_) => {
                 Self::cleanup_file(&capture.path);
-                return Err("录音线程异常终止".to_string());
+                return Err(ui_text("录音线程异常终止"));
             }
         };
         match outcome {
@@ -269,20 +269,30 @@ impl AudioRecorder {
         let _ = std::fs::remove_file(path);
     }
 
+    /// Removes recordings left behind by a crash or a killed process. Only call this while holding
+    /// the single-instance guard, so no other QingYu process can own a file in the directory.
     pub fn sweep_stale_temp_files() {
-        let temp_dir = std::env::temp_dir().join("qingyu-audio");
-        let Ok(entries) = std::fs::read_dir(&temp_dir) else {
-            return;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
-                if name.starts_with("rec-") && name.ends_with(".wav") {
-                    let _ = std::fs::remove_file(&path);
-                }
-            }
-        }
+        sweep_recordings_in(&std::env::temp_dir().join("qingyu-audio"));
     }
+}
+
+/// Deletes `rec-*.wav` regular files directly inside `dir` and returns how many were removed.
+/// Anything else (other files, sub-directories, symlinks) is left alone.
+fn sweep_recordings_in(dir: &Path) -> usize {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|t| t.is_file()))
+        .filter(|entry| {
+            entry
+                .file_name()
+                .to_str()
+                .is_some_and(|n| n.starts_with("rec-") && n.ends_with(".wav"))
+        })
+        .filter(|entry| std::fs::remove_file(entry.path()).is_ok())
+        .count()
 }
 
 impl Drop for AudioRecorder {
@@ -299,11 +309,11 @@ fn create_private_dir(dir: &Path) -> Result<(), String> {
             .recursive(true)
             .mode(0o700)
             .create(dir)
-            .map_err(|e| format!("无法创建临时录音目录：{e}"))
+            .map_err(|e| qingyu_core::ui_text_fmt("无法创建临时录音目录：{0}", &[&e.to_string()]))
     }
     #[cfg(not(unix))]
     {
-        std::fs::create_dir_all(dir).map_err(|e| format!("无法创建临时录音目录：{e}"))
+        std::fs::create_dir_all(dir).map_err(|e| qingyu_core::ui_text_fmt("无法创建临时录音目录：{0}", &[&e.to_string()]))
     }
 }
 
@@ -346,7 +356,7 @@ impl CaptureSink {
         if let Some(writer) = self.writer.as_mut() {
             for &sample in &self.scratch_resampled {
                 if let Err(e) = writer.write_sample(f32_to_i16(sample)) {
-                    self.write_error = Some(format!("写入录音文件失败：{e}"));
+                    self.write_error = Some(qingyu_core::ui_text_fmt("写入录音文件失败：{0}", &[&e.to_string()]));
                     return;
                 }
             }
@@ -376,7 +386,7 @@ fn run_capture_worker(
     let supported = match device.default_input_config() {
         Ok(c) => c,
         Err(e) => {
-            let msg = format!("无法读取默认麦克风配置：{e}");
+            let msg = qingyu_core::ui_text_fmt("无法读取默认麦克风配置：{0}", &[&e.to_string()]);
             let _ = ready_tx.send(Err(msg.clone()));
             return Err(msg);
         }
@@ -405,7 +415,7 @@ fn run_capture_worker(
     let err_fn = move |err: cpal::StreamError| {
         if let Ok(mut g) = err_slot.lock() {
             if g.is_none() {
-                *g = Some(format!("音频流中断：{err}"));
+                *g = Some(qingyu_core::ui_text_fmt("音频流中断：{0}", &[&err.to_string()]));
             }
         }
     };
@@ -457,7 +467,7 @@ fn run_capture_worker(
             )
         }
         other => {
-            let msg = format!("不支持的麦克风采样格式：{other:?}");
+            let msg = qingyu_core::ui_text_fmt("不支持的麦克风采样格式：{0}", &[&format!("{other:?}")]);
             let _ = ready_tx.send(Err(msg.clone()));
             return Err(msg);
         }
@@ -466,14 +476,14 @@ fn run_capture_worker(
     let stream = match build_res {
         Ok(st) => st,
         Err(e) => {
-            let msg = format!("无法打开麦克风输入流：{e}");
+            let msg = qingyu_core::ui_text_fmt("无法打开麦克风输入流：{0}", &[&e.to_string()]);
             let _ = ready_tx.send(Err(msg.clone()));
             return Err(msg);
         }
     };
 
     if let Err(e) = stream.play() {
-        let msg = format!("无法开始录制音频：{e}");
+        let msg = qingyu_core::ui_text_fmt("无法开始录制音频：{0}", &[&e.to_string()]);
         let _ = ready_tx.send(Err(msg.clone()));
         return Err(msg);
     }
@@ -484,13 +494,13 @@ fn run_capture_worker(
     let _ = stop_rx.recv();
     drop(stream);
 
-    let mut guard = sink.lock().map_err(|_| "录音写入锁异常".to_string())?;
+    let mut guard = sink.lock().map_err(|_| ui_text("录音写入锁异常"))?;
     let samples = guard.samples_written;
     let write_err = guard.write_error.take();
     if let Some(writer) = guard.writer.take() {
         writer
             .finalize()
-            .map_err(|e| format!("完成 WAV 文件头写入失败：{e}"))?;
+            .map_err(|e| qingyu_core::ui_text_fmt("完成 WAV 文件头写入失败：{0}", &[&e.to_string()]))?;
     }
     drop(guard);
 
@@ -513,7 +523,7 @@ pub(crate) fn create_wav_writer(path: &Path) -> Result<hound::WavWriter<BufWrite
         bits_per_sample: 16,
         sample_format: hound::SampleFormat::Int,
     };
-    hound::WavWriter::create(path, spec).map_err(|e| format!("无法创建录音文件：{e}"))
+    hound::WavWriter::create(path, spec).map_err(|e| qingyu_core::ui_text_fmt("无法创建录音文件：{0}", &[&e.to_string()]))
 }
 
 #[inline]
@@ -656,6 +666,27 @@ impl MonoResampler {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sweep_removes_only_our_recordings() {
+        let dir = std::env::temp_dir().join(format!("qingyu-sweep-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("rec-folder.wav")).unwrap();
+        for name in ["rec-1.wav", "rec-2.wav", "rec-1.txt", "notes.wav", "rec-1.wav.bak"] {
+            std::fs::write(dir.join(name), b"x").unwrap();
+        }
+
+        assert_eq!(sweep_recordings_in(&dir), 2);
+        assert!(!dir.join("rec-1.wav").exists());
+        assert!(!dir.join("rec-2.wav").exists());
+        for kept in ["rec-folder.wav", "rec-1.txt", "notes.wav", "rec-1.wav.bak"] {
+            assert!(dir.join(kept).exists(), "{kept} must be kept");
+        }
+        assert_eq!(sweep_recordings_in(&dir), 0);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(sweep_recordings_in(&dir), 0, "a missing folder is not an error");
+    }
 
     #[test]
     fn downmix_stereo_to_mono_and_resample_48k_to_16k() {

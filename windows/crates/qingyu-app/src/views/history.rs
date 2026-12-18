@@ -10,6 +10,7 @@ use crate::icons::{draw_icon, icon_for_scene, paint_tarobird_silhouette, Icon};
 use crate::state::AppState;
 use crate::theme::{with_alpha, Theme, TypeScale};
 use crate::widgets::{
+    page_header,
     danger_button, engine_location_badge, inline_diff_view, pill_tag, secondary_button,
     section_card,
 };
@@ -22,42 +23,27 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
         ui.set_min_height((full_h - 48.0).max(360.0));
         ui.spacing_mut().item_spacing.y = 16.0;
 
-        // Header
-        ui.horizontal(|ui| {
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 4.0;
-                ui.label(
-                    RichText::new(ui_text("历史记录"))
-                        .font(theme.font_bold(TypeScale::Title))
-                        .color(theme.ink),
-                );
-                ui.add(
-                    egui::Label::new(
-                        RichText::new(ui_text(
-                            "仅保存在本机独立目录中，方便回查、复制，以及为续写联想提供个人习惯参考。",
-                        ))
-                        .font(theme.font(TypeScale::Body))
-                        .color(theme.ink_secondary),
-                    )
-                    .wrap(),
-                );
-            });
-            if !state.history.is_empty() {
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    if state.history_confirm_clear {
-                        if danger_button(ui, theme, &ui_text("确认清空"), Some(Icon::Trash)).clicked() {
-                            state.clear_history();
-                        }
-                        if secondary_button(ui, theme, &ui_text("取消"), None).clicked() {
-                            state.history_confirm_clear = false;
-                        }
-                    } else if danger_button(ui, theme, &ui_text("清空历史"), Some(Icon::Trash)).clicked() {
-                        state.history_confirm_clear = true;
+        page_header(
+            ui,
+            theme,
+            &ui_text("历史记录"),
+            &ui_text("仅保存在本机独立目录中，方便回查、复制，以及为续写联想提供个人习惯参考。"),
+            |ui| {
+                if state.history.is_empty() {
+                    return;
+                }
+                if state.history_confirm_clear {
+                    if danger_button(ui, theme, &ui_text("确认清空"), Some(Icon::Trash)).clicked() {
+                        state.clear_history();
                     }
-                });
-            }
-        });
+                    if secondary_button(ui, theme, &ui_text("取消"), None).clicked() {
+                        state.history_confirm_clear = false;
+                    }
+                } else if danger_button(ui, theme, &ui_text("清空历史"), Some(Icon::Trash)).clicked() {
+                    state.history_confirm_clear = true;
+                }
+            },
+        );
 
         // Search box
         Frame::new()
@@ -66,7 +52,7 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
             .corner_radius(CornerRadius::same(9))
             .inner_margin(Margin::symmetric(12, 8))
             .show(ui, |ui| {
-                ui.set_width(w - 24.0);
+                ui.set_width(w - 26.0);
                 ui.horizontal(|ui| {
                     draw_icon(ui, Icon::Search, 15.0, theme.ink_tertiary);
                     ui.add(

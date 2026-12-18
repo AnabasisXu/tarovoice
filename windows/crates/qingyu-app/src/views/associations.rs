@@ -13,8 +13,9 @@ use crate::icons::{draw_icon, Icon};
 use crate::state::AppState;
 use crate::theme::{with_alpha, Theme, TypeScale};
 use crate::widgets::{
-    compact_switch, hairline_divider, pill_tag, primary_button, primary_button_enabled,
-    section_card, styled_button, styled_text_edit, ButtonStyle,
+    compact_switch, hairline_divider, matched_card, page_header, pill_tag, primary_button,
+    primary_button_enabled, section_card, split_row, stepper_button, styled_button,
+    styled_text_edit, suggestion_chip, text_width, wrapped_height, ButtonStyle,
 };
 
 pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
@@ -27,27 +28,12 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                 ui.set_width(w);
                 ui.spacing_mut().item_spacing.y = 18.0;
 
-                // Header
-                ui.horizontal(|ui| {
-                    ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 4.0;
-                        ui.label(
-                            RichText::new(ui_text("联想与短语"))
-                                .font(theme.font_bold(TypeScale::Title))
-                                .color(theme.ink),
-                        );
-                        ui.add(
-                            egui::Label::new(
-                                RichText::new(ui_text(
-                                    "结合中文续写规则、词库前缀/拼音补全与个人历史习惯，在候选条下方提供一键续写。",
-                                ))
-                                .font(theme.font(TypeScale::Body))
-                                .color(theme.ink_secondary),
-                            )
-                            .wrap(),
-                        );
-                    });
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                page_header(
+                    ui,
+                    theme,
+                    &ui_text("联想与短语"),
+                    &ui_text("结合中文续写规则、词库前缀/拼音补全与个人历史习惯，在候选条下方提供一键续写。"),
+                    |ui| {
                         if primary_button(ui, theme, &ui_text("添加联想规则"), Some(Icon::Plus)).clicked() {
                             state.assoc_adding = !state.assoc_adding;
                             state.assoc_editing_id = None;
@@ -55,8 +41,8 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                             state.assoc_new_suggestion.clear();
                             state.assoc_new_category.clear();
                         }
-                    });
-                });
+                    },
+                );
 
                 // Toggles + live preview side by side
                 let left_w = 356.0_f32.min(w * 0.44);
@@ -66,7 +52,7 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                     ui.allocate_ui_with_layout(vec2(left_w, 220.0), Layout::top_down(Align::LEFT), |ui| {
                         ui.set_width(left_w);
                         ui.set_max_width(left_w);
-                        section_card(ui, theme, 16, |ui| {
+                        matched_card(ui, theme, 16, ("assoc_top", 0), false, |ui, _| {
                             ui.spacing_mut().item_spacing.y = 11.0;
                             ui.label(RichText::new(ui_text("联想行为设置")).font(theme.font_bold(TypeScale::Section)).color(theme.ink));
                             let mut changed = false;
@@ -74,28 +60,29 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                             changed |= toggle_row(ui, theme, "as_ho", &ui_text("启用拼音同音纠错建议"), &mut state.settings.enable_homophone_hints);
                             changed |= toggle_row(ui, theme, "as_fz", &ui_text("启用模糊音匹配（z/zh、in/ing、n/l）"), &mut state.settings.enable_fuzzy_pinyin);
                             changed |= toggle_row(ui, theme, "as_ln", &ui_text("点击同音建议时自动记入词库"), &mut state.settings.auto_learn_corrections);
-                            ui.horizontal(|ui| {
-                                ui.label(RichText::new(ui_text("单次最多显示联想条数")).font(theme.font(TypeScale::Action)).color(theme.ink));
-                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    let mut st = ButtonStyle::secondary(theme);
-                                    st.min_width = 26.0;
-                                    st.min_height = 26.0;
-                                    st.pad_x = 4.0;
-                                    if styled_button(ui, theme, "+", None, None, st, state.settings.max_associations < 8).clicked() {
+                            let font = theme.font(TypeScale::Action);
+                            let label = ui_text("单次最多显示联想条数");
+                            let count = ui_text_fmt("{0} 条", &[&state.settings.max_associations.to_string()]);
+                            let stepper_w = text_width(ui, &count, font.clone()) + 2.0 * (26.0 + ui.spacing().item_spacing.x);
+                            split_row(
+                                ui,
+                                vec2(stepper_w, 26.0),
+                                |ui, w| wrapped_height(ui, &label, font.clone(), w),
+                                |ui| {
+                                    ui.add(egui::Label::new(RichText::new(&label).font(font.clone()).color(theme.ink)).wrap());
+                                },
+                                |ui| {
+                                    if stepper_button(ui, theme, true, state.settings.max_associations < 8).clicked() {
                                         state.settings.max_associations = (state.settings.max_associations + 1).min(8);
                                         changed = true;
                                     }
-                                    ui.label(
-                                        RichText::new(ui_text_fmt("{0} 条", &[&state.settings.max_associations.to_string()]))
-                                            .font(theme.font(TypeScale::Action))
-                                            .color(theme.ink_secondary),
-                                    );
-                                    if styled_button(ui, theme, "-", None, None, st, state.settings.max_associations > 2).clicked() {
+                                    ui.label(RichText::new(&count).font(font.clone()).color(theme.ink_secondary));
+                                    if stepper_button(ui, theme, false, state.settings.max_associations > 2).clicked() {
                                         state.settings.max_associations = state.settings.max_associations.saturating_sub(1).max(2);
                                         changed = true;
                                     }
-                                });
-                            });
+                                },
+                            );
                             if changed {
                                 state.persist_settings();
                             }
@@ -105,7 +92,7 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                     ui.allocate_ui_with_layout(vec2(right_w, 220.0), Layout::top_down(Align::LEFT), |ui| {
                         ui.set_width(right_w);
                         ui.set_max_width(right_w);
-                        section_card(ui, theme, 16, |ui| {
+                        matched_card(ui, theme, 16, ("assoc_top", 1), false, |ui, _| {
                             let iw = ui.available_width();
                             ui.spacing_mut().item_spacing.y = 10.0;
                             ui.label(RichText::new(ui_text("实时联想预览")).font(theme.font_bold(TypeScale::Section)).color(theme.ink));
@@ -138,8 +125,7 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                                 ui.horizontal_wrapped(|ui| {
                                     ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
                                     for item in &results {
-                                        let lbl = format!("{} · {}", item.display_text, item.source.label());
-                                        pill_tag(ui, theme, &lbl, theme.assoc, with_alpha(theme.assoc_soft, 0.85), Color32::TRANSPARENT, None);
+                                        suggestion_chip(ui, theme, &item.display_text, &item.source.label(), false);
                                     }
                                 });
                             }
@@ -265,7 +251,7 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                 let col_src = 78.0;
                 let col_wt = 48.0;
                 let col_ops = 104.0;
-                let col_sug = (w - 32.0 - col_trig - col_cat - col_src - col_wt - col_ops - 40.0).max(160.0);
+                let col_sug = (w - 34.0 - col_trig - col_cat - col_src - col_wt - col_ops - 40.0).max(160.0);
 
                 Frame::new()
                     .fill(theme.surface)
@@ -273,7 +259,7 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                     .corner_radius(CornerRadius::same(Theme::CARD_RADIUS))
                     .inner_margin(Margin::ZERO)
                     .show(ui, |ui| {
-                        ui.set_width(w);
+                        ui.set_width(w - 2.0);
                         ui.spacing_mut().item_spacing.y = 0.0;
 
                         Frame::new()
@@ -314,6 +300,8 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                                     ui.allocate_ui_with_layout(vec2(col_sug, 28.0), Layout::top_down(Align::LEFT), |ui| {
                                         ui.set_width(col_sug);
                                         ui.set_max_width(col_sug);
+                                        let line_h = wrapped_height(ui, "Ag", theme.font(TypeScale::Body), f32::INFINITY);
+                                        ui.add_space(((28.0 - line_h) * 0.5).max(0.0));
                                         ui.add(egui::Label::new(
                                             RichText::new(&rule.suggestion)
                                                 .font(theme.font(TypeScale::Body))
@@ -388,13 +376,15 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
 
 fn toggle_row(ui: &mut Ui, theme: &Theme, id: &str, label: &str, on: &mut bool) -> bool {
     let mut changed = false;
-    ui.horizontal(|ui| {
-        ui.add(egui::Label::new(RichText::new(label).font(theme.font(TypeScale::Action)).color(theme.ink)).wrap());
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if compact_switch(ui, theme, id, on).changed() {
-                changed = true;
-            }
-        });
-    });
+    let font = theme.font(TypeScale::Action);
+    split_row(
+        ui,
+        vec2(40.0, 26.0),
+        |ui, w| wrapped_height(ui, label, font.clone(), w),
+        |ui| {
+            ui.add(egui::Label::new(RichText::new(label).font(font.clone()).color(theme.ink)).wrap());
+        },
+        |ui| changed = compact_switch(ui, theme, id, on).changed(),
+    );
     changed
 }

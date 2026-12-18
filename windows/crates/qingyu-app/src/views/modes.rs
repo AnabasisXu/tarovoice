@@ -1,16 +1,20 @@
 use egui::{
-    vec2, Align, Color32, CornerRadius, CursorIcon, Frame, Layout, Margin, RichText, ScrollArea,
+    vec2, Align, Color32, CornerRadius, Frame, Layout, Margin, RichText, ScrollArea,
     Sense, Stroke, StrokeKind, Ui,
 };
 use qingyu_core::{
     ui_text, ui_text_fmt, AppPalette, ChineseFormatter, CommitStyle, RewriteEngineMode, SceneMode,
 };
 
-use crate::icons::{draw_icon, icon_for_scene, Icon};
+use crate::icons::{draw_icon, icon_for_scene};
 use crate::state::AppState;
 use crate::theme::{with_alpha, Theme, TypeScale};
-use crate::views::engines::render_private_apps_editor;
-use crate::widgets::{checkbox_row, compact_switch, hairline_divider, pill_tag, section_card, styled_text_edit};
+use crate::views::engines::{render_private_apps_editor, rewrite_mode_cards};
+use crate::widgets::{
+    centered_row, checkbox_row, choice_card, combo_chevron, compact_switch, hairline_divider,
+    matched_card, option_cards, page_header, pill_size, pill_tag, radio_mark, section_card,
+    styled_text_edit, text_width, title_row, wrapped_height,
+};
 
 const SAMPLE_RAW: &str = "嗯，那个，我们今天把电脑上的原型跑通,不对,是先用Qwen 3 ASR测一下延迟!第一，响应够快。第二，支持中文排版。";
 
@@ -24,79 +28,64 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                 ui.set_width(w);
                 ui.spacing_mut().item_spacing.y = 18.0;
 
-                // Header
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 4.0;
-                    ui.label(
-                        RichText::new(ui_text("场景与排版"))
-                            .font(theme.font_bold(TypeScale::Title))
-                            .color(theme.ink),
-                    );
-                    ui.add(
-                        egui::Label::new(
-                            RichText::new(ui_text(
-                                "按当前前台应用自动切换中文语气与标点，并精细控制混排空格、口水词与分点规则。",
-                            ))
-                            .font(theme.font(TypeScale::Body))
-                            .color(theme.ink_secondary),
-                        )
-                        .wrap(),
-                    );
-                });
+                page_header(
+                    ui,
+                    theme,
+                    &ui_text("场景与排版"),
+                    &ui_text("按当前前台应用自动切换中文语气与标点，并精细控制混排空格、口水词与分点规则。"),
+                    |_| {},
+                );
 
                 // 1. Palette selector
                 section_card(ui, theme, 18, |ui| {
                     let iw = ui.available_width();
                     ui.spacing_mut().item_spacing.y = 10.0;
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new(ui_text("外观配色（TaroBird 系列）")).font(theme.font_bold(TypeScale::Section)).color(theme.ink));
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            ui.label(RichText::new(ui_text("默认跟随 TaroBird 黑白 · 浅暖灰，深浅色随系统")).font(theme.font(TypeScale::Note)).color(theme.ink_tertiary));
+                    let title = ui_text("外观配色（TaroBird 系列）");
+                    let note = ui_text("默认跟随 TaroBird 黑白 · 浅暖灰，深浅色随系统");
+                    let note_w = text_width(ui, &note, theme.font(TypeScale::Note));
+                    let note = RichText::new(note).font(theme.font(TypeScale::Note)).color(theme.ink_tertiary);
+                    if text_width(ui, &title, theme.font_bold(TypeScale::Section)) + note_w + 24.0 <= iw {
+                        title_row(ui, theme, None, &title, vec2(note_w, 18.0), |ui| {
+                            ui.label(note);
                         });
-                    });
+                    } else {
+                        ui.label(RichText::new(title).font(theme.font_bold(TypeScale::Section)).color(theme.ink));
+                        ui.add(egui::Label::new(note).wrap());
+                    }
                     let cols = if theme.large_text && iw < 760.0 { 2 } else { 4 };
                     let gap = 10.0;
                     let cw = ((iw - gap * (cols - 1) as f32) / cols as f32).max(150.0);
+                    let line = |scale| wrapped_height(ui, "Ag", theme.font(scale), f32::INFINITY);
+                    let ch = (26.0 + line(TypeScale::Action) + 2.0 + line(TypeScale::Caption)).ceil();
                     for chunk in AppPalette::ALL.chunks(cols) {
                         ui.horizontal_top(|ui| {
                             ui.spacing_mut().item_spacing.x = gap;
                             for &p in chunk {
                                 let (rail, accent) = Theme::swatch_pair(p);
                                 let active = state.settings.palette == p;
-                                let r = Frame::new()
-                                    .fill(if active { theme.accent_soft } else { with_alpha(theme.surface_subtle, 0.65) })
-                                    .stroke(Stroke::new(1.0_f32, if active { theme.accent_border } else { theme.border }))
-                                    .corner_radius(CornerRadius::same(10))
-                                    .inner_margin(Margin::same(10))
-                                    .show(ui, |ui| {
-                                        let iw = cw - 20.0;
+                                let (title, sub) = if p == AppPalette::MonoWarmGray {
+                                    (ui_text("浅暖灰"), ui_text("默认"))
+                                } else {
+                                    (p.title(), p.subtitle())
+                                };
+                                let resp = choice_card(ui, theme, vec2(cw, ch), active, ("palette", p.title()), |ui| {
+                                    centered_row(ui, cw - 26.0, ch - 26.0, |ui| {
+                                        ui.spacing_mut().item_spacing.x = 10.0;
+                                        let (sr, _) = ui.allocate_exact_size(vec2(30.0, 28.0), Sense::hover());
+                                        ui.painter().rect_filled(sr, CornerRadius::same(7), rail);
+                                        ui.painter().rect_stroke(sr, CornerRadius::same(7), Stroke::new(1.0_f32, theme.border), StrokeKind::Inside);
+                                        ui.painter().circle_filled(sr.center(), 6.0, accent);
                                         ui.vertical(|ui| {
-                                            ui.set_min_size(vec2(iw, 38.0));
-                                            ui.set_max_width(iw);
-                                            ui.horizontal(|ui| {
-                                                ui.spacing_mut().item_spacing.x = 10.0;
-                                                let (sr, _) = ui.allocate_exact_size(vec2(30.0, 26.0), Sense::hover());
-                                                ui.painter().rect_filled(sr, CornerRadius::same(7), rail);
-                                                ui.painter().rect_stroke(sr, CornerRadius::same(7), Stroke::new(0.8_f32, theme.border), StrokeKind::Inside);
-                                                ui.painter().circle_filled(sr.center(), 6.0, accent);
-                                                ui.vertical(|ui| {
-                                                    let title = if p == AppPalette::MonoWarmGray { ui_text("浅暖灰") } else { p.title() };
-                                                    let sub = if p == AppPalette::MonoWarmGray { ui_text("默认") } else { p.subtitle() };
-                                                    ui.label(RichText::new(title).font(theme.font_bold(TypeScale::Action)).color(theme.ink));
-                                                    ui.label(RichText::new(sub).font(theme.font(TypeScale::Caption)).color(theme.ink_tertiary));
-                                                });
-                                                if active {
-                                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                                        draw_icon(ui, Icon::CheckCircle, 15.0, theme.accent);
-                                                    });
-                                                }
-                                            });
+                                            ui.spacing_mut().item_spacing.y = 2.0;
+                                            ui.label(RichText::new(title).font(theme.font_bold(TypeScale::Action)).color(theme.ink));
+                                            ui.label(RichText::new(sub).font(theme.font(TypeScale::Caption)).color(theme.ink_tertiary));
                                         });
-                                    })
-                                    .response
-                                    .interact(Sense::click())
-                                    .on_hover_cursor(CursorIcon::PointingHand);
-                                if r.clicked() {
+                                        if active {
+                                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| radio_mark(ui, theme, true));
+                                        }
+                                    });
+                                });
+                                if resp.clicked() {
                                     state.settings.palette = p;
                                     state.persist_settings();
                                 }
@@ -113,7 +102,7 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                         ui.label(RichText::new(ui_text("默认场景模式")).font(theme.font_bold(TypeScale::Section)).color(theme.ink));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             let prev = state.settings.default_scene;
-                            egui::ComboBox::from_id_salt("modes_default_scene")
+                            egui::ComboBox::from_id_salt("modes_default_scene").icon(combo_chevron)
                                 .width(140.0)
                                 .selected_text(RichText::new(state.settings.default_scene.title()).font(theme.font(TypeScale::Action)))
                                 .show_ui(ui, |ui| {
@@ -130,41 +119,39 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                     let cols = 3usize;
                     let gap = 10.0;
                     let cw = ((iw - gap * 2.0) / 3.0).max(170.0);
+                    let text_w = cw - 26.0;
+                    let title_h = wrapped_height(ui, "Ag", theme.font_bold(TypeScale::Body), f32::INFINITY).max(18.0);
+                    let note_h = SceneMode::ALL
+                        .iter()
+                        .map(|m| wrapped_height(ui, &m.subtitle(), theme.font(TypeScale::Note), text_w))
+                        .fold(0.0_f32, f32::max);
+                    let ch = (26.0 + title_h + 5.0 + note_h).ceil();
                     for chunk in SceneMode::ALL.chunks(cols) {
                         ui.horizontal_top(|ui| {
                             ui.spacing_mut().item_spacing.x = gap;
                             for &mode in chunk {
                                 let selected = state.modes_preview_scene == mode;
-                                let r = Frame::new()
-                                    .fill(if selected { with_alpha(theme.accent_soft, 0.65) } else { with_alpha(theme.surface_subtle, 0.72) })
-                                    .stroke(Stroke::new(1.0_f32, if selected { theme.accent_border } else { theme.border }))
-                                    .corner_radius(CornerRadius::same(10))
-                                    .inner_margin(Margin::same(12))
-                                    .show(ui, |ui| {
-                                        let ciw = cw - 24.0;
-                                        ui.allocate_ui_with_layout(vec2(ciw, 68.0), Layout::top_down(Align::LEFT), |ui| {
-                                            ui.set_width(ciw);
-                                            ui.set_max_width(ciw);
-                                            ui.set_min_height(68.0);
-                                            ui.spacing_mut().item_spacing.y = 6.0;
-                                            ui.horizontal(|ui| {
-                                                draw_icon(ui, icon_for_scene(mode), 15.0, if selected { theme.accent } else { theme.ink_secondary });
-                                                ui.label(RichText::new(mode.title()).font(theme.font_bold(TypeScale::Body)).color(theme.ink));
-                                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                                    ui.label(
-                                                        RichText::new(ui_text_fmt("首选：{0}", &[&mode.default_style().title()]))
-                                                            .font(theme.font(TypeScale::Caption))
-                                                            .color(theme.accent),
-                                                    );
-                                                });
+                                let resp = choice_card(ui, theme, vec2(cw, ch), selected, ("scene", mode.title()), |ui| {
+                                    centered_row(ui, text_w, title_h, |ui| {
+                                        draw_icon(ui, icon_for_scene(mode), 15.0, if selected { theme.accent } else { theme.ink_secondary });
+                                        ui.label(RichText::new(mode.title()).font(theme.font_bold(TypeScale::Body)).color(theme.ink));
+                                        let style = mode.default_style().title();
+                                        let long = ui_text_fmt("首选：{0}", &[&style]);
+                                        let room = ui.available_width() - 8.0;
+                                        let fits = |s: &String| text_width(ui, s, theme.font(TypeScale::Caption)) <= room;
+                                        if let Some(text) = [long, style].into_iter().find(fits) {
+                                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                                ui.label(
+                                                    RichText::new(text)
+                                                        .font(theme.font(TypeScale::Caption))
+                                                        .color(theme.ink_tertiary),
+                                                );
                                             });
-                                            ui.add(egui::Label::new(RichText::new(mode.subtitle()).font(theme.font(TypeScale::Note)).color(theme.ink_secondary)).wrap());
-                                        });
-                                    })
-                                    .response
-                                    .interact(Sense::click())
-                                    .on_hover_cursor(CursorIcon::PointingHand);
-                                if r.clicked() {
+                                        }
+                                    });
+                                    ui.add(egui::Label::new(RichText::new(mode.subtitle()).font(theme.font(TypeScale::Note)).color(theme.ink_secondary)).wrap());
+                                });
+                                if resp.clicked() {
                                     state.modes_preview_scene = mode;
                                 }
                             }
@@ -179,7 +166,7 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                     ui.allocate_ui_with_layout(vec2(half, 340.0), Layout::top_down(Align::LEFT), |ui| {
                         ui.set_width(half);
                         ui.set_max_width(half);
-                        section_card(ui, theme, 16, |ui| {
+                        matched_card(ui, theme, 16, ("modes_rules", 0), false, |ui, _| {
                             ui.spacing_mut().item_spacing.y = 11.0;
                             ui.label(RichText::new(ui_text("中文整理规则")).font(theme.font_bold(TypeScale::Section)).color(theme.ink));
                             let mut changed = false;
@@ -199,18 +186,14 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                     ui.allocate_ui_with_layout(vec2(half, 340.0), Layout::top_down(Align::LEFT), |ui| {
                         ui.set_width(half);
                         ui.set_max_width(half);
-                        section_card(ui, theme, 16, |ui| {
+                        matched_card(ui, theme, 16, ("modes_rules", 1), false, |ui, _| {
                             let iw = ui.available_width();
                             ui.spacing_mut().item_spacing.y = 12.0;
-                            ui.horizontal(|ui| {
-                                ui.label(
-                                    RichText::new(ui_text_fmt("实时排版对比（{0}）", &[&state.modes_preview_scene.title()]))
-                                        .font(theme.font_bold(TypeScale::Section))
-                                        .color(theme.ink),
-                                );
-                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    pill_tag(ui, theme, &ui_text("离线 < 5 ms"), theme.success, theme.success_soft, Color32::TRANSPARENT, None);
-                                });
+                            let title = ui_text_fmt("实时排版对比（{0}）", &[&state.modes_preview_scene.title()]);
+                            let tag = ui_text("离线 < 5 ms");
+                            let tag_size = pill_size(ui, theme, &tag, false);
+                            title_row(ui, theme, None, &title, tag_size, |ui| {
+                                pill_tag(ui, theme, &tag, theme.success, theme.success_soft, Color32::TRANSPARENT, None);
                             });
                             ui.label(RichText::new(ui_text("原始听写")).font(theme.font_bold(TypeScale::Caption)).color(theme.ink_tertiary));
                             Frame::new()
@@ -234,7 +217,7 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                                 .corner_radius(CornerRadius::same(8))
                                 .inner_margin(Margin::same(10))
                                 .show(ui, |ui| {
-                                    ui.set_width(iw - 20.0);
+                                    ui.set_width(iw - 22.0);
                                     ui.add(egui::Label::new(RichText::new(&output.primary_text).font(theme.font(TypeScale::Body)).color(theme.ink)).wrap());
                                 });
                         });
@@ -243,37 +226,13 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
 
                 // 4. Commit style & clipboard/HUD toggles
                 section_card(ui, theme, 18, |ui| {
-                    let iw = ui.available_width();
                     ui.spacing_mut().item_spacing.y = 10.0;
                     ui.label(RichText::new(ui_text("上屏交互方式")).font(theme.font_bold(TypeScale::Section)).color(theme.ink));
-                    let chalf = (iw - 12.0) * 0.5;
-                    ui.horizontal_top(|ui| {
-                        ui.spacing_mut().item_spacing.x = 12.0;
-                        for style in CommitStyle::ALL {
-                            let active = state.settings.commit_style == style;
-                            let r = Frame::new()
-                                .fill(if active { with_alpha(theme.accent_soft, 0.6) } else { with_alpha(theme.surface_subtle, 0.65) })
-                                .stroke(Stroke::new(1.0_f32, if active { theme.accent_border } else { theme.border }))
-                                .corner_radius(CornerRadius::same(10))
-                                .inner_margin(Margin::same(12))
-                                .show(ui, |ui| {
-                                    ui.set_min_size(vec2(chalf - 24.0, 62.0));
-                                    ui.set_max_width(chalf - 24.0);
-                                    ui.horizontal(|ui| {
-                                        draw_icon(ui, if active { Icon::CheckCircle } else { Icon::CircleOutline }, 16.0, if active { theme.accent } else { theme.ink_tertiary });
-                                        ui.label(RichText::new(style.title()).font(theme.font_bold(TypeScale::Body)).color(theme.ink));
-                                    });
-                                    ui.add(egui::Label::new(RichText::new(style.summary()).font(theme.font(TypeScale::Note)).color(theme.ink_secondary)).wrap());
-                                })
-                                .response
-                                .interact(Sense::click())
-                                .on_hover_cursor(CursorIcon::PointingHand);
-                            if r.clicked() {
-                                state.settings.commit_style = style;
-                                state.persist_settings();
-                            }
-                        }
-                    });
+                    let items = CommitStyle::ALL.map(|c| (c.title(), c.summary(), state.settings.commit_style == c));
+                    if let Some(i) = option_cards(ui, theme, "commit_style", 12.0, &items) {
+                        state.settings.commit_style = CommitStyle::ALL[i];
+                        state.persist_settings();
+                    }
                     let mut changed = false;
                     changed |= checkbox_row(ui, theme, &mut state.settings.restore_clipboard, &ui_text("自动上屏粘贴后恢复原剪贴板内容"), false).changed();
                     changed |= checkbox_row(ui, theme, &mut state.settings.show_floating_hud, &ui_text("显示录音、识别和完成浮窗（需确认或处理错误时仍会显示）"), false).changed();
@@ -287,34 +246,7 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                     let iw = ui.available_width();
                     ui.spacing_mut().item_spacing.y = 10.0;
                     ui.label(RichText::new(ui_text("口语润色（后处理）")).font(theme.font_bold(TypeScale::Section)).color(theme.ink));
-                    let chalf = (iw - 12.0) * 0.5;
-                    ui.horizontal_top(|ui| {
-                        ui.spacing_mut().item_spacing.x = 12.0;
-                        for mode in RewriteEngineMode::ALL {
-                            let active = state.settings.rewrite_mode == mode;
-                            let r = Frame::new()
-                                .fill(if active { with_alpha(theme.accent_soft, 0.6) } else { with_alpha(theme.surface_subtle, 0.65) })
-                                .stroke(Stroke::new(1.0_f32, if active { theme.accent_border } else { theme.border }))
-                                .corner_radius(CornerRadius::same(10))
-                                .inner_margin(Margin::same(12))
-                                .show(ui, |ui| {
-                                    ui.set_min_size(vec2(chalf - 24.0, 56.0));
-                                    ui.set_max_width(chalf - 24.0);
-                                    ui.horizontal(|ui| {
-                                        draw_icon(ui, if active { Icon::CheckCircle } else { Icon::CircleOutline }, 15.0, if active { theme.accent } else { theme.ink_tertiary });
-                                        ui.label(RichText::new(mode.title()).font(theme.font_bold(TypeScale::Body)).color(theme.ink));
-                                    });
-                                    ui.add(egui::Label::new(RichText::new(mode.subtitle()).font(theme.font(TypeScale::Note)).color(theme.ink_secondary)).wrap());
-                                })
-                                .response
-                                .interact(Sense::click())
-                                .on_hover_cursor(CursorIcon::PointingHand);
-                            if r.clicked() {
-                                state.settings.rewrite_mode = mode;
-                                state.persist_settings();
-                            }
-                        }
-                    });
+                    rewrite_mode_cards(ui, theme, state);
                     if state.settings.rewrite_mode == RewriteEngineMode::OpenAICompatibleLLM {
                         if checkbox_row(ui, theme, &mut state.settings.allow_external_text_polish, &ui_text("明确允许向非本机 LLM 接口发送转写文本（仅文本，不含音频）"), false).changed() {
                             state.persist_settings();

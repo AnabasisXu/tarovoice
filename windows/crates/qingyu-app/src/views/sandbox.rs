@@ -7,10 +7,10 @@ use qingyu_core::{ui_text, CommitStyle, EngineLocation, HotkeyPreset, SceneMode}
 use crate::hud::{render_hud_mode, HudAction};
 use crate::icons::{draw_icon, icon_for_location, paint_tarobird_silhouette, Icon};
 use crate::state::{AppState, HUDMode};
-use crate::theme::{lerp_color, with_alpha, Theme, TypeScale};
+use crate::theme::{with_alpha, Theme, TypeScale};
 use crate::widgets::{
-    dashed_frame, keycap_badge, paint_horizontal_gradient_rect, section_card, segmented_control,
-    sound_ribbon, styled_button, styled_multiline_edit, ButtonStyle,
+    combo_chevron, dashed_frame, keycap_badge, matched_card, page_header, paint_horizontal_gradient_rect, segmented_control,
+    sound_ribbon, styled_button, styled_multiline_edit, suggestion_chip, ButtonStyle,
 };
 
 pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
@@ -27,41 +27,25 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
             Frame::new().inner_margin(Margin::same(24)).show(ui, |ui| {
                 let content_w = ui.available_width().max(520.0);
                 ui.set_width(content_w);
-                ui.spacing_mut().item_spacing.y = 18.0;
+                ui.spacing_mut().item_spacing.y = 16.0;
 
-                // 1. Header row
-                ui.horizontal(|ui| {
-                    ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 4.0;
-                        ui.label(
-                            RichText::new(ui_text("试写与浮窗"))
-                                .font(theme.font_bold(TypeScale::Title))
-                                .color(theme.ink),
-                        );
-                        ui.label(
-                            RichText::new(ui_text("在这里练习听写和整理文字，无需辅助功能权限。"))
-                                .font(theme.font(TypeScale::Body))
-                                .color(theme.ink_secondary),
-                        );
-                    });
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                page_header(
+                    ui,
+                    theme,
+                    &ui_text("试写与浮窗"),
+                    &ui_text("在这里练习听写和整理文字，无需辅助功能权限。"),
+                    |ui| {
                         let mut cs = state.settings.commit_style;
-                        if segmented_control(
-                            ui,
-                            theme,
-                            &mut cs,
-                            &[
-                                (CommitStyle::DirectWithUndo, ui_text("直接上屏")),
-                                (CommitStyle::CandidateBar, ui_text("浮窗确认")),
-                            ],
-                            236.0,
-                            36.0,
-                        ) {
+                        let items = [
+                            (CommitStyle::DirectWithUndo, ui_text("直接上屏")),
+                            (CommitStyle::CandidateBar, ui_text("浮窗确认")),
+                        ];
+                        if segmented_control(ui, theme, &mut cs, &items, 236.0, 36.0) {
                             state.settings.commit_style = cs;
                             state.persist_settings();
                         }
-                    });
-                });
+                    },
+                );
 
                 // 2. Full-width voice strip with horizontal gradient
                 render_voice_strip(ui, theme, state, content_w);
@@ -118,7 +102,11 @@ fn render_voice_strip(ui: &mut Ui, theme: &Theme, state: &mut AppState, width: f
 
     let inner = rect.shrink2(vec2(22.0, 18.0));
     let mut toggle_clicked = false;
-    ui.allocate_new_ui(egui::UiBuilder::new().max_rect(inner).layout(Layout::left_to_right(Align::Center)), |ui| {
+    // A detached child: `allocate_new_ui` would pull the parent cursor back up to the end of the
+    // padded inner rect and swallow most of the gap below the strip.
+    let mut strip = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(Layout::left_to_right(Align::Center)));
+    {
+        let ui = &mut strip;
         let gap = 18.0;
         ui.spacing_mut().item_spacing.x = gap;
         let lbl = ui_text(if recording { "结束听写" } else { "开始听写" });
@@ -201,7 +189,7 @@ fn render_voice_strip(ui: &mut Ui, theme: &Theme, state: &mut AppState, width: f
         {
             toggle_clicked = true;
         }
-    });
+    }
 
     if toggle_clicked {
         state.toggle_recording(true);
@@ -210,7 +198,8 @@ fn render_voice_strip(ui: &mut Ui, theme: &Theme, state: &mut AppState, width: f
 
 fn render_left_input(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
     let editor_h = if theme.large_text { 156.0 } else { 126.0 };
-    section_card(ui, theme, 16, |ui| {
+    matched_card(ui, theme, 16, ("sandbox_io", 0), true, |ui, missing| {
+        let editor_h = editor_h + missing;
         ui.spacing_mut().item_spacing.y = 12.0;
 
         ui.horizontal(|ui| {
@@ -223,6 +212,7 @@ fn render_left_input(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 egui::ComboBox::from_id_salt("sandbox_scene_combo")
                     .width(120.0)
+                    .icon(combo_chevron)
                     .selected_text(RichText::new(state.sandbox_scene.title()).font(theme.font(TypeScale::Action)))
                     .show_ui(ui, |ui| {
                         for mode in SceneMode::CONCRETE {
@@ -318,7 +308,8 @@ fn render_left_input(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
 
 fn render_right_result(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
     let editor_h = if theme.large_text { 156.0 } else { 126.0 };
-    section_card(ui, theme, 16, |ui| {
+    matched_card(ui, theme, 16, ("sandbox_io", 1), true, |ui, missing| {
+        let editor_h = editor_h + missing;
         ui.spacing_mut().item_spacing.y = 12.0;
 
         ui.horizontal(|ui| {
@@ -379,7 +370,7 @@ fn render_right_result(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
             &mut state.sandbox_text,
             &ph,
             editor_h,
-            with_alpha(theme.canvas, 0.78),
+            with_alpha(theme.surface_subtle, 0.5),
             TypeScale::Editor,
             false,
         );
@@ -388,6 +379,7 @@ fn render_right_result(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
         }
 
         if !state.sandbox_live_associations.is_empty() {
+            ui.spacing_mut().item_spacing.y = 7.0;
             ui.label(
                 RichText::new(ui_text("点击补全"))
                     .font(theme.font(TypeScale::Caption))
@@ -398,21 +390,7 @@ fn render_right_result(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = vec2(6.0, 5.0);
                 for item in &items {
-                    let lbl = format!("{}  {}", item.display_text, item.source.label());
-                    let st = ButtonStyle {
-                        bg: theme.assoc_soft,
-                        bg_hover: lerp_color(theme.assoc_soft, theme.assoc, 0.12),
-                        bg_active: lerp_color(theme.assoc_soft, theme.assoc, 0.2),
-                        fg: theme.ink,
-                        border: Color32::TRANSPARENT,
-                        radius: 7,
-                        pad_x: 9.0,
-                        min_height: 28.0,
-                        min_width: 0.0,
-                        scale: TypeScale::Action,
-                        bold: false,
-                    };
-                    if styled_button(ui, theme, &lbl, None, None, st, true).clicked() {
+                    if suggestion_chip(ui, theme, &item.display_text, &item.source.label(), true).clicked() {
                         chosen = Some(item.clone());
                     }
                 }
@@ -423,11 +401,11 @@ fn render_right_result(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
         } else {
             ui.horizontal(|ui| {
                 draw_icon(ui, Icon::Lightbulb, 14.0, theme.ink_tertiary);
-                ui.label(
-                    RichText::new(ui_text("试试输入「收到」或「产品评」，查看联想。"))
-                        .font(theme.font(TypeScale::Note))
-                        .color(theme.ink_tertiary),
-                );
+                // Must wrap: the English hint at the large size would push the card out of the window.
+                let hint = RichText::new(ui_text("试试输入「收到」或「产品评」，查看联想。"))
+                    .font(theme.font(TypeScale::Note))
+                    .color(theme.ink_tertiary);
+                ui.add(egui::Label::new(hint).wrap());
             });
         }
     });

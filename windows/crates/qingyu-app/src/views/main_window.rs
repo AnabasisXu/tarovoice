@@ -201,8 +201,8 @@ fn nav_row(
         let p = ui.painter();
         if selected {
             p.rect_filled(rect, CornerRadius::same(11), theme.surface);
-            // Thin left vertical accent bar (3×19px capsule)
-            let bar = Rect::from_min_size(pos2(rect.left() - 2.0, rect.center().y - 9.5), vec2(3.0, 19.0));
+            // Accent bar on the inner left edge of the pill, as on macOS.
+            let bar = Rect::from_min_size(pos2(rect.left(), rect.center().y - 9.5), vec2(3.0, 19.0));
             p.rect_filled(bar, CornerRadius::same(2), theme.accent);
         } else if resp.hovered() {
             p.rect_filled(rect, CornerRadius::same(11), with_alpha(theme.surface, 0.55));

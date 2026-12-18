@@ -39,14 +39,14 @@ try {
 
     if (-not $SkipTests) {
         Write-Host "==> Running Rust workspace tests..."
-        cargo test --workspace
-        if ($LASTEXITCODE -ne 0) { throw "cargo test --workspace failed with exit code $LASTEXITCODE" }
+        cargo test --workspace --locked
+        if ($LASTEXITCODE -ne 0) { throw "cargo test --workspace --locked failed with exit code $LASTEXITCODE" }
     }
 
     if (-not $SkipBuild) {
         Write-Host "==> Building release binaries..."
-        cargo build --workspace --release
-        if ($LASTEXITCODE -ne 0) { throw "cargo build --workspace --release failed with exit code $LASTEXITCODE" }
+        cargo build --workspace --release --locked
+        if ($LASTEXITCODE -ne 0) { throw "cargo build --workspace --release --locked failed with exit code $LASTEXITCODE" }
     }
 
     $AppExe = Join-Path $WinRoot "target\release\QingYu.exe"

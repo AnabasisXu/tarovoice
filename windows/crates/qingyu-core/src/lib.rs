@@ -5,6 +5,7 @@ pub mod focus_guard;
 pub mod formatter;
 pub mod hud_position;
 pub mod i18n;
+mod i18n_windows;
 pub mod local_install;
 pub mod models;
 pub mod pinyin;
@@ -29,7 +30,7 @@ pub use formatter::{
 pub use hud_position::{HUDPosition, ScreenRect, DEFAULT_HUD_BOTTOM_MARGIN};
 pub use i18n::{
     apply_windows_terminology, current_interface_language, resolved_interface_language,
-    set_interface_language, set_windows_terminology, translation_count, ui_text, ui_text_fmt,
+    set_interface_language, set_system_languages, set_windows_terminology, translation_count, ui_text, ui_text_fmt,
     ui_text_fmt_for, ui_text_for, windows_terminology_enabled, InterfaceLanguage,
 };
 pub use local_install::{
@@ -37,7 +38,8 @@ pub use local_install::{
     MODEL_DOWNLOAD_URL,
 };
 pub use models::{
-    default_private_apps, endpoint_origin, redact_secrets, ASREngineMode, ASRError,
+    default_private_apps, endpoint_origin, is_bundle_identifier, normalize_private_app_entry,
+    private_app_display_order, redact_secrets, ASREngineMode, ASRError,
     ASRProviderKind, ASRResult, AppPalette, AppSettings, AppliedReplacement, AssociationItem,
     AssociationRule, AssociationSource, CandidateItem, CandidateSession, CandidateStyle,
     CloudASRConfig, CommitStyle, ConflictSeverity, CorrectionHint, CorrectionReason,

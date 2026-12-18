@@ -22,10 +22,11 @@ use qingyu_core::{
     VolcengineAuthMode, RELEASE_PAGE_URL,
 };
 use qingyu_platform::{
-    all_monitors, current_monitor_work_area, default_secret_store, is_app_autostart_enabled,
-    is_persistent_store_available, is_shell_taskbar_window, last_external_foreground_window,
-    open_folder, open_system_mic_settings, open_url, request_show_main_window, set_app_autostart,
-    system_prefers_dark, wake_window_paint, AudioRecorder, CaretRange, FocusSnapshot, HotkeyEvent,
+    all_monitors, clear_tray_captured_window, current_monitor_work_area, default_secret_store,
+    is_app_autostart_enabled, is_persistent_store_available, is_shell_taskbar_window,
+    last_external_foreground_window, open_folder, open_system_mic_settings, open_url,
+    request_show_main_window, set_app_autostart, system_prefers_dark, take_tray_captured_window,
+    wake_window_paint, AudioRecorder, CaretRange, FocusSnapshot, HotkeyEvent,
     HotkeyManager, InjectionOutcome, LocalServiceController, MicPermissionStatus, MonitorInfo,
     NativeWindowId, RecordedAudio, SystemTray, TextInjector, TrayEvent,
 };
@@ -198,14 +199,26 @@ pub struct AudioDestination {
 }
 
 impl AudioDestination {
-    pub fn from_settings(settings: &AppSettings, location: EngineLocation) -> Self {
+    /// Destination for audio dictated into `target_bundle_id` under the current settings.
+    ///
+    /// Mirrors `DictationPipeline::make_asr_client`: a private app always goes to the local engine
+    /// no matter which provider is selected. Every place that decides where audio may go, or tells
+    /// the user where it went, has to derive it from here.
+    pub fn resolve(settings: &AppSettings, target_bundle_id: Option<&str>) -> Self {
+        let mode = if target_bundle_id.is_some_and(|b| settings.is_private_app(b)) {
+            ASREngineMode::LocalQwenHTTP
+        } else {
+            settings.asr_mode
+        };
         Self {
-            mode: settings.asr_mode,
-            endpoint: settings.cloud_config(settings.asr_mode).endpoint,
-            location,
+            mode,
+            endpoint: settings.cloud_config(mode).endpoint,
+            location: engine_location_for(settings, mode),
         }
     }
 
+    /// Whether audio recorded for `self` may be sent to `next`. Staying on this machine is always
+    /// fine; anything that leaves it must be exactly the destination the user saw while recording.
     pub fn permits(&self, next: &Self) -> bool {
         next.location == EngineLocation::Local || self == next
     }
@@ -370,11 +383,16 @@ pub struct PreviewConfig {
     pub dark: bool,
     pub language: InterfaceLanguage,
     pub palette: AppPalette,
+    pub large_text: bool,
+    /// Height of the settings pages, to look at content below the fold.
+    pub page_height: Option<f32>,
 }
 
 pub struct PreviewRunner {
     pub output_dir: PathBuf,
     pub screens: Vec<&'static str>,
+    pub large_text: bool,
+    pub page_height: Option<f32>,
     pub current_index: usize,
     pub settle_frames: u32,
     pub screenshot_sent: bool,
@@ -401,6 +419,8 @@ impl PreviewRunner {
         Self {
             output_dir,
             screens,
+            page_height: None,
+            large_text: false,
             current_index: 0,
             settle_frames: 0,
             screenshot_sent: false,
@@ -416,8 +436,19 @@ impl PreviewRunner {
             "hud_showcase" => egui::vec2(1190.0, 1148.0),
             "panels_showcase" => egui::vec2(960.0, 680.0),
             "onboarding" => egui::vec2(980.0, 740.0),
-            "sandbox" => egui::vec2(1180.0, 860.0),
+            "sandbox" => crate::MAIN_WINDOW_SIZE,
             _ => egui::vec2(1180.0, 780.0),
+        }
+    }
+
+    pub fn size_of(&self, screen: &str) -> egui::Vec2 {
+        let mut size = Self::desired_size(screen);
+        if self.large_text && screen == "hud_showcase" {
+            size += egui::vec2(120.0, 130.0);
+        }
+        match (screen, self.page_height) {
+            ("sandbox" | "onboarding" | "hud_showcase" | "panels_showcase", _) | (_, None) => size,
+            (_, Some(height)) => egui::vec2(size.x, height),
         }
     }
 }
@@ -461,6 +492,8 @@ pub struct AppState {
     pub launcher: LauncherState,
     pub is_floating_panel_visible: bool,
     pub tray_popover_open: bool,
+    /// When the popover last closed because it lost focus.
+    pub tray_blur_closed_at: Option<Instant>,
     pub tray_anchor: (i32, i32),
 
     // HUD & dictation workflow
@@ -583,6 +616,7 @@ impl AppState {
         if let Some(cfg) = preview_cfg {
             raw_store.ui_preferences.interface_language = cfg.language;
             raw_store.settings.palette = cfg.palette;
+            raw_store.settings.prefers_large_text = cfg.large_text;
             raw_store.settings.has_completed_onboarding = true;
             set_interface_language(cfg.language);
         } else {
@@ -663,6 +697,7 @@ impl AppState {
             launcher: LauncherState::Closed,
             is_floating_panel_visible: false,
             tray_popover_open: false,
+            tray_blur_closed_at: None,
             tray_anchor: (0, 0),
             hud_mode: HUDMode::Hidden,
             hud_position: None,
@@ -733,7 +768,12 @@ impl AppState {
             available_release: None,
             show_update_dialog: false,
             status_banner: None,
-            preview: preview_dir.map(PreviewRunner::new),
+            preview: preview_dir.map(|dir| {
+                let mut runner = PreviewRunner::new(dir);
+                runner.page_height = preview_cfg.and_then(|cfg| cfg.page_height);
+                runner.large_text = preview_cfg.is_some_and(|cfg| cfg.large_text);
+                runner
+            }),
         };
 
         if is_preview {
@@ -822,18 +862,19 @@ impl AppState {
     }
 
     pub fn current_engine_location(&self) -> EngineLocation {
-        match self.settings.asr_mode {
-            ASREngineMode::LocalQwenHTTP => EngineLocation::Local,
-            ASREngineMode::OpenAICompatibleCloud => {
-                let ep = self.settings.cloud_config(ASREngineMode::OpenAICompatibleCloud).endpoint;
-                if extract_host(&ep).as_deref().is_some_and(is_loopback_host) {
-                    EngineLocation::Local
-                } else {
-                    EngineLocation::Cloud
-                }
-            }
-            _ => EngineLocation::Cloud,
-        }
+        engine_location_for(&self.settings, self.settings.asr_mode)
+    }
+
+    /// Where audio for the app locked at recording start would go right now.
+    fn current_audio_destination(&self, in_sandbox: bool) -> AudioDestination {
+        let target = if in_sandbox { None } else { self.locked_focus.as_ref() };
+        AudioDestination::resolve(&self.settings, target.map(|f| f.target.bundle_id.as_str()))
+    }
+
+    /// Closes the tray popover and forgets the window captured when it was opened.
+    pub fn close_tray_popover(&mut self) {
+        self.tray_popover_open = false;
+        clear_tray_captured_window();
     }
 
     pub fn engine_status_line(&self) -> String {
@@ -1267,7 +1308,10 @@ impl AppState {
                             self.handle_transcription_session(session, in_sandbox, false);
                         }
                         Err(err) => {
-                            let loc = self.current_engine_location();
+                            let loc = match self.hud_mode {
+                                HUDMode::Transcribing { location, .. } => location,
+                                _ => self.current_engine_location(),
+                            };
                             let is_empty = matches!(err, ASRError::EmptyTranscript);
                             let can_retry = !is_empty && (delete_on_success || audio_path.is_file());
                             if is_empty {
@@ -1387,10 +1431,20 @@ impl AppState {
                 AppMsg::Tray(ev) => match ev {
                     TrayEvent::TogglePopover { anchor_x, anchor_y } => {
                         self.tray_anchor = (anchor_x, anchor_y);
-                        self.tray_popover_open = !self.tray_popover_open;
+                        // Clicking the icon while the popover is open first takes its focus away,
+                        // which already closes it. Do not let the same click open it again.
+                        let closed_by_this_click = self
+                            .tray_blur_closed_at
+                            .take()
+                            .is_some_and(|at| at.elapsed() < TRAY_REOPEN_GUARD);
+                        if self.tray_popover_open || closed_by_this_click {
+                            self.close_tray_popover();
+                        } else {
+                            self.tray_popover_open = true;
+                        }
                     }
                     TrayEvent::OpenMainWindow => {
-                        self.tray_popover_open = false;
+                        self.close_tray_popover();
                         self.main_window_visible = true;
                         if cfg!(not(windows)) {
                             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
@@ -1399,11 +1453,12 @@ impl AppState {
                         ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
                     }
                     TrayEvent::ToggleDictation => {
-                        self.tray_popover_open = false;
-                        self.toggle_recording(false);
+                        let target = take_tray_captured_window();
+                        self.close_tray_popover();
+                        self.toggle_recording_into(target);
                     }
                     TrayEvent::ToggleLauncher => {
-                        self.tray_popover_open = false;
+                        self.close_tray_popover();
                         self.launcher = if self.launcher == LauncherState::Closed {
                             LauncherState::Compact
                         } else {
@@ -1429,35 +1484,26 @@ impl AppState {
         }
     }
 
+    /// Toggles dictation from a surface that steals the foreground itself (tray menu, tray popover,
+    /// expanded launcher). `target` is the window the user was working in before they opened it.
+    pub fn toggle_recording_into(&mut self, target: Option<usize>) {
+        if self.recorder.is_recording() {
+            self.stop_recording_and_transcribe();
+        } else {
+            self.begin_recording(false, target);
+        }
+    }
+
     pub fn start_recording(&mut self, in_sandbox: bool) {
+        self.begin_recording(in_sandbox, None);
+    }
+
+    fn begin_recording(&mut self, in_sandbox: bool, preferred_hwnd: Option<usize>) {
         self.clear_preserved_audio();
         let focus = if in_sandbox {
             None
         } else {
-            let is_self_or_shell = |f: &FocusSnapshot| {
-                f.target.pid == std::process::id() as i32
-                    || f.target.bundle_id.eq_ignore_ascii_case(TextInjector::self_bundle_id())
-                    || is_shell_taskbar_window(f.hwnd)
-            };
-            let captured = TextInjector::capture_focus();
-            let needs_restore = captured.as_ref().is_none_or(&is_self_or_shell);
-            if needs_restore {
-                if let Some(ext_hwnd) = last_external_foreground_window() {
-                    // Reactivate the last external app tracked by EVENT_SYSTEM_FOREGROUND so
-                    // password-field UIA checks and privacy-app routing inspect the real target.
-                    TextInjector::activate_window(ext_hwnd);
-                    std::thread::sleep(Duration::from_millis(60));
-                    match TextInjector::capture_focus() {
-                        Some(refreshed) if !is_self_or_shell(&refreshed) => Some(refreshed),
-                        _ => TextInjector::capture_focus_for_hwnd(ext_hwnd)
-                            .filter(|s| !is_self_or_shell(s)),
-                    }
-                } else {
-                    None
-                }
-            } else {
-                captured
-            }
+            resolve_dictation_focus(preferred_hwnd)
         };
 
         // Password-field check BEFORE starting recording!
@@ -1479,14 +1525,11 @@ impl AppState {
             }
         }
 
-        let is_private = focus
-            .as_ref()
-            .is_some_and(|f| self.settings.is_private_app(&f.target.bundle_id));
-        let location = if is_private {
-            EngineLocation::Local
-        } else {
-            self.current_engine_location()
-        };
+        let destination = AudioDestination::resolve(
+            &self.settings,
+            focus.as_ref().map(|f| f.target.bundle_id.as_str()),
+        );
+        let location = destination.location;
         let app_name = if in_sandbox {
             ui_text("沙盒试写区")
         } else {
@@ -1545,7 +1588,7 @@ impl AppState {
         self.locked_focus = focus;
         self.recording_in_sandbox = in_sandbox;
         self.recording_commit_style = Some(self.settings.commit_style);
-        self.recording_destination = Some(AudioDestination::from_settings(&self.settings, location));
+        self.recording_destination = Some(destination);
         self.active_request_id = Uuid::new_v4();
         self.hud_mode = HUDMode::Recording {
             app_name,
@@ -1566,7 +1609,7 @@ impl AppState {
         let dest = self
             .recording_destination
             .clone()
-            .unwrap_or_else(|| AudioDestination::from_settings(&self.settings, self.current_engine_location()));
+            .unwrap_or_else(|| self.current_audio_destination(in_sandbox));
         let recorded: Option<RecordedAudio> = match self.recorder.stop() {
             Ok(r) => r,
             Err(err) => {
@@ -1581,6 +1624,9 @@ impl AppState {
                     can_recheck_engine: false,
                     preserved_text: None,
                 });
+                if !in_sandbox {
+                    self.is_floating_panel_visible = true;
+                }
                 self.update_tray_labels();
                 return;
             }
@@ -1601,7 +1647,7 @@ impl AppState {
 
     pub fn transcribe_local_audio_file(&mut self, path: PathBuf) {
         self.clear_preserved_audio();
-        let dest = AudioDestination::from_settings(&self.settings, self.current_engine_location());
+        let dest = AudioDestination::resolve(&self.settings, None);
         self.locked_focus = None;
         self.recording_in_sandbox = true;
         self.recording_commit_style = Some(self.settings.commit_style);
@@ -1619,7 +1665,7 @@ impl AppState {
         dest: AudioDestination,
         delete_on_success: bool,
     ) {
-        let current_dest = AudioDestination::from_settings(&self.settings, self.current_engine_location());
+        let current_dest = self.current_audio_destination(in_sandbox);
         if !dest.permits(&current_dest) {
             if delete_on_success {
                 AudioRecorder::cleanup_file(&audio_path);
@@ -1638,6 +1684,9 @@ impl AppState {
                 can_recheck_engine: false,
                 preserved_text: None,
             });
+            if !in_sandbox {
+                self.is_floating_panel_visible = true;
+            }
             return;
         }
 
@@ -1646,10 +1695,11 @@ impl AppState {
         if delete_on_success {
             self.in_flight_owned_audio.insert(audio_path.clone());
         }
-        let engine_label = self.settings.asr_mode.short_title();
+        // Report the engine that will really run: local for private apps even when a cloud provider
+        // is selected, and the current one if the user moved to a local engine while recording.
         self.hud_mode = HUDMode::Transcribing {
-            engine_label,
-            location: dest.location,
+            engine_label: current_dest.mode.short_title(),
+            location: current_dest.location,
         };
         if !in_sandbox && self.settings.show_floating_hud {
             self.is_floating_panel_visible = true;
@@ -1983,7 +2033,9 @@ impl AppState {
         }
 
         let expected = self.locked_focus.clone();
-        let current = TextInjector::capture_focus();
+        // The taskbar, desktop or our own windows being in front is not "the user moved to another
+        // app": treat it as no foreground app so the original target gets reactivated.
+        let current = TextInjector::capture_focus().filter(|f| !is_own_or_shell_window(f));
         let expected_target = expected.as_ref().map(|f| &f.target);
         let current_target = current.as_ref().map(|f| &f.target);
         let alive = expected
@@ -2019,21 +2071,8 @@ impl AppState {
                     }
                 }
                 InsertionDecision::CopyOnlyNoPermission | InsertionDecision::CopyOnlyTargetGone(_) => {
-                    let _ = self.copy_text(&text);
-                    self.record_commit_history(&session, &raw_text, &text, style);
-                    self.hud_mode = HUDMode::Committed(CommittedToast {
-                        text,
-                        raw_text,
-                        inserted_into_sandbox: false,
-                        outcome_title: ui_text("已复制"),
-                        outcome_note: ui_text("已复制到剪贴板，按 Ctrl+V 粘贴"),
-                        is_clipboard_fallback: true,
-                        can_undo: false,
-                        committed_at: Instant::now(),
-                    });
-                    if self.settings.show_floating_hud {
-                        self.is_floating_panel_visible = true;
-                    }
+                    let note = ui_text("已复制到剪贴板，按 Ctrl+V 粘贴");
+                    self.commit_to_clipboard(&session, text, raw_text, style, note);
                     return;
                 }
                 InsertionDecision::InsertNow(_) => {}
@@ -2041,8 +2080,59 @@ impl AppState {
         }
 
         let target_snap = expected.or(current);
+        if cfg!(windows) && target_snap.is_none() {
+            // Nothing but our own HUD or the shell is available: Ctrl+V would land in the HUD.
+            let note = ui_text("已复制到剪贴板，按 Ctrl+V 粘贴");
+            self.commit_to_clipboard(&session, text, raw_text, style, note);
+            return;
+        }
         let outcome = TextInjector::paste_text(&text, target_snap.as_ref(), self.settings.restore_clipboard);
         self.apply_injection_outcome(session, text, raw_text, style, outcome);
+    }
+
+    /// Copies `text`, records it in history and shows the "copied" toast. If the clipboard is
+    /// unavailable nothing was delivered, so it reports the failure and keeps the text around.
+    fn commit_to_clipboard(
+        &mut self,
+        session: &CandidateSession,
+        text: String,
+        raw_text: String,
+        style: CandidateStyle,
+        note: String,
+    ) {
+        if !self.copy_text(&text) {
+            self.show_clipboard_failure(session.engine_location, text);
+            return;
+        }
+        self.record_commit_history(session, &raw_text, &text, style);
+        self.hud_mode = HUDMode::Committed(CommittedToast {
+            text,
+            raw_text,
+            inserted_into_sandbox: false,
+            outcome_title: ui_text("已复制"),
+            outcome_note: note,
+            is_clipboard_fallback: true,
+            can_undo: false,
+            committed_at: Instant::now(),
+        });
+        if self.settings.show_floating_hud {
+            self.is_floating_panel_visible = true;
+        }
+    }
+
+    fn show_clipboard_failure(&mut self, location: EngineLocation, text: String) {
+        self.hud_mode = HUDMode::Error(HUDErrorInfo {
+            kind: HUDErrorKind::InjectionFailed,
+            title: ui_text("未能自动粘贴"),
+            message: ui_text("剪贴板写入失败，请重试"),
+            location,
+            can_retry_audio: false,
+            can_retry_recording: false,
+            can_open_mic_settings: false,
+            can_recheck_engine: false,
+            preserved_text: Some(text),
+        });
+        self.is_floating_panel_visible = true;
     }
 
     fn apply_injection_outcome(
@@ -2106,11 +2196,7 @@ impl AppState {
                 }
             }
             InjectionOutcome::FocusMismatch => {
-                let actual = TextInjector::capture_focus().filter(|act| {
-                    act.target.pid != std::process::id() as i32
-                        && !act.target.bundle_id.eq_ignore_ascii_case(TextInjector::self_bundle_id())
-                        && !is_shell_taskbar_window(act.hwnd)
-                });
+                let actual = TextInjector::capture_focus().filter(|f| !is_own_or_shell_window(f));
                 if let (Some(exp), Some(act)) = (self.locked_focus.clone(), actual) {
                     self.hud_mode = HUDMode::FocusMismatch(FocusMismatchPrompt {
                         text,
@@ -2121,38 +2207,16 @@ impl AppState {
                         actual: act,
                     });
                     self.is_floating_panel_visible = true;
-                } else if self.copy_text(&text) {
-                    self.record_commit_history(&session, &raw_text, &text, style);
-                    self.hud_mode = HUDMode::Committed(CommittedToast {
-                        text,
-                        raw_text,
-                        inserted_into_sandbox: false,
-                        outcome_title: ui_text("已复制"),
-                        outcome_note: ui_text("文本已保存到剪贴板，请按 ⌘V 粘贴。"),
-                        is_clipboard_fallback: true,
-                        can_undo: false,
-                        committed_at: Instant::now(),
-                    });
-                    if self.settings.show_floating_hud {
-                        self.is_floating_panel_visible = true;
-                    }
                 } else {
-                    self.hud_mode = HUDMode::Error(HUDErrorInfo {
-                        kind: HUDErrorKind::InjectionFailed,
-                        title: ui_text("未能自动粘贴"),
-                        message: ui_text("剪贴板写入失败，请重试"),
-                        location: session.engine_location,
-                        can_retry_audio: false,
-                        can_retry_recording: false,
-                        can_open_mic_settings: false,
-                        can_recheck_engine: false,
-                        preserved_text: Some(text),
-                    });
-                    self.is_floating_panel_visible = true;
+                    let note = ui_text("文本已保存到剪贴板，请按 ⌘V 粘贴。");
+                    self.commit_to_clipboard(&session, text, raw_text, style, note);
                 }
             }
             InjectionOutcome::PasswordField => {
-                let _ = self.copy_text(&text);
+                if !self.copy_text(&text) {
+                    self.show_clipboard_failure(session.engine_location, text);
+                    return;
+                }
                 self.hud_mode = HUDMode::Error(HUDErrorInfo {
                     kind: HUDErrorKind::InjectionFailed,
                     title: ui_text("密码框保护"),
@@ -2167,9 +2231,12 @@ impl AppState {
                 self.is_floating_panel_visible = true;
             }
             InjectionOutcome::NoPermission(msg) | InjectionOutcome::Failed(msg) => {
-                if self.copy_text(&text) {
-                    self.record_commit_history(&session, &raw_text, &text, style);
+                // `msg` tells the user the text is on the clipboard, so make sure that is true.
+                if !self.copy_text(&text) {
+                    self.show_clipboard_failure(session.engine_location, text);
+                    return;
                 }
+                self.record_commit_history(&session, &raw_text, &text, style);
                 self.hud_mode = HUDMode::Error(HUDErrorInfo {
                     kind: HUDErrorKind::InjectionFailed,
                     title: ui_text("未能自动粘贴"),
@@ -2192,18 +2259,8 @@ impl AppState {
         };
         match resolution {
             FocusMismatchResolution::CopyOnly => {
-                let _ = self.copy_text(&prompt.text);
-                self.record_commit_history(&prompt.session, &prompt.raw_text, &prompt.text, prompt.style);
-                self.hud_mode = HUDMode::Committed(CommittedToast {
-                    text: prompt.text,
-                    raw_text: prompt.raw_text,
-                    inserted_into_sandbox: false,
-                    outcome_title: ui_text("已复制"),
-                    outcome_note: ui_text("已复制到剪贴板"),
-                    is_clipboard_fallback: true,
-                    can_undo: false,
-                    committed_at: Instant::now(),
-                });
+                let note = ui_text("已复制到剪贴板");
+                self.commit_to_clipboard(&prompt.session, prompt.text, prompt.raw_text, prompt.style, note);
             }
             FocusMismatchResolution::InsertIntoActual => {
                 let mut session = prompt.session;
@@ -2981,22 +3038,80 @@ impl AppState {
     }
 }
 
-/// Activates `hwnd`, waits up to 300 ms for it to become the foreground window, and pauses
-/// briefly so WinUI/XAML (e.g. Win11 Notepad `RichEditD2DPT`) and Electron editors finish
-/// restoring inner caret focus before `Ctrl+V` arrives.
-fn activate_and_wait_for_target(hwnd: usize) {
+/// How long after a focus-loss close a click on the tray icon still counts as "close", not "open".
+const TRAY_REOPEN_GUARD: Duration = Duration::from_millis(400);
+const ACTIVATION_TIMEOUT: Duration = Duration::from_millis(300);
+const ACTIVATION_POLL: Duration = Duration::from_millis(10);
+
+fn engine_location_for(settings: &AppSettings, mode: ASREngineMode) -> EngineLocation {
+    match mode {
+        ASREngineMode::LocalQwenHTTP => EngineLocation::Local,
+        ASREngineMode::OpenAICompatibleCloud
+            if extract_host(&settings.cloud_config(mode).endpoint)
+                .as_deref()
+                .is_some_and(is_loopback_host) =>
+        {
+            EngineLocation::Local
+        }
+        _ => EngineLocation::Cloud,
+    }
+}
+
+/// `true` for our own windows and for shell surfaces, neither of which is a dictation target.
+fn is_own_or_shell_window(f: &FocusSnapshot) -> bool {
+    f.target.pid == std::process::id() as i32
+        || f.target.bundle_id.eq_ignore_ascii_case(TextInjector::self_bundle_id())
+        || is_shell_taskbar_window(f.hwnd)
+}
+
+/// Finds the window dictation should go to and makes sure it is in front, so the password-field
+/// check and private-app routing look at the real target.
+///
+/// `preferred_hwnd` wins over the current foreground: after a tray menu or popover closes, Windows
+/// may already have activated some other app that merely happens to be next in Z-order.
+fn resolve_dictation_focus(preferred_hwnd: Option<usize>) -> Option<FocusSnapshot> {
+    let restore = match preferred_hwnd {
+        Some(hwnd) if TextInjector::foreground_hwnd() != Some(hwnd) => hwnd,
+        _ => match TextInjector::capture_focus().filter(|f| !is_own_or_shell_window(f)) {
+            Some(current) => return Some(current),
+            None => last_external_foreground_window()?,
+        },
+    };
+    if activate_and_wait(restore, Duration::from_millis(60)) {
+        if let Some(focus) = TextInjector::capture_focus().filter(|f| !is_own_or_shell_window(f)) {
+            return Some(focus);
+        }
+    }
+    // Windows refused the activation. Keep the intended app so private-app routing still applies;
+    // `paste_text` re-checks for password fields once the target is really in front.
+    TextInjector::capture_focus_for_hwnd(restore).filter(|f| !is_own_or_shell_window(f))
+}
+
+/// Brings `hwnd` to the front and waits up to 300 ms for it to get there, then pauses for `settle`
+/// so the app can restore its inner caret focus. Returns right away if it already is in front.
+fn activate_and_wait(hwnd: usize, settle: Duration) -> bool {
     if hwnd == 0 {
-        return;
+        return false;
+    }
+    if TextInjector::foreground_hwnd() == Some(hwnd) {
+        return true;
     }
     TextInjector::activate_window(hwnd);
-    let deadline = Instant::now() + Duration::from_millis(300);
-    while Instant::now() < deadline {
-        if TextInjector::capture_focus().is_some_and(|f| f.hwnd == hwnd) {
-            break;
+    let deadline = Instant::now() + ACTIVATION_TIMEOUT;
+    while TextInjector::foreground_hwnd() != Some(hwnd) {
+        if Instant::now() >= deadline {
+            return false;
         }
-        std::thread::sleep(Duration::from_millis(25));
+        std::thread::sleep(ACTIVATION_POLL);
     }
-    std::thread::sleep(Duration::from_millis(160));
+    std::thread::sleep(settle);
+    true
+}
+
+/// WinUI/XAML (e.g. Win11 Notepad `RichEditD2DPT`) and Electron editors need a moment after
+/// activation before they accept `Ctrl+V`.
+fn activate_and_wait_for_target(hwnd: usize) {
+    activate_and_wait(hwnd, Duration::from_millis(160));
 }
 
 pub fn local_is_default_address(url: &str) -> bool {
@@ -3009,5 +3124,80 @@ pub fn mic_permission_label(status: MicPermissionStatus) -> String {
         MicPermissionStatus::Denied => ui_text("已拒绝"),
         MicPermissionStatus::Restricted => ui_text("受限"),
         MicPermissionStatus::Unknown => ui_text("未请求"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PRIVATE_APP: &str = "keepass.exe";
+
+    fn cloud_settings() -> AppSettings {
+        let mut settings = AppSettings::default();
+        settings.asr_mode = ASREngineMode::AliyunQwen;
+        assert!(settings.is_private_app(PRIVATE_APP));
+        settings
+    }
+
+    #[test]
+    fn private_apps_are_always_transcribed_locally() {
+        let settings = cloud_settings();
+        let private = AudioDestination::resolve(&settings, Some("KeePass.exe"));
+        assert_eq!(private.location, EngineLocation::Local);
+        assert_eq!(private.mode, ASREngineMode::LocalQwenHTTP);
+
+        let regular = AudioDestination::resolve(&settings, Some("notepad.exe"));
+        assert_eq!(regular.location, EngineLocation::Cloud);
+        assert_eq!(regular.mode, ASREngineMode::AliyunQwen);
+        assert_eq!(AudioDestination::resolve(&settings, None), regular);
+    }
+
+    #[test]
+    fn private_app_recording_is_not_mistaken_for_an_engine_switch() {
+        // R3-BUG-3: cloud engine selected, dictating into a private app.
+        let settings = cloud_settings();
+        let recorded = AudioDestination::resolve(&settings, Some(PRIVATE_APP));
+        assert!(recorded.permits(&AudioDestination::resolve(&settings, Some(PRIVATE_APP))));
+    }
+
+    #[test]
+    fn audio_recorded_for_the_local_engine_never_goes_to_the_cloud() {
+        let mut settings = AppSettings::default();
+        settings.asr_mode = ASREngineMode::LocalQwenHTTP;
+        let recorded = AudioDestination::resolve(&settings, Some("notepad.exe"));
+        settings.asr_mode = ASREngineMode::AliyunQwen;
+        assert!(!recorded.permits(&AudioDestination::resolve(&settings, Some("notepad.exe"))));
+
+        // Same if the app is taken off the private list while recording.
+        let settings = cloud_settings();
+        let recorded = AudioDestination::resolve(&settings, Some(PRIVATE_APP));
+        let mut changed = settings.clone();
+        changed.private_app_bundle_ids.clear();
+        assert!(!recorded.permits(&AudioDestination::resolve(&changed, Some(PRIVATE_APP))));
+    }
+
+    #[test]
+    fn cloud_audio_may_stay_local_but_not_move_to_another_provider() {
+        let mut settings = cloud_settings();
+        let recorded = AudioDestination::resolve(&settings, None);
+        assert!(recorded.permits(&recorded.clone()));
+        settings.asr_mode = ASREngineMode::OpenAI;
+        assert!(!recorded.permits(&AudioDestination::resolve(&settings, None)));
+        settings.asr_mode = ASREngineMode::LocalQwenHTTP;
+        assert!(recorded.permits(&AudioDestination::resolve(&settings, None)));
+    }
+
+    #[test]
+    fn loopback_custom_engine_counts_as_local() {
+        let mut settings = AppSettings::default();
+        settings.asr_mode = ASREngineMode::OpenAICompatibleCloud;
+        let mut cfg = settings.cloud_config(ASREngineMode::OpenAICompatibleCloud);
+        cfg.endpoint = "http://127.0.0.1:9000/v1/audio/transcriptions".to_string();
+        assert_eq!(extract_host(&cfg.endpoint).as_deref(), Some("127.0.0.1"));
+        settings.set_cloud_config(ASREngineMode::OpenAICompatibleCloud, cfg);
+        let dest = AudioDestination::resolve(&settings, None);
+        assert_eq!(dest.location, EngineLocation::Local);
+        assert_eq!(dest.mode, ASREngineMode::OpenAICompatibleCloud);
     }
 }

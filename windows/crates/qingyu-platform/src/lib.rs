@@ -2,6 +2,7 @@ pub mod audio;
 pub mod hotkey;
 pub mod injector;
 pub mod local_service;
+pub mod locale;
 pub mod secrets;
 pub mod tray;
 pub mod window_style;
@@ -13,11 +14,15 @@ pub use audio::{AudioLevelSample, AudioRecorder, MicPermissionStatus, RecordedAu
 pub use hotkey::{HotkeyEvent, HotkeyManager};
 pub use injector::{CaretRange, FocusSnapshot, InjectionOutcome, TextInjector};
 pub use local_service::{LocalServiceController, LocalServiceStatus};
+pub use locale::system_ui_languages;
 pub use secrets::{default_secret_store, is_persistent_store_available, WindowsCredentialStore};
-pub use tray::{last_external_foreground_window, SingleInstanceGuard, SystemTray, TrayEvent};
+pub use tray::{
+    clear_tray_captured_window, last_external_foreground_window, take_tray_captured_window,
+    SingleInstanceGuard, SystemTray, TrayEvent,
+};
 pub use window_style::{
     all_monitors, apply_hud_window_style, apply_native_rounded_corners, apply_native_titlebar_dark,
-    current_monitor_work_area, cursor_screen_pos_physical,
+    client_offset_physical, current_monitor_work_area, cursor_screen_pos_physical,
     disable_dwm_blur_behind, enable_per_pixel_transparency, find_own_window_by_title,
     focus_existing_window_by_title, install_main_window_subclass, is_app_autostart_enabled,
     is_shell_taskbar_window, move_window_no_activate, open_folder, open_system_mic_settings,
@@ -34,7 +39,7 @@ pub const INJECTED_EVENT_MARKER: usize = 0x5159_5531;
 /// into a registry `Run` command line.
 pub(crate) fn quote_windows_arg(arg: &str) -> Result<String, String> {
     if arg.bytes().any(|b| matches!(b, 0 | b'\r' | b'\n')) {
-        return Err("路径或参数包含非法控制字符".to_string());
+        return Err(qingyu_core::ui_text("路径或参数包含非法控制字符"));
     }
     let mut out = String::with_capacity(arg.len() + 2);
     out.push('"');

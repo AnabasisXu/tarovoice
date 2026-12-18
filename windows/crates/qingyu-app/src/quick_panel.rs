@@ -1,6 +1,6 @@
 use egui::{
     pos2, vec2, Align, Color32, CornerRadius, CursorIcon, Frame, Id, Layout, Margin, Rect,
-    RichText, Sense, Stroke, Ui,
+    RichText, Sense, Ui,
 };
 use qingyu_core::{ui_text, ASREngineMode, CommitStyle, HistoryRecord};
 use uuid::Uuid;
@@ -9,8 +9,8 @@ use crate::icons::{draw_icon, icon_for_provider, paint_icon, Icon};
 use crate::state::{AppState, AppTab, LauncherState};
 use crate::theme::{lerp_color, with_alpha, Theme, TypeScale};
 use crate::widgets::{
-    engine_location_badge, hairline_divider, icon_button, logo_mark, panel_switch,
-    reading_size_control, truncate_chars,
+    elided_galley, engine_location_badge, hairline_divider, icon_button, logo_mark, panel_switch,
+    reading_size_control, HintExt,
 };
 
 #[derive(Clone, Debug)]
@@ -36,37 +36,44 @@ pub fn render_floating_launcher(
     let mut actions = Vec::new();
     let recording = state.recorder.is_recording();
 
+    // 42pt mic button with 6pt around it, 34pt logo with 10pt: both sit at equal distance from the
+    // three edges next to them.
+    const MIC: f32 = 42.0;
+    const PAD: f32 = 6.0;
+    const LOGO: f32 = 34.0;
+    let name = ui
+        .painter()
+        .layout_no_wrap(ui_text("清语"), theme.font_bold(TypeScale::Section), theme.ink);
+    let logo_inset = (MIC - LOGO) * 0.5;
+    let left_w = (logo_inset + LOGO + 9.0 + name.size().x + 5.0 + 13.0 + 9.0).ceil();
+
     Frame::new()
         .fill(theme.hud_background)
-        .stroke(Stroke::new(1.0_f32, theme.border))
-        .corner_radius(theme.floating_radius(29))
+        .stroke(theme.floating_stroke(theme.floating_border()))
+        .corner_radius(theme.floating_radius(27))
         .shadow(theme.floating_shadow(theme.soft_shadow()))
-        .inner_margin(Margin::same(6))
+        .inner_margin(Margin::same(PAD as i8))
         .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                let left = Frame::new()
-                    .inner_margin(Margin::symmetric(7, 4))
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 7.0;
-                            logo_mark(ui, theme, state.logo_texture.as_ref(), 34.0, false);
-                            ui.label(
-                                RichText::new(ui_text("清语"))
-                                    .font(theme.font_bold(TypeScale::Section))
-                                    .color(theme.ink),
-                            );
-                            draw_icon(ui, Icon::ChevronUp, 13.0, theme.ink_secondary);
-                        });
-                    })
-                    .response
-                    .interact(if drag_actions.is_some() && interactive {
-                        Sense::click_and_drag()
-                    } else {
-                        Sense::click()
-                    })
+            ui.allocate_ui_with_layout(vec2(left_w + MIC, MIC), Layout::left_to_right(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                let (lrect, left) = ui.allocate_exact_size(vec2(left_w, MIC), Sense::click_and_drag());
+                let left = left
                     .on_hover_cursor(CursorIcon::PointingHand)
-                    .on_hover_text(ui_text("展开清语面板"));
+                    .hint(ui_text("展开清语面板"));
+                let mut row = ui.new_child(
+                    egui::UiBuilder::new()
+                        .max_rect(lrect)
+                        .layout(Layout::left_to_right(Align::Center)),
+                );
+                row.spacing_mut().item_spacing.x = 0.0;
+                row.add_space(logo_inset);
+                logo_mark(&mut row, theme, state.logo_texture.as_ref(), LOGO, false);
+                let x = lrect.left() + logo_inset + LOGO + 9.0;
+                let cy = lrect.center().y;
+                let chevron = Rect::from_center_size(pos2(x + name.size().x + 5.0 + 6.5, cy + 0.5), vec2(13.0, 13.0));
+                let p = ui.painter();
+                p.galley(pos2(x, cy - name.size().y * 0.5), name.clone(), theme.ink);
+                paint_icon(p, chevron, Icon::ChevronUp, if left.hovered() { theme.ink } else { theme.ink_tertiary });
                 let dragged = if let (true, Some(da)) = (interactive, drag_actions.as_deref_mut()) {
                     crate::hud::attach_hud_drag_to_response(
                         ui,
@@ -88,15 +95,15 @@ pub fn render_floating_launcher(
                     ui_text(if recording { "结束听写" } else { "开始听写" }),
                     state.settings.hotkey_preset.title()
                 );
-                let (mrect, mresp) = ui.allocate_exact_size(vec2(43.0, 43.0), Sense::click());
-                let mresp = mresp.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(tip);
+                let (mrect, mresp) = ui.allocate_exact_size(vec2(MIC, MIC), Sense::click());
+                let mresp = mresp.on_hover_cursor(CursorIcon::PointingHand).hint(tip);
                 if ui.is_rect_visible(mrect) {
                     let fill = if mresp.hovered() {
                         lerp_color(mic_bg, if theme.dark { Color32::WHITE } else { Color32::BLACK }, 0.1)
                     } else {
                         mic_bg
                     };
-                    ui.painter().circle_filled(mrect.center(), 21.5, fill);
+                    ui.painter().circle_filled(mrect.center(), MIC * 0.5, fill);
                     paint_icon(
                         ui.painter(),
                         Rect::from_center_size(mrect.center(), vec2(18.0, 18.0)),
@@ -128,7 +135,7 @@ pub fn render_quick_panel(
 
     let frame = Frame::new()
         .fill(theme.hud_background)
-        .stroke(Stroke::new(1.0_f32, theme.border))
+        .stroke(theme.floating_stroke(theme.floating_border()))
         .corner_radius(theme.floating_radius(20))
         .shadow(theme.floating_shadow(theme.hud_shadow()))
         .inner_margin(Margin::same(19));
@@ -459,6 +466,8 @@ fn render_recent_dictations(
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 8.0;
         ui.allocate_ui_with_layout(vec2(w, 24.0), Layout::left_to_right(Align::Center), |ui| {
+            // Keep the nested link row as tall as this one, or its text sits lower than the title.
+            ui.spacing_mut().interact_size.y = 24.0;
             draw_icon(ui, Icon::History, 15.0, theme.ink);
             ui.label(
                 RichText::new(ui_text("最近听写"))
@@ -501,7 +510,7 @@ fn render_recent_dictations(
                     let (r, resp) = ui.allocate_exact_size(vec2(w, 42.0), Sense::click());
                     let resp = resp
                         .on_hover_cursor(CursorIcon::PointingHand)
-                        .on_hover_text(ui_text(if done { "已复制" } else { "点击复制全文" }));
+                        .hint(ui_text(if done { "已复制" } else { "点击复制全文" }));
                     if ui.is_rect_visible(r) {
                         let p = ui.painter();
                         let bg = if done {
@@ -514,8 +523,7 @@ fn render_recent_dictations(
                         if bg != Color32::TRANSPARENT {
                             p.rect_filled(r, CornerRadius::same(if idx == 0 || idx + 1 == items.len() { 8 } else { 0 }), bg);
                         }
-                        let preview = truncate_chars(&item.final_text, 22);
-                        let g = p.layout_no_wrap(preview, theme.font(TypeScale::Action), theme.ink);
+                        let g = elided_galley(p, &item.final_text, theme.font(TypeScale::Action), theme.ink, w - 52.0);
                         p.galley(pos2(r.left() + 12.0, r.center().y - g.size().y * 0.5), g, theme.ink);
                         let ic_rect = Rect::from_center_size(pos2(r.right() - 20.0, r.center().y), vec2(15.0, 15.0));
                         paint_icon(

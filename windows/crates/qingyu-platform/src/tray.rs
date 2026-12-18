@@ -72,7 +72,12 @@ mod imp {
     const CMD_LAUNCHER: usize = 1003;
     const CMD_QUIT: usize = 1004;
 
+    /// Last foreground window that belongs to another app, updated by the foreground hook.
     static LAST_EXTERNAL_HWND: AtomicIsize = AtomicIsize::new(0);
+    /// Window the user was working in when they clicked the tray icon. Closing the menu or popover
+    /// makes Windows activate whatever is next in Z-order, which the foreground hook then records
+    /// in `LAST_EXTERNAL_HWND`; this snapshot is not touched by that churn.
+    static TRAY_CAPTURED_HWND: AtomicIsize = AtomicIsize::new(0);
 
     unsafe fn is_trackable_external_hwnd(hwnd: HWND) -> bool {
         if hwnd.0.is_null() || !IsWindow(hwnd).as_bool() || !IsWindowVisible(hwnd).as_bool() {
@@ -104,8 +109,31 @@ mod imp {
         }
     }
 
+    /// Snapshots the external window for a tray interaction. Must run before we call
+    /// `SetForegroundWindow` on any of our own windows.
+    unsafe fn capture_tray_target() {
+        let fg = GetForegroundWindow();
+        if is_trackable_external_hwnd(fg) {
+            LAST_EXTERNAL_HWND.store(fg.0 as isize, Ordering::SeqCst);
+        }
+        // Clicking the icon usually hands the foreground to the taskbar first, so fall back to the
+        // window the hook saw right before that.
+        TRAY_CAPTURED_HWND.store(LAST_EXTERNAL_HWND.load(Ordering::SeqCst), Ordering::SeqCst);
+    }
+
+    pub(super) fn take_tray_captured_window() -> Option<usize> {
+        validate_external(TRAY_CAPTURED_HWND.swap(0, Ordering::SeqCst))
+    }
+
+    pub(super) fn clear_tray_captured_window() {
+        TRAY_CAPTURED_HWND.store(0, Ordering::SeqCst);
+    }
+
     pub(super) fn last_external_foreground_window() -> Option<usize> {
-        let raw = LAST_EXTERNAL_HWND.load(Ordering::SeqCst);
+        validate_external(LAST_EXTERNAL_HWND.load(Ordering::SeqCst))
+    }
+
+    fn validate_external(raw: isize) -> Option<usize> {
         if raw == 0 {
             return None;
         }
@@ -275,10 +303,7 @@ mod imp {
             if msg == WM_TRAY_ICON {
                 let ev = (lparam.0 as u32) & 0xFFFF;
                 if ev == WM_LBUTTONUP {
-                    let fg = GetForegroundWindow();
-                    if is_trackable_external_hwnd(fg) {
-                        LAST_EXTERNAL_HWND.store(fg.0 as isize, Ordering::SeqCst);
-                    }
+                    capture_tray_target();
                     let ident = NOTIFYICONIDENTIFIER {
                         cbSize: std::mem::size_of::<NOTIFYICONIDENTIFIER>() as u32,
                         hWnd: hwnd,
@@ -348,10 +373,7 @@ mod imp {
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
         let _ = AppendMenuW(menu, MF_STRING, CMD_QUIT, PCWSTR(quit_w.as_ptr()));
 
-        let fg = GetForegroundWindow();
-        if is_trackable_external_hwnd(fg) {
-            LAST_EXTERNAL_HWND.store(fg.0 as isize, Ordering::SeqCst);
-        }
+        capture_tray_target();
         let _ = SetForegroundWindow(hwnd);
         let mut pt = POINT::default();
         let _ = GetCursorPos(&mut pt);
@@ -375,6 +397,10 @@ mod imp {
             CMD_QUIT => Some(TrayEvent::Quit),
             _ => None,
         };
+        if event != Some(TrayEvent::ToggleDictation) {
+            // Dismissed, or an entry that does not dictate: never keep a stale target around.
+            clear_tray_captured_window();
+        }
         if let Some(ev) = event {
             let _ = state.tx.send(ev);
         }
@@ -414,7 +440,7 @@ mod imp {
                         on_event(ev);
                     }
                 })
-                .map_err(|e| format!("无法启动托盘事件分发线程：{e}"))?;
+                .map_err(|e| qingyu_core::ui_text_fmt("无法启动托盘事件分发线程：{0}", &[&e.to_string()]))?;
 
             let png_owned = icon_png_bytes.to_vec();
             let shared_bg = Arc::clone(&shared);
@@ -435,7 +461,7 @@ mod imp {
                             ..Default::default()
                         };
                         if RegisterClassW(&wc) == 0 && GetLastError() != ERROR_CLASS_ALREADY_EXISTS {
-                            let _ = ready_tx.send(Err("无法注册托盘窗口类".to_string()));
+                            let _ = ready_tx.send(Err(qingyu_core::ui_text("无法注册托盘窗口类")));
                             return;
                         }
 
@@ -470,7 +496,7 @@ mod imp {
                                 if owns_icon && !hicon.0.is_null() {
                                     let _ = DestroyIcon(hicon);
                                 }
-                                let _ = ready_tx.send(Err(format!("无法创建托盘窗口：{e}")));
+                                let _ = ready_tx.send(Err(qingyu_core::ui_text_fmt("无法创建托盘窗口：{0}", &[&e.to_string()])));
                                 return;
                             }
                         };
@@ -521,7 +547,7 @@ mod imp {
                         }
                     }
                 })
-                .map_err(|e| format!("无法启动托盘线程：{e}"))?;
+                .map_err(|e| qingyu_core::ui_text_fmt("无法启动托盘线程：{0}", &[&e.to_string()]))?;
 
             match ready_rx.recv() {
                 Ok(Ok(hwnd)) => Ok(Self {
@@ -540,7 +566,7 @@ mod imp {
                 Err(_) => {
                     let _ = ui_thread.join();
                     let _ = dispatch_thread.join();
-                    Err("托盘线程意外退出".to_string())
+                    Err(qingyu_core::ui_text("托盘线程意外退出"))
                 }
             }
         }
@@ -696,6 +722,24 @@ pub fn last_external_foreground_window() -> Option<usize> {
     {
         None
     }
+}
+
+/// Takes (and clears) the window that was active when the tray icon was clicked.
+pub fn take_tray_captured_window() -> Option<usize> {
+    #[cfg(windows)]
+    {
+        imp::take_tray_captured_window()
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+/// Forgets the tray snapshot, e.g. when the popover closes without starting dictation.
+pub fn clear_tray_captured_window() {
+    #[cfg(windows)]
+    imp::clear_tray_captured_window();
 }
 
 pub struct SingleInstanceGuard {

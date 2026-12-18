@@ -148,7 +148,7 @@ mod imp {
                 }
             }
             let err = unsafe { GetLastError() };
-            Err(format!("无法打开剪贴板（错误码 {}）", err.0))
+            Err(qingyu_core::ui_text_fmt("无法打开剪贴板（错误码 {0}）", &[&err.0.to_string()]))
         }
     }
 
@@ -361,6 +361,10 @@ mod imp {
         })
     }
 
+    pub(super) fn foreground_hwnd() -> usize {
+        unsafe { GetForegroundWindow() }.0 as usize
+    }
+
     pub(super) fn activate_window(hwnd: usize) -> bool {
         if hwnd == 0 {
             return false;
@@ -402,17 +406,17 @@ mod imp {
 
     fn write_clipboard_text_raw(text: &str) -> Result<(), String> {
         let _guard = ClipboardGuard::open()?;
-        unsafe { EmptyClipboard() }.map_err(|e| format!("清空剪贴板失败：{e}"))?;
+        unsafe { EmptyClipboard() }.map_err(|e| qingyu_core::ui_text_fmt("清空剪贴板失败：{0}", &[&e.to_string()]))?;
         let wide = to_wide(text);
         let byte_len = wide.len() * std::mem::size_of::<u16>();
         let hmem = unsafe { GlobalAlloc(GMEM_MOVEABLE, byte_len) }
-            .map_err(|e| format!("分配剪贴板内存失败：{e}"))?;
+            .map_err(|e| qingyu_core::ui_text_fmt("分配剪贴板内存失败：{0}", &[&e.to_string()]))?;
         let ptr = unsafe { GlobalLock(hmem) } as *mut u16;
         if ptr.is_null() {
             unsafe {
                 let _ = GlobalFree(hmem);
             }
-            return Err("锁定剪贴板内存失败".to_string());
+            return Err(qingyu_core::ui_text("锁定剪贴板内存失败"));
         }
         unsafe {
             std::ptr::copy_nonoverlapping(wide.as_ptr(), ptr, wide.len());
@@ -422,7 +426,7 @@ mod imp {
             unsafe {
                 let _ = GlobalFree(hmem);
             }
-            return Err(format!("写入剪贴板失败：{e}"));
+            return Err(qingyu_core::ui_text_fmt("写入剪贴板失败：{0}", &[&e.to_string()]));
         }
         Ok(())
     }
@@ -706,6 +710,18 @@ impl TextInjector {
         }
     }
 
+    /// Foreground window handle without any UI Automation work, cheap enough to poll.
+    pub fn foreground_hwnd() -> Option<usize> {
+        #[cfg(windows)]
+        {
+            Some(imp::foreground_hwnd()).filter(|&h| h != 0)
+        }
+        #[cfg(not(windows))]
+        {
+            None
+        }
+    }
+
     pub fn activate_window(hwnd: usize) -> bool {
         #[cfg(windows)]
         {
@@ -734,7 +750,7 @@ impl TextInjector {
             if let Some(mut stdin) = child.stdin.take() {
                 stdin
                     .write_all(text.as_bytes())
-                    .map_err(|e| format!("写入剪贴板失败：{e}"))?;
+                    .map_err(|e| qingyu_core::ui_text_fmt("写入剪贴板失败：{0}", &[&e.to_string()]))?;
             }
             let status = child.wait().map_err(|e| format!("等待 pbcopy 失败：{e}"))?;
             if status.success() {

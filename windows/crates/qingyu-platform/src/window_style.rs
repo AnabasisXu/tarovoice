@@ -37,18 +37,51 @@ pub fn window_handle_from_raw(handle: RawWindowHandle) -> Option<NativeWindowId>
 fn validate_open_url(raw: &str) -> Result<Url, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() || trimmed.bytes().any(|b| b < 0x20 || b == 0x7f) {
-        return Err("链接格式无效".to_string());
+        return Err(qingyu_core::ui_text("链接格式无效"));
     }
     EngineEndpoint::parse_allowed(trimmed).ok_or_else(|| {
-        "仅允许打开 https:// 或本机回环 http://127.0.0.1 / localhost / [::1] 链接".to_string()
+        qingyu_core::ui_text("仅允许打开 https:// 或本机回环 http://127.0.0.1 / localhost / [::1] 链接")
     })
+}
+
+/// Window classes that belong to the shell (taskbar, tray overflow, task switcher, desktop) or to
+/// our own tray host. They briefly own the foreground around tray and Alt-Tab interactions and must
+/// never be remembered as the app the user was dictating into.
+#[allow(dead_code)]
+fn is_shell_window_class(class: &str) -> bool {
+    matches!(
+        class,
+        "Shell_TrayWnd"
+            | "Shell_SecondaryTrayWnd"
+            | "NotifyIconOverflowWindow"
+            | "TopLevelWindowForOverflowXamlIsland"
+            | "XamlExplorerHostIslandWindow"
+            | "XamlExplorerHostIslandWindow_WASDK"
+            | "Shell_InputSwitchTopLevelWindow"
+            | "ForegroundStaging"
+            | "Windows.UI.Core.CoreWindow"
+            | "TaskListThumbnailWnd"
+            | "TaskSwitcherWnd"
+            | "MultitaskingViewFrame"
+            | "Progman"
+            | "WorkerW"
+            | "QingYuSystemTrayWindow"
+    )
+}
+
+/// Shifts the x coordinate packed in a mouse message `LPARAM` by one pixel, staying non-negative.
+#[allow(dead_code)]
+fn nudged_client_lparam(lparam: isize) -> isize {
+    let x = (lparam & 0xFFFF) as u16 as i16;
+    let moved = if x > 0 { x - 1 } else { x.saturating_add(1) };
+    (lparam & !0xFFFF) | (moved as u16 as isize)
 }
 
 #[cfg(windows)]
 mod imp {
     use std::ffi::c_void;
     use std::path::Path;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
     use std::sync::OnceLock;
 
     use qingyu_core::ScreenRect;
@@ -60,7 +93,7 @@ mod imp {
         DWM_BB_BLURREGION, DWM_BB_ENABLE, DWM_BLURBEHIND,
     };
     use windows::Win32::Graphics::Gdi::{
-        CreateRectRgn, DeleteObject, EnumDisplayMonitors, GetMonitorInfoW, MonitorFromPoint,
+        ClientToScreen, CreateRectRgn, DeleteObject, EnumDisplayMonitors, GetMonitorInfoW, MonitorFromPoint,
         MonitorFromWindow, RedrawWindow, HDC, HMONITOR, MONITORINFO, MONITORINFOEXW,
         MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY, RDW_INTERNALPAINT, RDW_INVALIDATE,
     };
@@ -69,7 +102,10 @@ mod imp {
     };
     use windows::Win32::System::Threading::{GetCurrentProcess, GetCurrentProcessId};
     use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
-    use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
+    use windows::Win32::UI::Controls::WM_MOUSELEAVE;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        EnableWindow, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
+    };
     use windows::Win32::UI::Shell::{
         DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass, ShellExecuteW,
     };
@@ -77,12 +113,13 @@ mod imp {
         AllowSetForegroundWindow, ChangeWindowMessageFilterEx, EnumWindows, GetClassNameW,
         GetCursorPos, GetWindowLongPtrW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
         IsIconic, IsWindowVisible, MessageBoxW, PostMessageW, RegisterWindowMessageW,
-        SetForegroundWindow,
+        SetForegroundWindow, WindowFromPoint,
         SetWindowLongPtrW, SetWindowPos, ShowWindow, GWL_EXSTYLE, HTTRANSPARENT, HWND_BOTTOM,
         HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST, MA_NOACTIVATE, MB_ICONERROR, MB_OK, MSGFLT_ALLOW,
         SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE,
         SWP_SHOWWINDOW, SW_HIDE, SW_MINIMIZE, SW_RESTORE, SW_SHOW, SW_SHOWNA, SW_SHOWNORMAL,
-        WM_MOUSEACTIVATE, WM_NCDESTROY, WM_NCHITTEST, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
+        WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_NCDESTROY, WM_NCHITTEST,
+        WM_RBUTTONDOWN, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
         WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
     };
 
@@ -104,6 +141,10 @@ mod imp {
     static SHOW_MAIN_REQUESTED: AtomicBool = AtomicBool::new(false);
     static DESIRED_TRAY_HIDDEN: AtomicBool = AtomicBool::new(false);
     static MAIN_CLOAKED: AtomicBool = AtomicBool::new(false);
+    static MAIN_HWND: AtomicIsize = AtomicIsize::new(0);
+    /// `true` until the HUD window has forwarded a real cursor position to winit since it was
+    /// (re)created or last left by the pointer.
+    static HUD_CURSOR_UNPRIMED: AtomicBool = AtomicBool::new(true);
 
     fn wm_show_main() -> u32 {
         static MSG: OnceLock<u32> = OnceLock::new();
@@ -151,6 +192,7 @@ mod imp {
             return LRESULT(0);
         }
         if msg == WM_NCDESTROY {
+            MAIN_HWND.store(0, Ordering::SeqCst);
             let _ = RemoveWindowSubclass(hwnd, Some(main_subclass_proc), uid);
         }
         DefSubclassProc(hwnd, msg, wparam, lparam)
@@ -164,6 +206,7 @@ mod imp {
         let _ = wm_hide_main();
         let _ = wm_wake_paint();
         let h = HWND(hwnd as *mut c_void);
+        MAIN_HWND.store(hwnd, Ordering::SeqCst);
         unsafe {
             let _ = SetWindowSubclass(h, Some(main_subclass_proc), MAIN_SUBCLASS_ID, 0);
             if show_msg != 0 {
@@ -316,33 +359,42 @@ mod imp {
         }
     }
 
-    pub(super) fn apply_native_rounded_corners(hwnd: NativeWindowId, dark: bool, border_rgb: (u8, u8, u8)) {
+    /// Returns `true` when DWM accepted both the rounded corner preference and the border color
+    /// (Windows 11). Windows 10 rejects them, so the caller must keep drawing its own outline.
+    pub(super) fn apply_native_rounded_corners(
+        hwnd: NativeWindowId,
+        dark: bool,
+        border_rgb: (u8, u8, u8),
+    ) -> bool {
         if hwnd == 0 {
-            return;
+            return false;
         }
         let h = HWND(hwnd as *mut c_void);
         let pref: i32 = DWMWCP_ROUND.0;
         let dark_val: u32 = u32::from(dark);
         let colorref: u32 = (border_rgb.0 as u32) | ((border_rgb.1 as u32) << 8) | ((border_rgb.2 as u32) << 16);
         unsafe {
-            let _ = DwmSetWindowAttribute(
+            let corners_ok = DwmSetWindowAttribute(
                 h,
                 DWMWA_WINDOW_CORNER_PREFERENCE,
                 &pref as *const i32 as *const c_void,
                 std::mem::size_of::<i32>() as u32,
-            );
+            )
+            .is_ok();
             let _ = DwmSetWindowAttribute(
                 h,
                 DWMWA_USE_IMMERSIVE_DARK_MODE,
                 &dark_val as *const u32 as *const c_void,
                 std::mem::size_of::<u32>() as u32,
             );
-            let _ = DwmSetWindowAttribute(
+            let border_ok = DwmSetWindowAttribute(
                 h,
                 DWMWA_BORDER_COLOR,
                 &colorref as *const u32 as *const c_void,
                 std::mem::size_of::<u32>() as u32,
-            );
+            )
+            .is_ok();
+            corners_ok && border_ok
         }
     }
 
@@ -396,6 +448,16 @@ mod imp {
         }
     }
 
+    pub(super) fn client_offset_physical(hwnd: NativeWindowId) -> Option<(i32, i32)> {
+        let (wx, wy, _, _) = window_rect_physical(hwnd)?;
+        let mut origin = POINT::default();
+        if unsafe { ClientToScreen(HWND(hwnd as *mut c_void), &mut origin) }.as_bool() {
+            Some((origin.x - wx, origin.y - wy))
+        } else {
+            None
+        }
+    }
+
     fn fnv1a_32(s: &str) -> u32 {
         let mut h: u32 = 0x811c_9dc5;
         for b in s.as_bytes() {
@@ -416,10 +478,55 @@ mod imp {
         if msg == WM_MOUSEACTIVATE && ref_data == 0 {
             return LRESULT(MA_NOACTIVATE as isize);
         }
-        if msg == WM_NCDESTROY {
-            let _ = RemoveWindowSubclass(hwnd, Some(hud_subclass_proc), uid);
+        match msg {
+            WM_MOUSELEAVE => {
+                // Restyling, resizing or (un)cloaking a sibling window can deliver WM_MOUSELEAVE
+                // while the cursor never left the HUD. winit forwards it as `CursorLeft` but keeps
+                // its cached cursor position, so no `CursorMoved` follows when the pointer is still
+                // on the same pixel and egui-winit then drops the next button press on the floor.
+                if cursor_is_over(hwnd) {
+                    let mut track = TRACKMOUSEEVENT {
+                        cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+                        dwFlags: TME_LEAVE,
+                        hwndTrack: hwnd,
+                        dwHoverTime: 0,
+                    };
+                    if TrackMouseEvent(&mut track).is_ok() {
+                        return LRESULT(0);
+                    }
+                }
+                HUD_CURSOR_UNPRIMED.store(true, Ordering::SeqCst);
+            }
+            WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_RBUTTONDOWN => {
+                if HUD_CURSOR_UNPRIMED.swap(false, Ordering::SeqCst) {
+                    // Nudge by one pixel first: winit only reports a move when the position differs
+                    // from the last one it saw, and a press without a known position is ignored.
+                    let nudged = super::nudged_client_lparam(lparam.0);
+                    let _ = DefSubclassProc(hwnd, WM_MOUSEMOVE, WPARAM(0), LPARAM(nudged));
+                    if msg != WM_MOUSEMOVE {
+                        let _ = DefSubclassProc(hwnd, WM_MOUSEMOVE, WPARAM(0), lparam);
+                    }
+                }
+            }
+            WM_NCDESTROY => {
+                HUD_CURSOR_UNPRIMED.store(true, Ordering::SeqCst);
+                let _ = RemoveWindowSubclass(hwnd, Some(hud_subclass_proc), uid);
+            }
+            _ => {}
         }
-        DefSubclassProc(hwnd, msg, wparam, lparam)
+        let result = DefSubclassProc(hwnd, msg, wparam, lparam);
+        if matches!(msg, WM_LBUTTONDOWN | WM_LBUTTONUP) {
+            // The HUD is an immediate viewport that can only be painted from the main window's
+            // frame. Wake the (possibly cloaked) main window directly so a press or release is
+            // consumed right away even if the HUD's own paint request was coalesced.
+            wake_window_paint(MAIN_HWND.load(Ordering::SeqCst));
+        }
+        result
+    }
+
+    fn cursor_is_over(hwnd: HWND) -> bool {
+        let mut pt = POINT::default();
+        unsafe { GetCursorPos(&mut pt).is_ok() && WindowFromPoint(pt) == hwnd }
     }
 
     pub(super) fn apply_hud_window_style(hwnd: NativeWindowId, editable: bool) {
@@ -436,6 +543,8 @@ mod imp {
                 ex |= WS_EX_NOACTIVATE.0;
             }
             SetWindowLongPtrW(h, GWL_EXSTYLE, ex as isize);
+            // The HUD window is recreated whenever it toggles between passive and editable.
+            HUD_CURSOR_UNPRIMED.store(true, Ordering::SeqCst);
             let _ = SetWindowSubclass(h, Some(hud_subclass_proc), HUD_SUBCLASS_ID, editable as usize);
             let _ = SetWindowPos(
                 h,
@@ -528,19 +637,7 @@ mod imp {
             return false;
         }
         let cls = from_wide_slice(&buf[..len.min(buf.len())]);
-        matches!(
-            cls.as_str(),
-            "Shell_TrayWnd"
-                | "Shell_SecondaryTrayWnd"
-                | "NotifyIconOverflowWindow"
-                | "TopLevelWindowForOverflowXamlIsland"
-                | "Windows.UI.Core.CoreWindow"
-                | "TaskListThumbnailWnd"
-                | "MultitaskingViewFrame"
-                | "Progman"
-                | "WorkerW"
-                | "QingYuSystemTrayWindow"
-        )
+        super::is_shell_window_class(&cls)
     }
 
     pub(super) fn show_error_dialog(title: &str, message: &str) {
@@ -786,7 +883,7 @@ mod imp {
         if (hinst.0 as isize) > 32 {
             Ok(())
         } else {
-            Err(format!("无法打开目标（错误码 {}）", hinst.0 as isize))
+            Err(qingyu_core::ui_text_fmt("无法打开目标（错误码 {0}）", &[&(hinst.0 as isize).to_string()]))
         }
     }
 
@@ -795,13 +892,13 @@ mod imp {
             .arg(path)
             .spawn()
             .map(|_| ())
-            .map_err(|e| format!("无法打开文件夹：{e}"))
+            .map_err(|e| qingyu_core::ui_text_fmt("无法打开文件夹：{0}", &[&e.to_string()]))
     }
 
     pub(super) fn set_app_autostart(enabled: bool) -> Result<(), String> {
         if enabled {
             let exe = std::env::current_exe()
-                .map_err(|e| format!("无法获取当前可执行文件路径：{e}"))?;
+                .map_err(|e| qingyu_core::ui_text_fmt("无法获取当前可执行文件路径：{0}", &[&e.to_string()]))?;
             let quoted = quote_windows_arg(&exe.to_string_lossy())?;
             reg_write_string_hkcu(HKCU_RUN_SUBKEY, APP_AUTOSTART_VALUE, &quoted)
         } else {
@@ -865,11 +962,22 @@ pub fn enable_per_pixel_transparency(hwnd: NativeWindowId) {
     let _ = hwnd;
 }
 
-pub fn apply_native_rounded_corners(hwnd: NativeWindowId, dark: bool, border_rgb: (u8, u8, u8)) {
+/// Asks DWM for rounded corners plus a matching 1px border. Returns `false` when the OS does not
+/// support it (Windows 10), in which case the window content has to paint its own outline.
+pub fn apply_native_rounded_corners(
+    hwnd: NativeWindowId,
+    dark: bool,
+    border_rgb: (u8, u8, u8),
+) -> bool {
     #[cfg(windows)]
-    imp::apply_native_rounded_corners(hwnd, dark, border_rgb);
+    {
+        imp::apply_native_rounded_corners(hwnd, dark, border_rgb)
+    }
     #[cfg(not(windows))]
-    let _ = (hwnd, dark, border_rgb);
+    {
+        let _ = (hwnd, dark, border_rgb);
+        false
+    }
 }
 
 pub fn apply_native_titlebar_dark(hwnd: NativeWindowId, dark: bool) {
@@ -901,6 +1009,19 @@ pub fn window_rect_physical(hwnd: NativeWindowId) -> Option<(i32, i32, i32, i32)
     #[cfg(windows)]
     {
         imp::window_rect_physical(hwnd)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = hwnd;
+        None
+    }
+}
+
+/// Offset of the client area inside the window rect, in physical pixels.
+pub fn client_offset_physical(hwnd: NativeWindowId) -> Option<(i32, i32)> {
+    #[cfg(windows)]
+    {
+        imp::client_offset_physical(hwnd)
     }
     #[cfg(not(windows))]
     {
@@ -1034,7 +1155,7 @@ pub fn open_url(url: &str) -> Result<(), String> {
             .arg(parsed.as_str())
             .spawn()
             .map(|_| ())
-            .map_err(|e| format!("无法打开链接：{e}"))
+            .map_err(|e| qingyu_core::ui_text_fmt("无法打开链接：{0}", &[&e.to_string()]))
     }
     #[cfg(all(not(windows), not(target_os = "macos")))]
     {
@@ -1042,7 +1163,7 @@ pub fn open_url(url: &str) -> Result<(), String> {
             .arg(parsed.as_str())
             .spawn()
             .map(|_| ())
-            .map_err(|e| format!("无法打开链接：{e}"))
+            .map_err(|e| qingyu_core::ui_text_fmt("无法打开链接：{0}", &[&e.to_string()]))
     }
 }
 
@@ -1057,7 +1178,7 @@ pub fn open_system_mic_settings() -> Result<(), String> {
             .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")
             .spawn()
             .map(|_| ())
-            .map_err(|e| format!("无法打开系统麦克风设置：{e}"))
+            .map_err(|e| qingyu_core::ui_text_fmt("无法打开系统麦克风设置：{0}", &[&e.to_string()]))
     }
     #[cfg(all(not(windows), not(target_os = "macos")))]
     {
@@ -1076,7 +1197,7 @@ pub fn open_folder(path: &Path) -> Result<(), String> {
             .arg(path)
             .spawn()
             .map(|_| ())
-            .map_err(|e| format!("无法打开文件夹：{e}"))
+            .map_err(|e| qingyu_core::ui_text_fmt("无法打开文件夹：{0}", &[&e.to_string()]))
     }
     #[cfg(all(not(windows), not(target_os = "macos")))]
     {
@@ -1084,7 +1205,7 @@ pub fn open_folder(path: &Path) -> Result<(), String> {
             .arg(path)
             .spawn()
             .map(|_| ())
-            .map_err(|e| format!("无法打开文件夹：{e}"))
+            .map_err(|e| qingyu_core::ui_text_fmt("无法打开文件夹：{0}", &[&e.to_string()]))
     }
 }
 
@@ -1149,6 +1270,31 @@ mod tests {
         let hwnd = std::num::NonZeroIsize::new(0x1234).unwrap();
         let raw = RawWindowHandle::Win32(raw_window_handle::Win32WindowHandle::new(hwnd));
         assert_eq!(window_handle_from_raw(raw), Some(0x1234));
+    }
+
+    #[test]
+    fn shell_surfaces_are_never_dictation_targets() {
+        for class in [
+            "Shell_TrayWnd",
+            "TopLevelWindowForOverflowXamlIsland",
+            "XamlExplorerHostIslandWindow",
+            "ForegroundStaging",
+            "QingYuSystemTrayWindow",
+        ] {
+            assert!(is_shell_window_class(class), "{class}");
+        }
+        for class in ["Notepad", "CabinetWClass", "Chrome_WidgetWin_1", "ConsoleWindowClass", ""] {
+            assert!(!is_shell_window_class(class), "{class}");
+        }
+    }
+
+    #[test]
+    fn nudged_cursor_position_moves_one_pixel_and_keeps_y() {
+        let pack = |x: i16, y: i16| ((y as u16 as isize) << 16) | (x as u16 as isize);
+        assert_eq!(nudged_client_lparam(pack(40, 12)), pack(39, 12));
+        assert_eq!(nudged_client_lparam(pack(0, 12)), pack(1, 12));
+        assert_eq!(nudged_client_lparam(pack(1, 0)), pack(0, 0));
+        assert_eq!(nudged_client_lparam(pack(-3, 7)), pack(-2, 7));
     }
 
     #[cfg(not(windows))]

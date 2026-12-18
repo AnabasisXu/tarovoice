@@ -46,10 +46,10 @@ fn read_pid_file(path: &Path) -> Option<u32> {
 
 fn write_file_atomically(target: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(parent) = target.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("无法创建目录：{e}"))?;
+        fs::create_dir_all(parent).map_err(|e| qingyu_core::ui_text_fmt("无法创建目录：{0}", &[&e.to_string()]))?;
     }
     let tmp = target.with_extension(format!("tmp-{}", uuid::Uuid::new_v4()));
-    fs::write(&tmp, bytes).map_err(|e| format!("写入临时文件失败：{e}"))?;
+    fs::write(&tmp, bytes).map_err(|e| qingyu_core::ui_text_fmt("写入临时文件失败：{0}", &[&e.to_string()]))?;
     match fs::rename(&tmp, target) {
         Ok(()) => Ok(()),
         Err(first_err) => {
@@ -57,11 +57,11 @@ fn write_file_atomically(target: &Path, bytes: &[u8]) -> Result<(), String> {
                 let _ = fs::remove_file(target);
                 fs::rename(&tmp, target).map_err(|e| {
                     let _ = fs::remove_file(&tmp);
-                    format!("替换文件失败：{e}")
+                    qingyu_core::ui_text_fmt("替换文件失败：{0}", &[&e.to_string()])
                 })
             } else {
                 let _ = fs::remove_file(&tmp);
-                Err(format!("保存文件失败：{first_err}"))
+                Err(qingyu_core::ui_text_fmt("保存文件失败：{0}", &[&first_err.to_string()]))
             }
         }
     }
@@ -69,7 +69,7 @@ fn write_file_atomically(target: &Path, bytes: &[u8]) -> Result<(), String> {
 
 fn extract_worker_to(target: &Path, embedded_bytes: &[u8]) -> Result<PathBuf, String> {
     if embedded_bytes.is_empty() {
-        return Err("内置本机服务脚本为空".to_string());
+        return Err(qingyu_core::ui_text("内置本机服务脚本为空"));
     }
     if fs::read(target).ok().as_deref() == Some(embedded_bytes) {
         return Ok(target.to_path_buf());
@@ -157,13 +157,13 @@ impl LocalServiceController {
         worker_script: &Path,
     ) -> Result<u32, String> {
         if !python_exe.is_file() {
-            return Err("未找到有效的 Python 可执行文件".to_string());
+            return Err(qingyu_core::ui_text("未找到有效的 Python 可执行文件"));
         }
         if !worker_script.is_file() {
-            return Err("未找到本机语音服务脚本 qingyu_local_win.py".to_string());
+            return Err(qingyu_core::ui_text("未找到本机语音服务脚本 qingyu_local_win.py"));
         }
         if !model_dir.is_dir() {
-            return Err("未找到有效的本机模型目录".to_string());
+            return Err(qingyu_core::ui_text("未找到有效的本机模型目录"));
         }
         let current = Self::status();
         if current.running {
@@ -186,7 +186,7 @@ impl LocalServiceController {
 
         let child = cmd
             .spawn()
-            .map_err(|e| format!("无法启动本机语音服务：{e}"))?;
+            .map_err(|e| qingyu_core::ui_text_fmt("无法启动本机语音服务：{0}", &[&e.to_string()]))?;
         let pid = child.id();
         write_file_atomically(&pid_file_path(), pid.to_string().as_bytes())?;
         Ok(pid)
@@ -240,9 +240,9 @@ impl LocalServiceController {
         {
             use crate::win_util::{reg_delete_value_hkcu, reg_write_string_hkcu, HKCU_RUN_SUBKEY};
             if enabled {
-                let py = python_exe.ok_or_else(|| "缺少 Python 路径".to_string())?;
-                let model = model_dir.ok_or_else(|| "缺少模型目录路径".to_string())?;
-                let worker = worker_script.ok_or_else(|| "缺少服务脚本路径".to_string())?;
+                let py = python_exe.ok_or_else(|| qingyu_core::ui_text("缺少 Python 路径"))?;
+                let model = model_dir.ok_or_else(|| qingyu_core::ui_text("缺少模型目录路径"))?;
+                let worker = worker_script.ok_or_else(|| qingyu_core::ui_text("缺少服务脚本路径"))?;
                 let cmd = format_autostart_command(py, worker, model)?;
                 reg_write_string_hkcu(HKCU_RUN_SUBKEY, LOCAL_ASR_AUTOSTART_VALUE, &cmd)
             } else {

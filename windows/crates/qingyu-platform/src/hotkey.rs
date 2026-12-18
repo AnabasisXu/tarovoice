@@ -385,10 +385,10 @@ mod imp {
                         dispatch_cb(ev);
                     }
                 })
-                .map_err(|e| format!("无法启动快捷键分发线程：{e}"))?;
+                .map_err(|e| qingyu_core::ui_text_fmt("无法启动快捷键分发线程：{0}", &[&e.to_string()]))?;
 
             {
-                let mut guard = slot().lock().map_err(|_| "快捷键状态锁异常".to_string())?;
+                let mut guard = slot().lock().map_err(|_| qingyu_core::ui_text("快捷键状态锁异常"))?;
                 *guard = Some(ActiveHook {
                     generation,
                     machine: HotkeyStateMachine::new(preset, enabled),
@@ -419,7 +419,7 @@ mod imp {
                         ) {
                             Ok(h) => h,
                             Err(e) => {
-                                let _ = ready_tx.send(Err(format!("无法注册全局快捷键钩子：{e}")));
+                                let _ = ready_tx.send(Err(qingyu_core::ui_text_fmt("无法注册全局快捷键钩子：{0}", &[&e.to_string()])));
                                 return;
                             }
                         };
@@ -440,7 +440,7 @@ mod imp {
                 })
                 .map_err(|e| {
                     Self::clear_slot(generation);
-                    format!("无法启动快捷键监听线程：{e}")
+                    qingyu_core::ui_text_fmt("无法启动快捷键监听线程：{0}", &[&e.to_string()])
                 })?;
 
             match ready_rx.recv() {
@@ -464,7 +464,7 @@ mod imp {
                     Self::clear_slot(generation);
                     let _ = hook_thread.join();
                     let _ = dispatch_thread.join();
-                    Err("快捷键监听线程意外退出".to_string())
+                    Err(qingyu_core::ui_text("快捷键监听线程意外退出"))
                 }
             }
         }

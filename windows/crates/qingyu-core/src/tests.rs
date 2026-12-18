@@ -272,6 +272,10 @@ fn test_i18n_single_pass_interpolation_and_windows_terminology() {
         "前往开机启动"
     );
     assert_eq!(
+        apply_windows_terminology("Light and dark modes follow macOS.", InterfaceLanguage::En),
+        "Light and dark modes follow Windows."
+    );
+    assert_eq!(
         apply_windows_terminology("菜单栏图标", InterfaceLanguage::ZhHans),
         "系统托盘图标"
     );
@@ -356,6 +360,46 @@ fn test_models_serde_round_trip_and_raw_values() {
 
     let decoded: AppSettings = serde_json::from_value(json).unwrap();
     assert_eq!(decoded, settings);
+}
+
+#[test]
+fn private_app_entries_are_normalized_to_something_that_can_match() {
+    use crate::models::normalize_private_app_entry as norm;
+    assert_eq!(norm(" keepass ").as_deref(), Some("keepass.exe"));
+    assert_eq!(norm("KeePass.exe").as_deref(), Some("KeePass.exe"));
+    assert_eq!(norm(r#""C:\Program Files\KeePass\KeePass.exe""#).as_deref(), Some("KeePass.exe"));
+    assert_eq!(norm("com.apple.Terminal").as_deref(), Some("com.apple.Terminal"));
+    assert_eq!(norm(r"C:\Tools\"), None);
+    assert_eq!(norm("  "), None);
+
+    // Pre-existing unnormalized entries loaded from settings.json must still match safely.
+    let mut settings = AppSettings::default();
+    settings.private_app_bundle_ids = vec![
+        "custompass".to_string(),
+        r#""C:\Tools\VaultApp.exe""#.to_string(),
+        "com.apple.Terminal".to_string(),
+    ];
+    assert!(settings.is_private_app("CustomPass.exe"));
+    assert!(settings.is_private_app("vaultapp.exe"));
+    assert!(settings.is_private_app("com.apple.Terminal"));
+    assert!(!settings.is_private_app("terminal.exe"));
+}
+
+#[test]
+fn private_apps_list_windows_processes_first_without_touching_settings() {
+    use crate::models::{default_private_apps, is_bundle_identifier, private_app_display_order};
+    let apps = default_private_apps();
+    let order = private_app_display_order(&apps);
+    let shown: Vec<&str> = order.iter().map(|&i| apps[i].as_str()).collect();
+    assert_eq!(shown[0], "1password.exe");
+    let first_bundle = shown.iter().position(|a| is_bundle_identifier(a)).unwrap();
+    assert!(shown[..first_bundle].iter().all(|a| a.ends_with(".exe")));
+    assert!(shown[first_bundle..].iter().all(|a| is_bundle_identifier(a)));
+
+    let mut sorted = order.clone();
+    sorted.sort_unstable();
+    assert_eq!(sorted, (0..apps.len()).collect::<Vec<_>>(), "every entry shown exactly once");
+    assert_eq!(apps, default_private_apps(), "stored order is unchanged");
 }
 
 #[test]

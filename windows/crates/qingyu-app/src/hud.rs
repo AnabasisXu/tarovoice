@@ -13,7 +13,8 @@ use crate::state::{
 };
 use crate::theme::{lerp_color, with_alpha, Theme, TypeScale};
 use crate::widgets::{
-    hairline_divider, inline_diff_view, logo_mark, pill_tag, styled_button, truncate_chars,
+    suggestion_chip, text_width, wrapped_height, HintExt,
+    elided_line, hairline_divider, inline_diff_view, logo_mark, pill_tag, set_button_row_height, styled_button, truncate_chars,
     vertical_divider, ButtonStyle,
 };
 
@@ -52,6 +53,16 @@ pub fn location_color(theme: &Theme, loc: EngineLocation) -> Color32 {
     }
 }
 
+/// Outline color of the live HUD. Shared by our own painted frame and the DWM window border.
+pub fn hud_border_color(theme: &Theme, mode: &HUDMode) -> Color32 {
+    match mode {
+        HUDMode::FocusMismatch(_) => theme.warning_border,
+        HUDMode::Error(_) => theme.danger_border,
+        HUDMode::Committed(_) => theme.success_border,
+        _ => theme.floating_border(),
+    }
+}
+
 pub fn format_elapsed(secs: f32) -> String {
     let tenths_total = (secs.max(0.0) * 10.0) as u32;
     let mins = tenths_total / 600;
@@ -75,78 +86,113 @@ pub fn attach_hud_drag(
     attach_hud_drag_to_response(ui, &resp, id, actions)
 }
 
-/// Attaches the 3px-threshold HUD drag state machine to an existing `Sense::click_and_drag` response.
+/// Pointer travel (in points) after which a press on the HUD becomes a drag instead of a click.
+const HUD_DRAG_THRESHOLD: f32 = 3.0;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum DragPhase {
+    #[default]
+    Idle,
+    /// Pressed on the handle, not moved far enough yet: may still turn out to be a click.
+    Armed,
+    Dragging,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DragSignal {
+    Start,
+    Move,
+    End,
+}
+
+impl DragPhase {
+    /// `pressed`: the primary button went down on the handle this frame. `down`: it is still held.
+    /// `travel`: distance from the press position.
+    fn advance(self, pressed: bool, down: bool, travel: f32) -> (Self, Option<DragSignal>) {
+        let phase = if pressed { Self::Armed } else { self };
+        match phase {
+            Self::Idle => (Self::Idle, None),
+            Self::Armed if !down => (Self::Idle, None),
+            Self::Armed if travel >= HUD_DRAG_THRESHOLD => (Self::Dragging, Some(DragSignal::Start)),
+            Self::Armed => (Self::Armed, None),
+            Self::Dragging if down => (Self::Dragging, Some(DragSignal::Move)),
+            Self::Dragging => (Self::Idle, Some(DragSignal::End)),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct HudDrag {
+    phase: DragPhase,
+    /// Press position relative to the window's top-left corner, in physical pixels.
+    press_offset: Option<(i32, i32)>,
+    last_pass: u64,
+}
+
+/// Where the button went down inside the HUD window. Taken from the press event itself rather than
+/// from the cursor at some later frame, so the window follows the pointer without losing the
+/// distance covered before the drag was recognized.
+fn press_offset_in_window(ui: &Ui, press_origin: Pos2) -> Option<(i32, i32)> {
+    let hwnd = qingyu_platform::find_own_window_by_title("QingYuHUD")?;
+    let (cx, cy) = qingyu_platform::client_offset_physical(hwnd)?;
+    let ppp = ui.ctx().pixels_per_point();
+    Some((
+        cx + (press_origin.x * ppp).round() as i32,
+        cy + (press_origin.y * ppp).round() as i32,
+    ))
+}
+
+/// Attaches the HUD drag state machine to an existing `Sense::click_and_drag` response. Returns
+/// `true` while the press belongs to a drag, so the caller must not treat it as a click.
 pub fn attach_hud_drag_to_response(
     ui: &mut Ui,
     resp: &egui::Response,
     id: Id,
     actions: &mut Vec<HudAction>,
 ) -> bool {
-    let delta = resp.drag_delta();
-    let dragging_now = resp.dragged() && (delta.length() > 0.0 || resp.drag_started());
-    let active_key = id.with("drag_active");
-    let total_key = id.with("drag_total");
-    let press_offset_key = id.with("drag_press_offset");
+    let key = id.with("hud_drag");
+    let pass = ui.ctx().cumulative_pass_nr();
+    let (pressed, down, origin, pos, delta) = ui.input(|i| {
+        let p = &i.pointer;
+        (p.primary_pressed(), p.primary_down(), p.press_origin(), p.latest_pos(), p.delta())
+    });
+    let pressed = pressed && resp.is_pointer_button_down_on();
 
-    if resp.drag_started() {
-        let press_offset = if cfg!(windows) {
-            qingyu_platform::find_own_window_by_title("QingYuHUD").and_then(|hwnd| {
-                let (cx, cy) = qingyu_platform::cursor_screen_pos_physical()?;
-                let (wx, wy, _, _) = qingyu_platform::window_rect_physical(hwnd)?;
-                Some((cx - wx, cy - wy))
-            })
-        } else {
-            None
-        };
-        ui.data_mut(|d| {
-            d.insert_temp(active_key, false);
-            d.insert_temp(total_key, egui::Vec2::ZERO);
-            d.insert_temp(press_offset_key, press_offset);
-        });
+    let mut drag = ui
+        .data(|d| d.get_temp::<HudDrag>(key))
+        // The handle was not on screen in between (the HUD switched state): start over.
+        .filter(|d| pass.saturating_sub(d.last_pass) <= 2)
+        .unwrap_or_default();
+    if pressed {
+        drag.press_offset = origin.and_then(|o| press_offset_in_window(ui, o));
     }
-    if resp.dragged() {
-        let mut total = ui.data_mut(|d| d.get_temp::<egui::Vec2>(total_key).unwrap_or_default());
-        total += delta;
-        let mut active = ui.data_mut(|d| d.get_temp::<bool>(active_key).unwrap_or(false));
-        if !active && total.length() >= 3.0 {
-            active = true;
-            let press_offset = ui.data_mut(|d| d.get_temp::<Option<(i32, i32)>>(press_offset_key).flatten());
-            actions.push(HudAction::DragStarted(press_offset));
+    let travel = match (origin, pos) {
+        (Some(o), Some(p)) => o.distance(p),
+        _ => 0.0,
+    };
+    let was_dragging = drag.phase == DragPhase::Dragging;
+    let (phase, signal) = drag.phase.advance(pressed, down, travel);
+    drag.phase = phase;
+    drag.last_pass = pass;
+    ui.data_mut(|d| d.insert_temp(key, drag));
+
+    // On Windows the window follows the cursor, so the position carried here is only a fallback.
+    let outer = ui.ctx().input(|i| i.viewport().outer_rect).map(|r| r.min);
+    match signal {
+        Some(DragSignal::Start) => {
+            actions.push(HudAction::DragStarted(drag.press_offset));
+            actions.push(HudAction::DragMoved(outer.unwrap_or_default() + delta));
         }
-        ui.data_mut(|d| {
-            d.insert_temp(active_key, active);
-            d.insert_temp(total_key, total);
-        });
-        if active && (cfg!(windows) || delta.length() > 0.0) {
-            if let Some(outer) = ui.ctx().input(|i| i.viewport().outer_rect) {
-                let next = outer.min + delta;
-                actions.push(HudAction::DragMoved(next));
-            } else if cfg!(windows) {
-                actions.push(HudAction::DragMoved(egui::Pos2::ZERO));
-            }
-            if cfg!(windows) {
-                ui.ctx().request_repaint();
-            }
+        Some(DragSignal::Move) if cfg!(windows) || delta != egui::Vec2::ZERO => {
+            actions.push(HudAction::DragMoved(outer.unwrap_or_default() + delta));
         }
+        Some(DragSignal::End) => actions.push(HudAction::DragEnded(outer.unwrap_or_default())),
+        _ => {}
     }
-    if resp.drag_stopped() {
-        let was_active = ui.data_mut(|d| {
-            let v = d.get_temp::<bool>(active_key).unwrap_or(false);
-            d.remove_temp::<bool>(active_key);
-            d.remove_temp::<egui::Vec2>(total_key);
-            d.remove_temp::<Option<(i32, i32)>>(press_offset_key);
-            v
-        });
-        if was_active {
-            if let Some(outer) = ui.ctx().input(|i| i.viewport().outer_rect) {
-                actions.push(HudAction::DragEnded(outer.min));
-            } else if cfg!(windows) {
-                actions.push(HudAction::DragEnded(egui::Pos2::ZERO));
-            }
-            return true;
-        }
+    if cfg!(windows) && phase == DragPhase::Dragging {
+        ui.ctx().request_repaint();
     }
-    dragging_now
+    was_dragging || phase == DragPhase::Dragging
 }
 
 pub fn render_hud_mode(
@@ -246,7 +292,7 @@ pub fn render_recording_capsule(
 ) {
     let frame = Frame::new()
         .fill(theme.hud_background)
-        .stroke(Stroke::new(0.85_f32, theme.border))
+        .stroke(theme.floating_stroke(theme.floating_border()))
         .corner_radius(theme.floating_radius(28))
         .shadow(theme.floating_shadow(theme.hud_shadow()))
         .inner_margin(Margin {
@@ -257,6 +303,7 @@ pub fn render_recording_capsule(
         });
 
     let inner = frame.show(ui, |ui| {
+        set_button_row_height(ui, theme, TypeScale::Action, 32.0);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 10.0;
             let drag_resp = ui
@@ -320,7 +367,7 @@ pub fn render_recording_capsule(
                 );
             })
             .response
-            .on_hover_text(loc_tip);
+            .hint(loc_tip);
 
             let mut cancel_style = ButtonStyle::ghost(theme);
             cancel_style.min_height = 30.0;
@@ -354,12 +401,13 @@ pub fn render_transcribing_capsule(
 ) {
     let frame = Frame::new()
         .fill(theme.hud_background)
-        .stroke(Stroke::new(0.85_f32, theme.border))
+        .stroke(theme.floating_stroke(theme.floating_border()))
         .corner_radius(theme.floating_radius(26))
         .shadow(theme.floating_shadow(theme.hud_shadow()))
         .inner_margin(Margin::symmetric(13, 8));
 
     frame.show(ui, |ui| {
+        set_button_row_height(ui, theme, TypeScale::Note, 28.0);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 9.0;
             let drag_resp = ui
@@ -392,7 +440,7 @@ pub fn render_transcribing_capsule(
                 );
             })
             .response
-            .on_hover_text(engine_label);
+            .hint(engine_label);
 
             let mut cancel_style = ButtonStyle::ghost(theme);
             cancel_style.fg = theme.ink_tertiary;
@@ -459,15 +507,9 @@ pub fn render_candidate_hud(
         .collect();
     let visible_drawer = active_drawer.filter(|d| available_drawers.contains(d));
 
-    let border_col = if theme.dark {
-        Color32::from_white_alpha(28)
-    } else {
-        Color32::from_black_alpha(20)
-    };
-
     let frame = Frame::new()
         .fill(theme.hud_background)
-        .stroke(Stroke::new(0.85_f32, border_col))
+        .stroke(theme.floating_stroke(theme.floating_border()))
         .corner_radius(theme.floating_radius(16))
         .shadow(theme.floating_shadow(theme.hud_shadow()))
         .inner_margin(Margin::ZERO);
@@ -509,7 +551,7 @@ pub fn render_candidate_hud(
                         .response
                         .interact(Sense::click())
                         .on_hover_cursor(CursorIcon::PointingHand)
-                        .on_hover_text(ui_text("切换场景（Tab）"));
+                        .hint(ui_text("切换场景（Tab）"));
                     if scene_btn.clicked() && interactive {
                         ui.memory_mut(|m| m.toggle_popup(scene_popup_id));
                     }
@@ -583,9 +625,9 @@ pub fn render_candidate_hud(
                                 .font(theme.font(TypeScale::Caption))
                                 .color(loc_col),
                         )
-                        .on_hover_text(&tip);
+                        .hint(&tip);
                         draw_icon(ui, icon_for_location(session.engine_location), 13.0, loc_col)
-                            .on_hover_text(&tip);
+                            .hint(&tip);
                     });
                 });
             })
@@ -722,6 +764,7 @@ pub fn render_candidate_hud(
             .inner_margin(Margin::symmetric(12, 8))
             .show(ui, |ui| {
                 ui.set_width(width - 24.0);
+                set_button_row_height(ui, theme, TypeScale::Body, 34.0);
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
                     for &d in &inline_drawers {
@@ -744,7 +787,7 @@ pub fn render_candidate_hud(
                         let (mr, mresp) = ui.allocate_exact_size(vec2(30.0, 30.0), Sense::click());
                         let mresp = mresp
                             .on_hover_cursor(CursorIcon::PointingHand)
-                            .on_hover_text(ui_text("更多选项（其他候选、联想、恢复原文）"));
+                            .hint(ui_text("更多选项（其他候选、联想、恢复原文）"));
                         if mresp.hovered() {
                             ui.painter().rect_filled(mr, CornerRadius::same(7), theme.surface_subtle);
                         }
@@ -805,7 +848,7 @@ pub fn render_candidate_hud(
                         cstyle.pad_x = 12.0;
                         cstyle.min_height = 34.0;
                         let cresp = styled_button(ui, theme, &commit_text, None, Some(Icon::CornerDownLeft), cstyle, true)
-                            .on_hover_text(ui_text_fmt("上屏到「{0}」（⌘↵）", &[&session.active_app_name]));
+                            .hint(ui_text_fmt("上屏到「{0}」（⌘↵）", &[&session.active_app_name]));
                         if cresp.clicked() && interactive {
                             actions.push(HudAction::Commit);
                         }
@@ -815,7 +858,7 @@ pub fn render_candidate_hud(
                         kstyle.min_height = 32.0;
                         kstyle.pad_x = 8.0;
                         if styled_button(ui, theme, &ui_text("取消"), None, None, kstyle, true)
-                            .on_hover_text(ui_text("取消（Esc）"))
+                            .hint(ui_text("取消（Esc）"))
                             .clicked()
                             && interactive
                         {
@@ -826,7 +869,7 @@ pub fn render_candidate_hud(
                         let (cr, cpresp) = ui.allocate_exact_size(vec2(32.0, 32.0), Sense::click());
                         let cpresp = cpresp
                             .on_hover_cursor(CursorIcon::PointingHand)
-                            .on_hover_text(ui_text("复制当前文本"));
+                            .hint(ui_text("复制当前文本"));
                         if cpresp.hovered() {
                             ui.painter().rect_filled(cr, CornerRadius::same(7), theme.surface_subtle);
                         }
@@ -947,11 +990,20 @@ fn render_drawer_content(
     match drawer {
         HUDDrawer::Changes => {
             ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new(ui_text("改动对比（删除线为移除，下划线为新增）"))
-                        .font(theme.font_bold(TypeScale::Caption))
-                        .color(theme.ink_secondary),
-                );
+                let restore = ui_text("一键恢复原文");
+                let restore_w = text_width(ui, &restore, theme.font_bold(TypeScale::Caption)) + 24.0;
+                let title_w = (ui.available_width() - restore_w).max(120.0);
+                ui.allocate_ui_with_layout(vec2(title_w, 24.0), Layout::left_to_right(Align::Center), |ui| {
+                    ui.set_max_width(title_w);
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(ui_text("改动对比（删除线为移除，下划线为新增）"))
+                                .font(theme.font_bold(TypeScale::Caption))
+                                .color(theme.ink_secondary),
+                        )
+                        .wrap(),
+                    );
+                });
                 if session.has_changes_from_raw() {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let mut st = ButtonStyle::ghost(theme);
@@ -960,7 +1012,7 @@ fn render_drawer_content(
                         st.scale = TypeScale::Caption;
                         st.min_height = 24.0;
                         st.pad_x = 6.0;
-                        if styled_button(ui, theme, &ui_text("一键恢复原文"), None, None, st, true).clicked()
+                        if styled_button(ui, theme, &restore, None, None, st, true).clicked()
                             && interactive
                         {
                             actions.push(HudAction::RestoreRaw);
@@ -1123,7 +1175,8 @@ fn render_drawer_content(
                                             .font(theme.font_bold(TypeScale::Caption))
                                             .color(if item.is_high_risk { theme.warning } else { theme.accent }),
                                     );
-                                    if let Some(ref note) = item.note {
+                                    // The raw transcript uses its own title as the note, so skip the repeat.
+                                    if let Some(note) = item.note.as_ref().filter(|n| **n != item.style.title()) {
                                         ui.label(
                                             RichText::new(note)
                                                 .font(theme.font(TypeScale::Caption))
@@ -1159,21 +1212,8 @@ fn render_drawer_content(
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
                 for item in &session.associations {
-                    let label = format!("{}  {}", item.display_text, item.source.label());
-                    let st = ButtonStyle {
-                        bg: theme.assoc_soft,
-                        bg_hover: lerp_color(theme.assoc_soft, theme.assoc, 0.12),
-                        bg_active: lerp_color(theme.assoc_soft, theme.assoc, 0.2),
-                        fg: theme.ink,
-                        border: with_alpha(theme.assoc_border, 0.65),
-                        radius: 8,
-                        pad_x: 9.0,
-                        min_height: 28.0,
-                        min_width: 0.0,
-                        scale: TypeScale::Action,
-                        bold: false,
-                    };
-                    if styled_button(ui, theme, &label, None, None, st, true).clicked() && interactive {
+                    let chip = suggestion_chip(ui, theme, &item.display_text, &item.source.label(), true);
+                    if chip.clicked() && interactive {
                         actions.push(HudAction::ApplyAssociation(item.clone()));
                     }
                 }
@@ -1209,7 +1249,7 @@ pub fn render_focus_mismatch_card(
     let width = theme.hud_width();
     Frame::new()
         .fill(theme.hud_background)
-        .stroke(Stroke::new(1.2_f32, theme.warning_border))
+        .stroke(theme.floating_stroke(theme.warning_border))
         .corner_radius(theme.floating_radius(Theme::PANEL_RADIUS))
         .shadow(theme.floating_shadow(theme.hud_shadow()))
         .inner_margin(Margin::same(14))
@@ -1302,15 +1342,18 @@ pub fn render_committed_toast(
 ) {
     Frame::new()
         .fill(theme.hud_background)
-        .stroke(Stroke::new(1.0_f32, theme.success_border))
+        .stroke(theme.floating_stroke(theme.success_border))
         .corner_radius(theme.floating_radius(28))
         .shadow(theme.floating_shadow(theme.hud_shadow()))
         .inner_margin(Margin::symmetric(14, 9))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 10.0;
+                let text_h = wrapped_height(ui, "Ag", theme.font_bold(TypeScale::Action), f32::INFINITY)
+                    + wrapped_height(ui, "Ag", theme.font(TypeScale::Caption), f32::INFINITY)
+                    + 1.0;
                 let drag = ui
-                    .horizontal(|ui| {
+                    .allocate_ui_with_layout(vec2(320.0, text_h), Layout::left_to_right(Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = 10.0;
                         pill_tag(
                             ui,
@@ -1323,17 +1366,9 @@ pub fn render_committed_toast(
                         );
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 1.0;
-                            ui.set_max_width(195.0);
-                            ui.label(
-                                RichText::new(truncate_chars(&toast.outcome_note, 22))
-                                    .font(theme.font_bold(TypeScale::Action))
-                                    .color(theme.ink),
-                            );
-                            ui.label(
-                                RichText::new(truncate_chars(&toast.text, 24))
-                                    .font(theme.font(TypeScale::Caption))
-                                    .color(theme.ink_tertiary),
-                            );
+                            let max_w = if theme.large_text { 224.0 } else { 195.0 };
+                            elided_line(ui, &toast.outcome_note, theme.font_bold(TypeScale::Action), theme.ink, max_w);
+                            elided_line(ui, &toast.text, theme.font(TypeScale::Caption), theme.ink_tertiary, max_w);
                         });
                     })
                     .response;
@@ -1381,7 +1416,7 @@ pub fn render_error_card(
     let width = theme.hud_width();
     Frame::new()
         .fill(theme.hud_background)
-        .stroke(Stroke::new(1.2_f32, theme.danger_border))
+        .stroke(theme.floating_stroke(theme.danger_border))
         .corner_radius(theme.floating_radius(Theme::PANEL_RADIUS))
         .shadow(theme.floating_shadow(theme.hud_shadow()))
         .inner_margin(Margin::same(14))
@@ -1474,4 +1509,41 @@ pub fn compute_hud_rect(
     position: Option<&HUDPosition>,
 ) -> ScreenRect {
     HUDPosition::frame_for(size.x as f64, size.y as f64, work_area, position)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run(frames: &[(bool, bool, f32)]) -> Vec<DragSignal> {
+        let mut phase = DragPhase::default();
+        let mut out = Vec::new();
+        for &(pressed, down, travel) in frames {
+            let (next, signal) = phase.advance(pressed, down, travel);
+            phase = next;
+            out.extend(signal);
+        }
+        out
+    }
+
+    #[test]
+    fn short_press_stays_a_click() {
+        assert!(run(&[(true, true, 0.0), (false, true, 1.0), (false, true, 2.9), (false, false, 2.9)]).is_empty());
+    }
+
+    #[test]
+    fn drag_starts_on_the_first_frame_past_the_threshold() {
+        use DragSignal::*;
+        assert_eq!(
+            run(&[(true, true, 0.0), (false, true, 12.0), (false, true, 24.0), (false, false, 24.0)]),
+            vec![Start, Move, End]
+        );
+        // Press and first big move delivered in the same frame.
+        assert_eq!(run(&[(true, true, 12.0), (false, false, 12.0)]), vec![Start, End]);
+    }
+
+    #[test]
+    fn movement_without_a_press_on_the_handle_is_ignored() {
+        assert!(run(&[(false, true, 50.0), (false, true, 80.0), (false, false, 80.0)]).is_empty());
+    }
 }

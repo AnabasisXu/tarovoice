@@ -4,12 +4,19 @@ use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 
+use crate::i18n_windows::WINDOWS_TEXT;
+
 const EN_JSON: &str = include_str!("../../../assets/i18n/en.json");
 const JA_JSON: &str = include_str!("../../../assets/i18n/ja.json");
 
 static EN_TABLE: OnceLock<HashMap<String, String>> = OnceLock::new();
 static JA_TABLE: OnceLock<HashMap<String, String>> = OnceLock::new();
 
+static EN_WINDOWS: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
+static JA_WINDOWS: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
+
+/// What "follow system" means on this machine, 0 until the platform layer has reported it.
+static SYSTEM_LANGUAGE: AtomicU8 = AtomicU8::new(0);
 static CURRENT_LANGUAGE: AtomicU8 = AtomicU8::new(0);
 static WINDOWS_TERMINOLOGY: AtomicBool = AtomicBool::new(true);
 
@@ -84,6 +91,11 @@ impl InterfaceLanguage {
         if self != Self::System {
             return self;
         }
+        match Self::from_u8(SYSTEM_LANGUAGE.load(Ordering::Relaxed)) {
+            Self::System => {}
+            reported => return reported,
+        }
+        // Not reported (command line tool, tests): fall back to the POSIX locale variables.
         let mut prefs: Vec<String> = Vec::new();
         for key in ["LC_ALL", "LC_MESSAGES", "LANGUAGE", "LANG"] {
             if let Ok(val) = std::env::var(key) {
@@ -127,6 +139,25 @@ fn ja_table() -> &'static HashMap<String, String> {
     JA_TABLE.get_or_init(|| serde_json::from_str(JA_JSON).expect("valid embedded ja.json"))
 }
 
+fn en_windows() -> &'static HashMap<&'static str, &'static str> {
+    EN_WINDOWS.get_or_init(|| WINDOWS_TEXT.iter().map(|&(zh, en, _)| (zh, en)).collect())
+}
+
+fn ja_windows() -> &'static HashMap<&'static str, &'static str> {
+    JA_WINDOWS.get_or_init(|| WINDOWS_TEXT.iter().map(|&(zh, _, ja)| (zh, ja)).collect())
+}
+
+/// Tells "follow system" which languages the user prefers, most preferred first, as BCP 47 tags.
+/// Windows does not set the `LANG` family of environment variables, so the app has to ask the OS.
+pub fn set_system_languages(preferences: &[String]) {
+    if preferences.is_empty() {
+        return;
+    }
+    let refs: Vec<&str> = preferences.iter().map(String::as_str).collect();
+    let lang = InterfaceLanguage::System.resolved_with(&refs);
+    SYSTEM_LANGUAGE.store(lang.to_u8(), Ordering::Relaxed);
+}
+
 pub fn translation_count(lang: InterfaceLanguage) -> usize {
     match lang {
         InterfaceLanguage::En => en_table().len(),
@@ -156,11 +187,16 @@ pub fn windows_terminology_enabled() -> bool {
 }
 
 fn lookup_raw<'a>(key: &'a str, resolved: InterfaceLanguage) -> &'a str {
-    match resolved {
-        InterfaceLanguage::En => en_table().get(key).map(String::as_str).unwrap_or(key),
-        InterfaceLanguage::Ja => ja_table().get(key).map(String::as_str).unwrap_or(key),
-        InterfaceLanguage::System | InterfaceLanguage::ZhHans => key,
-    }
+    let (shared, windows) = match resolved {
+        InterfaceLanguage::En => (en_table(), en_windows()),
+        InterfaceLanguage::Ja => (ja_table(), ja_windows()),
+        InterfaceLanguage::System | InterfaceLanguage::ZhHans => return key,
+    };
+    shared
+        .get(key)
+        .map(String::as_str)
+        .or_else(|| windows.get(key).copied())
+        .unwrap_or(key)
 }
 
 pub fn apply_windows_terminology(text: &str, resolved: InterfaceLanguage) -> String {
@@ -181,6 +217,7 @@ pub fn apply_windows_terminology(text: &str, resolved: InterfaceLanguage) -> Str
         ("⌥ スペース", "Alt + スペース"),
         ("⌘", "Ctrl+"),
         // Credential storage
+        ("本机 macOS 钥匙串", "本机凭据管理器"),
         ("macOS 钥匙串", "凭据管理器"),
         ("macOS Keychain", "Credential Manager"),
         ("macOS キーチェーン", "資格情報マネージャー"),
@@ -201,6 +238,11 @@ pub fn apply_windows_terminology(text: &str, resolved: InterfaceLanguage) -> Str
         ("Menu bar", "System tray"),
         ("menu bar", "system tray"),
         ("メニューバー", "システムトレイ"),
+        // Wording about the system itself
+        ("follow macOS", "follow Windows"),
+        ("macOS input source", "Windows input method"),
+        ("Return Edit", "Enter Edit"),
+        ("Return 編集", "Enter 編集"),
         // Natural phrasing around standalone Mac
         ("这台 Mac 上", "这台电脑上"),
         ("这台 Mac", "这台电脑"),
@@ -319,4 +361,121 @@ pub fn ui_text_fmt(key: &str, args: &[&str]) -> String {
         current_interface_language(),
         windows_terminology_enabled(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+
+    use super::*;
+
+    fn is_han(c: char) -> bool {
+        ('\u{4e00}'..='\u{9fff}').contains(&c)
+    }
+
+    fn placeholders(s: &str) -> Vec<String> {
+        let mut out: Vec<String> = (0..10).map(|i| format!("{{{i}}}")).filter(|p| s.contains(p)).collect();
+        out.sort();
+        out
+    }
+
+    fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
+        for entry in std::fs::read_dir(dir).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                rust_files(&path, out);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                out.push(path);
+            }
+        }
+    }
+
+    /// Chinese string literals inside the first argument of every `ui_text(..)` / `ui_text_fmt(..)`.
+    fn ui_keys(src: &str) -> Vec<String> {
+        let mut keys = Vec::new();
+        for call in ["ui_text(", "ui_text_fmt("] {
+            for (at, _) in src.match_indices(call) {
+                let mut chars = src[at + call.len()..].chars().peekable();
+                let mut depth = 0i32;
+                while let Some(c) = chars.next() {
+                    match c {
+                        '(' | '{' | '[' => depth += 1,
+                        ')' | '}' | ']' if depth == 0 => break,
+                        ')' | '}' | ']' => depth -= 1,
+                        ',' if depth == 0 => break,
+                        '"' => {
+                            let mut lit = String::new();
+                            while let Some(c) = chars.next() {
+                                match c {
+                                    '"' => break,
+                                    '\\' => match chars.next() {
+                                        Some('n') => lit.push('\n'),
+                                        Some('\n') => while chars.next_if(|c| c.is_whitespace()).is_some() {},
+                                        Some(other) => lit.push(other),
+                                        None => break,
+                                    },
+                                    _ => lit.push(c),
+                                }
+                            }
+                            if lit.chars().any(is_han) {
+                                keys.push(lit);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        keys
+    }
+
+    #[test]
+    fn every_interface_string_is_translated() {
+        let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let mut files = Vec::new();
+        rust_files(crates, &mut files);
+        let mut missing = Vec::new();
+        let mut seen = 0;
+        for file in files {
+            if file.ends_with("qingyu-core/src/tests.rs") || file.ends_with("qingyu-core/src/i18n.rs") {
+                continue;
+            }
+            for key in ui_keys(&std::fs::read_to_string(&file).unwrap()) {
+                seen += 1;
+                // Some keys read the same in Japanese, so check for an entry rather than a difference.
+                if !en_table().contains_key(&key) && !en_windows().contains_key(key.as_str()) {
+                    missing.push(format!("en: {key}"));
+                }
+                if !ja_table().contains_key(&key) && !ja_windows().contains_key(key.as_str()) {
+                    missing.push(format!("ja: {key}"));
+                }
+            }
+        }
+        assert!(seen > 300, "scanner found only {seen} strings");
+        missing.sort();
+        missing.dedup();
+        assert!(missing.is_empty(), "untranslated strings:\n{}", missing.join("\n"));
+    }
+
+    #[test]
+    fn windows_overlay_is_consistent_with_the_shared_tables() {
+        let mut seen = std::collections::HashSet::new();
+        for &(zh, en, ja) in WINDOWS_TEXT {
+            assert!(seen.insert(zh), "duplicate key {zh}");
+            assert!(!en_table().contains_key(zh), "{zh} is already in the shared tables");
+            assert!(!en.chars().any(is_han), "English text still has Chinese: {en}");
+            for text in [en, ja] {
+                assert!(!text.trim().is_empty());
+                assert_eq!(placeholders(zh), placeholders(text), "placeholders differ for {zh}");
+            }
+        }
+    }
+
+    #[test]
+    fn shared_tables_win_over_the_windows_overlay_and_chinese_is_untouched() {
+        assert_eq!(lookup_raw("撤销", InterfaceLanguage::En), "Undo");
+        assert_eq!(lookup_raw("恢复默认", InterfaceLanguage::En), "Restore defaults");
+        assert_eq!(lookup_raw("恢复默认", InterfaceLanguage::Ja), "初期値に戻す");
+        assert_eq!(lookup_raw("恢复默认", InterfaceLanguage::ZhHans), "恢复默认");
+    }
 }

@@ -168,7 +168,7 @@ pub(crate) fn reg_write_string_hkcu(
         )
     };
     if status != ERROR_SUCCESS {
-        return Err(format!("无法打开注册表项（错误码 {}）", status.0));
+        return Err(qingyu_core::ui_text_fmt("无法打开注册表项（错误码 {0}）", &[&status.0.to_string()]));
     }
     let _guard = OwnedRegKey(hkey);
 
@@ -179,7 +179,7 @@ pub(crate) fn reg_write_string_hkcu(
     if st == ERROR_SUCCESS {
         Ok(())
     } else {
-        Err(format!("写入注册表失败（错误码 {}）", st.0))
+        Err(qingyu_core::ui_text_fmt("写入注册表失败（错误码 {0}）", &[&st.0.to_string()]))
     }
 }
 
@@ -200,7 +200,7 @@ pub(crate) fn reg_delete_value_hkcu(subkey: &str, value_name: &str) -> Result<()
         return Ok(());
     }
     if status != ERROR_SUCCESS {
-        return Err(format!("无法打开注册表项（错误码 {}）", status.0));
+        return Err(qingyu_core::ui_text_fmt("无法打开注册表项（错误码 {0}）", &[&status.0.to_string()]));
     }
     let _guard = OwnedRegKey(hkey);
 
@@ -208,7 +208,7 @@ pub(crate) fn reg_delete_value_hkcu(subkey: &str, value_name: &str) -> Result<()
     if st == ERROR_SUCCESS || st == ERROR_FILE_NOT_FOUND {
         Ok(())
     } else {
-        Err(format!("删除注册表项失败（错误码 {}）", st.0))
+        Err(qingyu_core::ui_text_fmt("删除注册表项失败（错误码 {0}）", &[&st.0.to_string()]))
     }
 }
 

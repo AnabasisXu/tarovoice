@@ -11,8 +11,9 @@ use qingyu_platform::MicPermissionStatus;
 use crate::icons::{draw_icon, icon_for_provider, paint_icon, Icon};
 use crate::local_setup::render_local_setup;
 use crate::state::AppState;
-use crate::theme::{with_alpha, Theme, TypeScale};
+use crate::theme::{Theme, TypeScale};
 use crate::widgets::{
+    option_cards,
     checkbox_row, hairline_divider, language_menu_ui, logo_mark, modal_card, pill_tag,
     primary_button_enabled, secondary_button, segmented_control, styled_button, styled_text_edit,
     vertical_divider, voice_illustration, ButtonStyle,
@@ -266,7 +267,7 @@ fn render_step_engine(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                 .corner_radius(CornerRadius::same(12))
                 .inner_margin(Margin::symmetric(14, 10))
                 .show(ui, |ui| {
-                    ui.set_width(left_w - 28.0);
+                    ui.set_width(left_w - 30.0);
                     ui.horizontal(|ui| {
                         draw_icon(ui, Icon::MoreHorizontal, 15.0, theme.ink_secondary);
                         ui.label(
@@ -316,11 +317,11 @@ fn render_step_engine(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
             .corner_radius(CornerRadius::same(22))
             .inner_margin(Margin::symmetric(24, 22))
             .show(ui, |ui| {
-                ui.set_min_size(vec2(right_w - 48.0, 396.0));
-                ui.set_max_width(right_w - 48.0);
+                ui.set_min_size(vec2(right_w - 50.0, 396.0));
+                ui.set_max_width(right_w - 50.0);
                 ui.vertical_centered(|ui| {
                     ui.spacing_mut().item_spacing.y = 14.0;
-                    voice_illustration(ui, theme, icon_for_provider(active_mode), right_w - 48.0);
+                    voice_illustration(ui, theme, icon_for_provider(active_mode), right_w - 50.0);
                     if active_mode.is_cloud() {
                         ui.label(
                             RichText::new(active_mode.short_title())
@@ -332,7 +333,7 @@ fn render_step_engine(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                                 .font(theme.font(TypeScale::Action))
                                 .color(theme.ink_secondary),
                         );
-                        render_inline_cloud_setup(ui, theme, state, active_mode, right_w - 48.0);
+                        render_inline_cloud_setup(ui, theme, state, active_mode, right_w - 50.0);
                     } else {
                         render_local_setup(ui, theme, state, false);
                     }
@@ -425,7 +426,7 @@ fn render_inline_cloud_setup(
         .corner_radius(CornerRadius::same(10))
         .inner_margin(Margin::same(12))
         .show(ui, |ui| {
-            let iw = width - 24.0;
+            let iw = width - 26.0;
             ui.set_width(iw);
             ui.spacing_mut().item_spacing.y = 8.0;
             ui.horizontal(|ui| {
@@ -526,53 +527,10 @@ fn render_step_hotkey(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
             .font(theme.font_bold(TypeScale::Section))
             .color(theme.ink),
     );
-    let col_w = ((w - 20.0) / 3.0).max(180.0);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 10.0;
-        for preset in SHORTCUT_ORDER {
-            let active = state.settings.hotkey_preset == preset;
-            let resp = Frame::new()
-                .fill(if active { with_alpha(theme.accent_soft, 0.75) } else { theme.surface })
-                .stroke(Stroke::new(if active { 1.5_f32 } else { 1.0_f32 }, if active { theme.accent_border } else { theme.border }))
-                .corner_radius(CornerRadius::same(10))
-                .inner_margin(Margin::same(11))
-                .show(ui, |ui| {
-                    let ciw = col_w - 22.0;
-                    ui.allocate_ui_with_layout(vec2(ciw, 56.0), Layout::top_down(Align::LEFT), |ui| {
-                        ui.set_width(ciw);
-                        ui.set_max_width(ciw);
-                        ui.set_min_height(56.0);
-                        ui.spacing_mut().item_spacing.y = 5.0;
-                        ui.horizontal(|ui| {
-                            ui.label(
-                                RichText::new(preset.key_names())
-                                    .font(theme.font_bold(TypeScale::Body))
-                                    .color(theme.ink),
-                            );
-                            if active {
-                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    draw_icon(ui, Icon::CheckCircle, 15.0, theme.accent);
-                                });
-                            }
-                        });
-                        ui.add(
-                            egui::Label::new(
-                                RichText::new(preset.note())
-                                    .font(theme.font(TypeScale::Caption))
-                                    .color(theme.ink_secondary),
-                            )
-                            .wrap(),
-                        );
-                    });
-                })
-                .response
-                .interact(Sense::click())
-                .on_hover_cursor(CursorIcon::PointingHand);
-            if resp.clicked() {
-                state.select_hotkey_preset(preset);
-            }
-        }
-    });
+    let items = SHORTCUT_ORDER.map(|p| (p.key_names(), p.note(), state.settings.hotkey_preset == p));
+    if let Some(i) = option_cards(ui, theme, "onboarding_shortcut", 10.0, &items) {
+        state.select_hotkey_preset(SHORTCUT_ORDER[i]);
+    }
 
     if state.hotkey_registration_failed {
         ui.horizontal(|ui| {
@@ -592,7 +550,7 @@ fn render_step_hotkey(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
         .corner_radius(CornerRadius::same(10))
         .inner_margin(Margin::symmetric(14, 10))
         .show(ui, |ui| {
-            ui.set_width(w - 28.0);
+            ui.set_width(w - 30.0);
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
                     ui.label(
@@ -677,7 +635,7 @@ fn permission_row(
         .corner_radius(CornerRadius::same(10))
         .inner_margin(Margin::same(12))
         .show(ui, |ui| {
-            ui.set_width(width - 24.0);
+            ui.set_width(width - 26.0);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 12.0;
                 let (ir, _) = ui.allocate_exact_size(vec2(36.0, 36.0), Sense::hover());

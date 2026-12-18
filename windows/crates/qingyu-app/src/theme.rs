@@ -142,16 +142,38 @@ pub const fn hex(v: u32) -> Color32 {
     Color32::from_rgb(((v >> 16) & 0xFF) as u8, ((v >> 8) & 0xFF) as u8, (v & 0xFF) as u8)
 }
 
+/// Scales an (already premultiplied) color by `alpha` in gamma space.
+///
+/// `Color32::from_rgba_unmultiplied` premultiplies in *linear* space while egui blends in gamma
+/// space, so a soft tint such as `accent_soft @ 0.7` came out brighter than both the tint and the
+/// white card below it and simply vanished in light mode. Premultiplying in gamma space matches
+/// SwiftUI's `.opacity(_)` on the macOS app.
 #[inline]
 pub fn with_alpha(c: Color32, alpha: f32) -> Color32 {
-    Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), (alpha.clamp(0.0, 1.0) * 255.0).round() as u8)
+    let a = alpha.clamp(0.0, 1.0);
+    let scale = |v: u8| -> u8 { (v as f32 * a).round() as u8 };
+    Color32::from_rgba_premultiplied(scale(c.r()), scale(c.g()), scale(c.b()), scale(c.a()))
 }
 
+/// Interpolates two premultiplied colors. The result is still premultiplied, so it must not be
+/// premultiplied a second time.
 #[inline]
 pub fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
     let t = t.clamp(0.0, 1.0);
     let mix = |x: u8, y: u8| -> u8 { ((x as f32) + ((y as f32) - (x as f32)) * t).round() as u8 };
-    Color32::from_rgba_unmultiplied(mix(a.r(), b.r()), mix(a.g(), b.g()), mix(a.b(), b.b()), mix(a.a(), b.a()))
+    Color32::from_rgba_premultiplied(mix(a.r(), b.r()), mix(a.g(), b.g()), mix(a.b(), b.b()), mix(a.a(), b.a()))
+}
+
+/// Who draws the outline and corners of the HUD, launcher and tray windows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FloatingChrome {
+    /// We paint a rounded card with border and shadow on a transparent surface.
+    Painted,
+    /// Windows 11 DWM rounds the window and draws its 1px border. Painting a second outline inside
+    /// it would show up as a double edge.
+    Dwm,
+    /// Opaque window without DWM rounding (Windows 10): square corners, border painted by us.
+    Square,
 }
 
 #[allow(dead_code)]
@@ -160,7 +182,7 @@ pub struct Theme {
     pub palette: AppPalette,
     pub dark: bool,
     pub large_text: bool,
-    pub native_rounded_window: bool,
+    pub floating_chrome: FloatingChrome,
 
     pub canvas: Color32,
     pub sidebar: Color32,
@@ -244,24 +266,43 @@ impl Theme {
             assoc_border: pick(t.assoc_border),
             diff_delete_bg: pick((0xFDECEC, 0x3A1B1C)),
             diff_insert_bg: pick((0xEBF6EE, 0x173120)),
-            native_rounded_window: false,
+            floating_chrome: FloatingChrome::Painted,
         }
     }
 
-    pub fn with_native_rounded_window(mut self, enabled: bool) -> Self {
-        self.native_rounded_window = enabled;
+    pub fn with_floating_chrome(mut self, chrome: FloatingChrome) -> Self {
+        self.floating_chrome = chrome;
         self
     }
 
     pub fn floating_radius(&self, r: u8) -> CornerRadius {
-        CornerRadius::same(if self.native_rounded_window { 8 } else { r })
+        CornerRadius::same(match self.floating_chrome {
+            FloatingChrome::Painted => r,
+            FloatingChrome::Dwm => 8,
+            FloatingChrome::Square => 0,
+        })
     }
 
-    pub fn floating_shadow(&self, fallback: Shadow) -> Shadow {
-        if self.native_rounded_window {
-            Shadow::NONE
+    pub fn floating_shadow(&self, painted: Shadow) -> Shadow {
+        match self.floating_chrome {
+            FloatingChrome::Painted => painted,
+            FloatingChrome::Dwm | FloatingChrome::Square => Shadow::NONE,
+        }
+    }
+
+    pub fn floating_stroke(&self, color: Color32) -> Stroke {
+        match self.floating_chrome {
+            FloatingChrome::Dwm => Stroke::NONE,
+            FloatingChrome::Painted | FloatingChrome::Square => Stroke::new(1.0_f32, color),
+        }
+    }
+
+    /// Neutral outline for floating surfaces, a touch softer than `border` on light desktops.
+    pub fn floating_border(&self) -> Color32 {
+        if self.dark {
+            lerp_color(self.hud_background, Color32::WHITE, 0.14)
         } else {
-            fallback
+            lerp_color(self.border, self.border_strong, 0.18)
         }
     }
 
@@ -397,5 +438,49 @@ impl Theme {
         style.text_styles.insert(TextStyle::Monospace, self.font_mono(TypeScale::Note));
 
         ctx.set_style(style);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What egui's renderer does: premultiplied source-over in gamma space.
+    fn over(src: Color32, dst: Color32) -> [u8; 3] {
+        let k = 1.0 - src.a() as f32 / 255.0;
+        let mix = |s: u8, d: u8| (s as f32 + d as f32 * k).round().min(255.0) as u8;
+        [mix(src.r(), dst.r()), mix(src.g(), dst.g()), mix(src.b(), dst.b())]
+    }
+
+    #[test]
+    fn translucent_tint_lands_between_tint_and_background() {
+        for palette in AppPalette::ALL {
+            let t = Theme::new(palette, false, false);
+            let got = over(with_alpha(t.accent_soft, 0.7), Color32::WHITE);
+            let want = lerp_color(Color32::WHITE, t.accent_soft, 0.7);
+            for (g, w) in got.iter().zip([want.r(), want.g(), want.b()]) {
+                assert!(g.abs_diff(w) <= 1, "{palette:?}: {got:?} vs {want:?}");
+            }
+            assert_ne!(got, [255, 255, 255], "{palette:?} tint must stay visible on white");
+        }
+    }
+
+    #[test]
+    fn interpolating_translucent_colors_does_not_premultiply_twice() {
+        let half = with_alpha(Color32::from_rgb(200, 100, 40), 0.5);
+        assert_eq!(lerp_color(half, half, 0.5), half);
+        assert_eq!(lerp_color(half, Color32::WHITE, 0.0), half);
+        assert_eq!(lerp_color(half, Color32::WHITE, 1.0), Color32::WHITE);
+    }
+
+    #[test]
+    fn dwm_chrome_leaves_outline_and_shadow_to_the_system() {
+        let t = Theme::new(AppPalette::MonoWarmGray, true, false);
+        let dwm = t.with_floating_chrome(FloatingChrome::Dwm);
+        assert_eq!(dwm.floating_stroke(t.border), Stroke::NONE);
+        assert_eq!(dwm.floating_shadow(t.hud_shadow()), Shadow::NONE);
+        let square = t.with_floating_chrome(FloatingChrome::Square);
+        assert_eq!(square.floating_radius(16), CornerRadius::ZERO);
+        assert_ne!(square.floating_stroke(t.border), Stroke::NONE);
     }
 }
