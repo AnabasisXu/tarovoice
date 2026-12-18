@@ -219,7 +219,7 @@ flowchart LR
 
 | 检查项 | 命令 | 结果 |
 | :--- | :--- | :--- |
-| 核心库单元测试（含 11 项云端协议/安全 Mock） | `swift test` (`QingYuCoreTests`) | **39 / 39 通过** |
+| 核心库单元测试（含 11 项云端协议/安全 Mock） | `swift test` (`QingYuCoreTests`) | **40 / 40 通过** |
 | 应用状态、直接上屏与密钥不落盘测试 | `swift test` (`QingYuAppTests`) | **21 / 21 通过** |
 | Swift 6 严格并发模式编译 | `swift build -Xswiftc -swift-version -Xswiftc 6` | **通过** |
 | Python 评测脚本单元测试 | `python3 -B -m unittest discover -s eval -p 'test*.py'` | **3 / 3 通过** |
@@ -309,7 +309,7 @@ tarobird-voice/
 │   ├── QingYuApp/                # 原生 SwiftUI + AppKit 应用（向导/浮窗/设置/词库/钥匙串/图标）
 │   └── QingYuCLI/                # 命令行调试与评测工具
 ├── Tests/
-│   ├── QingYuCoreTests/          # 39 项核心、回归与离线云端 Mock 测试
+│   ├── QingYuCoreTests/          # 40 项核心、回归与离线云端 Mock 测试
 │   └── QingYuAppTests/           # 21 项状态、浮标、直接上屏与隐私落盘测试
 ├── scripts/
 │   ├── build-app.sh              # 编译并打包 dist/QingYu.app + AppIcon.icns

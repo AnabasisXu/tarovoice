@@ -61,7 +61,7 @@ cd tarobird-voice
 
 ## Verification & Honest Caveats
 
-- **Automated checks**: `swift test` passes **60/60** (39 core/regression/mocked-cloud + 21 app and insertion), `swift build -Xswiftc -swift-version -Xswiftc 6` succeeds, `eval` Python unit tests pass **3/3**, `codesign --verify --deep --strict` & `hdiutil verify` succeed.
+- **Automated checks**: `swift test` passes **61/61** (40 core/regression/mocked-cloud + 21 app and insertion), `swift build -Xswiftc -swift-version -Xswiftc 6` succeeds, `eval` Python unit tests pass **3/3**, `codesign --verify --deep --strict` & `hdiutil verify` succeed.
 - **What is mocked / not yet live-tested**: Cloud ASR integrations are verified offline via `URLProtocol` mocks (no paid live API calls are executed in automated checks). The included 16-sample synthetic TTS baseline (`eval/results/synthetic-baseline.md`) does **not** represent real human speech, accents, or room noise. Cross-app pasting across third-party apps requires user-granted Accessibility permission.
 
 ## License
