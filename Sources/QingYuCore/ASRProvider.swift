@@ -193,6 +193,15 @@ public final class LocalQwenASRClient: ASRTranscribing {
         var state: String?
     }
 
+    // TaroBird's installer ships a plain-text health check. Its JSON service
+    // identity lives on /status (also served with a text/plain content type).
+    private struct TaroBirdStatus: Decodable {
+        let service: String
+        let format: Int
+        let exiting: Bool?
+        let modelPresent: Bool?
+    }
+
     private func probe(_ base: URL, expectAgent: Bool) async -> EngineHealth {
         let start = Date()
         let port = base.port ?? (base.scheme == "https" ? 443 : 80)
@@ -204,11 +213,41 @@ public final class LocalQwenASRClient: ASRTranscribing {
         func conflict() -> EngineHealth {
             result(.conflict, "端口冲突", "\(port) 已被其他服务占用或接口不兼容，请检查本机服务地址。")
         }
-        do {
-            let request = URLRequest(url: base.appendingPathComponent("health"),
+        func get(_ route: String) async throws -> (Data, URLResponse) {
+            let request = URLRequest(url: base.appendingPathComponent(route),
                                      cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: min(5, timeoutSeconds))
-            let (data, response) = try await session.data(for: request, delegate: NoRedirectDelegate())
+            return try await session.data(for: request, delegate: NoRedirectDelegate())
+        }
+        do {
+            let (data, response) = try await get("health")
             guard let http = response as? HTTPURLResponse else { return conflict() }
+            if !expectAgent, http.statusCode == 200,
+               String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines) == "ok" {
+                // Do not mistake a generic "ok" from an unrelated process for an ASR server.
+                let status: Data
+                let metadata: URLResponse
+                do {
+                    try Task.checkCancellation()
+                    (status, metadata) = try await get("status")
+                } catch {
+                    return result(.busy, "服务未响应", "\(address) 暂时无法确认服务状态，稍后自动重试。")
+                }
+                guard let code = (metadata as? HTTPURLResponse)?.statusCode else { return conflict() }
+                if code >= 500 || code == 429 {
+                    return result(.busy, "服务未就绪", "\(address) 暂未就绪，稍后自动重试。")
+                }
+                guard code == 200, let info = try? JSONDecoder().decode(TaroBirdStatus.self, from: status),
+                      info.service == "tarobot-qwen3-asr", info.format == 1 else {
+                    return result(.conflict, "服务待确认", "\(port) 返回了 ok，但未能确认是 TaroBird 的千问服务。")
+                }
+                if info.exiting == true {
+                    return result(.loading, "服务正在重启", "TaroBird 正在重启本机千问，稍后自动重试。")
+                }
+                if info.modelPresent == false {
+                    return result(.failed, "未找到模型", "请在 TaroBird 中检查本机千问模型。")
+                }
+                return result(.shared, "共用 TaroBird", "TaroBird · Qwen3-ASR · \(address)")
+            }
             let reply = try? JSONDecoder().decode(HealthReply.self, from: data)
             let isAgent = reply?.service == "qingyu-local-v1"
             if expectAgent && !isAgent { return conflict() }
@@ -226,7 +265,7 @@ public final class LocalQwenASRClient: ASRTranscribing {
                     }
                 }
             }
-            if http.statusCode >= 500 {
+            if http.statusCode >= 500 || http.statusCode == 429 {
                 return result(.busy, "服务暂不可用", "\(address) 返回 HTTP \(http.statusCode)，请稍后重试。")
             }
             guard http.statusCode == 200, let reply, reply.ok == true else { return conflict() }
@@ -287,6 +326,22 @@ public final class LocalQwenASRClient: ASRTranscribing {
             guard status.isHealthy else { throw ASRError.serviceUnavailable(status.detail) }
             base = endpoint
         }
+        do {
+            return try await post(path: path, to: base)
+        } catch ASRError.serverError(503, "model not ready")
+                    where localAgentEnabled && base.absoluteString == Self.residentAddress {
+            // The worker can yield between its health reply and accepting this POST.
+            // Only replay a known rejection, never an ambiguous timeout or lost response.
+            try Task.checkCancellation()
+            let shared = try validatedBaseURL()
+            let status = await probe(shared, expectAgent: false)
+            try Task.checkCancellation()
+            guard status.localState == .shared else { throw ASRError.serviceUnavailable(status.detail) }
+            return try await post(path: path, to: shared)
+        }
+    }
+
+    private func post(path: String, to base: URL) async throws -> ASRResult {
         let url = base.appendingPathComponent("transcribe")
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
@@ -306,7 +361,7 @@ public final class LocalQwenASRClient: ASRTranscribing {
                 throw ASRError.timeout(timeoutSeconds)
             }
             if err.code == .cannotConnectToHost || err.code == .networkConnectionLost || err.code == .cannotFindHost {
-                throw ASRError.serviceUnavailable("无法连接 \(baseURLString)，请确认本机 Qwen3-ASR 服务正在运行")
+                throw ASRError.serviceUnavailable("无法连接 \(base.absoluteString)，请确认本机 Qwen3-ASR 服务正在运行")
             }
             throw err
         }
@@ -322,7 +377,8 @@ public final class LocalQwenASRClient: ASRTranscribing {
             return ASRResult(text: body, latencyMs: latency, engineLabel: displayName, location: .local)
         }
 
-        if body.lowercased().contains("empty transcript") {
+        if body.lowercased().contains("empty transcript") ||
+            (http.statusCode == 422 && body.lowercased() == "no speech recognized") {
             throw ASRError.emptyTranscript
         }
         throw ASRError.serverError(http.statusCode, body.isEmpty ? "无响应内容" : body)

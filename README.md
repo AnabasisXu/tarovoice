@@ -6,7 +6,7 @@
 
 **Mac 上的中文语音输入法。按下快捷键说话，把消息、笔记和中英混排的技术文档写进当前输入框。**
 
-**[下载 v0.5.0 · Apple Silicon](https://github.com/cloveric/tarobird-voice/releases/download/v0.5.0/QingYu-v0.5.0-arm64.dmg)**　 ·　[所有版本与校验文件](https://github.com/cloveric/tarobird-voice/releases/latest)　 ·　[English](README.en.md)
+**[下载 v0.5.1 · Apple Silicon](https://github.com/cloveric/tarobird-voice/releases/download/v0.5.1/QingYu-v0.5.1-arm64.dmg)**　 ·　[所有版本与校验文件](https://github.com/cloveric/tarobird-voice/releases/latest)　 ·　[English](README.en.md)
 
 macOS 14+　 ·　约 4.1 MB　 ·　Developer ID 签名及 Apple 公证　 ·　[Apache 2.0](LICENSE)
 
@@ -94,7 +94,7 @@ swift test
 ./scripts/run.sh
 ```
 
-v0.5.0 通过 70 项 Swift 测试和 8 项 Python 测试。云端协议使用离线模拟，16 条合成语音用于回归对比。第三方编辑器对自动粘贴的支持会有差异。
+v0.5.1 通过 75 项 Swift 测试和 11 项 Python 测试。云端协议使用离线模拟，16 条合成语音用于回归对比。第三方编辑器对自动粘贴的支持会有差异。
 
 [构建、CLI 与实测记录](docs/DEVELOPMENT.md) · [架构设计](docs/DESIGN.md) · [复现评测](eval/README.md) · [更新日志](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md)
 
