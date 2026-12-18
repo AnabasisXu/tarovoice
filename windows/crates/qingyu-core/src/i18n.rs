@@ -392,6 +392,8 @@ mod tests {
 
     /// Chinese string literals inside the first argument of every `ui_text(..)` / `ui_text_fmt(..)`.
     fn ui_keys(src: &str) -> Vec<String> {
+        let normalized = src.replace("\r\n", "\n");
+        let src = normalized.as_str();
         let mut keys = Vec::new();
         for call in ["ui_text(", "ui_text_fmt("] {
             for (at, _) in src.match_indices(call) {
@@ -477,5 +479,6 @@ mod tests {
         assert_eq!(lookup_raw("恢复默认", InterfaceLanguage::En), "Restore defaults");
         assert_eq!(lookup_raw("恢复默认", InterfaceLanguage::Ja), "初期値に戻す");
         assert_eq!(lookup_raw("恢复默认", InterfaceLanguage::ZhHans), "恢复默认");
+        assert_eq!(ui_keys("ui_text(\"第一行\\n\\\r\n    第二行\")"), vec!["第一行\n第二行"]);
     }
 }
