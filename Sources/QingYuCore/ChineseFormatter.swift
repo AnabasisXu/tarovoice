@@ -1257,18 +1257,30 @@ public enum ChineseFormatter {
 
         let tailWindow = String(trimmed.suffix(28))
         let tailChars = Array(tailWindow)
-        for rule in rules where rule.enabled {
-            guard let range = tailWindow.range(of: rule.trigger, options: [.backwards, .caseInsensitive]) else {
-                continue
-            }
+        let matchingRules = rules.compactMap { rule -> (AssociationRule, Range<String.Index>)? in
+            guard rule.enabled,
+                  let range = tailWindow.range(of: rule.trigger, options: [.backwards, .caseInsensitive]) else { return nil }
+            return (rule, range)
+        }
+        let partialTriggers = Set(matchingRules.compactMap { rule, range -> String? in
+            let typed = tailWindow[range.upperBound...]
+            return !typed.isEmpty && rule.suggestion.hasPrefix(typed) ? rule.trigger.lowercased() : nil
+        })
+        for (rule, range) in matchingRules {
             let distanceFromEnd = tailWindow.distance(from: range.upperBound, to: tailWindow.endIndex)
             let recencyBonus = max(0.0, Double(tailChars.count - distanceFromEnd)) * 1.4
             let lengthBonus = Double(rule.trigger.count) * 4.5
+            // A partially typed continuation is a stronger match than a bare trigger.
+            let typed = tailWindow[range.upperBound...]
+            let partial = partialTriggers.contains(rule.trigger.lowercased())
+            if partial && !rule.suggestion.hasPrefix(typed) { continue }
+            let remainder = partial ? String(rule.suggestion.dropFirst(typed.count)) : rule.suggestion
             let score = 50.0 + Double(rule.weight) + recencyBonus + lengthBonus
+                + (partial ? Double(typed.count) * 8 : 0)
             push(AssociationItem(
                 id: "rule-\(rule.id.uuidString)",
-                displayText: rule.suggestion,
-                insertText: rule.suggestion,
+                displayText: remainder,
+                insertText: remainder,
                 replaceTrailingLength: 0,
                 trigger: rule.trigger,
                 source: rule.source,
@@ -1310,11 +1322,17 @@ public enum ChineseFormatter {
     }
 
     public static func applyAssociation(_ item: AssociationItem, to baseText: String) -> String {
-        var result = baseText
-        if item.replaceTrailingLength > 0 && result.count >= item.replaceTrailingLength {
-            result.removeLast(item.replaceTrailingLength)
+        // Lexicon matches were calculated on trimmed text. Replace at that same boundary.
+        guard item.source == .lexicon || item.replaceTrailingLength > 0 else {
+            return baseText + item.insertText
         }
-        return result + item.insertText
+        let end = baseText.lastIndex(where: { !$0.isWhitespace }).map { baseText.index(after: $0) }
+            ?? baseText.endIndex
+        let before = baseText[..<end]
+        let suffix = baseText[end...]
+        let count = item.replaceTrailingLength
+        let prefix = count > 0 && before.count >= count ? before.dropLast(count) : before
+        return String(prefix) + item.insertText + suffix
     }
 
     private static func trailingASCIIOrPinyinToken(in text: String) -> String? {

@@ -139,6 +139,32 @@ final class CloudASRProviderTests: XCTestCase {
         XCTAssertEqual(res.location, .cloud)
     }
 
+    func testQwenAudioFlashUsesNativeProtocolAndSameRegion() async throws {
+        let model = "qwen-audio-3.1-asr-flash"
+        for host in ["dashscope.aliyuncs.com", "dashscope-intl.aliyuncs.com"] {
+            StubURLProtocol.reset { req, body in
+                XCTAssertEqual(req.url?.absoluteString, "https://\(host)/api/v1/services/aigc/multimodal-generation/generation")
+                let json = try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(body)) as? [String: Any])
+                let parameters = try XCTUnwrap(json["parameters"] as? [String: Any])
+                XCTAssertEqual(parameters["format"] as? String, "wav")
+                XCTAssertEqual(parameters["sample_rate"] as? String, "16000")
+                XCTAssertEqual(parameters["language_hints"] as? [String], ["zh"])
+                let input = try XCTUnwrap(json["input"] as? [String: Any])
+                let messages = try XCTUnwrap(input["messages"] as? [[String: Any]])
+                let content = try XCTUnwrap(messages.first?["content"] as? [[String: Any]])
+                let audio = try XCTUnwrap(content.first?["input_audio"] as? [String: String])
+                XCTAssertTrue(audio["data"]?.hasPrefix("data:audio/wav;base64,") == true)
+                XCTAssertNil(json["asr_options"])
+                let resp = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+                return (resp, Data(#"{"output":{"sentence":{"text":"明天下午三点开会。"}}}"#.utf8))
+            }
+            let client = AliyunQwenASRClient(endpoint: "https://\(host)/compatible-mode/v1/chat/completions",
+                model: model, credentials: .init(primary: "fixture"), allowExternalUpload: true, session: session)
+            let result = try await client.transcribe(audioFileURL: wavURL, contextHints: [], language: nil)
+            XCTAssertEqual(result.text, "明天下午三点开会。")
+        }
+    }
+
     func testVolcengineSingleKeyLegacyPairAndErrorHeader() async throws {
         let token = "demo-volc-key-002"
         StubURLProtocol.reset { req, body in
@@ -150,6 +176,7 @@ final class CloudASRProviderTests: XCTestCase {
             let json = try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(body)) as? [String: Any])
             let audio = try XCTUnwrap(json["audio"] as? [String: Any])
             XCTAssertEqual(audio["format"] as? String, "wav")
+            XCTAssertEqual(audio["language"] as? String, "ja-JP")
             let resp = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: ["X-Api-Status-Code": "20000000"])!
             return (resp, #"{"result":{"text":"豆包测试通过"}}"#.data(using: .utf8)!)
         }
@@ -157,6 +184,7 @@ final class CloudASRProviderTests: XCTestCase {
         let single = VolcengineDoubaoASRClient(
             endpoint: ASREngineMode.volcengineDoubao.defaultConfig.endpoint,
             authMode: .apiKey,
+            language: "ja",
             credentials: ResolvedCloudCredentials(primary: token),
             allowExternalUpload: true,
             session: session
@@ -208,19 +236,21 @@ final class CloudASRProviderTests: XCTestCase {
         let token = "demo-google-key-003"
         StubURLProtocol.reset { req, body in
             let urlStr = try XCTUnwrap(req.url?.absoluteString)
-            XCTAssertEqual(urlStr, "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent")
+            XCTAssertEqual(urlStr, "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent")
             XCTAssertNil(req.url?.query)
             XCTAssertEqual(req.value(forHTTPHeaderField: "x-goog-api-key"), token)
             let json = try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(body)) as? [String: Any])
             let contents = try XCTUnwrap(json["contents"] as? [[String: Any]])
             let parts = try XCTUnwrap(contents[0]["parts"] as? [[String: Any]])
             XCTAssertEqual(parts.count, 2)
+            XCTAssertTrue((parts[0]["text"] as? String)?.contains("fr") == true)
             let resp = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
-            return (resp, #"{"candidates":[{"content":{"parts":[{"text":"Gemini 转写"}]}}]}"#.data(using: .utf8)!)
+            return (resp, #"{"candidates":[{"content":{"parts":[{"thought":true,"text":"ignore"},{"text":"Gemini 转写"}]}}]}"#.data(using: .utf8)!)
         }
         let gemini = GoogleGeminiASRClient(
             endpointTemplate: ASREngineMode.googleGemini.defaultConfig.endpoint,
-            model: "gemini-2.5-flash",
+            model: ASREngineMode.googleGemini.defaultConfig.model,
+            language: "fr",
             credentials: ResolvedCloudCredentials(primary: token),
             allowExternalUpload: true,
             session: session
@@ -310,6 +340,26 @@ final class CloudASRProviderTests: XCTestCase {
         )
         let ro = try await oa.transcribe(audioFileURL: wavURL, contextHints: [], language: "zh")
         XCTAssertEqual(ro.text, "OpenAI 正常")
+    }
+
+    @MainActor
+    func testGroqPresetThroughPipeline() async throws {
+        let store = LexiconStore(dataDirectory: dir)
+        store.settings.asrMode = .groq
+        store.settings.setUploadConsent(true, for: .groq)
+        let pipeline = DictationPipeline(store: store, secretResolver: { _, _, _ in "fixture" }, session: session)
+        StubURLProtocol.reset { request, body in
+            XCTAssertEqual(request.url?.absoluteString, "https://api.groq.com/openai/v1/audio/transcriptions")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer fixture")
+            let multipart = String(decoding: try XCTUnwrap(body), as: UTF8.self)
+            XCTAssertTrue(multipart.contains("name=\"model\"\r\n\r\nwhisper-large-v3-turbo\r\n"))
+            XCTAssertTrue(multipart.contains("name=\"language\"\r\n\r\nzh\r\n"))
+            XCTAssertTrue(multipart.contains("filename=\"audio.wav\""))
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, Data(#"{"text":"听写成功。"}"#.utf8))
+        }
+        let result = try await pipeline.processAudioFile(url: wavURL)
+        XCTAssertEqual(result.rawText, "听写成功。")
     }
 
     @MainActor

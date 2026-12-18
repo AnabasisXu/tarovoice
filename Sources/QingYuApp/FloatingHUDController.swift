@@ -14,13 +14,13 @@ final class FloatingHUDController {
     private var hasPositionedOnce = false
 
     init(viewModel: AppViewModel) {
-        let rootView = FloatingHUDView(viewModel: viewModel)
+        let rootView = FloatingHUDView(viewModel: viewModel, isDesktop: true)
         let hosting = NSHostingView(rootView: rootView)
         hosting.translatesAutoresizingMaskIntoConstraints = false
         self.hostingView = hosting
 
         let p = EditableHUDPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 472, height: 140),
+            contentRect: NSRect(x: 0, y: 0, width: QingYuTheme.hudWidth, height: 140),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -65,8 +65,8 @@ final class FloatingHUDController {
     func resizeAndPosition(keepOriginIfMoved: Bool) {
         hostingView.layoutSubtreeIfNeeded()
         let fitting = hostingView.fittingSize
-        let width = max(220, min(560, fitting.width))
-        let height = max(56, min(520, fitting.height))
+        let width = max(140, min(660, fitting.width))
+        let height = max(56, min(600, fitting.height))
 
         let screen = (keepOriginIfMoved ? panel.screen : nil) ?? NSScreen.main ?? NSScreen.screens.first
         let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)

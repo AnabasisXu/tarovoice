@@ -3,11 +3,12 @@ import QingYuCore
 
 struct MainWindowView: View {
     @ObservedObject var viewModel: AppViewModel
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         HStack(spacing: 0) {
             sidebar
-                .frame(width: 224)
+                .frame(width: QingYuTheme.largeText ? 254 : 238)
                 .background(QingYuTheme.sidebar)
 
             Divider().overlay(QingYuTheme.border)
@@ -39,13 +40,13 @@ struct MainWindowView: View {
                         Image(systemName: "info.circle.fill")
                             .foregroundStyle(QingYuTheme.accent)
                         Text(banner)
-                            .font(.system(size: 12.5, weight: .medium))
+                            .font(.qingYu(.action, weight: .medium))
                             .foregroundStyle(QingYuTheme.ink)
                         if viewModel.selectedSection == .lexicon, viewModel.latestLexiconUndo != nil {
                             Button("撤销") {
                                 viewModel.undoLexiconAction()
                             }
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(.qingYu(.action, weight: .semibold))
                             .foregroundStyle(QingYuTheme.accent)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
@@ -64,7 +65,14 @@ struct MainWindowView: View {
             }
             .animation(.easeOut(duration: 0.2), value: viewModel.statusBanner)
         }
-        .frame(minWidth: 1040, minHeight: 680)
+        .frame(minWidth: 1040, minHeight: 640)
+        .font(.qingYu(.body))
+        .tint(QingYuTheme.accent)
+        .onAppear {
+            // An AppKit-hosted panel has no SwiftUI scene of its own.
+            let action = openWindow
+            viewModel.reopenMainWindow = { action(id: "main") }
+        }
         .sheet(isPresented: $viewModel.showOnboarding) {
             OnboardingView(viewModel: viewModel)
         }
@@ -72,183 +80,132 @@ struct MainWindowView: View {
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // Brand header (TaroBird sibling branding)
-            HStack(spacing: 10) {
-                QingYuLogoMark(size: 34)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("清语输入法")
-                        .font(.system(size: 15, weight: .semibold))
+            HStack(spacing: 11) {
+                QingYuLogoMark(size: 44)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("清语输入法").font(.qingYu(.heading, weight: .semibold))
                         .foregroundStyle(QingYuTheme.ink)
-                    Text("TaroBird 系列 · 语音输入")
-                        .font(.system(size: 10.5, weight: .medium))
+                    Text("TaroBird Voice").font(.qingYu(.caption, weight: .medium, design: .rounded))
                         .foregroundStyle(QingYuTheme.inkTertiary)
                 }
-                Spacer()
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 18)
-            .padding(.bottom, 16)
+            .padding(.horizontal, 19)
+            .padding(.vertical, 14)
 
-            // Navigation items
-            VStack(spacing: 3) {
-                ForEach(NavSection.allCases) { section in
-                    let isSelected = viewModel.selectedSection == section
+            ScrollView {
+                VStack(spacing: 3) {
+                    ForEach(NavSection.allCases) { section in
+                        if section == .engines { Divider().padding(.vertical, 3).padding(.horizontal, 10) }
+                        navRow(section)
+                    }
+                }
+                .padding(.horizontal, 12)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+
+            VStack(spacing: 9) {
+                HStack(spacing: 8) {
                     Button {
-                        viewModel.selectedSection = section
+                        viewModel.setLauncher(viewModel.launcher == .closed ? .compact : .closed)
                     } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: section.symbolName)
-                                .font(.system(size: 13.5, weight: isSelected ? .semibold : .regular))
-                                .foregroundStyle(isSelected ? QingYuTheme.accent : QingYuTheme.inkSecondary)
-                                .frame(width: 18)
-                            Text(section.title)
-                                .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
-                                .foregroundStyle(isSelected ? QingYuTheme.ink : QingYuTheme.inkSecondary)
-                            Spacer()
-                            if let count = badgeCount(for: section) {
-                                Text("\(count)")
-                                    .font(.system(size: 10.5, weight: .medium))
-                                    .monospacedDigit()
-                                    .foregroundStyle(QingYuTheme.inkTertiary)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 1.5)
-                                    .background(Capsule().fill(QingYuTheme.surface.opacity(0.9)))
-                            }
-                        }
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 8)
-                        .background(
-                            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                .fill(isSelected ? QingYuTheme.surface : Color.clear)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                .strokeBorder(isSelected ? QingYuTheme.border : Color.clear, lineWidth: 1)
-                        )
+                        Label(viewModel.launcher == .closed ? "打开桌面浮标" : "关闭桌面浮标", systemImage: "macwindow")
+                            .font(.qingYu(.action, weight: .medium))
+                            .frame(maxWidth: .infinity, minHeight: 39)
+                            .background(QingYuTheme.surface, in: RoundedRectangle(cornerRadius: 11))
                     }
                     .buttonStyle(.plain)
-                }
-            }
-            .padding(.horizontal, 10)
-
-            Spacer()
-
-            // Floating HUD toggle & live engine status
-            VStack(alignment: .leading, spacing: 8) {
-                Button {
-                    viewModel.showOnboarding = true
-                } label: {
-                    HStack {
-                        Image(systemName: "sparkles")
-                        Text("快速上手向导")
-                        Spacer()
+                    Button { viewModel.showOnboarding = true } label: {
+                        Image(systemName: "questionmark.circle").font(.qingYu(.editor))
+                            .frame(width: 39, height: 39)
+                            .background(QingYuTheme.surface, in: RoundedRectangle(cornerRadius: 11))
                     }
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(QingYuTheme.inkSecondary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6.5)
-                    .background(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(QingYuTheme.surface.opacity(0.7))
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .strokeBorder(QingYuTheme.border, lineWidth: 1)
-                    )
+                    .buttonStyle(.plain)
+                    .help("快速上手向导")
+                    .accessibilityLabel("快速上手向导")
                 }
-                .buttonStyle(.plain)
-
-                Button {
-                    viewModel.showFloatingPanel(!viewModel.isFloatingPanelVisible)
-                } label: {
-                    HStack {
-                        Image(systemName: viewModel.isFloatingPanelVisible ? "macwindow.badge.plus" : "rectangle.on.rectangle")
-                        Text(viewModel.isFloatingPanelVisible ? "隐藏桌面浮窗" : "呼出桌面浮窗")
-                        Spacer()
-                    }
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(QingYuTheme.accent)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .background(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(QingYuTheme.surface)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .strokeBorder(QingYuTheme.border, lineWidth: 1)
-                    )
-                }
-                .buttonStyle(.plain)
-
-                // Compact TaroBird palette quick-switcher
-                HStack(spacing: 6) {
-                    Text("配色")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(QingYuTheme.inkTertiary)
+                .foregroundStyle(QingYuTheme.ink)
+                ReadingSizeControl(viewModel: viewModel)
+                HStack(spacing: 7) {
+                    Text("配色").font(.qingYu(.action, weight: .medium))
+                        .foregroundStyle(QingYuTheme.inkSecondary)
                     Spacer()
-                    ForEach(AppPalette.allCases) { p in
-                        let sw = QingYuTheme.swatchPair(for: p)
-                        let active = viewModel.settings.palette == p
+                    ForEach(AppPalette.allCases) { palette in
+                        let swatch = QingYuTheme.swatchPair(for: palette)
+                        let selected = viewModel.settings.palette == palette
                         Button {
-                            viewModel.settings.palette = p
+                            viewModel.settings.palette = palette
                             viewModel.persistSettings()
                         } label: {
-                            ZStack {
-                                Circle().fill(sw.rail).frame(width: 18, height: 18)
-                                Circle().fill(sw.accent).frame(width: 10, height: 10)
-                            }
-                            .overlay(
-                                Circle().strokeBorder(active ? QingYuTheme.ink : QingYuTheme.borderStrong, lineWidth: active ? 1.8 : 0.8)
-                            )
+                            Circle().fill(swatch.accent).frame(width: 22, height: 22)
+                                .overlay {
+                                    if selected { Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(.white) }
+                                }
+                                .padding(4)
+                                .overlay(Circle().strokeBorder(selected ? QingYuTheme.ink : Color.clear, lineWidth: 1.5))
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .help("切换 TaroBird 配色：\(p.title)")
-                        .accessibilityLabel("切换配色：\(p.title)")
+                        .help(palette.title)
+                        .accessibilityLabel(palette.title)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
                     }
                 }
-                .padding(.horizontal, 4)
-
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack(spacing: 6) {
-                        Image(systemName: viewModel.engineHealth.isHealthy ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                            .font(.system(size: 12))
-                            .foregroundStyle(viewModel.engineHealth.isHealthy ? QingYuTheme.success : QingYuTheme.warning)
-                        Text(viewModel.settings.asrMode.shortTitle)
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(QingYuTheme.ink)
-                            .lineLimit(1)
-                        Spacer()
-                        Button {
-                            Task { await viewModel.refreshEngineHealth() }
-                        } label: {
-                            Image(systemName: "arrow.clockwise")
-                                .font(.system(size: 11))
-                                .foregroundStyle(QingYuTheme.inkSecondary)
-                        }
-                        .buttonStyle(.plain)
-                        .help("重新检测识别引擎")
-                        .accessibilityLabel("重新检测识别引擎")
+                HStack(spacing: 7) {
+                    Circle().fill(viewModel.engineHealth.isHealthy ? QingYuTheme.success : QingYuTheme.warning)
+                        .frame(width: 8, height: 8)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(viewModel.settings.asrMode.shortTitle).font(.qingYu(.action, weight: .semibold))
+                            .foregroundStyle(QingYuTheme.ink).lineLimit(1)
+                        Text(viewModel.engineHealth.title).lineLimit(1)
+                            .font(.qingYu(.caption)).foregroundStyle(QingYuTheme.inkSecondary)
                     }
-                    Text("\(viewModel.engineHealth.title) · \(viewModel.engineHealth.detail)")
-                        .font(.system(size: 11))
-                        .foregroundStyle(QingYuTheme.inkSecondary)
-                        .lineLimit(2)
-                    EngineLocationBadge(location: viewModel.engineHealth.location)
-                        .padding(.top, 2)
+                    Spacer(minLength: 2)
+                    Button { Task { await viewModel.refreshEngineHealth() } } label: {
+                        Image(systemName: "arrow.clockwise").font(.qingYu(.action, weight: .medium))
+                            .foregroundStyle(QingYuTheme.accent)
+                            .frame(width: 32, height: 32)
+                            .background(QingYuTheme.surfaceSubtle, in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("重新检测识别引擎")
+                    .accessibilityLabel("重新检测识别引擎")
                 }
-                .padding(10)
-                .background(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(QingYuTheme.surface)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(QingYuTheme.border, lineWidth: 1)
-                )
+                .padding(12)
+                .background(QingYuTheme.surface, in: RoundedRectangle(cornerRadius: 13))
+                .help(viewModel.engineHealth.detail)
             }
-            .padding(12)
+            .padding(.horizontal, 16).padding(.bottom, 16)
         }
+    }
+
+    private func navRow(_ section: NavSection) -> some View {
+        let selected = viewModel.selectedSection == section
+        return Button { viewModel.selectedSection = section } label: {
+            HStack(spacing: 11) {
+                Image(systemName: section.symbolName)
+                    .font(.qingYu(.section, weight: selected ? .semibold : .regular))
+                    .frame(width: 23)
+                Text(section.title).font(.qingYu(.body, weight: selected ? .semibold : .medium))
+                Spacer(minLength: 2)
+                if let count = badgeCount(for: section) {
+                    Text("\(count)").font(.qingYu(.caption, weight: .medium, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(QingYuTheme.inkSecondary)
+                        .padding(.horizontal, 7).padding(.vertical, 3)
+                        .background(selected ? QingYuTheme.accentSoft : QingYuTheme.surface.opacity(0.76), in: Capsule())
+                }
+            }
+            .foregroundStyle(selected ? QingYuTheme.accent : QingYuTheme.inkSecondary)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 42)
+            .background(selected ? QingYuTheme.surface : Color.clear, in: RoundedRectangle(cornerRadius: 11))
+            .overlay(alignment: .leading) {
+                if selected { Capsule().fill(QingYuTheme.accent).frame(width: 3, height: 19) }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func badgeCount(for section: NavSection) -> Int? {

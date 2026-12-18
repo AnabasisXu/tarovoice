@@ -13,6 +13,23 @@ final class ReviewRegressionTests: XCTestCase {
         try FileManager.default.removeItem(at: dir)
     }
 
+    func testAssociationCompletesOnlyRemainingWordsAndPreservesWhitespace() throws {
+        let rules = [AssociationRule(trigger: "明天", suggestion: "上午方便吗？", weight: 13),
+                     AssociationRule(trigger: "明天", suggestion: "下午我把更新版发给你。", weight: 12)]
+        let suggestions = ChineseFormatter.predictAssociations(for: "明天下午", rules: rules, entries: [], history: [])
+        XCTAssertEqual(suggestions.count, 1)
+        XCTAssertEqual(ChineseFormatter.predictAssociations(for: "明天", rules: rules, entries: [], history: []).count, 2)
+        let continuation = try XCTUnwrap(suggestions.first)
+        XCTAssertEqual(continuation.displayText, "我把更新版发给你。")
+        XCTAssertEqual(ChineseFormatter.applyAssociation(continuation, to: "明天下午"), "明天下午我把更新版发给你。")
+        let entries = [LexiconEntry(term: "GitHub"), LexiconEntry(term: "清语")]
+        for (input, expected) in [("请看 Git  ", "请看 GitHub  "), ("开始清\n", "开始清语\n")] {
+            let items = ChineseFormatter.predictAssociations(for: input, rules: [], entries: entries, history: [])
+            let first = try XCTUnwrap(items.first)
+            XCTAssertEqual(ChineseFormatter.applyAssociation(first, to: input), expected)
+        }
+    }
+
     func testManualMergeProtectsOverlapsAndUnicode() {
         let baseline = "用 GitHub 发给我。"
         let undo = "用 Git Hub 发给我。"

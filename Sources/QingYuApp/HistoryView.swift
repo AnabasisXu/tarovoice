@@ -26,10 +26,10 @@ struct HistoryView: View {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("历史记录")
-                        .font(.system(size: 22, weight: .bold))
+                        .font(.qingYu(.title, weight: .bold))
                         .foregroundStyle(QingYuTheme.ink)
                     Text("仅保存在本机独立目录中，方便回查、复制，以及为续写联想提供个人习惯参考。")
-                        .font(.system(size: 13))
+                        .font(.qingYu(.body))
                         .foregroundStyle(QingYuTheme.inkSecondary)
                 }
                 Spacer()
@@ -38,7 +38,7 @@ struct HistoryView: View {
                         viewModel.clearHistory()
                     } label: {
                         Label("清空历史", systemImage: "trash")
-                            .font(.system(size: 12, weight: .medium))
+                            .font(.qingYu(.action, weight: .medium))
                             .foregroundStyle(QingYuTheme.danger)
                             .padding(.horizontal, 11)
                             .padding(.vertical, 6)
@@ -52,7 +52,7 @@ struct HistoryView: View {
                 Image(systemName: "magnifyingglass").foregroundStyle(QingYuTheme.inkTertiary)
                 TextField("搜索历史转写内容或目标应用…", text: $query)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 13))
+                    .font(.qingYu(.body))
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
@@ -64,10 +64,10 @@ struct HistoryView: View {
                     VStack(spacing: 10) {
                         TaroBirdSilhouette(size: 44)
                         Text(viewModel.history.isEmpty ? "还没有上屏记录" : "没有匹配的历史记录")
-                            .font(.system(size: 14, weight: .medium))
+                            .font(.qingYu(.section, weight: .medium))
                             .foregroundStyle(QingYuTheme.inkSecondary)
                         Text("在「试写与浮窗」中确认一次候选上屏后，这里会保留原文与润色结果对比。")
-                            .font(.system(size: 12))
+                            .font(.qingYu(.action))
                             .foregroundStyle(QingYuTheme.inkTertiary)
                     }
                     .frame(maxWidth: .infinity)
@@ -84,33 +84,33 @@ struct HistoryView: View {
                                         PillTag(text: rec.activeAppName, foreground: QingYuTheme.accent, background: QingYuTheme.accentSoft, icon: rec.scene.symbolName)
                                         PillTag(text: rec.selectedStyle.title)
                                         Text(rec.asrEngineLabel)
-                                            .font(.system(size: 11))
+                                            .font(.qingYu(.caption))
                                             .foregroundStyle(QingYuTheme.inkTertiary)
                                         if rec.asrLatencyMs > 0 {
                                             Text("· \(rec.asrLatencyMs) ms")
-                                                .font(.system(size: 11))
+                                                .font(.qingYu(.caption))
                                                 .monospacedDigit()
                                                 .foregroundStyle(QingYuTheme.inkTertiary)
                                         }
                                         Spacer()
                                         Text(Self.formatter.string(from: rec.timestamp))
-                                            .font(.system(size: 11))
+                                            .font(.qingYu(.caption))
                                             .monospacedDigit()
                                             .foregroundStyle(QingYuTheme.inkTertiary)
                                         Button("复制") { viewModel.copyText(rec.finalText) }
-                                            .font(.system(size: 11.5, weight: .medium))
+                                            .font(.qingYu(.note, weight: .medium))
                                             .foregroundStyle(QingYuTheme.accent)
                                             .buttonStyle(.plain)
                                     }
 
                                     Text(rec.finalText)
-                                        .font(.system(size: 13.5, weight: .medium))
+                                        .font(.qingYu(.body, weight: .medium))
                                         .foregroundStyle(QingYuTheme.ink)
                                         .lineSpacing(4)
 
                                     if rec.rawText != rec.finalText {
                                         Text("原文：\(rec.rawText)")
-                                            .font(.system(size: 11.5))
+                                            .font(.qingYu(.note))
                                             .foregroundStyle(QingYuTheme.inkTertiary)
                                             .lineSpacing(3)
                                     }

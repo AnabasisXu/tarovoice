@@ -25,10 +25,10 @@ struct AssociationsView: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("联想与短语")
-                            .font(.system(size: 22, weight: .bold))
+                            .font(.qingYu(.title, weight: .bold))
                             .foregroundStyle(QingYuTheme.ink)
                         Text("结合中文续写规则、词库前缀/拼音补全与个人历史习惯，在候选条下方提供一键续写。")
-                            .font(.system(size: 13))
+                            .font(.qingYu(.body))
                             .foregroundStyle(QingYuTheme.inkSecondary)
                     }
                     Spacer()
@@ -36,7 +36,7 @@ struct AssociationsView: View {
                         isAdding.toggle()
                     } label: {
                         Label("添加联想规则", systemImage: "plus")
-                            .font(.system(size: 12.5, weight: .semibold))
+                            .font(.qingYu(.action, weight: .semibold))
                             .foregroundStyle(QingYuTheme.accentButtonFg)
                             .padding(.horizontal, 13)
                             .padding(.vertical, 7)
@@ -50,7 +50,7 @@ struct AssociationsView: View {
                     SectionCard {
                         VStack(alignment: .leading, spacing: 12) {
                             Text("联想行为设置")
-                                .font(.system(size: 14, weight: .semibold))
+                                .font(.qingYu(.section, weight: .semibold))
                             settingToggle("启用中文联想与续写", isOn: Binding(
                                 get: { viewModel.settings.enableAssociations },
                                 set: { viewModel.settings.enableAssociations = $0; viewModel.persistSettings() }
@@ -69,28 +69,28 @@ struct AssociationsView: View {
                             ))
                             HStack {
                                 Text("单次最多显示联想条数")
-                                    .font(.system(size: 12.5))
+                                    .font(.qingYu(.action))
                                     .foregroundStyle(QingYuTheme.ink)
                                 Spacer()
                                 Stepper("\(viewModel.settings.maxAssociations) 条", value: Binding(
                                     get: { viewModel.settings.maxAssociations },
                                     set: { viewModel.settings.maxAssociations = $0; viewModel.persistSettings() }
                                 ), in: 2...8)
-                                .font(.system(size: 12.5))
+                                .font(.qingYu(.action))
                             }
                         }
                     }
-                    .frame(width: 340)
+                    .frame(width: 356)
 
                     SectionCard {
                         VStack(alignment: .leading, spacing: 10) {
                             Text("实时联想预览")
-                                .font(.system(size: 14, weight: .semibold))
+                                .font(.qingYu(.section, weight: .semibold))
                             TextField("输入任意中文或拼音前缀（如 收到 / 需求文 / qwe）…", text: $previewInput)
                                 .textFieldStyle(.roundedBorder)
                             if previewResults.isEmpty {
                                 Text("暂无命中联想，可以试试输入「收到」「原型」「已更新」或「产品评」。")
-                                    .font(.system(size: 12))
+                                    .font(.qingYu(.action))
                                     .foregroundStyle(QingYuTheme.inkTertiary)
                                     .padding(.vertical, 12)
                             } else {
@@ -98,10 +98,10 @@ struct AssociationsView: View {
                                     ForEach(previewResults) { item in
                                         HStack(spacing: 4) {
                                             Text(item.displayText)
-                                                .font(.system(size: 12.5))
+                                                .font(.qingYu(.action))
                                                 .foregroundStyle(QingYuTheme.ink)
                                             Text("· \(item.source.label)")
-                                                .font(.system(size: 10))
+                                                .font(.qingYu(.caption))
                                                 .foregroundStyle(QingYuTheme.indigo)
                                         }
                                         .padding(.horizontal, 10)
@@ -113,7 +113,7 @@ struct AssociationsView: View {
                             }
                             Spacer(minLength: 0)
                             Text("优先级：拼音/前缀补全 > 句尾高权重规则 > 历史续写习惯。")
-                                .font(.system(size: 11))
+                                .font(.qingYu(.caption))
                                 .foregroundStyle(QingYuTheme.inkTertiary)
                         }
                     }
@@ -124,7 +124,7 @@ struct AssociationsView: View {
                     SectionCard {
                         VStack(alignment: .leading, spacing: 10) {
                             Text("新增联想规则")
-                                .font(.system(size: 13.5, weight: .semibold))
+                                .font(.qingYu(.body, weight: .semibold))
                             HStack(spacing: 10) {
                                 TextField("触发词（如：周报）", text: $newTrigger)
                                     .textFieldStyle(.roundedBorder)
@@ -160,11 +160,11 @@ struct AssociationsView: View {
                             Text("触发词").frame(width: 130, alignment: .leading)
                             Text("联想续写内容").frame(maxWidth: .infinity, alignment: .leading)
                             Text("分组").frame(width: 90, alignment: .leading)
-                            Text("来源").frame(width: 66, alignment: .leading)
+                            Text("来源").frame(width: 84, alignment: .leading)
                             Text("权重").frame(width: 50, alignment: .trailing)
-                            Text("操作").frame(width: 76, alignment: .trailing)
+                            Text("操作").frame(width: 90, alignment: .trailing)
                         }
-                        .font(.system(size: 11.5, weight: .semibold))
+                        .font(.qingYu(.note, weight: .semibold))
                         .foregroundStyle(QingYuTheme.inkTertiary)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 10)
@@ -175,19 +175,19 @@ struct AssociationsView: View {
                         ForEach(viewModel.associations.sorted { $0.weight > $1.weight }) { rule in
                             HStack {
                                 Text(rule.trigger)
-                                    .font(.system(size: 13, weight: .semibold))
+                                    .font(.qingYu(.body, weight: .semibold))
                                     .foregroundStyle(QingYuTheme.accent)
                                     .frame(width: 130, alignment: .leading)
                                 Text(rule.suggestion)
-                                    .font(.system(size: 13))
+                                    .font(.qingYu(.body))
                                     .foregroundStyle(rule.enabled ? QingYuTheme.ink : QingYuTheme.inkTertiary)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                 PillTag(text: rule.category)
                                     .frame(width: 90, alignment: .leading)
                                 PillTag(text: rule.source.label, foreground: QingYuTheme.indigo, background: QingYuTheme.indigoSoft)
-                                    .frame(width: 66, alignment: .leading)
+                                    .frame(width: 84, alignment: .leading)
                                 Text("\(rule.weight)")
-                                    .font(.system(size: 12, design: .rounded))
+                                    .font(.qingYu(.action, design: .rounded))
                                     .monospacedDigit()
                                     .foregroundStyle(QingYuTheme.inkSecondary)
                                     .frame(width: 50, alignment: .trailing)
@@ -198,18 +198,18 @@ struct AssociationsView: View {
                                     ))
                                     .labelsHidden()
                                     .toggleStyle(.switch)
-                                    .controlSize(.mini)
+                                    .controlSize(.regular)
 
                                     Button {
                                         viewModel.deleteAssociation(id: rule.id)
                                     } label: {
                                         Image(systemName: "trash")
-                                            .font(.system(size: 11))
+                                            .font(.qingYu(.caption))
                                             .foregroundStyle(QingYuTheme.inkTertiary)
                                     }
                                     .buttonStyle(.plain)
                                 }
-                                .frame(width: 76, alignment: .trailing)
+                                .frame(width: 90, alignment: .trailing)
                             }
                             .padding(.horizontal, 16)
                             .padding(.vertical, 9)
@@ -225,8 +225,8 @@ struct AssociationsView: View {
 
     private func settingToggle(_ title: String, isOn: Binding<Bool>) -> some View {
         Toggle(title, isOn: isOn)
-            .font(.system(size: 12.5))
+            .font(.qingYu(.action))
             .toggleStyle(.switch)
-            .controlSize(.small)
+            .controlSize(.regular)
     }
 }

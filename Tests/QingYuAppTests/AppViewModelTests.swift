@@ -3,6 +3,148 @@ import QingYuCore
 @testable import QingYuApp
 
 final class AppViewModelTests: XCTestCase {
+    func testStableReleaseComparisonAndLocalSetup() throws {
+        let next = try JSONDecoder().decode(ReleaseNotice.self, from: Data(
+            #"{"tag_name":"v0.10.0","prerelease":false,"draft":false,"body":null}"#.utf8))
+        XCTAssertTrue(next.isNewer(than: "0.9.9"))
+        XCTAssertFalse(next.isNewer(than: "0.10.0"))
+        XCTAssertFalse(next.isNewer(than: "1.0.0"))
+        XCTAssertFalse(ReleaseNotice(tag_name: "v2.0.0", prerelease: true, draft: false, body: nil).isNewer(than: "1.0.0"))
+        XCTAssertFalse(ReleaseNotice(tag_name: "v2.0.0", prerelease: false, draft: true, body: nil).isNewer(than: "1.0.0"))
+        for tag in ["1.0", "1..2", "1.0.0-beta", "-1.0.0", "1.0.1.0"] {
+            XCTAssertNil(ReleaseNotice.version(tag))
+        }
+        XCTAssertTrue(LocalSetup.prompt.contains(LocalSetup.guideURL.absoluteString))
+        XCTAssertLessThan(LocalSetup.prompt.count, 100)
+    }
+
+    @MainActor
+    func testWelcomeShortcutOrderAndSelectionPersist() {
+        XCTAssertEqual(OnboardingView.shortcuts.first, .rightOptionHold)
+        XCTAssertEqual(Set(OnboardingView.shortcuts), Set(HotkeyPreset.allCases))
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let vm = AppViewModel(dataDirectory: dir, enableSystemHooks: false)
+        defer { vm.shutDown() }
+        vm.selectHotkeyPreset(.rightOptionHold)
+        vm.completeOnboarding()
+        let saved = LexiconStore(dataDirectory: dir).settings
+        XCTAssertTrue(saved.hasCompletedOnboarding)
+        XCTAssertEqual(saved.hotkeyPreset, .rightOptionHold)
+        XCTAssertEqual(saved.hotkeyMode, .pushToTalk)
+        XCTAssertEqual(saved.commitStyle, .directWithUndo)
+    }
+
+    @MainActor
+    func testVocabularyRoundTripAndLiveAssociation() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let vm = AppViewModel(dataDirectory: dir, enableSystemHooks: false)
+        defer { vm.shutDown() }
+        let term = "清语词库验收"
+        let preview = vm.store.previewImport("清雨词库验收 -> \(term)")
+        vm.applyImportPreview(preview, skipConflicts: true, mergeExisting: true)
+        let entry = try XCTUnwrap(vm.entries.first { $0.term == term })
+        vm.toggleEntryPinned(id: entry.id)
+        vm.toggleEntryEnabled(id: entry.id)
+        vm.deleteEntry(id: entry.id)
+        vm.undoLexiconAction()
+        let rule = AssociationRule(trigger: "年末例会", suggestion: "请带好笔记本", weight: 99)
+        vm.sandboxText = rule.trigger
+        vm.saveAssociation(rule)
+        let item = try XCTUnwrap(vm.sandboxLiveAssociations.first { $0.displayText.contains(rule.suggestion) })
+        vm.applySandboxLiveAssociation(item)
+        XCTAssertTrue(vm.sandboxText.hasSuffix(rule.suggestion))
+        let restored = LexiconStore(dataDirectory: dir.appendingPathComponent("restore"), seedIfEmpty: false)
+        _ = try restored.importJSONData(vm.store.exportJSONData())
+        let copy = try XCTUnwrap(restored.entries.first { $0.term == term })
+        XCTAssertTrue(copy.pinned)
+        XCTAssertFalse(copy.enabled)
+        XCTAssertEqual(copy.aliases, ["清雨词库验收"])
+        XCTAssertTrue(restored.associations.contains { $0.trigger == rule.trigger && $0.suggestion == rule.suggestion })
+    }
+
+    @MainActor
+    func testEngineBadgeFollowsActiveSessionUntilDismissal() async {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let vm = AppViewModel(dataDirectory: dir, enableSystemHooks: false)
+        defer { vm.shutDown() }
+        vm.settings.asrMode = .aliyunQwen
+        XCTAssertEqual(vm.currentEngineLocation, .cloud)
+        vm.hudMode = .recording(appName: "终端", scene: .coding, location: .local)
+        XCTAssertEqual(vm.currentEngineLocation, .local)
+        vm.hudMode = .transcribing(engineLabel: "本机千问", location: .local)
+        XCTAssertEqual(vm.currentEngineLocation, .local)
+        XCTAssertTrue(vm.engineStatusLine.contains("本机千问"))
+        vm.dismissHUD()
+        XCTAssertEqual(vm.currentEngineLocation, .cloud)
+    }
+
+    @MainActor
+    func testSandboxAudioDisplaysOriginalAndKeepsLaterTyping() async {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let vm = AppViewModel(dataDirectory: dir, enableSystemHooks: false)
+        defer { vm.shutDown() }
+        let session = await vm.pipeline.buildSession(rawText: "嗯，明天开会。")
+        vm.sandboxRawInput = "上一次的原文"
+        vm.finishAudioSession(session, inSandbox: true, rawInputAtStart: vm.sandboxRawInput)
+        XCTAssertEqual(vm.sandboxRawInput, session.rawText)
+        XCTAssertEqual(vm.sandboxText, session.editedText)
+        vm.dismissHUD()
+        vm.settings.commitStyle = .candidateBar
+        vm.sandboxRawInput = "识别中手动输入"
+        vm.finishAudioSession(session, inSandbox: true, rawInputAtStart: "先前内容")
+        XCTAssertEqual(vm.sandboxRawInput, "识别中手动输入")
+        XCTAssertEqual(vm.hudMode, .candidates(session))
+    }
+
+    @MainActor
+    func testReadingSizePersistsWithoutChangingCommitPreference() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let vm = AppViewModel(dataDirectory: dir, enableSystemHooks: false)
+        defer { vm.shutDown(); QingYuTheme.largeText = false }
+        XCTAssertEqual(vm.settings.commitStyle, .directWithUndo)
+        XCTAssertFalse(vm.settings.prefersLargeText)
+        let legacy = try JSONDecoder().decode(AppSettings.self, from: Data("{}".utf8))
+        XCTAssertEqual(legacy.commitStyle, .directWithUndo)
+        XCTAssertFalse(legacy.prefersLargeText)
+        vm.settings.commitStyle = .candidateBar
+        vm.settings.prefersLargeText = true
+        vm.persistSettings()
+        let saved = LexiconStore(dataDirectory: dir).settings
+        XCTAssertTrue(saved.prefersLargeText)
+        XCTAssertTrue(QingYuTheme.largeText)
+        XCTAssertEqual(saved.commitStyle, .candidateBar)
+    }
+
+    @MainActor
+    func testFloatingLauncherPreservesDraftAndCollapsesAfterDismissal() async {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let vm = AppViewModel(dataDirectory: dir, enableSystemHooks: false)
+        defer { vm.shutDown() }
+        XCTAssertEqual(vm.launcher, .closed)
+        vm.setLauncher(.compact)
+        vm.hudMode = .candidates(await vm.pipeline.buildSession(rawText: "暂存文字"))
+        vm.updateEditedText("手工编辑后")
+        let draft = vm.hudMode
+        vm.setLauncher(.expanded)
+        XCTAssertEqual(vm.hudMode, draft)
+        vm.setLauncher(.closed)
+        XCTAssertEqual(vm.hudMode, draft)
+        vm.setLauncher(.expanded)
+        vm.dismissHUD()
+        XCTAssertEqual(vm.launcher, .compact)
+        XCTAssertEqual(vm.hudMode, .hidden)
+        XCTAssertTrue(vm.history.isEmpty)
+        vm.setLauncher(.closed)
+        vm.dismissHUD()
+        XCTAssertEqual(vm.launcher, .closed)
+    }
+
     @MainActor
     func testManualDraftSurvivesUndo() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

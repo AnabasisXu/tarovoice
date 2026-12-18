@@ -110,6 +110,7 @@ public final class DictationPipeline {
                 resourceID: cfg.resourceID,
                 authMode: cfg.volcAuthMode,
                 enableITN: cfg.enableITN,
+                language: cfg.language,
                 credentials: creds,
                 allowExternalUpload: allowed,
                 timeoutSeconds: s.asrTimeoutSeconds,
@@ -119,6 +120,7 @@ public final class DictationPipeline {
             return GoogleGeminiASRClient(
                 endpointTemplate: cfg.endpoint,
                 model: cfg.model,
+                language: cfg.language,
                 credentials: creds,
                 allowExternalUpload: allowed,
                 timeoutSeconds: s.asrTimeoutSeconds,

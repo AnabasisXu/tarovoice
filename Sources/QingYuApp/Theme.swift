@@ -9,12 +9,20 @@ import QingYuCore
 enum QingYuTheme {
     @Observable @MainActor final class ThemeState {
         var palette: AppPalette = .monoWarmGray
+        var largeText = false
     }
     private static let state = ThemeState()
     static var currentPalette: AppPalette {
         get { state.palette }
         set { if state.palette != newValue { state.palette = newValue } }
     }
+
+    static var largeText: Bool {
+        get { state.largeText }
+        set { if state.largeText != newValue { state.largeText = newValue } }
+    }
+    static var hudWidth: CGFloat { largeText ? 580 : 522 }
+    static var controlHeight: CGFloat { largeText ? 38 : 34 }
 
     struct PaletteTokens {
         let canvas: (UInt32, UInt32)
@@ -42,12 +50,12 @@ enum QingYuTheme {
         case .monoWarmGray:
             // TaroBird `mono` + `warm-gray` (--data-soft-light: #f0ede9, --data-accent-light: #554c42)
             return PaletteTokens(
-                canvas: (0xFAFAFA, 0x141414),
-                sidebar: (0xF0EDE9, 0x101010),
-                surface: (0xFFFFFF, 0x1C1C1C),
-                surfaceSubtle: (0xF2F2F2, 0x252525),
+                canvas: (0xF9F8F6, 0x151514),
+                sidebar: (0xEFEDE9, 0x1D1C1B),
+                surface: (0xFFFFFF, 0x232220),
+                surfaceSubtle: (0xF6F5F3, 0x2E2C29),
                 hudBackground: (0xFFFFFF, 0x1A1A1A),
-                border: (0xE4E4E4, 0x363636),
+                border: (0xE4E0DA, 0x3B3935),
                 borderStrong: (0xC6C1BA, 0x59554F),
                 ink: (0x171717, 0xEEEEEE),
                 inkSecondary: (0x424242, 0xCCCCCC),
@@ -201,9 +209,22 @@ enum QingYuTheme {
     static var diffDeleteBg: Color { dynamic((0xFDECEC, 0x3A1B1C)) }
     static var diffInsertBg: Color { dynamic((0xEBF6EE, 0x173120)) }
 
-    static let cardRadius: CGFloat = 12
+    static let cardRadius: CGFloat = 16
     static let panelRadius: CGFloat = 14
     static let chipRadius: CGFloat = 8
+}
+
+// Layout uses real point sizes so SwiftUI reflows the text and the click targets together.
+extension Font {
+    enum QingYuStyle: CGFloat {
+        case caption = 13, note = 13.5, action = 14, body = 15
+        case section = 16, editor = 17, heading = 20, title = 26
+    }
+
+    @MainActor static func qingYu(_ style: QingYuStyle, weight: Weight = .regular,
+                                  design: Design = .default) -> Font {
+        .system(size: style.rawValue + (QingYuTheme.largeText ? 2 : 0), weight: weight, design: design)
+    }
 }
 
 struct KeycapBadge: View {
@@ -212,10 +233,10 @@ struct KeycapBadge: View {
 
     var body: some View {
         Text(text)
-            .font(.system(size: 11, weight: .semibold, design: .rounded))
+            .font(.qingYu(.caption, weight: .semibold, design: .rounded))
             .monospacedDigit()
             .foregroundStyle(highlighted ? QingYuTheme.accentButtonFg : QingYuTheme.inkSecondary)
-            .frame(minWidth: 20, minHeight: 20)
+            .frame(minWidth: 26, minHeight: 26)
             .padding(.horizontal, 5)
             .background(
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
@@ -232,7 +253,7 @@ struct SectionCard<Content: View>: View {
     let padding: CGFloat
     @ViewBuilder var content: () -> Content
 
-    init(padding: CGFloat = 16, @ViewBuilder content: @escaping () -> Content) {
+    init(padding: CGFloat = 18, @ViewBuilder content: @escaping () -> Content) {
         self.padding = padding
         self.content = content
     }
@@ -262,10 +283,10 @@ struct PillTag: View {
         HStack(spacing: 4) {
             if let icon {
                 Image(systemName: icon)
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.qingYu(.caption, weight: .medium))
             }
             Text(text)
-                .font(.system(size: 11, weight: .medium))
+                .font(.qingYu(.caption, weight: .medium))
                 .lineLimit(1)
         }
         .foregroundStyle(foreground)
@@ -337,7 +358,7 @@ struct InlineDiffView: View {
 
     var body: some View {
         composedText
-            .font(.system(size: 13))
+            .font(.qingYu(.body))
             .lineSpacing(4.5)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -359,7 +380,8 @@ struct FlowLayout: Layout {
         var usedWidth: CGFloat = 0
 
         for view in subviews {
-            let size = view.sizeThatFits(.unspecified)
+            let ideal = view.sizeThatFits(.unspecified)
+            let size = ideal.width > maxWidth ? view.sizeThatFits(.init(width: maxWidth, height: nil)) : ideal
             if x > 0 && x + size.width > maxWidth {
                 x = 0
                 y += rowHeight + lineSpacing
@@ -378,7 +400,8 @@ struct FlowLayout: Layout {
         var currentWidth: CGFloat = 0
 
         for view in subviews {
-            let size = view.sizeThatFits(.unspecified)
+            let ideal = view.sizeThatFits(.unspecified)
+            let size = ideal.width > bounds.width ? view.sizeThatFits(.init(width: bounds.width, height: nil)) : ideal
             if !currentRow.isEmpty && currentWidth + spacing + size.width > bounds.width {
                 rows.append(currentRow)
                 currentRow = [(view, size)]

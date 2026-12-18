@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-VERSION="${1:-0.3.1}"
+VERSION="${1:-0.4.0}"
 ARCH="$(uname -m)"
 APP_PATH="dist/QingYu.app"
 SIGN_IDENTITY="${SIGN_IDENTITY:--}"
@@ -46,7 +46,24 @@ STAGE_DIR="$WORK_DIR/contents"
 mkdir "$STAGE_DIR"
 DMG_PATH="$WORK_DIR/$DMG_NAME"
 
+submit_for_notarization() {
+  local artifact="$1"
+  xcrun notarytool submit "$artifact" --keychain-profile "$NOTARY_PROFILE" --wait \
+    --output-format plist > "$WORK_DIR/notary.plist"
+  if [[ "$(plutil -extract status raw "$WORK_DIR/notary.plist")" != "Accepted" ]]; then
+    echo "公证未获通过，未发布新镜像" >&2
+    exit 1
+  fi
+}
+
 cp -R "$APP_PATH" "$STAGE_DIR/QingYu.app"
+if [[ -n "$NOTARY_PROFILE" ]]; then
+  echo "==> 提交应用公证并装订票据..."
+  ditto -c -k --keepParent "$STAGE_DIR/QingYu.app" "$WORK_DIR/QingYu.zip"
+  submit_for_notarization "$WORK_DIR/QingYu.zip"
+  xcrun stapler staple "$STAGE_DIR/QingYu.app"
+  xcrun stapler validate "$STAGE_DIR/QingYu.app"
+fi
 ln -s /Applications "$STAGE_DIR/Applications"
 
 cat > "$STAGE_DIR/安装说明.txt" <<'TXT'
@@ -59,7 +76,7 @@ cat > "$STAGE_DIR/安装说明.txt" <<'TXT'
      右键点击 QingYu.app → 选择「打开」→ 再次点击「打开」，
      或在「系统设置 → 隐私与安全性」底部点击「仍要打开」。
 3. 首次打开会弹出 3 步快速上手向导：
-   - 第 1 步：选择「本机千问（免费离线）」或任意在线语音识别（阿里千问 / 火山豆包 / Google Gemini 等，粘贴 API Key 即可）。
+   - 第 1 步：选择「本机千问」查看安装指南或复制安装提示词或任意在线语音识别（阿里千问 / 火山豆包 / Google Gemini 等，粘贴 API Key 即可）。
    - 第 2 步：选择快捷键（默认 ⌥ Space），按需允许「麦克风」和「辅助功能（自动上屏）」权限；也可以先跳过，在沙盒试写区体验。
    - 第 3 步：开始说话！
 
@@ -84,12 +101,7 @@ fi
 
 if [[ -n "$NOTARY_PROFILE" ]]; then
   echo "==> 提交 Apple 公证..."
-  xcrun notarytool submit "$DMG_PATH" --keychain-profile "$NOTARY_PROFILE" --wait \
-    --output-format plist > "$WORK_DIR/notary.plist"
-  if [[ "$(plutil -extract status raw "$WORK_DIR/notary.plist")" != "Accepted" ]]; then
-    echo "公证未获通过，未发布新镜像" >&2
-    exit 1
-  fi
+  submit_for_notarization "$DMG_PATH"
   echo "==> 装订公证票据（staple）..."
   xcrun stapler staple "$DMG_PATH"
   xcrun stapler validate "$DMG_PATH"

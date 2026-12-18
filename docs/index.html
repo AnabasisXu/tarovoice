@@ -39,11 +39,11 @@
 
       <div class="cta-bar">
         <div class="cta-actions">
-          <a class="btn lg" href="https://github.com/cloveric/tarobird-voice/releases/latest">下载 v0.3.1 DMG（Apple Silicon）</a>
+          <a class="btn lg" href="https://github.com/cloveric/tarobird-voice/releases/latest">下载 v0.4.0 DMG（Apple Silicon）</a>
           <a class="btn lg secondary" href="https://github.com/cloveric/tarobird-voice">查看源码</a>
         </div>
         <div class="cta-meta">
-          <span>约 4.1 MB · Notarized Developer ID · macOS 14+ · Apache-2.0</span>
+          <span>约 4.1 MB · macOS 14+ · Apache-2.0</span>
           <a href="https://github.com/cloveric/tarobird-voice/blob/main/README.md">中文 README</a>
         </div>
       </div>
@@ -197,9 +197,9 @@
           <div class="card">
             <span class="pill green">推荐</span>
             <h3>直接下载 DMG 安装</h3>
-            <p>Apple Silicon（arm64）安装包已完成 Apple Developer ID 签名与双阶段公证装订，拖入应用程序后离线亦可通过 Gatekeeper 验证。</p>
+            <p>Apple Silicon（arm64）安装包的签名、公证状态和 SHA-256 校验值请查看对应版本的发布说明。</p>
             <ol class="steps">
-              <li><span>从 <a href="https://github.com/cloveric/tarobird-voice/releases/latest">GitHub Releases</a> 下载 <code>QingYu-v0.3.1-arm64.dmg</code>（并可核对 <code>SHA256SUMS.txt</code>）。</span></li>
+              <li><span>从 <a href="https://github.com/cloveric/tarobird-voice/releases/latest">GitHub Releases</a> 下载 <code>QingYu-v0.4.0-arm64.dmg</code>（并可核对 <code>SHA256SUMS.txt</code>）。</span></li>
               <li><span>双击打开镜像，将 <code>QingYu.app</code> 拖入 <code>Applications</code>。</span></li>
               <li><span>打开后按 3 步新手向导选择识别引擎、快捷键与所需权限。</span></li>
             </ol>
@@ -213,7 +213,7 @@ cd tarobird-voice
 ./scripts/build-app.sh release
 ./scripts/run.sh
 # 可选：制作 DMG（支持 SIGN_IDENTITY / NOTARY_PROFILE）
-./scripts/build-dmg.sh 0.3.1</code></pre>
+./scripts/build-dmg.sh 0.4.0</code></pre>
           </div>
         </div>
       </section>

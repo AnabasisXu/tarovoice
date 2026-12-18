@@ -5,6 +5,7 @@ import QingYuCore
 @main
 struct QingYuAppMain: App {
     @StateObject private var viewModel = AppViewModel()
+    @AppStorage("automaticallyCheckForUpdates") private var automaticUpdates = true
 
     init() {
         let args = CommandLine.arguments
@@ -31,120 +32,29 @@ struct QingYuAppMain: App {
     var body: some Scene {
         Window("清语输入法", id: "main") {
             MainWindowView(viewModel: viewModel)
+                .modifier(UpdatePrompt(viewModel: viewModel))
         }
-        .defaultSize(width: 1180, height: 780)
+        .defaultSize(width: 1220, height: 808)
         .windowResizability(.contentMinSize)
+        .commands {
+            CommandGroup(after: .appInfo) {
+                Button(AppViewModel.updatesViaStore ? "在 App Store 检查更新…" : "检查更新…") {
+                    if !AppViewModel.updatesViaStore { viewModel.reopenMainWindow?() }
+                    Task { await viewModel.checkForUpdates(manual: true) }
+                }
+                .disabled(viewModel.checkingForUpdates)
+                if !AppViewModel.updatesViaStore {
+                    Toggle("自动检查 GitHub 新版本", isOn: $automaticUpdates)
+                }
+            }
+        }
 
         MenuBarExtra {
-            MenuBarContentView(viewModel: viewModel)
+            QuickPanel(viewModel: viewModel)
         } label: {
             Image(systemName: viewModel.recorder.isRecording ? "waveform.circle.fill" : "bird.fill")
         }
         .menuBarExtraStyle(.window)
-    }
-}
-
-private struct MenuBarContentView: View {
-    @ObservedObject var viewModel: AppViewModel
-    @Environment(\.openWindow) private var openWindow
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                QingYuLogoMark(size: 24)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("清语输入法")
-                        .font(.system(size: 13.5, weight: .semibold))
-                    Text(viewModel.engineHealth.isHealthy
-                         ? "[\(viewModel.engineHealth.location.label)] \(viewModel.settings.asrMode.shortTitle) · \(viewModel.engineHealth.title)"
-                         : "\(viewModel.settings.asrMode.shortTitle) · \(viewModel.engineHealth.title)")
-                        .font(.system(size: 11))
-                        .foregroundStyle(QingYuTheme.inkSecondary)
-                        .lineLimit(1)
-                }
-                Spacer()
-                KeycapBadge(text: viewModel.settings.hotkeyPreset.title)
-            }
-
-            Divider()
-
-            Button {
-                viewModel.toggleRecording(inSandbox: false)
-            } label: {
-                HStack {
-                    Image(systemName: viewModel.recorder.isRecording ? "stop.circle.fill" : "mic.fill")
-                        .foregroundStyle(viewModel.recorder.isRecording ? QingYuTheme.danger : QingYuTheme.accent)
-                    Text(viewModel.recorder.isRecording ? "停止录音并识别" : "开始语音输入")
-                    Spacer()
-                }
-            }
-            .buttonStyle(.plain)
-            .padding(.vertical, 4)
-
-            Toggle("说完直接出字（免确认）", isOn: Binding(
-                get: { viewModel.settings.commitStyle == .directWithUndo },
-                set: { viewModel.settings.commitStyle = $0 ? .directWithUndo : .candidateBar; viewModel.persistSettings() }
-            ))
-            .font(.system(size: 12))
-            .toggleStyle(.switch)
-            .controlSize(.mini)
-
-            if viewModel.hotkeyRegistrationFailed {
-                Label("快捷键冲突，请打开主窗口更换", systemImage: "exclamationmark.triangle.fill")
-                    .font(.system(size: 11))
-                    .foregroundStyle(QingYuTheme.warning)
-            }
-
-            Button {
-                viewModel.showFloatingPanel(!viewModel.isFloatingPanelVisible)
-            } label: {
-                HStack {
-                    Image(systemName: "rectangle.on.rectangle")
-                    Text(viewModel.isFloatingPanelVisible ? "隐藏悬浮候选窗" : "显示悬浮候选窗")
-                    Spacer()
-                }
-            }
-            .buttonStyle(.plain)
-            .padding(.vertical, 4)
-
-            if !viewModel.history.isEmpty {
-                Divider()
-                Text("最近上屏")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(QingYuTheme.inkTertiary)
-                ForEach(viewModel.history.prefix(3)) { rec in
-                    Button {
-                        viewModel.copyText(rec.finalText)
-                    } label: {
-                        Text(rec.finalText)
-                            .font(.system(size: 12))
-                            .lineLimit(1)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-
-            Divider()
-
-            HStack {
-                Button("打开主窗口") {
-                    openWindow(id: "main")
-                    NSApp.activate(ignoringOtherApps: true)
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-                Spacer()
-                Button("退出") {
-                    NSApp.terminate(nil)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-            }
-        }
-        .padding(14)
-        .frame(width: 280)
-        .onAppear { viewModel.refreshPermissions() }
     }
 }
 
@@ -162,7 +72,7 @@ private enum PreviewSnapshotRenderer {
         let store = LexiconStore(dataDirectory: tempData)
 
         // Single, internally consistent mixed sample produced by the real ChineseFormatter
-        let raw = "嗯，那个，我们今天把 Mac 上的 Typeless 替代原型跑通。不对，是先用 Quin三 A S R 测一下延迟，然后再接 A P I 做口语润色，顺便支持一下 Git Hub。"
+        let raw = "嗯，产品评审会定在明天上午。不对，是明天下午三点半。我会提前把 A P I 文档和 Git Hub 链接发到群里。"
         let out = ChineseFormatter.format(rawText: raw, scene: .general, settings: store.settings, entries: store.entries)
         let assoc = ChineseFormatter.predictAssociations(for: out.primaryText, rules: store.associations, entries: store.entries, history: [], limit: 4)
         let session = CandidateSession(
@@ -212,7 +122,8 @@ private enum PreviewSnapshotRenderer {
 
         let vmSandbox = AppViewModel(dataDirectory: tempData, enableSystemHooks: false)
         vmSandbox.engineHealth = EngineHealth(isHealthy: true, location: .local, title: "本机已就绪", detail: "Qwen3-ASR-0.6B · 127.0.0.1:8412", latencyMs: 2)
-        vmSandbox.sandboxText = "明天下午三点半开产品评审会。"
+        vmSandbox.sandboxRawInput = raw
+        vmSandbox.sandboxText = out.primaryText
         vmSandbox.updateSandboxLiveAssociations()
         vmSandbox.hudMode = .candidates(session)
 
@@ -226,8 +137,8 @@ private enum PreviewSnapshotRenderer {
         let lexView = MainWindowView(viewModel: vmLex)
             .frame(width: 1180, height: 740)
 
-        let r1 = saveOffscreenWindow(hudLight, size: NSSize(width: 1140, height: 980), dark: false, to: dirURL.appendingPathComponent("v03-hud-light.png"))
-        let r2 = saveOffscreenWindow(hudDark, size: NSSize(width: 1140, height: 980), dark: true, to: dirURL.appendingPathComponent("v03-hud-dark.png"))
+        let r1 = saveOffscreenWindow(hudLight, size: NSSize(width: 1190, height: 1140), dark: false, to: dirURL.appendingPathComponent("v03-hud-light.png"))
+        let r2 = saveOffscreenWindow(hudDark, size: NSSize(width: 1190, height: 1140), dark: true, to: dirURL.appendingPathComponent("v03-hud-dark.png"))
         let r3 = saveOffscreenWindow(sandboxView, size: NSSize(width: 1180, height: 800), dark: false, to: dirURL.appendingPathComponent("v03-sandbox-light.png"))
         let r4 = saveOffscreenWindow(lexView, size: NSSize(width: 1180, height: 740), dark: false, to: dirURL.appendingPathComponent("v03-lexicon-light.png"))
 
@@ -255,8 +166,8 @@ private enum PreviewSnapshotRenderer {
                 .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.black.opacity(0.08), lineWidth: 1))
                 .shadow(color: Color.black.opacity(0.14), radius: 22, y: 10)
         }
-        .frame(width: 780, height: 630)
-        let r6 = saveOffscreenWindow(onboardView, size: NSSize(width: 780, height: 630), dark: false, to: dirURL.appendingPathComponent("v03-onboarding-light.png"))
+        .frame(width: 944, height: 722)
+        let r6 = saveOffscreenWindow(onboardView, size: NSSize(width: 944, height: 722), dark: false, to: dirURL.appendingPathComponent("v03-onboarding-light.png"))
 
         let onboardStep2 = ZStack {
             Color(red: 0.91, green: 0.89, blue: 0.87)
@@ -265,8 +176,27 @@ private enum PreviewSnapshotRenderer {
                 .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.black.opacity(0.08), lineWidth: 1))
                 .shadow(color: Color.black.opacity(0.14), radius: 22, y: 10)
         }
-        .frame(width: 780, height: 630)
-        let step2OK = saveOffscreenWindow(onboardStep2, size: NSSize(width: 780, height: 630), dark: false, to: dirURL.appendingPathComponent("v03-onboarding-step2.png"))
+        .frame(width: 944, height: 722)
+        let step2OK = saveOffscreenWindow(onboardStep2, size: NSSize(width: 944, height: 722), dark: false, to: dirURL.appendingPathComponent("v03-onboarding-step2.png"))
+
+        vmOnboard.settings.asrMode = .localQwenHTTP
+        vmOnboard.store.settings = vmOnboard.settings
+        vmOnboard.engineHealth = EngineHealth(isHealthy: false, title: "服务未启动", detail: "请启动本机服务")
+        func localWelcome(_ name: String, dark: Bool = false) -> Bool {
+            let sheet = OnboardingView(viewModel: vmOnboard, initialStep: 0)
+                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .shadow(color: .black.opacity(0.16), radius: 20, y: 6)
+                .frame(width: 944, height: 722)
+                .background(dark ? Color.black : QingYuTheme.sidebar)
+            return saveOffscreenWindow(sheet, size: NSSize(width: 944, height: 722), dark: dark,
+                                       to: dirURL.appendingPathComponent(name + ".png"))
+        }
+        guard localWelcome("welcome-local") else { return false }
+        QingYuTheme.largeText = true
+        guard localWelcome("welcome-large", dark: true) else { return false }
+        QingYuTheme.largeText = false
+        vmOnboard.engineHealth = vmSandbox.engineHealth
+        guard localWelcome("welcome-ready") else { return false }
 
         // Standalone transparent HUD card & recording capsule for README hero banner compositing
         let heroHUD = CompactCandidateHUD(
@@ -284,12 +214,12 @@ private enum PreviewSnapshotRenderer {
             onCancel: {},
             onCommit: {}
         )
-        .frame(width: 472)
+        .frame(width: QingYuTheme.hudWidth)
         .fixedSize()
         .padding(44)
-        .frame(width: 580, height: 360, alignment: .center)
-        let r7 = saveOffscreenWindow(heroHUD, size: NSSize(width: 580, height: 360), dark: true, transparent: true, to: dirURL.appendingPathComponent("v03-hero-hud-dark.png"))
-        let r8 = saveOffscreenWindow(heroHUD, size: NSSize(width: 580, height: 360), dark: false, transparent: true, to: dirURL.appendingPathComponent("v03-hero-hud-light.png"))
+        .frame(width: 630, height: 400, alignment: .center)
+        let r7 = saveOffscreenWindow(heroHUD, size: NSSize(width: 630, height: 400), dark: true, transparent: true, to: dirURL.appendingPathComponent("v03-hero-hud-dark.png"))
+        let r8 = saveOffscreenWindow(heroHUD, size: NSSize(width: 630, height: 400), dark: false, transparent: true, to: dirURL.appendingPathComponent("v03-hero-hud-light.png"))
 
         let heroCapsule = RecordingCapsuleView(
             appName: "微信",
@@ -305,6 +235,78 @@ private enum PreviewSnapshotRenderer {
         .frame(width: 660, height: 156, alignment: .center)
         let r9 = saveOffscreenWindow(heroCapsule, size: NSSize(width: 660, height: 156), dark: false, transparent: true, to: dirURL.appendingPathComponent("v03-hero-capsule-light.png"))
 
+        // Render only synthetic, in-memory examples, with no system hooks.
+        let vmPanel = AppViewModel(dataDirectory: tempData, enableSystemHooks: false)
+        vmPanel.engineHealth = vmSandbox.engineHealth
+        vmPanel.history = ["明天下午三点半开产品评审会。", "记得带上相机和备用电池。", "周末一起去海边看日出吧。"].map {
+            HistoryRecord(activeAppName: "备忘录", scene: .notes, rawText: $0, finalText: $0,
+                          selectedStyle: session.primaryStyle, asrEngineLabel: "本机千问", asrLatencyMs: 637)
+        }
+        vmPanel.setLauncher(.compact)
+        func panels(_ dark: Bool) -> Bool {
+            // Check the same desktop root while it changes state, without ordering a panel on screen.
+            let host = NSHostingView(rootView: FloatingHUDView(viewModel: vmPanel, isDesktop: true))
+            func measure(_ state: LauncherState) -> NSSize {
+                vmPanel.setLauncher(state)
+                RunLoop.main.run(until: Date().addingTimeInterval(0.04))
+                host.layoutSubtreeIfNeeded()
+                return host.fittingSize
+            }
+            let compact = measure(.compact)
+            let expanded = measure(.expanded)
+            let collapsed = measure(.compact)
+            guard compact.width > 130, compact.height >= 54, compact == collapsed,
+                  expanded.width >= 358, expanded.width <= 660,
+                  expanded.height > 300, expanded.height <= 600 else {
+                print("浮标尺寸异常", compact, expanded, collapsed)
+                return false
+            }
+            let panelView = HStack(spacing: 52) {
+                VStack(spacing: 24) {
+                    FloatingLauncher(viewModel: vmPanel)
+                    QuickPanel(viewModel: vmPanel, floating: true)
+                }
+                QuickPanel(viewModel: vmPanel)
+                    .background(RoundedRectangle(cornerRadius: 20).fill(QingYuTheme.hudBackground)
+                        .shadow(color: .black.opacity(0.12), radius: 12, y: 5))
+            }
+            .frame(width: 960, height: 660)
+            .background(QingYuTheme.sidebar)
+            return saveOffscreenWindow(panelView, size: NSSize(width: 960, height: 660), dark: dark,
+                to: dirURL.appendingPathComponent(dark ? "panels-dark.png" : "panels-light.png"))
+        }
+        guard panels(false) else { return false }
+        for vm in [vmSandbox, vmLex, vmEngines] {
+            let shot = MainWindowView(viewModel: vm).frame(width: 1280, height: 800)
+            guard saveOffscreenWindow(shot, size: NSSize(width: 1280, height: 800), dark: false,
+                  to: dirURL.appendingPathComponent("store-draft-\(vm.selectedSection.rawValue).png")) else { return false }
+        }
+        QingYuTheme.largeText = true
+        defer { QingYuTheme.largeText = false }
+        for vm in [vmSandbox, vmLex, vmEngines, vmPanel] { vm.settings.prefersLargeText = true }
+        guard panels(true) else { return false }
+        vmPanel.selectedSection = .history
+        for vm in [vmSandbox, vmLex, vmEngines, vmPanel] {
+            let shot = MainWindowView(viewModel: vm).frame(width: 1040, height: 650)
+            guard saveOffscreenWindow(shot, size: NSSize(width: 1040, height: 650), dark: vm === vmSandbox,
+                  to: dirURL.appendingPathComponent("large-\(vm.selectedSection.rawValue).png")) else { return false }
+        }
+        for section in [NavSection.associations, .modes, .permissions] {
+            vmPanel.selectedSection = section
+            let shot = MainWindowView(viewModel: vmPanel).frame(width: 1040, height: 640)
+            guard saveOffscreenWindow(shot, size: NSSize(width: 1040, height: 640), dark: false,
+                  to: dirURL.appendingPathComponent("large-\(section.rawValue).png")) else { return false }
+        }
+        let largeHUD = FloatingHUDView(viewModel: vmSandbox)
+            .frame(width: 690, height: 422).background(QingYuTheme.sidebar)
+        guard saveOffscreenWindow(largeHUD, size: NSSize(width: 690, height: 422), dark: false,
+              to: dirURL.appendingPathComponent("large-hud.png")) else { return false }
+
+        vmSandbox.activeDrawer = .changes
+        let drawer = FloatingHUDView(viewModel: vmSandbox)
+            .frame(width: 690, height: 550).background(QingYuTheme.sidebar)
+        guard saveOffscreenWindow(drawer, size: NSSize(width: 690, height: 550), dark: true,
+              to: dirURL.appendingPathComponent("large-drawer.png")) else { return false }
         return r1 && r2 && r3 && r4 && r5 && r6 && step2OK && r7 && r8 && r9
     }
 
@@ -329,7 +331,7 @@ private enum PreviewSnapshotRenderer {
                         onCancel: {},
                         onCommit: {}
                     )
-                    .frame(width: 472)
+                    .frame(width: QingYuTheme.hudWidth)
 
                     sectionTag("按需展开「建议」抽屉（高风险改口 / 同音默认不静默覆盖）")
                     CompactCandidateHUD(
@@ -347,7 +349,7 @@ private enum PreviewSnapshotRenderer {
                         onCancel: {},
                         onCommit: {}
                     )
-                    .frame(width: 472)
+                    .frame(width: QingYuTheme.hudWidth)
                 }
 
                 VStack(alignment: .leading, spacing: 14) {
@@ -367,7 +369,7 @@ private enum PreviewSnapshotRenderer {
                         onCancel: {},
                         onCommit: {}
                     )
-                    .frame(width: 472)
+                    .frame(width: QingYuTheme.hudWidth)
 
                     sectionTag("全状态胶囊（录音 / 识别中 / 完成 / 焦点切换 / 失败恢复）")
                     RecordingCapsuleView(
@@ -410,7 +412,7 @@ private enum PreviewSnapshotRenderer {
                         onInsertIntoActual: {},
                         onCopyOnly: {}
                     )
-                    .frame(width: 472)
+                    .frame(width: QingYuTheme.hudWidth)
 
                     ErrorRecoveryCard(
                         info: HUDErrorInfo(
@@ -433,18 +435,18 @@ private enum PreviewSnapshotRenderer {
                         onCopyPreserved: {},
                         onClose: {}
                     )
-                    .frame(width: 472)
+                    .frame(width: QingYuTheme.hudWidth)
                 }
             }
         }
         .padding(26)
-        .frame(width: 1140, height: 980, alignment: .topLeading)
+        .frame(width: 1190, height: 1140, alignment: .topLeading)
         .background(bg)
     }
 
     private static func sectionTag(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 11.5, weight: .semibold))
+            .font(.qingYu(.note, weight: .semibold))
             .foregroundStyle(QingYuTheme.inkSecondary)
     }
 
