@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-VERSION="${1:-0.3.1}"
+VERSION="${1:-0.4.0}"
 ARCH="$(uname -m)"
 APP_PATH="dist/QingYu.app"
 SIGN_IDENTITY="${SIGN_IDENTITY:--}"
@@ -59,7 +59,7 @@ cat > "$STAGE_DIR/安装说明.txt" <<'TXT'
      右键点击 QingYu.app → 选择「打开」→ 再次点击「打开」，
      或在「系统设置 → 隐私与安全性」底部点击「仍要打开」。
 3. 首次打开会弹出 3 步快速上手向导：
-   - 第 1 步：选择「本机千问（免费离线）」或任意在线语音识别（阿里千问 / 火山豆包 / Google Gemini 等，粘贴 API Key 即可）。
+   - 第 1 步：选择「本机千问」查看安装指南或复制安装提示词或任意在线语音识别（阿里千问 / 火山豆包 / Google Gemini 等，粘贴 API Key 即可）。
    - 第 2 步：选择快捷键（默认 ⌥ Space），按需允许「麦克风」和「辅助功能（自动上屏）」权限；也可以先跳过，在沙盒试写区体验。
    - 第 3 步：开始说话！
 

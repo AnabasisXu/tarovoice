@@ -342,224 +342,12 @@ struct CompactCandidateHUD: View {
         let overflowDrawers = availableDrawers.filter { !inlineDrawers.contains($0) }
         let visibleDrawer = activeDrawer.flatMap { availableDrawers.contains($0) ? $0 : nil }
         VStack(alignment: .leading, spacing: 0) {
-            // Top whisper header: zero pills, zero boxes, icon+text status
-            HStack(spacing: 6) {
-                QingYuLogoMark(size: 22)
-
-                Menu {
-                    ForEach(SceneMode.concreteCases) { mode in
-                        Button {
-                            onSwitchScene(mode)
-                        } label: {
-                            Label(mode.title, systemImage: mode == session.scene ? "checkmark" : mode.symbolName)
-                        }
-                    }
-                } label: {
-                    Text(session.scene.shortTitle)
-                        .font(.qingYu(.note, weight: .medium))
-                        .foregroundStyle(QingYuTheme.inkSecondary)
-                }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-                .help("切换场景（Tab）")
-                .accessibilityLabel("当前场景：\(session.scene.title)，点击切换")
-
-                Text("·")
-                    .font(.qingYu(.caption))
-                    .foregroundStyle(QingYuTheme.inkTertiary)
-
-                Text(session.activeAppName)
-                    .font(.qingYu(.note))
-                    .foregroundStyle(QingYuTheme.inkTertiary)
-                    .lineLimit(1)
-
-                if session.hasManualEdits {
-                    Text("· 已编辑")
-                        .font(.qingYu(.caption))
-                        .foregroundStyle(QingYuTheme.inkTertiary)
-                }
-
-                if session.isPrivateApp {
-                    HStack(spacing: 3) {
-                        Image(systemName: "lock.fill")
-                            .font(.qingYu(.caption))
-                        Text("隐私")
-                            .font(.qingYu(.caption, weight: .medium))
-                    }
-                    .foregroundStyle(QingYuTheme.warning)
-                    .padding(.leading, 2)
-                }
-
-                Spacer(minLength: 8)
-
-                HStack(spacing: 3.5) {
-                    Image(systemName: session.engineLocation.symbolName)
-                        .font(.qingYu(.caption, weight: .medium))
-                    Text(session.engineLocation.label)
-                        .font(.qingYu(.caption, weight: .medium))
-                }
-                .foregroundStyle(locationColor)
-                .fixedSize()
-                .help("\(session.engineLocation.detailLabel) · \(session.asrEngineLabel) · \(latencyText)")
-                .accessibilityLabel("识别完成，\(session.engineLocation.detailLabel)")
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 12)
-            .padding(.bottom, 8)
-
-            // Hero editable text directly on the floating card surface (no box-in-box)
-            TextField(
-                "识别结果（可直接编辑）",
-                text: Binding(
-                    get: { session.editedText },
-                    set: { onEditText($0) }
-                ),
-                axis: .vertical
-            )
-            .textFieldStyle(.plain)
-            .font(.qingYu(.editor))
-            .foregroundStyle(QingYuTheme.ink)
-            .lineSpacing(6)
-            .lineLimit(1...(visibleDrawer == nil ? 8 : 5))
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(isHoveringText ? QingYuTheme.surfaceSubtle.opacity(0.48) : Color.clear)
-            )
-            .padding(.horizontal, 8)
-            .padding(.bottom, 10)
-            .onHover { isHoveringText = $0 }
-            .onKeyPress(keys: [.return, .escape]) { press in
-                // Embedded sandbox editor has no NSPanel monitor. Respect IME composition.
-                if let input = NSApp.keyWindow?.firstResponder as? NSTextInputClient,
-                   input.hasMarkedText() { return .ignored }
-                if press.key == .return && press.modifiers == .command {
-                    onCommit()
-                    return .handled
-                }
-                if press.key == .escape && press.modifiers.isEmpty {
-                    onCancel()
-                    return .handled
-                }
-                return .ignored
-            }
-            .accessibilityLabel("可编辑的识别结果")
-
-            // On-demand drawer (collapsed by default)
-            if let drawer = visibleDrawer {
-                let inner = drawerContent(drawer, alternatives: alternatives)
-                    .frame(width: QingYuTheme.hudWidth - 48, alignment: .topLeading)
-                DrawerViewport {
-                    inner.fixedSize(horizontal: false, vertical: true).hidden()
-                }
-                .overlay(alignment: .topLeading) {
-                    ScrollView(.vertical, showsIndicators: true) { inner }
-                        .scrollBounceBehavior(.basedOnSize)
-                        .id(drawer)
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-                .frame(maxWidth: .infinity, alignment: .topLeading)
-                .background(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(QingYuTheme.surfaceSubtle.opacity(colorScheme == .dark ? 0.65 : 0.72))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(QingYuTheme.border.opacity(0.7), lineWidth: 0.5)
-                )
-                .padding(.horizontal, 12)
-                .padding(.bottom, 10)
-            }
-
-            // Hairline separator
-            Rectangle()
-                .fill(QingYuTheme.border.opacity(0.75))
-                .frame(height: 0.5)
-
-            // Single calm footer bar: quiet links on left, ONE solid primary button on right
-            HStack(spacing: 6) {
-                ForEach(inlineDrawers, id: \.self) { drawer in
-                    footerDrawerLink(drawer, alternativeCount: alternatives.count)
-                }
-
-                if !overflowDrawers.isEmpty || session.hasChangesFromRaw {
-                    Menu {
-                        ForEach(overflowDrawers, id: \.self) { drawer in
-                            Button {
-                                onToggleDrawer(drawer)
-                            } label: {
-                                Label(drawerLabel(drawer, alternativeCount: alternatives.count), systemImage: drawerIcon(drawer))
-                            }
-                        }
-                        if session.hasChangesFromRaw {
-                            if !overflowDrawers.isEmpty { Divider() }
-                            Button(action: onRestoreRaw) {
-                                Label("恢复原文", systemImage: "arrow.uturn.backward")
-                            }
-                        }
-                        Divider()
-                        Text("\(session.asrEngineLabel) · \(latencyText)")
-                    } label: {
-                        Image(systemName: "ellipsis")
-                            .font(.qingYu(.action, weight: .semibold))
-                            .foregroundStyle(QingYuTheme.inkSecondary)
-                            .frame(width: 34, height: 34)
-                            .contentShape(Rectangle())
-                    }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.hidden)
-                    .fixedSize()
-                    .help("更多选项（其他候选、联想、恢复原文）")
-                    .accessibilityLabel("更多选项")
-                }
-
-                Spacer(minLength: 8)
-
-                Button(action: onCopy) {
-                    Image(systemName: "doc.on.doc")
-                        .font(.qingYu(.action, weight: .medium))
-                        .foregroundStyle(QingYuTheme.inkSecondary)
-                        .frame(width: 34, height: 34)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help("复制当前文本")
-                .accessibilityLabel("复制当前文本")
-
-                Button(action: onCancel) {
-                    Text("取消")
-                        .font(.qingYu(.action, weight: .medium))
-                        .foregroundStyle(QingYuTheme.inkSecondary)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 7)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help("取消（Esc）")
-                .accessibilityLabel("取消并关闭浮窗")
-
-                Button(action: onCommit) {
-                    HStack(spacing: 5) {
-                        Text("上屏")
-                            .font(.qingYu(.body, weight: .semibold))
-                        Text("⌘↵")
-                            .font(.qingYu(.caption, weight: .medium, design: .rounded))
-                            .opacity(0.76)
-                    }
-                    .foregroundStyle(QingYuTheme.accentButtonFg)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(QingYuTheme.accentButtonBg))
-                }
-                .buttonStyle(.plain)
-                .help("上屏到「\(session.activeAppName)」（⌘↵）")
-                .accessibilityLabel("确认上屏到\(session.activeAppName)")
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+            candidateHeader
+            candidateEditor(maxLines: visibleDrawer == nil ? 8 : 5)
+            candidateDrawer(visibleDrawer, alternatives: alternatives)
+            Rectangle().fill(QingYuTheme.border.opacity(0.75)).frame(height: 0.5)
+            candidateFooter(inlineDrawers: inlineDrawers, overflowDrawers: overflowDrawers,
+                            alternativeCount: alternatives.count)
         }
         .background(QingYuTheme.hudBackground)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -572,6 +360,224 @@ struct CompactCandidateHUD: View {
         )
         .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.38 : 0.14), radius: 26, y: 12)
         .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.22 : 0.05), radius: 4, y: 1)
+    }
+
+    private var candidateHeader: some View {
+        HStack(spacing: 6) {
+            QingYuLogoMark(size: 22)
+
+            Menu {
+                ForEach(SceneMode.concreteCases) { mode in
+                    Button {
+                        onSwitchScene(mode)
+                    } label: {
+                        Label(mode.title, systemImage: mode == session.scene ? "checkmark" : mode.symbolName)
+                    }
+                }
+            } label: {
+                Text(session.scene.shortTitle)
+                    .font(.qingYu(.note, weight: .medium))
+                    .foregroundStyle(QingYuTheme.inkSecondary)
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .help("切换场景（Tab）")
+            .accessibilityLabel("当前场景：\(session.scene.title)，点击切换")
+
+            Text("·")
+                .font(.qingYu(.caption))
+                .foregroundStyle(QingYuTheme.inkTertiary)
+
+            Text(session.activeAppName)
+                .font(.qingYu(.note))
+                .foregroundStyle(QingYuTheme.inkTertiary)
+                .lineLimit(1)
+
+            if session.hasManualEdits {
+                Text("· 已编辑")
+                    .font(.qingYu(.caption))
+                    .foregroundStyle(QingYuTheme.inkTertiary)
+            }
+
+            if session.isPrivateApp {
+                HStack(spacing: 3) {
+                    Image(systemName: "lock.fill")
+                        .font(.qingYu(.caption))
+                    Text("隐私")
+                        .font(.qingYu(.caption, weight: .medium))
+                }
+                .foregroundStyle(QingYuTheme.warning)
+                .padding(.leading, 2)
+            }
+
+            Spacer(minLength: 8)
+
+            HStack(spacing: 3.5) {
+                Image(systemName: session.engineLocation.symbolName)
+                    .font(.qingYu(.caption, weight: .medium))
+                Text(session.engineLocation.label)
+                    .font(.qingYu(.caption, weight: .medium))
+            }
+            .foregroundStyle(locationColor)
+            .fixedSize()
+            .help("\(session.engineLocation.detailLabel) · \(session.asrEngineLabel) · \(latencyText)")
+            .accessibilityLabel("识别完成，\(session.engineLocation.detailLabel)")
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 12)
+        .padding(.bottom, 8)
+    }
+
+    private func candidateEditor(maxLines: Int) -> some View {
+        TextField(
+            "识别结果（可直接编辑）",
+            text: Binding(
+                get: { session.editedText },
+                set: { onEditText($0) }
+            ),
+            axis: .vertical
+        )
+        .textFieldStyle(.plain)
+        .font(.qingYu(.editor))
+        .foregroundStyle(QingYuTheme.ink)
+        .lineSpacing(6)
+        .lineLimit(1...maxLines)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(isHoveringText ? QingYuTheme.surfaceSubtle.opacity(0.48) : Color.clear)
+        )
+        .padding(.horizontal, 8)
+        .padding(.bottom, 10)
+        .onHover { isHoveringText = $0 }
+        .onKeyPress(keys: Set<KeyEquivalent>([.return, .escape])) { press in
+            // Embedded sandbox editor has no NSPanel monitor. Respect IME composition.
+            if let input = NSApp.keyWindow?.firstResponder as? NSTextInputClient,
+               input.hasMarkedText() { return .ignored }
+            if press.key == .return && press.modifiers == .command {
+                onCommit()
+                return .handled
+            }
+            if press.key == .escape && press.modifiers.isEmpty {
+                onCancel()
+                return .handled
+            }
+            return .ignored
+        }
+        .accessibilityLabel("可编辑的识别结果")
+    }
+
+    @ViewBuilder private func candidateDrawer(_ visibleDrawer: HUDDrawer?, alternatives: [CandidateItem]) -> some View {
+        if let drawer = visibleDrawer {
+            let inner = drawerContent(drawer, alternatives: alternatives)
+                .frame(width: QingYuTheme.hudWidth - 48, alignment: .topLeading)
+            DrawerViewport {
+                inner.fixedSize(horizontal: false, vertical: true).hidden()
+            }
+            .overlay(alignment: .topLeading) {
+                ScrollView(.vertical, showsIndicators: true) { inner }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .id(drawer)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(QingYuTheme.surfaceSubtle.opacity(colorScheme == .dark ? 0.65 : 0.72))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(QingYuTheme.border.opacity(0.7), lineWidth: 0.5)
+            )
+            .padding(.horizontal, 12)
+            .padding(.bottom, 10)
+        }
+    }
+
+    private func candidateFooter(inlineDrawers: [HUDDrawer], overflowDrawers: [HUDDrawer], alternativeCount: Int) -> some View {
+        HStack(spacing: 6) {
+            ForEach(inlineDrawers, id: \.self) { drawer in
+                footerDrawerLink(drawer, alternativeCount: alternativeCount)
+            }
+
+            if !overflowDrawers.isEmpty || session.hasChangesFromRaw {
+                Menu {
+                    ForEach(overflowDrawers, id: \.self) { drawer in
+                        Button {
+                            onToggleDrawer(drawer)
+                        } label: {
+                            Label(drawerLabel(drawer, alternativeCount: alternativeCount), systemImage: drawerIcon(drawer))
+                        }
+                    }
+                    if session.hasChangesFromRaw {
+                        if !overflowDrawers.isEmpty { Divider() }
+                        Button(action: onRestoreRaw) {
+                            Label("恢复原文", systemImage: "arrow.uturn.backward")
+                        }
+                    }
+                    Divider()
+                    Text("\(session.asrEngineLabel) · \(latencyText)")
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.qingYu(.action, weight: .semibold))
+                        .foregroundStyle(QingYuTheme.inkSecondary)
+                        .frame(width: 34, height: 34)
+                        .contentShape(Rectangle())
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("更多选项（其他候选、联想、恢复原文）")
+                .accessibilityLabel("更多选项")
+            }
+
+            Spacer(minLength: 8)
+
+            Button(action: onCopy) {
+                Image(systemName: "doc.on.doc")
+                    .font(.qingYu(.action, weight: .medium))
+                    .foregroundStyle(QingYuTheme.inkSecondary)
+                    .frame(width: 34, height: 34)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("复制当前文本")
+            .accessibilityLabel("复制当前文本")
+
+            Button(action: onCancel) {
+                Text("取消")
+                    .font(.qingYu(.action, weight: .medium))
+                    .foregroundStyle(QingYuTheme.inkSecondary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 7)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("取消（Esc）")
+            .accessibilityLabel("取消并关闭浮窗")
+
+            Button(action: onCommit) {
+                HStack(spacing: 5) {
+                    Text("上屏")
+                        .font(.qingYu(.body, weight: .semibold))
+                    Text("⌘↵")
+                        .font(.qingYu(.caption, weight: .medium, design: .rounded))
+                        .opacity(0.76)
+                }
+                .foregroundStyle(QingYuTheme.accentButtonFg)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(QingYuTheme.accentButtonBg))
+            }
+            .buttonStyle(.plain)
+            .help("上屏到「\(session.activeAppName)」（⌘↵）")
+            .accessibilityLabel("确认上屏到\(session.activeAppName)")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
     }
 
     private func drawerLabel(_ drawer: HUDDrawer, alternativeCount: Int) -> String {

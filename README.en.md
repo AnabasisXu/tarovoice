@@ -56,7 +56,7 @@ cd tarobird-voice
 ./scripts/run.sh
 
 # Optional: create drag-to-Applications DMG (pass SIGN_IDENTITY / NOTARY_PROFILE for Developer ID)
-./scripts/build-dmg.sh 0.3.1
+./scripts/build-dmg.sh 0.4.0
 ```
 
 ## Verification & Honest Caveats

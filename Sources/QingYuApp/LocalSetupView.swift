@@ -82,15 +82,17 @@ struct VoiceIllustration: View {
         return ZStack {
             Canvas { context, size in
                 let middle = CGPoint(x: size.width / 2, y: size.height / 2)
-                for direction in [-1.0, 1.0] {
+                for direction: CGFloat in [-1, 1] {
                     for i in 0..<19 {
                         let t = CGFloat(i) / 18
                         let x = middle.x + direction * (60 + t * (middle.x - 72))
-                        let magnitude = (1 - t) * (0.65 + 0.34 * cos(t * 11)) * (0.64 + 0.36 * sin(t * 35))
+                        let envelope: CGFloat = 0.65 + 0.34 * cos(t * 11)
+                        let oscillation: CGFloat = 0.64 + 0.36 * sin(t * 35)
+                        let magnitude = (1 - t) * envelope * oscillation
                         let h = max(4, magnitude * 64)
                         let rect = CGRect(x: x - 2, y: middle.y - h / 2, width: 4, height: h)
                         context.fill(Path(roundedRect: rect, cornerRadius: 2),
-                                     with: .color((i < 10 ? flame : accent).opacity(0.92 - 0.68 * t)))
+                                     with: .color((i < 10 ? flame : accent).opacity(0.92 - 0.68 * Double(t))))
                     }
                 }
             }

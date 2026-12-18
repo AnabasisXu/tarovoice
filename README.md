@@ -15,7 +15,7 @@
   <img src="https://img.shields.io/badge/Swift-5%20%2F%206%20Ready-554C42?style=flat-square&logo=swift&logoColor=white" alt="Swift" />
   <img src="https://img.shields.io/badge/Dependencies-Zero-217038?style=flat-square" alt="Zero Dependencies" />
   <img src="https://img.shields.io/badge/ASR-Local%20%2B%208%20Cloud-5C4C73?style=flat-square" alt="Local + 8 Cloud ASR" />
-  <img src="https://img.shields.io/badge/Version-0.3.1-9A5608?style=flat-square" alt="Version 0.3.1" />
+  <img src="https://img.shields.io/badge/Version-0.4.0-9A5608?style=flat-square" alt="Version 0.4.0" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-424242?style=flat-square" alt="Apache License 2.0" /></a>
 </p>
 
@@ -56,7 +56,7 @@
 
 | 步骤 | 做什么 | 说明 |
 | :---: | :--- | :--- |
-| **1. 下载安装** | 前往 [GitHub Releases](https://github.com/cloveric/tarobird-voice/releases/latest) 下载 `QingYu-v0.3.1-arm64.dmg` | 拖入 `应用程序` 并双击打开（也可下方从源码自行编译） |
+| **1. 下载安装** | 前往 [GitHub Releases](https://github.com/cloveric/tarobird-voice/releases/latest) 下载 `QingYu-v0.4.0-arm64.dmg` | 拖入 `应用程序` 并双击打开（也可下方从源码自行编译） |
 | **2. 选引擎** | 在弹出的 **3 步新手向导** 中点选 | 有本机 **Qwen3-ASR** 直接免费离线；没有就点 **阿里千问 / 火山豆包 / Google Gemini** 等，粘贴 API Key 存入本机钥匙串 |
 | **3. 按键直接出字** | 在普通输入框按 `⌥ Space`（或 `⌃⇧ Space` / 长按右 `Option`）说话 | 再次按键结束录音（长按模式松开即可），默认直接上屏。隐私应用先确认；也支持切换为「浮窗先确认」或零权限在沙盒试写 |
 
@@ -72,13 +72,13 @@ cd tarobird-voice
 # 2. 启动应用（数据独立存于 ./data，不污染其他目录）
 ./scripts/run.sh
 
-# 3.（可选）打包成可直接拖拽安装的 DMG（dist/QingYu-v0.3.1-arm64.dmg）
-./scripts/build-dmg.sh 0.3.1
+# 3.（可选）打包成可直接拖拽安装的 DMG（dist/QingYu-v0.4.0-arm64.dmg）
+./scripts/build-dmg.sh 0.4.0
 
 # 4.（可选，维护者发布）使用本机 Apple Developer ID 签名并公证
 # SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" \
 # NOTARY_PROFILE="your-notarytool-profile" \
-#   ./scripts/build-dmg.sh 0.3.1
+#   ./scripts/build-dmg.sh 0.4.0
 ```
 
 ---
