@@ -4,7 +4,7 @@ import QingYuCore
 enum LocalSetup {
     static let modelURL = URL(string: "https://huggingface.co/Qwen/Qwen3-ASR-0.6B/tree/main")!
     static let guideURL = URL(string: "https://github.com/cloveric/tarobird-voice/blob/main/docs/LOCAL_ASR.md")!
-    static let prompt = "请按 \(guideURL.absoluteString) 配好清语本机千问并测试。"
+    static let prompt = "请按 \(guideURL.absoluteString) 配置本机千问，先复用，冲突先告知，合成音验收。"
 }
 
 struct LocalSetupView: View {
@@ -12,63 +12,138 @@ struct LocalSetupView: View {
     var compact = false
     @State private var copied: Bool?
 
+    private var health: EngineHealth { viewModel.engineHealth }
+    private var agent: LocalAgentStatus { viewModel.localAgent }
+    private var install: LocalASRInstallation { viewModel.installation }
+    private var standard: Bool { LocalQwenASRClient.isDefaultAddress(viewModel.settings.localQwenURL) }
+    private var offline: Bool { health.localState == .offline }
+    private var ready: Bool { health.isHealthy && health.location == .local }
+    private var offerAgent: Bool { standard && agent == .off && offline && install.complete }
+    private var needsSetup: Bool { standard && offline && !agent.registered && !offerAgent }
+    private var warning: Bool {
+        health.localState?.hasConflict == true || health.localState == .failed || viewModel.agentMessage != nil
+    }
+
+    private var title: String {
+        if ready && health.localState == .residentWithConflict { return "端口冲突，已切换到清语常驻" }
+        if ready { return health.localState == .resident ? "本机千问常驻中" : "本机千问已就绪" }
+        if agent == .approval && standard { return "允许清语在后台运行" }
+        if offline && standard {
+            if agent == .enabled { return "等待常驻服务连接" }
+            if offerAgent { return "本机千问已安装" }
+            if install.model != nil { return "已找到千问模型" }
+            return "设置本机千问"
+        }
+        return health.localState == nil ? "正在检测本机千问" : health.title
+    }
+
+    private var description: String {
+        if ready || warning || (!offline && health.localState != nil) || !standard { return health.detail }
+        return "Qwen3-ASR-0.6B · 语音在这台 Mac 上识别"
+    }
+
+    private var hint: String {
+        if let message = viewModel.agentMessage { return message }
+        if ready {
+            if health.localState == .residentWithConflict { return "原有程序仍在运行，无需更改它的设置。" }
+            if health.localState == .resident { return "登录后自动启动，退出清语也能保持运行。" }
+            return agent == .enabled ? "优先使用已有服务，清语常驻待命。" : "正在复用已有服务，无需重复安装。"
+        }
+        if agent == .approval && standard { return "在「登录项与扩展」中允许清语在后台运行。" }
+        if health.localState == .conflict { return "可在「识别与润色」更改地址。清语不会停止已有服务。" }
+        if health.localState == .failed { return "请按安装指南检查，完成后点「重新检测」。" }
+        if !offline { return "" }
+        if !standard { return "请检查自定义地址，或在「识别与润色」恢复默认地址。" }
+        if agent == .enabled { return "正在自动检测。若长时间未连接，请检查运行环境和登录项。" }
+        if offerAgent { return "开启后随登录启动，退出清语仍可使用。随时可以关闭。" }
+        if agent == .unavailable { return "按指南启动本机服务，或请 AI 助手代为配置。" }
+        if install.model != nil { return "还需配置运行环境。把提示词交给 AI 助手，已有模型可复用。" }
+        if install.python != nil { return "运行环境已找到。请选择模型文件夹，或按指南下载模型。" }
+        return "可请 AI 助手帮你配置，也可以按指南安装。完成后自动检测。"
+    }
+
     var body: some View {
-        let ready = viewModel.engineHealth.isHealthy && viewModel.engineHealth.location == .local
-        VStack(spacing: compact ? 12 : 18) {
+        VStack(spacing: compact ? 12 : 15) {
             VStack(spacing: 7) {
-                Text(ready ? "本机千问已就绪" : "设置本机千问")
-                    .font(.qingYu(compact ? .editor : .title, weight: .bold))
-                Text(ready ? viewModel.engineHealth.detail : "Qwen3-ASR-0.6B · 语音在这台 Mac 上识别")
-                    .font(.qingYu(.action)).foregroundStyle(QingYuTheme.inkSecondary)
+                Text(title).font(.qingYu(compact ? .editor : .title, weight: .bold))
+                Text(description)
+                    .font(.qingYu(.action))
+                    .foregroundStyle(warning ? QingYuTheme.warning : QingYuTheme.inkSecondary)
             }
-            if ready {
-                Label("已连接本机服务，无需重复安装", systemImage: "checkmark.circle.fill")
-                    .font(.qingYu(.body, weight: .medium)).foregroundStyle(QingYuTheme.success)
-                    .padding(.vertical, 8)
-            } else {
-                Text("把提示词发给 AI 助手代装，或下载模型后按指南启动本机服务。")
-                    .font(.qingYu(.body)).foregroundStyle(QingYuTheme.inkSecondary)
-                    .lineSpacing(4).multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
+            if !hint.isEmpty {
+                HStack(spacing: 7) {
+                    if ready || warning {
+                        Image(systemName: warning ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                    }
+                    Text(hint).lineSpacing(3)
+                }
+                .font(.qingYu(.body, weight: ready ? .medium : .regular))
+                .foregroundStyle(warning ? QingYuTheme.warning : ready ? QingYuTheme.success : QingYuTheme.inkSecondary)
+            }
+            if needsSetup {
                 HStack(spacing: 12) {
                     Button {
                         copied = viewModel.copyText(LocalSetup.prompt)
                     } label: {
-                        Label(copied == true ? "已复制提示词" : "复制安装提示词",
-                              systemImage: copied == true ? "checkmark" : "doc.on.doc")
-                            .frame(maxWidth: .infinity, minHeight: 46)
-                            .foregroundStyle(QingYuTheme.accentButtonFg)
-                            .background(QingYuTheme.accentButtonBg, in: RoundedRectangle(cornerRadius: 13))
-                            .contentShape(Rectangle())
+                        action(copied == true ? "已复制提示词" : "复制安装提示词",
+                               copied == true ? "checkmark" : "doc.on.doc")
                     }
                     .help(LocalSetup.prompt)
-                    Link(destination: LocalSetup.modelURL) {
-                        Label("模型下载页", systemImage: "arrow.up.right")
-                            .frame(maxWidth: .infinity, minHeight: 46)
-                            .foregroundStyle(QingYuTheme.accent)
-                            .background(QingYuTheme.accentSoft, in: RoundedRectangle(cornerRadius: 13))
-                            .contentShape(Rectangle())
+                    if install.model == nil {
+                        Link(destination: LocalSetup.modelURL) { action("模型下载页", "arrow.up.right", secondary: true) }
+                            .help(LocalSetup.modelURL.absoluteString)
                     }
-                    .help(LocalSetup.modelURL.absoluteString)
                 }
-                .buttonStyle(.plain).font(.qingYu(.action, weight: .semibold))
-                if copied == false {
-                    Text(LocalSetup.prompt).textSelection(.enabled).font(.qingYu(.note))
-                }
+                if copied == false { Text(LocalSetup.prompt).textSelection(.enabled).font(.qingYu(.note)) }
+            } else if offerAgent {
+                Button { Task { await viewModel.changeLocalAgent(enable: true) } } label: {
+                    action(viewModel.changingAgent ? "正在检测…" : "开启常驻", "power")
+                }.disabled(viewModel.changingAgent)
+            } else if agent == .approval {
+                Button { viewModel.openLoginItems() } label: { action("前往登录项", "arrow.up.right") }
             }
-            HStack(spacing: 24) {
+            HStack(spacing: 20) {
                 Link("安装指南", destination: LocalSetup.guideURL)
+                if (needsSetup || offerAgent) && agent != .unavailable {
+                    Button("选择模型文件夹") { viewModel.chooseLocalModel() }
+                }
+                if agent.registered {
+                    Button("关闭清语常驻") { Task { await viewModel.changeLocalAgent(enable: false) } }
+                        .disabled(viewModel.changingAgent)
+                }
                 Button {
+                    viewModel.agentMessage = nil
                     Task { await viewModel.refreshEngineHealth() }
                 } label: {
-                    Label(viewModel.isCheckingHealth ? "正在检测…" : "重新检测", systemImage: "arrow.clockwise")
+                    Label(viewModel.isCheckingHealth ? "检测中…" : "重新检测", systemImage: "arrow.clockwise")
                         .frame(minHeight: 30).contentShape(Rectangle())
                 }
             }
-            .font(.qingYu(.action, weight: .medium)).buttonStyle(.plain)
+            .font(.qingYu(.action, weight: .medium))
             .foregroundStyle(QingYuTheme.accent)
         }
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .buttonStyle(.plain)
         .foregroundStyle(QingYuTheme.ink)
+        .task(id: viewModel.settings.localQwenURL) {
+            guard viewModel.systemHooksEnabled else { return }
+            while !Task.isCancelled && viewModel.settings.asrMode == .localQwenHTTP {
+                let interval = ready ? 15 : 3
+                do { try await Task.sleep(for: .seconds(interval)) } catch { return }
+                guard !Task.isCancelled, viewModel.settings.asrMode == .localQwenHTTP else { return }
+                if !viewModel.isCheckingHealth && !viewModel.changingAgent { await viewModel.refreshEngineHealth() }
+            }
+        }
+    }
+
+    private func action(_ text: String, _ icon: String, secondary: Bool = false) -> some View {
+        Label(text, systemImage: icon)
+            .font(.qingYu(.action, weight: .semibold))
+            .frame(maxWidth: .infinity, minHeight: 46)
+            .foregroundStyle(secondary ? QingYuTheme.accent : QingYuTheme.accentButtonFg)
+            .background(secondary ? QingYuTheme.accentSoft : QingYuTheme.accentButtonBg, in: RoundedRectangle(cornerRadius: 13))
+            .contentShape(Rectangle())
     }
 }
 

@@ -6,7 +6,7 @@
 
 **Mac 上的中文语音输入法。按下快捷键说话，把消息、笔记和中英混排的技术文档写进当前输入框。**
 
-**[下载 v0.4.1 · Apple Silicon](https://github.com/cloveric/tarobird-voice/releases/download/v0.4.1/QingYu-v0.4.1-arm64.dmg)**　 ·　[所有版本与校验文件](https://github.com/cloveric/tarobird-voice/releases/latest)　 ·　[English](README.en.md)
+**[下载 v0.5.0 · Apple Silicon](https://github.com/cloveric/tarobird-voice/releases/download/v0.5.0/QingYu-v0.5.0-arm64.dmg)**　 ·　[所有版本与校验文件](https://github.com/cloveric/tarobird-voice/releases/latest)　 ·　[English](README.en.md)
 
 macOS 14+　 ·　约 4.1 MB　 ·　Developer ID 签名及 Apple 公证　 ·　[Apache 2.0](LICENSE)
 
@@ -15,7 +15,7 @@ macOS 14+　 ·　约 4.1 MB　 ·　Developer ID 签名及 Apple 公证　 ·�
 ## 第一次用，从这里开始
 
 1. **安装清语。** 打开 DMG，把清语拖进「应用程序」。升级时先退出旧版，原有设置会保留。
-2. **选择识别方式。** 电脑上已有本机千问服务就直接连接，首次安装可看[本机部署指南](docs/LOCAL_ASR.md)。也可以[选用在线服务](docs/PROVIDERS.md)，填入自己的 API Key 并授权所选服务。在线识别可能收费。
+2. **选择识别方式。** 已有 TaroBird 本机千问服务，点「重新检测」即可复用。第一次用可按[本机配置指南](docs/LOCAL_ASR.md)准备模型和环境，再点「开启常驻」。也可以[选用在线服务](docs/PROVIDERS.md)，填入自己的 API Key 并授权所选服务。在线识别可能收费。
 3. **说一句试试。** 允许麦克风和辅助功能，在普通输入框按 <kbd>⌥</kbd> + <kbd>空格</kbd> 开口，再按一次结束。新安装默认直接上屏，识别完成后就能看到文字。
 
 还没装模型或准备密钥？点欢迎页的 **「跳过，先去试写区」**，用内置例句试试文字整理。也可以把下面这句话粘到「试写与浮窗」，点「整理文字」。
@@ -70,7 +70,7 @@ macOS 14+　 ·　约 4.1 MB　 ·　Developer ID 签名及 Apple 公证　 ·�
 
 | 使用方式 | 在哪里设置 | 需要准备什么 |
 | --- | --- | --- |
-| [本机千问](docs/LOCAL_ASR.md) · 默认 | 欢迎页可复制给 AI 助手的安装提示词 | 单独运行 Qwen3-ASR 0.6B 服务，默认连接 `127.0.0.1:8412`。安装包不含模型 |
+| [本机千问](docs/LOCAL_ASR.md) · 默认 | 欢迎页可复制给 AI 助手的安装提示词 | 优先复用本机 8412 服务。清语可在 18412 独立常驻，需另备运行环境和 Qwen3-ASR 0.6B 模型 |
 | [阿里千问](docs/PROVIDERS.md) | 「识别与润色」→「阿里千问」→「高级参数」 | 自备百炼密钥。支持 Qwen3-ASR Flash 和 Qwen Audio 3.1 ASR Flash |
 | [其他在线服务](docs/PROVIDERS.md) | 点菜单栏或浮标面板顶部的引擎名 | 火山豆包、Google Gemini、Google Cloud STT、OpenAI、Groq、Deepgram 可分别配置 |
 | 自定义兼容 | 「识别与润色」→「自定义兼容」 | 兼容 OpenAI 音频转写的接口地址与模型名。支持本机回环服务 |
@@ -94,7 +94,7 @@ swift test
 ./scripts/run.sh
 ```
 
-v0.4.1 通过 63 项 Swift 测试和 3 项评测脚本测试。云端协议使用离线模拟，16 条合成语音用于回归对比。第三方编辑器对自动粘贴的支持会有差异。
+v0.5.0 通过 70 项 Swift 测试和 8 项 Python 测试。云端协议使用离线模拟，16 条合成语音用于回归对比。第三方编辑器对自动粘贴的支持会有差异。
 
 [构建、CLI 与实测记录](docs/DEVELOPMENT.md) · [架构设计](docs/DESIGN.md) · [复现评测](eval/README.md) · [更新日志](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md)
 

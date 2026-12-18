@@ -14,6 +14,7 @@ struct QingYuCLI {
         let dataDir: URL? = value(after: "--data-dir", in: args).map { URL(fileURLWithPath: $0, isDirectory: true) }
         let store = LexiconStore(dataDirectory: dataDir)
         let pipeline = DictationPipeline(store: store)
+        pipeline.localAgentEnabled = args.contains("--local-agent")
         let scene = value(after: "--scene", in: args).flatMap(SceneMode.init(rawValue:)) ?? .general
         let jsonOut = args.contains("--json")
 
@@ -208,6 +209,7 @@ struct QingYuCLI {
           qingyu-cli predict "<上文>"
         可选参数:
           --data-dir <目录>   指定独立词库与配置目录
+          --local-agent       本机默认地址不可用时检测清语常驻服务
         """)
     }
 }
