@@ -79,8 +79,8 @@ public struct ResolvedCloudCredentials: Sendable {
         secondary: String? = nil,
         hasPrimary: Bool? = nil,
         hasSecondary: Bool? = nil,
-        sourceLabel: String = "未配置",
-        missingHint: String = "请在「识别与润色」中粘贴 API Key"
+        sourceLabel: String = uiText("未配置"),
+        missingHint: String = uiText("请在「识别与润色」中粘贴 API Key")
     ) {
         let p = primary?.trimmingCharacters(in: .whitespacesAndNewlines)
         let s = secondary?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -112,29 +112,29 @@ public enum ASRError: LocalizedError, Equatable {
     public var errorDescription: String? {
         switch self {
         case .invalidEndpoint:
-            return "识别接口地址无效，请恢复默认接口或检查自定义地址"
+            return uiText("识别接口地址无效，请恢复默认接口或检查自定义地址")
         case .nonLoopbackLocalEndpoint(let host):
-            return "本地模式仅允许访问回环地址（127.0.0.1 / localhost），已拒绝：\(host)"
+            return uiText("本地模式仅允许访问回环地址（127.0.0.1 / localhost），已拒绝：\(host)")
         case .missingAudioFile(let path):
-            return "找不到音频文件：\(path)"
+            return uiText("找不到音频文件：\(path)")
         case .audioTooLarge(let actualMB, let maxMB):
-            return "音频文件过大（约 \(actualMB) MB，单次上限 \(maxMB) MB），请分段后再转写"
+            return uiText("音频文件过大（约 \(actualMB) MB，单次上限 \(maxMB) MB），请分段后再转写")
         case .emptyTranscript:
-            return "未检测到清晰语音，请靠近麦克风重试"
+            return uiText("未检测到清晰语音，请靠近麦克风重试")
         case .externalUploadDisabled:
-            return "安全保护已生效：尚未开启向该在线服务发送音频的授权"
+            return uiText("安全保护已生效：尚未开启向该在线服务发送音频的授权")
         case .missingAPIKeyEnv(let name):
-            return "未在环境变量中找到 API Key：\(name)（本应用不保存明文密钥）"
+            return uiText("未在环境变量中找到 API Key：\(name)（本应用不保存明文密钥）")
         case .missingAPIKey(let provider, let hint):
-            return "尚未配置「\(provider)」的 API Key：\(hint)"
+            return uiText("尚未配置「\(provider)」的 API Key：\(hint)")
         case .serviceUnavailable(let detail):
-            return "识别服务不可用：\(detail)"
+            return uiText("识别服务不可用：\(detail)")
         case .timeout(let sec):
-            return "识别请求超时（超过 \(Int(sec)) 秒），录音已暂存可重试"
+            return uiText("识别请求超时（超过 \(Int(sec)) 秒），录音已暂存可重试")
         case .serverError(let code, let body):
-            return "识别服务返回错误（状态 \(code)）：\(body)"
+            return uiText("识别服务返回错误（状态 \(code)）：\(body)")
         case .invalidResponse:
-            return "识别服务返回了无法解析的响应"
+            return uiText("识别服务返回了无法解析的响应")
         }
     }
 }
@@ -153,7 +153,7 @@ public final class LocalQwenASRClient: ASRTranscribing {
     public let timeoutSeconds: Double
     private let session: URLSession
 
-    public var displayName: String { "本机 Qwen3-ASR 0.6B" }
+    public var displayName: String { uiText("本机 Qwen3-ASR 0.6B") }
     public var engineLocation: EngineLocation { .local }
 
     public static let sharedAddress = "http://127.0.0.1:8412"
@@ -211,7 +211,7 @@ public final class LocalQwenASRClient: ASRTranscribing {
                          latencyMs: Int(Date().timeIntervalSince(start) * 1000), localState: state)
         }
         func conflict() -> EngineHealth {
-            result(.conflict, "端口冲突", "\(port) 已被其他服务占用或接口不兼容，请检查本机服务地址。")
+            result(.conflict, uiText("端口冲突"), uiText("\(port) 已被其他服务占用或接口不兼容，请检查本机服务地址。"))
         }
         func get(_ route: String) async throws -> (Data, URLResponse) {
             let request = URLRequest(url: base.appendingPathComponent(route),
@@ -230,23 +230,23 @@ public final class LocalQwenASRClient: ASRTranscribing {
                     try Task.checkCancellation()
                     (status, metadata) = try await get("status")
                 } catch {
-                    return result(.busy, "服务未响应", "\(address) 暂时无法确认服务状态，稍后自动重试。")
+                    return result(.busy, uiText("服务未响应"), uiText("\(address) 暂时无法确认服务状态，稍后自动重试。"))
                 }
                 guard let code = (metadata as? HTTPURLResponse)?.statusCode else { return conflict() }
                 if code >= 500 || code == 429 {
-                    return result(.busy, "服务未就绪", "\(address) 暂未就绪，稍后自动重试。")
+                    return result(.busy, uiText("服务未就绪"), uiText("\(address) 暂未就绪，稍后自动重试。"))
                 }
                 guard code == 200, let info = try? JSONDecoder().decode(TaroBirdStatus.self, from: status),
                       info.service == "tarobot-qwen3-asr", info.format == 1 else {
-                    return result(.conflict, "服务待确认", "\(port) 返回了 ok，但未能确认是 TaroBird 的千问服务。")
+                    return result(.conflict, uiText("服务待确认"), uiText("\(port) 返回了 ok，但未能确认是 TaroBird 的千问服务。"))
                 }
                 if info.exiting == true {
-                    return result(.loading, "服务正在重启", "TaroBird 正在重启本机千问，稍后自动重试。")
+                    return result(.loading, uiText("服务正在重启"), uiText("TaroBird 正在重启本机千问，稍后自动重试。"))
                 }
                 if info.modelPresent == false {
-                    return result(.failed, "未找到模型", "请在 TaroBird 中检查本机千问模型。")
+                    return result(.failed, uiText("未找到模型"), uiText("请在 TaroBird 中检查本机千问模型。"))
                 }
-                return result(.shared, "共用 TaroBird", "TaroBird · Qwen3-ASR · \(address)")
+                return result(.shared, uiText("共用 TaroBird"), "TaroBird · Qwen3-ASR · \(address)")
             }
             let reply = try? JSONDecoder().decode(HealthReply.self, from: data)
             let isAgent = reply?.service == "qingyu-local-v1"
@@ -255,33 +255,33 @@ public final class LocalQwenASRClient: ASRTranscribing {
                 if let reply, reply.ok == false || http.statusCode == 503 {
                     switch reply.state {
                     case "failed", "error":
-                        return result(.failed, "模型加载失败", "请核对本机模型和运行环境，修复后重新启动服务。")
+                        return result(.failed, uiText("模型加载失败"), uiText("请核对本机模型和运行环境，修复后重新启动服务。"))
                     case "standby":
-                        return result(.loading, "正在切换服务", "清语正在等待已有服务，稍后自动重试。")
+                        return result(.loading, uiText("正在切换服务"), uiText("清语正在等待已有服务，稍后自动重试。"))
                     case "loading", "starting", "warming":
-                        return result(.loading, "正在加载模型", "服务已启动，模型加载完成后会自动连接。")
+                        return result(.loading, uiText("正在加载模型"), uiText("服务已启动，模型加载完成后会自动连接。"))
                     default:
-                        return result(.busy, "服务未就绪", "\(address) 暂未就绪，稍后自动重试。")
+                        return result(.busy, uiText("服务未就绪"), uiText("\(address) 暂未就绪，稍后自动重试。"))
                     }
                 }
             }
             if http.statusCode >= 500 || http.statusCode == 429 {
-                return result(.busy, "服务暂不可用", "\(address) 返回 HTTP \(http.statusCode)，请稍后重试。")
+                return result(.busy, uiText("服务暂不可用"), uiText("\(address) 返回 HTTP \(http.statusCode)，请稍后重试。"))
             }
             guard http.statusCode == 200, let reply, reply.ok == true else { return conflict() }
             guard let model = reply.model?.trimmingCharacters(in: .whitespacesAndNewlines), !model.isEmpty else {
-                return result(.conflict, "服务待确认", "\(port) 未返回模型名称，请核对是否为本机语音服务。")
+                return result(.conflict, uiText("服务待确认"), uiText("\(port) 未返回模型名称，请核对是否为本机语音服务。"))
             }
             let name = URL(fileURLWithPath: model).lastPathComponent
             if Self.isDefaultAddress(base.absoluteString) && !isAgent &&
                 !(model.localizedCaseInsensitiveContains("qwen") && model.localizedCaseInsensitiveContains("asr")) {
-                return result(.conflict, "服务待确认", "\(port) 返回了其他模型，请检查服务地址或模型名称。")
+                return result(.conflict, uiText("服务待确认"), uiText("\(port) 返回了其他模型，请检查服务地址或模型名称。"))
             }
-            return result(isAgent ? .resident : .shared, isAgent ? "清语常驻中" : "本机已就绪", "\(name) · \(address)")
+            return result(isAgent ? .resident : .shared, isAgent ? uiText("清语常驻中") : uiText("本机已就绪"), "\(name) · \(address)")
         } catch let err as URLError where [.cannotConnectToHost, .cannotFindHost].contains(err.code) {
-            return result(.offline, "服务未启动", "未连接到 \(address)")
+            return result(.offline, uiText("服务未启动"), uiText("未连接到 \(address)"))
         } catch {
-            return result(.busy, "服务未响应", "\(address) 暂未响应，稍后自动重试。")
+            return result(.busy, uiText("服务未响应"), uiText("\(address) 暂未响应，稍后自动重试。"))
         }
     }
 
@@ -299,8 +299,8 @@ public final class LocalQwenASRClient: ASRTranscribing {
             guard agent.isHealthy else { return (base, primary) }
             var available = agent
             available.localState = .residentWithConflict
-            available.title = "常驻可用 · 8412 冲突"
-            available.detail = "8412 接口不兼容，已使用清语常驻服务 18412。"
+            available.title = uiText("常驻可用 · 8412 冲突")
+            available.detail = uiText("8412 接口不兼容，已使用清语常驻服务 18412。")
             return (URL(string: Self.residentAddress)!, available)
         }
         return (URL(string: Self.residentAddress)!, agent)
@@ -309,7 +309,7 @@ public final class LocalQwenASRClient: ASRTranscribing {
     public func checkHealth() async -> EngineHealth {
         do { return await resolve(try validatedBaseURL()).1 }
         catch {
-            return EngineHealth(isHealthy: false, title: "地址无效", detail: error.localizedDescription, localState: .failed)
+            return EngineHealth(isHealthy: false, title: uiText("地址无效"), detail: error.localizedDescription, localState: .failed)
         }
     }
 
@@ -361,7 +361,7 @@ public final class LocalQwenASRClient: ASRTranscribing {
                 throw ASRError.timeout(timeoutSeconds)
             }
             if err.code == .cannotConnectToHost || err.code == .networkConnectionLost || err.code == .cannotFindHost {
-                throw ASRError.serviceUnavailable("无法连接 \(base.absoluteString)，请确认本机 Qwen3-ASR 服务正在运行")
+                throw ASRError.serviceUnavailable(uiText("无法连接 \(base.absoluteString)，请确认本机 Qwen3-ASR 服务正在运行"))
             }
             throw err
         }
@@ -381,7 +381,7 @@ public final class LocalQwenASRClient: ASRTranscribing {
             (http.statusCode == 422 && body.lowercased() == "no speech recognized") {
             throw ASRError.emptyTranscript
         }
-        throw ASRError.serverError(http.statusCode, body.isEmpty ? "无响应内容" : body)
+        throw ASRError.serverError(http.statusCode, body.isEmpty ? uiText("无响应内容") : body)
     }
 }
 
@@ -417,7 +417,7 @@ public final class OpenAICompatibleASRClient: ASRTranscribing {
         allowExternalUpload: Bool,
         timeoutSeconds: Double = 25,
         session: URLSession = .shared,
-        providerTitle: String = "在线 ASR",
+        providerTitle: String = uiText("在线 ASR"),
         defaultLanguage: String? = nil,
         credentials: ResolvedCloudCredentials? = nil,
         allowLoopbackWithoutKey: Bool = false,
@@ -442,26 +442,26 @@ public final class OpenAICompatibleASRClient: ASRTranscribing {
             return (credentials.primary ?? "", credentials.hasPrimary, credentials.sourceLabel, credentials.missingHint, false)
         }
         let val = ProcessInfo.processInfo.environment[apiKeyEnvVar]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return (val, !val.isEmpty, "环境变量 \(apiKeyEnvVar)", "未检测到环境变量 \(apiKeyEnvVar)", true)
+        return (val, !val.isEmpty, uiText("环境变量 \(apiKeyEnvVar)"), uiText("未检测到环境变量 \(apiKeyEnvVar)"), true)
     }
 
     public func checkHealth() async -> EngineHealth {
         guard (fixedProvider ?? .openAICompatibleCloud).acceptsEndpoint(endpoint), let url = URL(string: endpoint),
               (allowLoopbackWithoutKey || (!EngineEndpoint.loopback(url) && url.scheme?.lowercased() == "https")) else {
-            let hint = allowLoopbackWithoutKey ? "请使用 HTTPS 接口地址（或回环 127.0.0.1）" : "请使用 HTTPS 接口地址"
-            return EngineHealth(isHealthy: false, location: engineLocation, title: "地址无效", detail: hint)
+            let hint = allowLoopbackWithoutKey ? uiText("请使用 HTTPS 接口地址（或回环 127.0.0.1）") : uiText("请使用 HTTPS 接口地址")
+            return EngineHealth(isHealthy: false, location: engineLocation, title: uiText("地址无效"), detail: hint)
         }
         if EngineEndpoint.loopback(url) && allowLoopbackWithoutKey {
-            return EngineHealth(isHealthy: true, location: .local, title: "本机兼容待调用", detail: "\(url.host ?? "127.0.0.1") · \(model)")
+            return EngineHealth(isHealthy: true, location: .local, title: uiText("本机兼容待调用"), detail: "\(url.host ?? "127.0.0.1") · \(model)")
         }
         guard allowExternalUpload else {
-            return EngineHealth(isHealthy: false, location: .cloud, title: "外发已锁定", detail: "请开启「允许向 \(providerTitle) 上传音频」")
+            return EngineHealth(isHealthy: false, location: .cloud, title: uiText("外发已锁定"), detail: uiText("请开启「允许向 \(providerTitle) 上传音频」"))
         }
         let resolved = resolveKey()
         if resolved.hasKey {
-            return EngineHealth(isHealthy: true, location: .cloud, title: "云端待调用", detail: "\(resolved.source) · \(model)")
+            return EngineHealth(isHealthy: true, location: .cloud, title: uiText("云端待调用"), detail: "\(resolved.source) · \(model)")
         }
-        return EngineHealth(isHealthy: false, location: .cloud, title: "缺少密钥", detail: resolved.hint)
+        return EngineHealth(isHealthy: false, location: .cloud, title: uiText("缺少密钥"), detail: resolved.hint)
     }
 
     public func transcribe(audioFileURL: URL, contextHints: [String], language: String?) async throws -> ASRResult {

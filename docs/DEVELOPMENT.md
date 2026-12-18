@@ -1,6 +1,21 @@
 # 清语开发与测试参考
 
-[返回首页](../README.md) · [架构](DESIGN.md) · [安全说明](../SECURITY.md)
+[返回中文首页](../README.zh-CN.md) · [架构](DESIGN.md) · [安全说明](../SECURITY.md)
+
+## 界面语言与首页截图
+
+清语默认按 macOS 的首选语言顺序选择简体中文、英语或日语。没有匹配时使用简体中文。欢迎页左下角和主窗口侧栏顶部的地球菜单都能切换语言。选择保存于应用偏好设置，识别语言、个人词库和用户草稿独立保留。系统权限弹窗跟随 macOS。
+
+界面文案用 `uiText` 包装，中文原文作键，英日译文位于 `Sources/QingYuApp/Resources/{en,ja}.lproj/Localizable.strings`。插值按出现顺序标为 `{0}`、`{1}`，翻译可调整顺序。不要把识别结果、词库内容或发给模型的指令作为界面文案翻译。
+
+在构建完成后可离屏生成预览，使用模拟数据，默认输出简体中文。单独查看时将 `--language` 设为 `en`、`ja` 或 `zh-Hans`。
+
+```sh
+dist/QingYu.app/Contents/MacOS/QingYuApp --render-previews .build/preview-ja --language ja
+./scripts/render-readme.sh
+```
+
+第二条命令会刷新仓库首页和网站共用的三套图片。英文用 `-en.png`，日文用 `-ja.png`，中文沿用无语言后缀的文件名。发布时请同时核对三个 README 和网站的安装包版本、语言说明及截图。
 
 ## 从源码编译与打包（需 macOS 14+ 与 Xcode 命令行工具）
 

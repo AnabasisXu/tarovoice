@@ -121,11 +121,11 @@ extension AppViewModel {
         picker.canChooseDirectories = true
         picker.canChooseFiles = false
         picker.allowsMultipleSelection = false
-        picker.prompt = "使用此模型"
-        picker.message = "选择含有 config.json 和权重文件的 Qwen3-ASR-0.6B 文件夹。"
+        picker.prompt = uiText("使用此模型")
+        picker.message = uiText("选择含有 config.json 和权重文件的 Qwen3-ASR-0.6B 文件夹。")
         guard picker.runModal() == .OK, let folder = picker.url else { return }
         guard LocalASRInstallation.isModelFolder(folder) else {
-            agentMessage = "未找到完整模型，请选择含 config.json 和 .safetensors 权重的文件夹。"
+            agentMessage = uiText("未找到完整模型，请选择含 config.json 和 .safetensors 权重的文件夹。")
             return
         }
         do {
@@ -135,7 +135,7 @@ extension AppViewModel {
             agentMessage = nil
             Task { await refreshEngineHealth() }
         } catch {
-            agentMessage = "未能保存模型位置，请检查文件夹权限。"
+            agentMessage = uiText("未能保存模型位置，请检查文件夹权限。")
         }
     }
 
@@ -171,7 +171,7 @@ extension AppViewModel {
                     return
                 }
                 guard port.localState == .offline else {
-                    agentMessage = "18412 端口正在使用，清语未启动第二份服务。请核对后重新检测。"
+                    agentMessage = uiText("18412 端口正在使用，清语未启动第二份服务。请核对后重新检测。")
                     return
                 }
                 let install = LocalASRInstallation.discover()
@@ -179,14 +179,14 @@ extension AppViewModel {
                 guard install.complete else { return }
                 try agent.register()
                 syncLocalAgent()
-                if !localAgent.registered { agentMessage = "尚未确认常驻状态，请检查系统登录项。" }
+                if !localAgent.registered { agentMessage = uiText("尚未确认常驻状态，请检查系统登录项。") }
             } else if localAgent.registered {
                 try await agent.unregister()
             }
         } catch {
             syncLocalAgent()
             if localAgent != .approval || !enable {
-                agentMessage = enable ? "常驻未开启，请将清语移到「应用程序」后重试。" : "未能关闭常驻，请在系统登录项中检查清语。"
+                agentMessage = enable ? uiText("常驻未开启，请将清语移到「应用程序」后重试。") : uiText("未能关闭常驻，请在系统登录项中检查清语。")
             }
         }
         syncLocalAgent()

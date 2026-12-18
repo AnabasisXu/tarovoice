@@ -80,7 +80,7 @@ enum CloudASRSupport {
         }
         guard (200...299).contains(http.statusCode) else {
             let raw = String(data: data, encoding: .utf8) ?? ""
-            throw ASRError.serverError(http.statusCode, sanitizeErrorText(raw.isEmpty ? "无响应内容" : raw, secrets: secrets))
+            throw ASRError.serverError(http.statusCode, sanitizeErrorText(raw.isEmpty ? uiText("无响应内容") : raw, secrets: secrets))
         }
         return (data, http, latency)
     }
@@ -114,7 +114,7 @@ public final class AliyunQwenASRClient: ASRTranscribing {
     private let credentials: ResolvedCloudCredentials
     private let session: URLSession
 
-    public var displayName: String { "阿里千问 (\(model))" }
+    public var displayName: String { uiText("阿里千问 (\(model))") }
     public var engineLocation: EngineLocation { .cloud }
 
     public init(
@@ -152,22 +152,22 @@ public final class AliyunQwenASRClient: ASRTranscribing {
 
     public func checkHealth() async -> EngineHealth {
         guard (try? CloudASRSupport.validatedHTTPSURL(endpoint, for: .aliyunQwen)) != nil else {
-            return EngineHealth(isHealthy: false, location: .cloud, title: "地址无效", detail: "请使用阿里云百炼 HTTPS 接口地址")
+            return EngineHealth(isHealthy: false, location: .cloud, title: uiText("地址无效"), detail: uiText("请使用阿里云百炼 HTTPS 接口地址"))
         }
         guard allowExternalUpload else {
-            return EngineHealth(isHealthy: false, location: .cloud, title: "外发已锁定", detail: "请开启「允许向阿里千问上传音频」")
+            return EngineHealth(isHealthy: false, location: .cloud, title: uiText("外发已锁定"), detail: uiText("请开启「允许向阿里千问上传音频」"))
         }
         guard credentials.hasPrimary else {
-            return EngineHealth(isHealthy: false, location: .cloud, title: "缺少密钥", detail: credentials.missingHint)
+            return EngineHealth(isHealthy: false, location: .cloud, title: uiText("缺少密钥"), detail: credentials.missingHint)
         }
-        return EngineHealth(isHealthy: true, location: .cloud, title: "云端待调用", detail: "\(credentials.sourceLabel) · \(model)")
+        return EngineHealth(isHealthy: true, location: .cloud, title: uiText("云端待调用"), detail: "\(credentials.sourceLabel) · \(model)")
     }
 
     public func transcribe(audioFileURL: URL, contextHints: [String], language: String?) async throws -> ASRResult {
         guard allowExternalUpload else { throw ASRError.externalUploadDisabled }
         let url = try Self.requestURL(endpoint: endpoint, model: model)
         guard let key = credentials.primary else {
-            throw ASRError.missingAPIKey(provider: "阿里千问", hint: credentials.missingHint)
+            throw ASRError.missingAPIKey(provider: uiText("阿里千问"), hint: credentials.missingHint)
         }
         let audioData = try CloudASRSupport.readAudioData(at: audioFileURL)
         let (mime, format) = CloudASRSupport.mimeType(for: audioFileURL)
@@ -250,7 +250,7 @@ public final class VolcengineDoubaoASRClient: ASRTranscribing {
     private let credentials: ResolvedCloudCredentials
     private let session: URLSession
 
-    public var displayName: String { "火山豆包 (\(resourceID))" }
+    public var displayName: String { uiText("火山豆包 (\(resourceID))") }
     public var engineLocation: EngineLocation { .cloud }
 
     public init(
@@ -285,16 +285,16 @@ public final class VolcengineDoubaoASRClient: ASRTranscribing {
 
     public func checkHealth() async -> EngineHealth {
         guard (try? CloudASRSupport.validatedHTTPSURL(endpoint, for: .volcengineDoubao)) != nil else {
-            return EngineHealth(isHealthy: false, location: .cloud, title: "地址无效", detail: "请使用火山引擎 HTTPS 接口地址")
+            return EngineHealth(isHealthy: false, location: .cloud, title: uiText("地址无效"), detail: uiText("请使用火山引擎 HTTPS 接口地址"))
         }
         guard allowExternalUpload else {
-            return EngineHealth(isHealthy: false, location: .cloud, title: "外发已锁定", detail: "请开启「允许向火山豆包上传音频」")
+            return EngineHealth(isHealthy: false, location: .cloud, title: uiText("外发已锁定"), detail: uiText("请开启「允许向火山豆包上传音频」"))
         }
         guard hasRequiredKeys() else {
-            let msg = authMode == .appKeyPair ? "需同时填写 App ID 与 Access Token" : credentials.missingHint
-            return EngineHealth(isHealthy: false, location: .cloud, title: "缺少密钥", detail: msg)
+            let msg = authMode == .appKeyPair ? uiText("需同时填写 App ID 与 Access Token") : credentials.missingHint
+            return EngineHealth(isHealthy: false, location: .cloud, title: uiText("缺少密钥"), detail: msg)
         }
-        return EngineHealth(isHealthy: true, location: .cloud, title: "云端待调用", detail: "\(credentials.sourceLabel) · \(resourceID)")
+        return EngineHealth(isHealthy: true, location: .cloud, title: uiText("云端待调用"), detail: "\(credentials.sourceLabel) · \(resourceID)")
     }
 
     public func transcribe(audioFileURL: URL, contextHints: [String], language: String?) async throws -> ASRResult {
@@ -302,8 +302,8 @@ public final class VolcengineDoubaoASRClient: ASRTranscribing {
         let url = try CloudASRSupport.validatedHTTPSURL(endpoint, for: .volcengineDoubao)
         let secrets = [credentials.primary, credentials.secondary].compactMap { $0 }
         guard hasRequiredKeys(), let primary = credentials.primary else {
-            let hint = authMode == .appKeyPair ? "请填写 App ID 与 Access Token" : credentials.missingHint
-            throw ASRError.missingAPIKey(provider: "火山豆包", hint: hint)
+            let hint = authMode == .appKeyPair ? uiText("请填写 App ID 与 Access Token") : credentials.missingHint
+            throw ASRError.missingAPIKey(provider: uiText("火山豆包"), hint: hint)
         }
         let audioData = try CloudASRSupport.readAudioData(at: audioFileURL)
         let (_, format) = CloudASRSupport.mimeType(for: audioFileURL)
@@ -337,7 +337,7 @@ public final class VolcengineDoubaoASRClient: ASRTranscribing {
             req.setValue(primary, forHTTPHeaderField: "X-Api-Key")
         case .appKeyPair:
             guard let appID = credentials.secondary else {
-                throw ASRError.missingAPIKey(provider: "火山豆包", hint: "请填写 App ID")
+                throw ASRError.missingAPIKey(provider: uiText("火山豆包"), hint: uiText("请填写 App ID"))
             }
             req.setValue(appID, forHTTPHeaderField: "X-Api-App-Key")
             req.setValue(primary, forHTTPHeaderField: "X-Api-Access-Key")
@@ -411,15 +411,15 @@ public final class GoogleGeminiASRClient: ASRTranscribing {
 
     public func checkHealth() async -> EngineHealth {
         guard (try? resolvedURL()) != nil else {
-            return EngineHealth(isHealthy: false, location: .cloud, title: "地址或模型无效", detail: "请检查 HTTPS 地址与 Gemini 模型名")
+            return EngineHealth(isHealthy: false, location: .cloud, title: uiText("地址或模型无效"), detail: uiText("请检查 HTTPS 地址与 Gemini 模型名"))
         }
         guard allowExternalUpload else {
-            return EngineHealth(isHealthy: false, location: .cloud, title: "外发已锁定", detail: "请开启「允许向 Google Gemini 上传音频」")
+            return EngineHealth(isHealthy: false, location: .cloud, title: uiText("外发已锁定"), detail: uiText("请开启「允许向 Google Gemini 上传音频」"))
         }
         guard credentials.hasPrimary else {
-            return EngineHealth(isHealthy: false, location: .cloud, title: "缺少密钥", detail: credentials.missingHint)
+            return EngineHealth(isHealthy: false, location: .cloud, title: uiText("缺少密钥"), detail: credentials.missingHint)
         }
-        return EngineHealth(isHealthy: true, location: .cloud, title: "云端待调用", detail: "\(credentials.sourceLabel) · \(model)")
+        return EngineHealth(isHealthy: true, location: .cloud, title: uiText("云端待调用"), detail: "\(credentials.sourceLabel) · \(model)")
     }
 
     public func transcribe(audioFileURL: URL, contextHints: [String], language: String?) async throws -> ASRResult {
@@ -510,15 +510,15 @@ public final class GoogleCloudSTTASRClient: ASRTranscribing {
     public func checkHealth() async -> EngineHealth {
         guard let url = try? CloudASRSupport.validatedHTTPSURL(endpoint, for: .googleCloudSTT),
               !(url.query?.lowercased().contains("key=") ?? false) else {
-            return EngineHealth(isHealthy: false, location: .cloud, title: "地址无效", detail: "请使用 Google Cloud Speech HTTPS 地址（勿在 URL 中附带 key）")
+            return EngineHealth(isHealthy: false, location: .cloud, title: uiText("地址无效"), detail: uiText("请使用 Google Cloud Speech HTTPS 地址（勿在 URL 中附带 key）"))
         }
         guard allowExternalUpload else {
-            return EngineHealth(isHealthy: false, location: .cloud, title: "外发已锁定", detail: "请开启「允许向 Google STT 上传音频」")
+            return EngineHealth(isHealthy: false, location: .cloud, title: uiText("外发已锁定"), detail: uiText("请开启「允许向 Google STT 上传音频」"))
         }
         guard credentials.hasPrimary else {
-            return EngineHealth(isHealthy: false, location: .cloud, title: "缺少密钥", detail: credentials.missingHint)
+            return EngineHealth(isHealthy: false, location: .cloud, title: uiText("缺少密钥"), detail: credentials.missingHint)
         }
-        return EngineHealth(isHealthy: true, location: .cloud, title: "云端待调用", detail: "\(credentials.sourceLabel) · \(defaultLanguage)")
+        return EngineHealth(isHealthy: true, location: .cloud, title: uiText("云端待调用"), detail: "\(credentials.sourceLabel) · \(defaultLanguage)")
     }
 
     public func transcribe(audioFileURL: URL, contextHints: [String], language: String?) async throws -> ASRResult {
@@ -528,7 +528,7 @@ public final class GoogleCloudSTTASRClient: ASRTranscribing {
             throw ASRError.missingAPIKey(provider: "Google Cloud STT", hint: credentials.missingHint)
         }
         if let query = url.query?.lowercased(), query.contains("key=") {
-            throw ASRError.invalidEndpoint("不允许在 URL 查询参数中传递 key")
+            throw ASRError.invalidEndpoint(uiText("不允许在 URL 查询参数中传递 key"))
         }
         let audioData = try CloudASRSupport.readAudioData(at: audioFileURL)
         let lang = (language?.isEmpty == false) ? language! : defaultLanguage
@@ -647,15 +647,15 @@ public final class DeepgramASRClient: ASRTranscribing {
 
     public func checkHealth() async -> EngineHealth {
         guard (try? resolvedURL(language: nil)) != nil else {
-            return EngineHealth(isHealthy: false, location: .cloud, title: "地址无效", detail: "请使用 Deepgram HTTPS 接口地址")
+            return EngineHealth(isHealthy: false, location: .cloud, title: uiText("地址无效"), detail: uiText("请使用 Deepgram HTTPS 接口地址"))
         }
         guard allowExternalUpload else {
-            return EngineHealth(isHealthy: false, location: .cloud, title: "外发已锁定", detail: "请开启「允许向 Deepgram 上传音频」")
+            return EngineHealth(isHealthy: false, location: .cloud, title: uiText("外发已锁定"), detail: uiText("请开启「允许向 Deepgram 上传音频」"))
         }
         guard credentials.hasPrimary else {
-            return EngineHealth(isHealthy: false, location: .cloud, title: "缺少密钥", detail: credentials.missingHint)
+            return EngineHealth(isHealthy: false, location: .cloud, title: uiText("缺少密钥"), detail: credentials.missingHint)
         }
-        return EngineHealth(isHealthy: true, location: .cloud, title: "云端待调用", detail: "\(credentials.sourceLabel) · \(model)")
+        return EngineHealth(isHealthy: true, location: .cloud, title: uiText("云端待调用"), detail: "\(credentials.sourceLabel) · \(model)")
     }
 
     public func transcribe(audioFileURL: URL, contextHints: [String], language: String?) async throws -> ASRResult {

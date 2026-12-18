@@ -83,12 +83,12 @@ public enum ChineseFormatter {
         let negA = negations(in: original)
         let negB = negations(in: replacement)
         if negA != negB {
-            return "涉及否定词变化，已保护原意"
+            return uiText("涉及否定词变化，已保护原意")
         }
         let numA = extractNumberSignatures(original).map(normalizeNumeral)
         let numB = extractNumberSignatures(replacement).map(normalizeNumeral)
         if numA != numB {
-            return "涉及数字/时间变化，需人工确认"
+            return uiText("涉及数字/时间变化，需人工确认")
         }
         return nil
     }
@@ -114,14 +114,14 @@ public enum ChineseFormatter {
         let termIsPureASCII = entry.term.unicodeScalars.allSatisfy { $0.isASCII }
         if aliasIsPureASCII && termIsPureASCII && !aliasCompact.isEmpty && !termCompact.isEmpty {
             if aliasCompact != termCompact {
-                return (.high, "英文缩写拼写不同（\(alias) → \(entry.term)），请确认")
+                return (.high, uiText("英文缩写拼写不同（\(alias) → \(entry.term)），请确认"))
             }
             return (.low, nil)
         }
         // Person/brand entries with purely CJK single/two-char aliases (e.g. "非书" -> "飞书")
         // are safer as a suggestion unless user explicitly taught them as custom.
         if entry.category == .peopleBrand && PinyinHelper.isPureCJK(alias) && alias.count <= 2 && entry.note != "由纠错自动学习" {
-            return (.high, "涉及人名/品牌词条，默认供确认")
+            return (.high, uiText("涉及人名/品牌词条，默认供确认"))
         }
         return (.low, nil)
     }
@@ -274,7 +274,7 @@ public enum ChineseFormatter {
                 risk: .low,
                 original: beforeTypo,
                 replacement: afterTypo,
-                reason: "规范中英混排空格与标点",
+                reason: uiText("规范中英混排空格与标点"),
                 applied: true
             ))
             working = afterTypo
@@ -291,7 +291,7 @@ public enum ChineseFormatter {
                 risk: .medium,
                 original: working,
                 replacement: bulleted,
-                reason: "检测到「第一/第二/…」分点结构",
+                reason: uiText("检测到「第一/第二/…」分点结构"),
                 applied: autoBullet
             ))
             if autoBullet {
@@ -309,7 +309,7 @@ public enum ChineseFormatter {
                     risk: .low,
                     original: working,
                     replacement: trimmedPeriod,
-                    reason: "聊天场景省略单句末尾句号",
+                    reason: uiText("聊天场景省略单句末尾句号"),
                     applied: true
                 ))
                 working = trimmedPeriod
@@ -327,7 +327,7 @@ public enum ChineseFormatter {
                 risk: .high,
                 original: working,
                 replacement: ext,
-                reason: isSafe ? "LLM 语义润色建议" : "LLM 润色（\(safetyNote!)）",
+                reason: isSafe ? uiText("LLM 语义润色建议") : uiText("LLM 润色（\(safetyNote!)）"),
                 applied: isSafe && settings.autoApplyHighRiskEdits,
                 protectionNote: safetyNote
             ))
@@ -352,7 +352,7 @@ public enum ChineseFormatter {
                     replacement: hint.replacement,
                     reason: hint.reason.label,
                     applied: false,
-                    protectionNote: hint.reason == .fuzzyPinyin ? "模糊音近音，请人工确认" : "同音词候选，未自动覆盖",
+                    protectionNote: hint.reason == .fuzzyPinyin ? uiText("模糊音近音，请人工确认") : uiText("同音词候选，未自动覆盖"),
                     learnablePair: true
                 ))
             }
@@ -378,25 +378,25 @@ public enum ChineseFormatter {
             (primaryStyle, primaryText, false, buildPrimaryNote(edits: edits))
         ]
         if let sc = selfCorrectedPreview {
-            rawCandidates.append((.selfCorrected, sc, true, "已删除改口前句 · 请核对原意"))
+            rawCandidates.append((.selfCorrected, sc, true, uiText("已删除改口前句 · 请核对原意")))
         }
         if let ext = externalClean, !ext.isEmpty {
-            rawCandidates.append((.polished, ext, true, "LLM 润色 · 请核对"))
+            rawCandidates.append((.polished, ext, true, uiText("LLM 润色 · 请核对")))
         }
         if let b = bulletedText, b != primaryText {
-            rawCandidates.append((.bulleted, b, false, "分点列表"))
+            rawCandidates.append((.bulleted, b, false, uiText("分点列表")))
         }
         if concise != primaryText {
-            rawCandidates.append((.concise, concise, false, "更精简"))
+            rawCandidates.append((.concise, concise, false, uiText("更精简")))
         }
         if formal != primaryText {
-            rawCandidates.append((.formal, formal, true, "书面正式 · 用词略有替换"))
+            rawCandidates.append((.formal, formal, true, uiText("书面正式 · 用词略有替换")))
         }
         if correctedOnly != primaryText {
-            rawCandidates.append((.corrected, correctedOnly, false, "保留口语"))
+            rawCandidates.append((.corrected, correctedOnly, false, uiText("保留口语")))
         }
         if trimmedRaw != primaryText {
-            rawCandidates.append((.raw, trimmedRaw, false, "原始听写"))
+            rawCandidates.append((.raw, trimmedRaw, false, uiText("原始听写")))
         }
 
         var items: [CandidateItem] = []
@@ -537,8 +537,8 @@ public enum ChineseFormatter {
             let literal = try! NSRegularExpression(pattern: NSRegularExpression.escapedPattern(for: original))
             guard availableRanges(literal, in: text, excluding: blocked).count == 1 else { continue }
             suggestions.append(TextEditItem(id: "", kind: .spokenNumber, risk: .high, original: original,
-                                            replacement: replacement, reason: "口述数字转写，请核对",
-                                            applied: false, protectionNote: "仅建议，确认后替换"))
+                                            replacement: replacement, reason: uiText("口述数字转写，请核对"),
+                                            applied: false, protectionNote: uiText("仅建议，确认后替换")))
         }
         return suggestions
     }
@@ -546,10 +546,10 @@ public enum ChineseFormatter {
     private static func buildPrimaryNote(edits: [TextEditItem]) -> String {
         let appliedCount = edits.filter(\.applied).count
         let suggestedCount = edits.filter { !$0.applied }.count
-        if appliedCount == 0 && suggestedCount == 0 { return "无需改动" }
-        if appliedCount > 0 && suggestedCount > 0 { return "已自动处理 \(appliedCount) 处 · 另有 \(suggestedCount) 项建议" }
-        if appliedCount > 0 { return "已安全处理 \(appliedCount) 处 · 可逐项撤销" }
-        return "保留原文 · 有 \(suggestedCount) 项待确认建议"
+        if appliedCount == 0 && suggestedCount == 0 { return uiText("无需改动") }
+        if appliedCount > 0 && suggestedCount > 0 { return uiText("已自动处理 \(appliedCount) 处 · 另有 \(suggestedCount) 项建议") }
+        if appliedCount > 0 { return uiText("已安全处理 \(appliedCount) 处 · 可逐项撤销") }
+        return uiText("保留原文 · 有 \(suggestedCount) 项待确认建议")
     }
 
     // MARK: - Protected Span Masking (URLs, emails, paths, code, decimals, IPs)
@@ -672,7 +672,7 @@ public enum ChineseFormatter {
                 risk: risk,
                 original: alias,
                 replacement: entry.term,
-                reason: risk == .high ? "高风险词库别名（未自动替换）" : "词库别名自动校正",
+                reason: risk == .high ? uiText("高风险词库别名（未自动替换）") : uiText("词库别名自动校正"),
                 applied: risk != .high,
                 protectionNote: note,
                 learnablePair: false
@@ -734,10 +734,10 @@ public enum ChineseFormatter {
         var working = text
 
         let specs: [(pattern: String, risk: EditRisk, label: String)] = [
-            ("^(?:嗯+|啊+|呃+|额+|哦+)[，,、\\s]+", .low, "去除句首语气词"),
-            ("^(?:那个|这个嘛|就是说|怎么说呢|然后就是|其实吧|反正就是)[，,、\\s]+", .medium, "去除句首口水词"),
-            ("([。！？!?；;\\n]\\s*)(?:嗯+|啊+|呃+|额+)[，,、\\s]+", .low, "去除句首语气词"),
-            ("([，,]\\s*)(?:嗯+|啊+|呃+|额+|那个|就是说|怎么说呢)[，,]+", .medium, "去除句中独立口水词")
+            ("^(?:嗯+|啊+|呃+|额+|哦+)[，,、\\s]+", .low, uiText("去除句首语气词")),
+            ("^(?:那个|这个嘛|就是说|怎么说呢|然后就是|其实吧|反正就是)[，,、\\s]+", .medium, uiText("去除句首口水词")),
+            ("([。！？!?；;\\n]\\s*)(?:嗯+|啊+|呃+|额+)[，,、\\s]+", .low, uiText("去除句首语气词")),
+            ("([，,]\\s*)(?:嗯+|啊+|呃+|额+|那个|就是说|怎么说呢)[，,]+", .medium, uiText("去除句中独立口水词"))
         ]
 
         for _ in 0..<2 {
@@ -811,9 +811,9 @@ public enum ChineseFormatter {
                 let extraNote = numberOrNegationRisk(from: oldClause, to: replacement)
                 let note: String
                 if let extraNote, !extraNote.isEmpty, oldClause.count < 28 {
-                    note = "会删去改口前表述（\(extraNote)）"
+                    note = uiText("会删去改口前表述（\(extraNote)）")
                 } else {
-                    note = "会删去改口前表述，默认不静默覆盖"
+                    note = uiText("会删去改口前表述，默认不静默覆盖")
                 }
                 results.append(TextEditItem(
                     id: "",
@@ -821,7 +821,7 @@ public enum ChineseFormatter {
                     risk: .high,
                     original: fullStr,
                     replacement: replacement,
-                    reason: "检测到中途改口，建议仅保留后半句",
+                    reason: uiText("检测到中途改口，建议仅保留后半句"),
                     applied: false,
                     protectionNote: note
                 ))
@@ -849,9 +849,9 @@ public enum ChineseFormatter {
                         risk: .high,
                         original: String(text[fullRange]),
                         replacement: replacement,
-                        reason: "检测到时间改口（\(oldTime) → \(newTime)）",
+                        reason: uiText("检测到时间改口（\(oldTime) → \(newTime)）"),
                         applied: false,
-                        protectionNote: "涉及时间/数字修改，请确认后再应用"
+                        protectionNote: uiText("涉及时间/数字修改，请确认后再应用")
                     ))
                 }
             }

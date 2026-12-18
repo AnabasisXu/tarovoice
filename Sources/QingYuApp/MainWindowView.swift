@@ -43,7 +43,7 @@ struct MainWindowView: View {
                             .font(.qingYu(.action, weight: .medium))
                             .foregroundStyle(QingYuTheme.ink)
                         if viewModel.selectedSection == .lexicon, viewModel.latestLexiconUndo != nil {
-                            Button("撤销") {
+                            Button(uiText("撤销")) {
                                 viewModel.undoLexiconAction()
                             }
                             .font(.qingYu(.action, weight: .semibold))
@@ -83,13 +83,15 @@ struct MainWindowView: View {
             HStack(spacing: 11) {
                 QingYuLogoMark(size: 44)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("清语输入法").font(.qingYu(.heading, weight: .semibold))
+                    Text(uiText("清语输入法")).font(.qingYu(.heading, weight: .semibold))
                         .foregroundStyle(QingYuTheme.ink)
                     Text("TaroBird Voice").font(.qingYu(.caption, weight: .medium, design: .rounded))
                         .foregroundStyle(QingYuTheme.inkTertiary)
                 }
+                Spacer(minLength: 0)
+                InterfaceLanguageMenu(viewModel: viewModel, compact: true)
             }
-            .padding(.horizontal, 19)
+            .padding(.horizontal, 16)
             .padding(.vertical, 14)
 
             ScrollView {
@@ -108,7 +110,7 @@ struct MainWindowView: View {
                     Button {
                         viewModel.setLauncher(viewModel.launcher == .closed ? .compact : .closed)
                     } label: {
-                        Label(viewModel.launcher == .closed ? "打开桌面浮标" : "关闭桌面浮标", systemImage: "macwindow")
+                        Label(viewModel.launcher == .closed ? uiText("打开桌面浮标") : uiText("关闭桌面浮标"), systemImage: "macwindow")
                             .font(.qingYu(.action, weight: .medium))
                             .frame(maxWidth: .infinity, minHeight: 39)
                             .background(QingYuTheme.surface, in: RoundedRectangle(cornerRadius: 11))
@@ -120,15 +122,16 @@ struct MainWindowView: View {
                             .background(QingYuTheme.surface, in: RoundedRectangle(cornerRadius: 11))
                     }
                     .buttonStyle(.plain)
-                    .help("快速上手向导")
-                    .accessibilityLabel("快速上手向导")
+                    .help(uiText("快速上手向导"))
+                    .accessibilityLabel(uiText("快速上手向导"))
                 }
                 .foregroundStyle(QingYuTheme.ink)
                 ReadingSizeControl(viewModel: viewModel)
-                HStack(spacing: 7) {
-                    Text("配色").font(.qingYu(.action, weight: .medium))
+                HStack(spacing: 4) {
+                    Text(uiText("配色")).font(.qingYu(.action, weight: .medium))
                         .foregroundStyle(QingYuTheme.inkSecondary)
-                    Spacer()
+                        .fixedSize()
+                    Spacer(minLength: 0)
                     ForEach(AppPalette.allCases) { palette in
                         let swatch = QingYuTheme.swatchPair(for: palette)
                         let selected = viewModel.settings.palette == palette
@@ -167,8 +170,8 @@ struct MainWindowView: View {
                             .background(QingYuTheme.surfaceSubtle, in: Circle())
                     }
                     .buttonStyle(.plain)
-                    .help("重新检测识别引擎")
-                    .accessibilityLabel("重新检测识别引擎")
+                    .help(uiText("重新检测识别引擎"))
+                    .accessibilityLabel(uiText("重新检测识别引擎"))
                 }
                 .padding(12)
                 .background(QingYuTheme.surface, in: RoundedRectangle(cornerRadius: 13))

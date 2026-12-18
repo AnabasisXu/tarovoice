@@ -20,6 +20,7 @@ struct FloatingHUDView: View {
         }
         .padding(14)
         .fixedSize()
+        .environment(\.locale, viewModel.interfaceLanguage.locale)
     }
 
     @ViewBuilder private var liveContent: some View {
@@ -152,7 +153,7 @@ struct RecordingCapsuleView: View {
             HStack(spacing: 4) {
                 Image(systemName: "record.circle.fill")
                     .font(.qingYu(.caption))
-                Text("录音中")
+                Text(uiText("录音中"))
                     .font(.qingYu(.action, weight: .semibold))
             }
             .foregroundStyle(QingYuTheme.danger)
@@ -186,17 +187,17 @@ struct RecordingCapsuleView: View {
             }
             .foregroundStyle(locationColor)
             .fixedSize()
-            .help("目标：\(appName)（\(scene.title)）· \(location.detailLabel)")
+            .help(uiText("目标：\(appName)（\(scene.title)）· \(location.detailLabel)"))
 
-            Button("取消", action: onCancel)
+            Button(uiText("取消"), action: onCancel)
                 .font(.qingYu(.action, weight: .medium))
                 .foregroundStyle(QingYuTheme.inkSecondary)
                 .buttonStyle(HUDTextStyle())
                 .fixedSize()
-                .accessibilityLabel("取消录音")
+                .accessibilityLabel(uiText("取消录音"))
 
             Button(action: onStop) {
-                Text("完成")
+                Text(uiText("完成"))
                     .font(.qingYu(.action, weight: .semibold))
                     .foregroundStyle(QingYuTheme.accentButtonFg)
                     .padding(.horizontal, 12)
@@ -205,7 +206,7 @@ struct RecordingCapsuleView: View {
                     .fixedSize()
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("停止录音并开始识别")
+            .accessibilityLabel(uiText("停止录音并开始识别"))
         }
         .padding(.leading, 10)
         .padding(.trailing, 8)
@@ -238,7 +239,7 @@ struct TranscribingCapsuleView: View {
             ProgressView()
                 .controlSize(.regular)
                 .scaleEffect(0.8)
-            Text("识别中…")
+            Text(uiText("识别中…"))
                 .font(.qingYu(.action, weight: .medium))
                 .foregroundStyle(QingYuTheme.ink)
                 .fixedSize()
@@ -251,11 +252,11 @@ struct TranscribingCapsuleView: View {
             .foregroundStyle(locationColor)
             .fixedSize()
             .help(engineLabel)
-            Button("取消", action: onCancel)
+            Button(uiText("取消"), action: onCancel)
                 .font(.qingYu(.note, weight: .medium))
                 .foregroundStyle(QingYuTheme.inkTertiary)
                 .buttonStyle(HUDTextStyle())
-                .accessibilityLabel("取消当前识别")
+                .accessibilityLabel(uiText("取消当前识别"))
         }
         .padding(.horizontal, 13)
         .padding(.vertical, 8)
@@ -381,8 +382,8 @@ struct CompactCandidateHUD: View {
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
-            .help("切换场景（Tab）")
-            .accessibilityLabel("当前场景：\(session.scene.title)，点击切换")
+            .help(uiText("切换场景（Tab）"))
+            .accessibilityLabel(uiText("当前场景：\(session.scene.title)，点击切换"))
 
             Text("·")
                 .font(.qingYu(.caption))
@@ -394,7 +395,7 @@ struct CompactCandidateHUD: View {
                 .lineLimit(1)
 
             if session.hasManualEdits {
-                Text("· 已编辑")
+                Text(uiText("· 已编辑"))
                     .font(.qingYu(.caption))
                     .foregroundStyle(QingYuTheme.inkTertiary)
             }
@@ -403,7 +404,7 @@ struct CompactCandidateHUD: View {
                 HStack(spacing: 3) {
                     Image(systemName: "lock.fill")
                         .font(.qingYu(.caption))
-                    Text("隐私")
+                    Text(uiText("隐私"))
                         .font(.qingYu(.caption, weight: .medium))
                 }
                 .foregroundStyle(QingYuTheme.warning)
@@ -421,7 +422,7 @@ struct CompactCandidateHUD: View {
             .foregroundStyle(locationColor)
             .fixedSize()
             .help("\(session.engineLocation.detailLabel) · \(session.asrEngineLabel) · \(latencyText)")
-            .accessibilityLabel("识别完成，\(session.engineLocation.detailLabel)")
+            .accessibilityLabel(uiText("识别完成，\(session.engineLocation.detailLabel)"))
         }
         .padding(.horizontal, 16)
         .padding(.top, 12)
@@ -430,7 +431,7 @@ struct CompactCandidateHUD: View {
 
     private func candidateEditor(maxLines: Int) -> some View {
         TextField(
-            "识别结果（可直接编辑）",
+            uiText("识别结果（可直接编辑）"),
             text: Binding(
                 get: { session.editedText },
                 set: { onEditText($0) }
@@ -466,7 +467,7 @@ struct CompactCandidateHUD: View {
             }
             return .ignored
         }
-        .accessibilityLabel("可编辑的识别结果")
+        .accessibilityLabel(uiText("可编辑的识别结果"))
     }
 
     @ViewBuilder private func candidateDrawer(_ visibleDrawer: HUDDrawer?, alternatives: [CandidateItem]) -> some View {
@@ -515,7 +516,7 @@ struct CompactCandidateHUD: View {
                     if session.hasChangesFromRaw {
                         if !overflowDrawers.isEmpty { Divider() }
                         Button(action: onRestoreRaw) {
-                            Label("恢复原文", systemImage: "arrow.uturn.backward")
+                            Label(uiText("恢复原文"), systemImage: "arrow.uturn.backward")
                         }
                     }
                     Divider()
@@ -530,8 +531,8 @@ struct CompactCandidateHUD: View {
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .fixedSize()
-                .help("更多选项（其他候选、联想、恢复原文）")
-                .accessibilityLabel("更多选项")
+                .help(uiText("更多选项（其他候选、联想、恢复原文）"))
+                .accessibilityLabel(uiText("更多选项"))
             }
 
             Spacer(minLength: 8)
@@ -544,11 +545,11 @@ struct CompactCandidateHUD: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("复制当前文本")
-            .accessibilityLabel("复制当前文本")
+            .help(uiText("复制当前文本"))
+            .accessibilityLabel(uiText("复制当前文本"))
 
             Button(action: onCancel) {
-                Text("取消")
+                Text(uiText("取消"))
                     .font(.qingYu(.action, weight: .medium))
                     .foregroundStyle(QingYuTheme.inkSecondary)
                     .padding(.horizontal, 8)
@@ -556,12 +557,12 @@ struct CompactCandidateHUD: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("取消（Esc）")
-            .accessibilityLabel("取消并关闭浮窗")
+            .help(uiText("取消（Esc）"))
+            .accessibilityLabel(uiText("取消并关闭浮窗"))
 
             Button(action: onCommit) {
                 HStack(spacing: 5) {
-                    Text("上屏")
+                    Text(uiText("上屏"))
                         .font(.qingYu(.body, weight: .semibold))
                     Text("⌘↵")
                         .font(.qingYu(.caption, weight: .medium, design: .rounded))
@@ -573,8 +574,8 @@ struct CompactCandidateHUD: View {
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(QingYuTheme.accentButtonBg))
             }
             .buttonStyle(.plain)
-            .help("上屏到「\(session.activeAppName)」（⌘↵）")
-            .accessibilityLabel("确认上屏到\(session.activeAppName)")
+            .help(uiText("上屏到「\(session.activeAppName)」（⌘↵）"))
+            .accessibilityLabel(uiText("确认上屏到\(session.activeAppName)"))
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
@@ -582,10 +583,10 @@ struct CompactCandidateHUD: View {
 
     private func drawerLabel(_ drawer: HUDDrawer, alternativeCount: Int) -> String {
         switch drawer {
-        case .changes: return appliedCount > 0 ? "改动 \(appliedCount)" : "原文"
-        case .suggestions: return "建议 \(suggestedCount)"
-        case .alternatives: return "候选 \(alternativeCount)"
-        case .associations: return "联想 \(session.associations.count)"
+        case .changes: return appliedCount > 0 ? uiText("改动 \(appliedCount)") : uiText("原文")
+        case .suggestions: return uiText("建议 \(suggestedCount)")
+        case .alternatives: return uiText("候选 \(alternativeCount)")
+        case .associations: return uiText("联想 \(session.associations.count)")
         }
     }
 
@@ -600,6 +601,7 @@ struct CompactCandidateHUD: View {
 
     private func footerDrawerLink(_ drawer: HUDDrawer, alternativeCount: Int) -> some View {
         let isOpen = activeDrawer == drawer
+        let label = drawerLabel(drawer, alternativeCount: alternativeCount)
         let isSuggestion = drawer == .suggestions
         let fg: Color = {
             if isSuggestion { return QingYuTheme.warning }
@@ -619,7 +621,7 @@ struct CompactCandidateHUD: View {
                     Image(systemName: "exclamationmark.circle.fill")
                         .font(.qingYu(.caption))
                 }
-                Text(drawerLabel(drawer, alternativeCount: alternativeCount))
+                Text(label)
                     .font(.qingYu(.action, weight: (isOpen || isSuggestion) ? .semibold : .medium))
             }
             .foregroundStyle(fg)
@@ -629,7 +631,7 @@ struct CompactCandidateHUD: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(isOpen ? "收起" : "展开")\(drawerLabel(drawer, alternativeCount: alternativeCount))")
+        .accessibilityLabel(isOpen ? uiText("收起\(label)") : uiText("展开\(label)"))
     }
 
     @ViewBuilder
@@ -638,12 +640,12 @@ struct CompactCandidateHUD: View {
         case .changes:
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Text("改动对比（删除线为移除，下划线为新增）")
+                    Text(uiText("改动对比（删除线为移除，下划线为新增）"))
                         .font(.qingYu(.caption, weight: .semibold))
                         .foregroundStyle(QingYuTheme.inkSecondary)
                     Spacer()
                     if session.hasChangesFromRaw {
-                        Button("一键恢复原文", action: onRestoreRaw)
+                        Button(uiText("一键恢复原文"), action: onRestoreRaw)
                             .font(.qingYu(.caption, weight: .semibold))
                             .foregroundStyle(QingYuTheme.accent)
                             .buttonStyle(HUDTextStyle(compact: true))
@@ -667,7 +669,7 @@ struct CompactCandidateHUD: View {
                                     .foregroundStyle(QingYuTheme.ink)
                                     .lineLimit(2)
                                     .frame(maxWidth: .infinity, alignment: .leading)
-                                Button("撤销") { onToggleEdit(edit.id) }
+                                Button(uiText("撤销")) { onToggleEdit(edit.id) }
                                     .font(.qingYu(.caption, weight: .medium))
                                     .foregroundStyle(QingYuTheme.ink)
                                     .buttonStyle(HUDTextStyle(fill: QingYuTheme.surface, border: QingYuTheme.border, compact: true))
@@ -684,7 +686,7 @@ struct CompactCandidateHUD: View {
 
         case .suggestions:
             VStack(alignment: .leading, spacing: 8) {
-                Text("以下改动可能影响原意、人名或数字，默认未静默覆盖：")
+                Text(uiText("以下改动可能影响原意、人名或数字，默认未静默覆盖："))
                     .font(.qingYu(.caption, weight: .medium))
                     .foregroundStyle(QingYuTheme.warning)
                 ForEach(session.suggestedEdits) { edit in
@@ -708,14 +710,14 @@ struct CompactCandidateHUD: View {
                             Spacer()
                             HStack(spacing: 6) {
                                 if edit.learnablePair {
-                                    Button("记住词条") {
+                                    Button(uiText("记住词条")) {
                                         onLearnPair(edit.original, edit.replacement)
                                     }
                                     .font(.qingYu(.caption, weight: .medium))
                                     .foregroundStyle(QingYuTheme.inkSecondary)
                                     .buttonStyle(HUDTextStyle(fill: QingYuTheme.surface, border: QingYuTheme.border, compact: true))
                                 }
-                                Button("应用") { onToggleEdit(edit.id) }
+                                Button(uiText("应用")) { onToggleEdit(edit.id) }
                                     .font(.qingYu(.caption, weight: .semibold))
                                     .foregroundStyle(QingYuTheme.warning)
                                     .buttonStyle(HUDTextStyle(fill: QingYuTheme.warningSoft, border: QingYuTheme.warningBorder, compact: true))
@@ -750,7 +752,7 @@ struct CompactCandidateHUD: View {
                                 .lineSpacing(3)
                         }
                         Spacer()
-                        Button("采用") { onUseAlternative(item) }
+                        Button(uiText("采用")) { onUseAlternative(item) }
                             .font(.qingYu(.caption, weight: .semibold))
                             .foregroundStyle(QingYuTheme.accent)
                             .buttonStyle(HUDTextStyle(fill: QingYuTheme.accentSoft, compact: true))
@@ -817,14 +819,14 @@ struct FocusMismatchCard: View {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.qingYu(.editor))
                     .foregroundStyle(QingYuTheme.warning)
-                Text("焦点已切换，已暂停自动上屏")
+                Text(uiText("焦点已切换，已暂停自动上屏"))
                     .font(.qingYu(.body, weight: .semibold))
                     .foregroundStyle(QingYuTheme.ink)
                 Spacer()
-                PillTag(text: "防误插入", foreground: QingYuTheme.warning, background: QingYuTheme.warningSoft, icon: "shield.lefthalf.filled")
+                PillTag(text: uiText("防误插入"), foreground: QingYuTheme.warning, background: QingYuTheme.warningSoft, icon: "shield.lefthalf.filled")
             }
 
-            Text("录音开始时你在「\(prompt.expected.appName)」，当前前台是「\(prompt.actual.appName)」。请选择上屏目标，或只复制文本。")
+            Text(uiText("录音开始时你在「\(prompt.expected.appName)」，当前前台是「\(prompt.actual.appName)」。请选择上屏目标，或只复制文本。"))
                 .font(.qingYu(.action))
                 .foregroundStyle(QingYuTheme.inkSecondary)
                 .lineSpacing(3.5)
@@ -853,17 +855,17 @@ struct FocusMismatchCard: View {
     }
 
     @ViewBuilder private var targetButtons: some View {
-        Button("仅复制到剪贴板", action: onCopyOnly)
+        Button(uiText("仅复制到剪贴板"), action: onCopyOnly)
             .font(.qingYu(.action, weight: .medium))
             .foregroundStyle(QingYuTheme.inkSecondary)
             .buttonStyle(HUDTextStyle(fill: QingYuTheme.surfaceSubtle))
 
-        Button("插入「\(prompt.actual.appName)」", action: onInsertIntoActual)
+        Button(uiText("插入「\(prompt.actual.appName)」"), action: onInsertIntoActual)
             .font(.qingYu(.action, weight: .medium))
             .foregroundStyle(QingYuTheme.ink)
             .buttonStyle(HUDTextStyle(fill: QingYuTheme.surface, border: QingYuTheme.borderStrong))
 
-        Button("切回「\(prompt.expected.appName)」上屏", action: onReturnToExpected)
+        Button(uiText("切回「\(prompt.expected.appName)」上屏"), action: onReturnToExpected)
             .font(.qingYu(.action, weight: .semibold))
             .foregroundStyle(QingYuTheme.accentButtonFg)
             .buttonStyle(HUDTextStyle(fill: QingYuTheme.accentButtonBg))
@@ -901,20 +903,20 @@ struct CommittedToastCapsule: View {
             }
 
             if !toast.isClipboardFallback {
-                Button("撤销", action: onUndo)
+                Button(uiText("撤销"), action: onUndo)
                     .font(.qingYu(.note, weight: .medium))
                     .foregroundStyle(QingYuTheme.ink)
                     .buttonStyle(HUDTextStyle(fill: QingYuTheme.surfaceSubtle, compact: true))
             }
 
             if toast.text != toast.rawText {
-                Button(toast.isClipboardFallback ? "复制原文" : "切回原文", action: onRevertRaw)
+                Button(toast.isClipboardFallback ? uiText("复制原文") : uiText("切回原文"), action: onRevertRaw)
                     .font(.qingYu(.note, weight: .semibold))
                     .foregroundStyle(QingYuTheme.accent)
                     .buttonStyle(HUDTextStyle(fill: QingYuTheme.accentSoft, compact: true))
             }
 
-            Button("关闭", action: onClose)
+            Button(uiText("关闭"), action: onClose)
                 .font(.qingYu(.caption))
                 .foregroundStyle(QingYuTheme.inkTertiary)
                 .buttonStyle(HUDTextStyle(compact: true))
@@ -943,7 +945,7 @@ struct ErrorRecoveryCard: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 PillTag(
-                    text: "操作未完成",
+                    text: uiText("操作未完成"),
                     foreground: QingYuTheme.danger,
                     background: QingYuTheme.dangerSoft,
                     icon: "exclamationmark.triangle.fill"
@@ -964,24 +966,24 @@ struct ErrorRecoveryCard: View {
             HStack(spacing: 8) {
                 Spacer()
                 if info.canRecheckEngine {
-                    secondaryButton("检测服务", action: onRecheckEngine)
+                    secondaryButton(uiText("检测服务"), action: onRecheckEngine)
                 }
                 if info.canOpenMicSettings {
-                    primaryButton("打开麦克风设置", action: onOpenMicSettings)
+                    primaryButton(uiText("打开麦克风设置"), action: onOpenMicSettings)
                 }
                 if info.canOpenAccessibilitySettings {
-                    primaryButton("打开辅助功能设置", action: onOpenAccessibilitySettings)
+                    primaryButton(uiText("打开辅助功能设置"), action: onOpenAccessibilitySettings)
                 }
                 if info.preservedText != nil {
-                    secondaryButton("再次复制", action: onCopyPreserved)
+                    secondaryButton(uiText("再次复制"), action: onCopyPreserved)
                 }
                 if info.canRetryAudio {
-                    primaryButton("重试识别", action: onRetryAudio)
+                    primaryButton(uiText("重试识别"), action: onRetryAudio)
                 }
                 if info.canRetryRecording {
-                    primaryButton("重新录音", action: onRetryRecording)
+                    primaryButton(uiText("重新录音"), action: onRetryRecording)
                 }
-                secondaryButton("关闭", action: onClose)
+                secondaryButton(uiText("关闭"), action: onClose)
             }
         }
         .padding(14)

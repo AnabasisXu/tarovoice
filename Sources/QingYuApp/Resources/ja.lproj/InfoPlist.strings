@@ -1,0 +1,3 @@
+"CFBundleDisplayName" = "清語";
+"CFBundleName" = "清語";
+"NSMicrophoneUsageDescription" = "清語は音声入力を開始したときだけマイクを使用します。通常はこの Mac 内で処理し、許可した場合のみ選択したオンラインサービスに音声を送信します。";

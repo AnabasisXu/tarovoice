@@ -8,7 +8,7 @@ struct ReadingSizeControl: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Text("字号")
+            Text(uiText("字号"))
                 .font(.qingYu(.action, weight: .medium))
                 .foregroundStyle(QingYuTheme.inkSecondary)
             Spacer(minLength: 0)
@@ -28,7 +28,7 @@ struct ReadingSizeControl: View {
             viewModel.settings.prefersLargeText = large
             viewModel.persistSettings()
         } label: {
-            Text(large ? "大字" : "标准")
+            Text(large ? uiText("大字") : uiText("标准"))
                 .font(.system(size: large ? 16 : 14, weight: selected ? .semibold : .medium))
                 .foregroundStyle(selected ? QingYuTheme.accentButtonFg : QingYuTheme.inkSecondary)
                 .frame(width: 65, height: 31)
@@ -36,7 +36,7 @@ struct ReadingSizeControl: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(large ? "使用大字号" : "使用标准字号")
+        .accessibilityLabel(large ? uiText("使用大字号") : uiText("使用标准字号"))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
@@ -46,12 +46,12 @@ struct FloatingLauncher: View {
 
     var body: some View {
         let recording = viewModel.recorder.isRecording
-        let action = recording ? "结束听写" : "开始听写"
+        let action = recording ? uiText("结束听写") : uiText("开始听写")
         HStack(spacing: 6) {
             Button { viewModel.setLauncher(.expanded) } label: {
                 HStack(spacing: 7) {
                     QingYuLogoMark(size: 34)
-                    Text("清语").font(.qingYu(.section, weight: .semibold))
+                    Text(uiText("清语")).font(.qingYu(.section, weight: .semibold))
                     Image(systemName: "chevron.up").font(.qingYu(.caption, weight: .semibold))
                         .foregroundStyle(QingYuTheme.inkSecondary)
                 }
@@ -60,8 +60,8 @@ struct FloatingLauncher: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("展开清语面板")
-            .accessibilityLabel("展开清语面板")
+            .help(uiText("展开清语面板"))
+            .accessibilityLabel(uiText("展开清语面板"))
             Button { viewModel.toggleRecording(inSandbox: false) } label: {
                 Image(systemName: recording ? "stop.fill" : "mic.fill")
                     .font(.qingYu(.editor, weight: .semibold))
@@ -78,7 +78,7 @@ struct FloatingLauncher: View {
         .background(Capsule().fill(QingYuTheme.hudBackground)
             .shadow(color: .black.opacity(0.15), radius: 10, y: 4))
         .overlay(Capsule().strokeBorder(QingYuTheme.border))
-        .contextMenu { Button("关闭桌面浮标") { viewModel.setLauncher(.closed) } }
+        .contextMenu { Button(uiText("关闭桌面浮标")) { viewModel.setLauncher(.closed) } }
     }
 }
 
@@ -112,7 +112,7 @@ private struct PanelSwitch: ToggleStyle {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityValue(configuration.isOn ? "已开启" : "已关闭")
+        .accessibilityValue(configuration.isOn ? uiText("已开启") : uiText("已关闭"))
     }
 }
 
@@ -128,7 +128,7 @@ struct QuickPanel: View {
             HStack(spacing: 11) {
                 QingYuLogoMark(size: 42)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("清语输入法").font(.qingYu(.editor, weight: .semibold))
+                    Text(uiText("清语输入法")).font(.qingYu(.editor, weight: .semibold))
                     if busy || recording {
                         Text(viewModel.engineStatusLine)
                             .font(.qingYu(.note))
@@ -140,8 +140,8 @@ struct QuickPanel: View {
                 }
                 Spacer(minLength: 0)
                 if floating {
-                    headerButton("chevron.down", "收起为浮标") { viewModel.setLauncher(.compact) }
-                    headerButton("xmark", "关闭浮标") { viewModel.setLauncher(.closed) }
+                    headerButton("chevron.down", uiText("收起为浮标")) { viewModel.setLauncher(.compact) }
+                    headerButton("xmark", uiText("关闭浮标")) { viewModel.setLauncher(.closed) }
                 } else {
                     EngineLocationBadge(location: viewModel.currentEngineLocation, compact: true)
                 }
@@ -154,7 +154,7 @@ struct QuickPanel: View {
                 HStack(spacing: 10) {
                     Image(systemName: busy ? "xmark.circle" : (recording ? "stop.circle.fill" : "mic.fill"))
                         .font(.qingYu(.heading, weight: .medium))
-                    Text(busy ? "取消识别" : (recording ? "结束听写" : "开始听写"))
+                    Text(busy ? uiText("取消识别") : (recording ? uiText("结束听写") : uiText("开始听写")))
                         .font(.qingYu(.section, weight: .semibold))
                     Spacer(minLength: 4)
                     if !busy {
@@ -173,7 +173,7 @@ struct QuickPanel: View {
             .buttonStyle(.plain)
 
             if viewModel.hotkeyRegistrationFailed {
-                Label("快捷键不可用，请在「权限与快捷键」中更换", systemImage: "exclamationmark.triangle")
+                Label(uiText("快捷键不可用，请在「权限与快捷键」中更换"), systemImage: "exclamationmark.triangle")
                     .font(.qingYu(.note)).foregroundStyle(QingYuTheme.warning)
             }
 
@@ -182,7 +182,7 @@ struct QuickPanel: View {
                     get: { viewModel.settings.commitStyle == .directWithUndo },
                     set: { viewModel.settings.commitStyle = $0 ? .directWithUndo : .candidateBar; viewModel.persistSettings() }
                 )) {
-                    Label("直接上屏", systemImage: "text.cursor")
+                    Label(uiText("直接上屏"), systemImage: "text.cursor")
                 }
                 .toggleStyle(PanelSwitch())
 
@@ -190,7 +190,7 @@ struct QuickPanel: View {
                     Toggle(isOn: Binding(
                         get: { viewModel.launcher != .closed },
                         set: { viewModel.setLauncher($0 ? .compact : .closed) }
-                    )) { Label("桌面浮标", systemImage: "macwindow") }
+                    )) { Label(uiText("桌面浮标"), systemImage: "macwindow") }
                     .toggleStyle(PanelSwitch())
                 }
             }
@@ -205,7 +205,7 @@ struct QuickPanel: View {
             }
             HStack {
                 Button { showMainWindow() } label: {
-                    Label("打开主窗口", systemImage: "rectangle.split.2x1")
+                    Label(uiText("打开主窗口"), systemImage: "rectangle.split.2x1")
                         .frame(minHeight: 32).contentShape(Rectangle())
                 }
                 Spacer()
@@ -213,7 +213,7 @@ struct QuickPanel: View {
                     EngineLocationBadge(location: viewModel.currentEngineLocation, compact: true)
                 } else {
                     Button { NSApp.terminate(nil) } label: {
-                        Label("退出", systemImage: "power")
+                        Label(uiText("退出"), systemImage: "power")
                             .frame(minHeight: 32).contentShape(Rectangle())
                     }
                     .foregroundStyle(QingYuTheme.inkSecondary)
@@ -222,7 +222,7 @@ struct QuickPanel: View {
             .font(.qingYu(.action, weight: .medium)).buttonStyle(.plain)
         }
         .padding(19)
-        .frame(width: QingYuTheme.largeText ? 396 : 358)
+        .frame(width: QingYuTheme.largeText ? 414 : 374)
         .foregroundStyle(QingYuTheme.ink)
         .background(RoundedRectangle(cornerRadius: 20, style: .continuous)
             .fill(QingYuTheme.hudBackground)
@@ -240,7 +240,7 @@ struct QuickPanel: View {
 
     private var engineMenu: some View {
         Menu {
-            Picker("识别引擎", selection: Binding(
+            Picker(uiText("识别引擎"), selection: Binding(
                 get: { viewModel.settings.asrMode },
                 set: { mode in
                     viewModel.selectQuickEngine(mode) { showMainWindow(.engines) }
@@ -252,7 +252,7 @@ struct QuickPanel: View {
             }
             .pickerStyle(.inline)
             Button { showMainWindow(.engines) } label: {
-                Label("识别与润色设置…", systemImage: "gearshape")
+                Label(uiText("识别与润色设置…"), systemImage: "gearshape")
             }
         } label: {
             HStack(spacing: 5) {
@@ -263,6 +263,8 @@ struct QuickPanel: View {
                 Text(viewModel.engineHealth.title)
                     .font(.qingYu(.caption))
                     .foregroundStyle(QingYuTheme.inkSecondary)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.85)
                     .layoutPriority(-1)
             }
             .lineLimit(1)
@@ -273,8 +275,8 @@ struct QuickPanel: View {
         .menuStyle(.button)
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
-        .help("切换识别引擎 · \(viewModel.engineStatusLine)")
-        .accessibilityLabel("切换识别引擎")
+        .help(uiText("切换识别引擎 · \(viewModel.engineStatusLine)"))
+        .accessibilityLabel(uiText("切换识别引擎"))
         .accessibilityValue(viewModel.engineStatusLine)
     }
 
@@ -301,12 +303,12 @@ struct RecentDictations: View {
     var body: some View {
         VStack(spacing: 8) {
             HStack {
-                Label("最近听写", systemImage: "clock.arrow.circlepath")
+                Label(uiText("最近听写"), systemImage: "clock.arrow.circlepath")
                     .font(.qingYu(.body, weight: .semibold))
                 Spacer()
                 Button(action: showAll) {
                     HStack(spacing: 4) {
-                        Text("查看全部")
+                        Text(uiText("查看全部"))
                         Image(systemName: "chevron.right").imageScale(.small)
                     }
                     .font(.qingYu(.note, weight: .medium))
@@ -359,8 +361,8 @@ struct RecentDictations: View {
         .onHover { inside in
             if inside { hovered = item.id } else if hovered == item.id { hovered = nil }
         }
-        .help(done ? "已复制" : "点击复制全文")
+        .help(done ? uiText("已复制") : uiText("点击复制全文"))
         .accessibilityLabel(Text(item.finalText))
-        .accessibilityHint(done ? "已复制" : "复制全文")
+        .accessibilityHint(done ? uiText("已复制") : uiText("复制全文"))
     }
 }

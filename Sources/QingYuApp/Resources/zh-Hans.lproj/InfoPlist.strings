@@ -1,0 +1,3 @@
+"CFBundleDisplayName" = "清语输入法";
+"CFBundleName" = "清语输入法";
+"NSMicrophoneUsageDescription" = "清语仅在你开始听写时使用麦克风。默认在本机识别，只有你授权的在线语音服务才会收到录音。";

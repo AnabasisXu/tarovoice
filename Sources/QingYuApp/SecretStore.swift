@@ -16,9 +16,9 @@ enum SecretStoreError: LocalizedError {
         switch self {
         case .keychainFailure(let status):
             if let cfMsg = SecCopyErrorMessageString(status, nil) as String? {
-                return "macOS 钥匙串操作失败（\(status)）：\(cfMsg)"
+                return uiText("macOS 钥匙串操作失败（\(status)）：\(cfMsg)")
             }
-            return "macOS 钥匙串操作失败（状态码 \(status)）"
+            return uiText("macOS 钥匙串操作失败（状态码 \(status)）")
         }
     }
 }
@@ -169,7 +169,7 @@ final class KeychainSecretStore: SecretStoring, @unchecked Sendable {
             }
             var addQuery = matchQuery
             addQuery[kSecValueData as String] = data
-            addQuery[kSecAttrLabel as String] = "清语输入法 · \(mode.shortTitle)"
+            addQuery[kSecAttrLabel as String] = uiText("清语输入法 · \(mode.shortTitle)")
             addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
             let addStatus = SecItemAdd(addQuery as CFDictionary, nil)
             if addStatus != errSecSuccess {

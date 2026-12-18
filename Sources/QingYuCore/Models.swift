@@ -10,7 +10,9 @@ public enum SceneMode: String, CaseIterable, Codable, Identifiable, Sendable {
 
     public var id: String { rawValue }
 
-    public var title: String {
+    public var title: String { uiText(InterfaceMessage(stringLiteral: promptTitle)) }
+
+    var promptTitle: String {
         switch self {
         case .auto: return "自动场景"
         case .general: return "通用"
@@ -22,7 +24,7 @@ public enum SceneMode: String, CaseIterable, Codable, Identifiable, Sendable {
     }
 
     public var shortTitle: String {
-        self == .auto ? "自动" : title
+        self == .auto ? uiText("自动") : title
     }
 
     public var symbolName: String {
@@ -36,7 +38,9 @@ public enum SceneMode: String, CaseIterable, Codable, Identifiable, Sendable {
         }
     }
 
-    public var subtitle: String {
+    public var subtitle: String { uiText(InterfaceMessage(stringLiteral: promptSubtitle)) }
+
+    var promptSubtitle: String {
         switch self {
         case .auto: return "根据当前前台应用自动切换语气与标点"
         case .general: return "自然流畅的中文书面语，保留原意"
@@ -69,17 +73,17 @@ public enum EngineLocation: String, Codable, Sendable {
 
     public var label: String {
         switch self {
-        case .local: return "本机"
-        case .cloud: return "云端"
-        case .simulated: return "模拟"
+        case .local: return uiText("本机")
+        case .cloud: return uiText("云端")
+        case .simulated: return uiText("模拟")
         }
     }
 
     public var detailLabel: String {
         switch self {
-        case .local: return "本机 · 离线"
-        case .cloud: return "云端 · 联网"
-        case .simulated: return "本地模拟"
+        case .local: return uiText("本机 · 离线")
+        case .cloud: return uiText("云端 · 联网")
+        case .simulated: return uiText("本地模拟")
         }
     }
 
@@ -100,15 +104,15 @@ public enum CommitStyle: String, CaseIterable, Codable, Identifiable, Sendable {
 
     public var title: String {
         switch self {
-        case .directWithUndo: return "直接上屏（推荐）"
-        case .candidateBar: return "浮窗先确认"
+        case .directWithUndo: return uiText("直接上屏（推荐）")
+        case .candidateBar: return uiText("浮窗先确认")
         }
     }
 
     public var summary: String {
         switch self {
-        case .directWithUndo: return "说完自动插入当前输入框，保留撤销与切回原文浮条（切窗时自动暂停）"
-        case .candidateBar: return "先显示简洁可编辑浮窗，确认或编辑后按 ⌘↵ 上屏"
+        case .directWithUndo: return uiText("说完自动插入当前输入框，保留撤销与切回原文浮条（切窗时自动暂停）")
+        case .candidateBar: return uiText("先显示简洁可编辑浮窗，确认或编辑后按 ⌘↵ 上屏")
         }
     }
 }
@@ -125,12 +129,12 @@ public enum LexiconCategory: String, CaseIterable, Codable, Identifiable, Sendab
 
     public var title: String {
         switch self {
-        case .general: return "通用高频"
-        case .tech: return "技术开发"
-        case .product: return "产品协作"
-        case .peopleBrand: return "人名品牌"
-        case .phrase: return "常用短语"
-        case .custom: return "自定义"
+        case .general: return uiText("通用高频")
+        case .tech: return uiText("技术开发")
+        case .product: return uiText("产品协作")
+        case .peopleBrand: return uiText("人名品牌")
+        case .phrase: return uiText("常用短语")
+        case .custom: return uiText("自定义")
         }
     }
 
@@ -210,9 +214,9 @@ public enum ConflictSeverity: String, Codable, Sendable, Comparable {
 
     public var label: String {
         switch self {
-        case .info: return "提示"
-        case .warning: return "冲突"
-        case .error: return "重复"
+        case .info: return uiText("提示")
+        case .warning: return uiText("冲突")
+        case .error: return uiText("重复")
         }
     }
 
@@ -258,11 +262,11 @@ public enum ImportRowStatus: String, Sendable {
 
     public var label: String {
         switch self {
-        case .add: return "新增"
-        case .merge: return "合并别名"
-        case .duplicate: return "重复跳过"
-        case .conflict: return "存在冲突"
-        case .invalid: return "格式无效"
+        case .add: return uiText("新增")
+        case .merge: return uiText("合并别名")
+        case .duplicate: return uiText("重复跳过")
+        case .conflict: return uiText("存在冲突")
+        case .invalid: return uiText("格式无效")
         }
     }
 
@@ -338,10 +342,10 @@ public enum AssociationSource: String, Codable, Sendable {
 
     public var label: String {
         switch self {
-        case .builtin: return "内置"
-        case .custom: return "自定义"
-        case .lexicon: return "词库"
-        case .history: return "习惯"
+        case .builtin: return uiText("内置")
+        case .custom: return uiText("自定义")
+        case .lexicon: return uiText("词库")
+        case .history: return uiText("习惯")
         }
     }
 }
@@ -409,9 +413,9 @@ public enum EditRisk: String, Codable, Sendable {
 
     public var label: String {
         switch self {
-        case .low: return "低风险"
-        case .medium: return "轻度润色"
-        case .high: return "高风险·需确认"
+        case .low: return uiText("低风险")
+        case .medium: return uiText("轻度润色")
+        case .high: return uiText("高风险·需确认")
         }
     }
 
@@ -437,15 +441,15 @@ public enum EditKind: String, Codable, Sendable {
 
     public var label: String {
         switch self {
-        case .aliasCorrection: return "词库替换"
-        case .fillerRemoval: return "去口水词"
-        case .selfCorrection: return "改口精简"
-        case .enumeration: return "自动分点"
-        case .punctuationAndSpacing: return "标点空格"
-        case .homophone: return "同音建议"
-        case .tonePolish: return "语气调整"
-        case .llmRewrite: return "AI 润色"
-        case .spokenNumber: return "数字格式"
+        case .aliasCorrection: return uiText("词库替换")
+        case .fillerRemoval: return uiText("去口水词")
+        case .selfCorrection: return uiText("改口精简")
+        case .enumeration: return uiText("自动分点")
+        case .punctuationAndSpacing: return uiText("标点空格")
+        case .homophone: return uiText("同音建议")
+        case .tonePolish: return uiText("语气调整")
+        case .llmRewrite: return uiText("AI 润色")
+        case .spokenNumber: return uiText("数字格式")
         }
     }
 }
@@ -494,9 +498,9 @@ public enum CorrectionReason: String, Codable, Sendable {
 
     public var label: String {
         switch self {
-        case .alias: return "词库别名"
-        case .pinyinHomophone: return "同音建议"
-        case .fuzzyPinyin: return "近音建议"
+        case .alias: return uiText("词库别名")
+        case .pinyinHomophone: return uiText("同音建议")
+        case .fuzzyPinyin: return uiText("近音建议")
         }
     }
 }
@@ -547,13 +551,13 @@ public enum CandidateStyle: String, Codable, CaseIterable, Sendable {
 
     public var title: String {
         switch self {
-        case .polished: return "安全整理"
-        case .corrected: return "仅纠错"
-        case .concise: return "精简口语"
-        case .formal: return "书面正式"
-        case .bulleted: return "分点排版"
-        case .selfCorrected: return "改口精简"
-        case .raw: return "原始听写"
+        case .polished: return uiText("安全整理")
+        case .corrected: return uiText("仅纠错")
+        case .concise: return uiText("精简口语")
+        case .formal: return uiText("书面正式")
+        case .bulleted: return uiText("分点排版")
+        case .selfCorrected: return uiText("改口精简")
+        case .raw: return uiText("原始听写")
         }
     }
 }
@@ -621,7 +625,7 @@ public struct CandidateSession: Identifiable, Equatable, Sendable {
         asrLatencyMs: Int = 0,
         polishLatencyMs: Int = 0,
         scene: SceneMode = .general,
-        activeAppName: String = "沙盒试写区",
+        activeAppName: String = uiText("沙盒试写区"),
         activeBundleID: String = "local.qingyu.sandbox",
         target: FocusTarget? = nil,
         isPrivateApp: Bool = false,
@@ -632,9 +636,9 @@ public struct CandidateSession: Identifiable, Equatable, Sendable {
         corrections: [CorrectionHint] = [],
         associations: [AssociationItem] = [],
         selectedIndex: Int = 0,
-        asrEngineLabel: String = "本地模拟",
+        asrEngineLabel: String = uiText("本地模拟"),
         engineLocation: EngineLocation = .simulated,
-        rewriteEngineLabel: String = "本地安全规则",
+        rewriteEngineLabel: String = uiText("本地安全规则"),
         createdAt: Date = Date()
     ) {
         let initialText = editedText ?? candidates.first?.text ?? rawText
@@ -766,17 +770,17 @@ public enum CredentialStorageMode: String, CaseIterable, Codable, Identifiable, 
 
     public var title: String {
         switch self {
-        case .keychain: return "钥匙串保存"
-        case .sessionOnly: return "仅本次生效"
-        case .environment: return "环境变量"
+        case .keychain: return uiText("钥匙串保存")
+        case .sessionOnly: return uiText("仅本次生效")
+        case .environment: return uiText("环境变量")
         }
     }
 
     public var subtitle: String {
         switch self {
-        case .keychain: return "存入本机 macOS 钥匙串（推荐，重启后免重填，不写入配置文件）"
-        case .sessionOnly: return "仅保留在内存中，退出清语后自动清除"
-        case .environment: return "从启动进程的环境变量读取（适合开发者）"
+        case .keychain: return uiText("存入本机 macOS 钥匙串（推荐，重启后免重填，不写入配置文件）")
+        case .sessionOnly: return uiText("仅保留在内存中，退出清语后自动清除")
+        case .environment: return uiText("从启动进程的环境变量读取（适合开发者）")
         }
     }
 }
@@ -794,7 +798,7 @@ public enum VolcengineAuthMode: String, CaseIterable, Codable, Identifiable, Sen
 
     public var title: String {
         switch self {
-        case .apiKey: return "新版单 API Key"
+        case .apiKey: return uiText("新版单 API Key")
         case .appKeyPair: return "App ID + Access Token"
         }
     }
@@ -870,57 +874,57 @@ public enum ASREngineMode: String, CaseIterable, Codable, Identifiable, Sendable
 
     public var shortTitle: String {
         switch self {
-        case .localQwenHTTP: return "本机千问"
-        case .aliyunQwen: return "阿里千问"
-        case .volcengineDoubao: return "火山豆包"
+        case .localQwenHTTP: return uiText("本机千问")
+        case .aliyunQwen: return uiText("阿里千问")
+        case .volcengineDoubao: return uiText("火山豆包")
         case .googleGemini: return "Google Gemini"
         case .googleCloudSTT: return "Google STT"
         case .openai: return "OpenAI"
         case .groq: return "Groq"
         case .deepgram: return "Deepgram"
-        case .openAICompatibleCloud: return "自定义兼容"
+        case .openAICompatibleCloud: return uiText("自定义兼容")
         }
     }
 
     public var title: String {
         switch self {
-        case .localQwenHTTP: return "本机千问 Qwen3-ASR 0.6B"
-        case .aliyunQwen: return "阿里千问 · 百炼（Qwen3-ASR）"
-        case .volcengineDoubao: return "火山引擎 · 豆包语音（极速版）"
+        case .localQwenHTTP: return uiText("本机千问 Qwen3-ASR 0.6B")
+        case .aliyunQwen: return uiText("阿里千问 · 百炼（Qwen3-ASR）")
+        case .volcengineDoubao: return uiText("火山引擎 · 豆包语音（极速版）")
         case .googleGemini: return "Google Gemini Audio"
         case .googleCloudSTT: return "Google Cloud Speech-to-Text"
         case .openai: return "OpenAI Transcribe"
         case .groq: return "Groq Whisper Turbo"
         case .deepgram: return "Deepgram Nova-3"
-        case .openAICompatibleCloud: return "自定义 OpenAI 兼容接口"
+        case .openAICompatibleCloud: return uiText("自定义 OpenAI 兼容接口")
         }
     }
 
     public var subtitle: String {
         switch self {
-        case .localQwenHTTP: return "复用 127.0.0.1:8412 本机服务，免费离线、音频不出电脑"
-        case .aliyunQwen: return "阿里云百炼 qwen3-asr-flash，中文与方言准确度高，国内直连"
-        case .volcengineDoubao: return "字节跳动豆包大模型极速识别，中文口语与中英混排表现优秀"
-        case .googleGemini: return "Gemini 2.5 Flash 原生多模态音频理解，中英混排与技术词强"
-        case .googleCloudSTT: return "Google Cloud 标准语音转写 v1，稳定支持普通话与英文混说"
-        case .openai: return "gpt-4o-mini-transcribe / gpt-4o-transcribe，全球多语言高精度"
-        case .groq: return "LPU 加速 Whisper Large v3 Turbo，响应极快、性价比高"
-        case .deepgram: return "Nova-3 多语言低延迟识别，自带智能标点与格式整理"
-        case .openAICompatibleCloud: return "接入任意兼容 /audio/transcriptions 的云端或本机推理服务"
+        case .localQwenHTTP: return uiText("复用 127.0.0.1:8412 本机服务，免费离线、音频不出电脑")
+        case .aliyunQwen: return uiText("阿里云百炼 qwen3-asr-flash，中文与方言准确度高，国内直连")
+        case .volcengineDoubao: return uiText("字节跳动豆包大模型极速识别，中文口语与中英混排表现优秀")
+        case .googleGemini: return uiText("Gemini 2.5 Flash 原生多模态音频理解，中英混排与技术词强")
+        case .googleCloudSTT: return uiText("Google Cloud 标准语音转写 v1，稳定支持普通话与英文混说")
+        case .openai: return uiText("gpt-4o-mini-transcribe / gpt-4o-transcribe，全球多语言高精度")
+        case .groq: return uiText("LPU 加速 Whisper Large v3 Turbo，响应极快、性价比高")
+        case .deepgram: return uiText("Nova-3 多语言低延迟识别，自带智能标点与格式整理")
+        case .openAICompatibleCloud: return uiText("接入任意兼容 /audio/transcriptions 的云端或本机推理服务")
         }
     }
 
     public var badge: String {
         switch self {
-        case .localQwenHTTP: return "免费 · 离线"
-        case .aliyunQwen: return "中文推荐"
-        case .volcengineDoubao: return "口语强"
-        case .googleGemini: return "多模态"
-        case .googleCloudSTT: return "企业级"
-        case .openai: return "高精度"
-        case .groq: return "极速"
-        case .deepgram: return "多语快"
-        case .openAICompatibleCloud: return "自定义"
+        case .localQwenHTTP: return uiText("免费 · 离线")
+        case .aliyunQwen: return uiText("中文推荐")
+        case .volcengineDoubao: return uiText("口语强")
+        case .googleGemini: return uiText("多模态")
+        case .googleCloudSTT: return uiText("企业级")
+        case .openai: return uiText("高精度")
+        case .groq: return uiText("极速")
+        case .deepgram: return uiText("多语快")
+        case .openAICompatibleCloud: return uiText("自定义")
         }
     }
 
@@ -954,13 +958,13 @@ public enum ASREngineMode: String, CaseIterable, Codable, Identifiable, Sendable
 
     public var consoleLabel: String {
         switch self {
-        case .aliyunQwen: return "前往阿里云百炼获取 Key"
-        case .volcengineDoubao: return "前往火山引擎控制台"
-        case .googleGemini: return "前往 Google AI Studio"
-        case .googleCloudSTT: return "前往 Google Cloud 控制台"
-        case .openai: return "前往 OpenAI 控制台"
-        case .groq: return "前往 Groq 控制台"
-        case .deepgram: return "前往 Deepgram 控制台"
+        case .aliyunQwen: return uiText("前往阿里云百炼获取 Key")
+        case .volcengineDoubao: return uiText("前往火山引擎控制台")
+        case .googleGemini: return uiText("前往 Google AI Studio")
+        case .googleCloudSTT: return uiText("前往 Google Cloud 控制台")
+        case .openai: return uiText("前往 OpenAI 控制台")
+        case .groq: return uiText("前往 Groq 控制台")
+        case .deepgram: return uiText("前往 Deepgram 控制台")
         case .localQwenHTTP, .openAICompatibleCloud: return ""
         }
     }
@@ -1070,15 +1074,15 @@ public enum RewriteEngineMode: String, CaseIterable, Codable, Identifiable, Send
 
     public var title: String {
         switch self {
-        case .localRules: return "本地安全规则引擎（推荐默认）"
-        case .openAICompatibleLLM: return "在线 LLM 文本润色（BYOK）"
+        case .localRules: return uiText("本地安全规则引擎（推荐默认）")
+        case .openAICompatibleLLM: return uiText("在线 LLM 文本润色（BYOK）")
         }
     }
 
     public var subtitle: String {
         switch self {
-        case .localRules: return "低风险自动纠错与排版，高风险改写仅作建议，支持逐项撤销"
-        case .openAICompatibleLLM: return "仅发送纯文本（不传音频），支持百炼 Qwen / DeepSeek / 本地 Ollama"
+        case .localRules: return uiText("低风险自动纠错与排版，高风险改写仅作建议，支持逐项撤销")
+        case .openAICompatibleLLM: return uiText("仅发送纯文本（不传音频），支持百炼 Qwen / DeepSeek / 本地 Ollama")
         }
     }
 }
@@ -1091,8 +1095,8 @@ public enum HotkeyTriggerMode: String, CaseIterable, Codable, Identifiable, Send
 
     public var title: String {
         switch self {
-        case .toggle: return "按一下开始 / 再按结束"
-        case .pushToTalk: return "按住说话 / 松开识别"
+        case .toggle: return uiText("按一下开始 / 再按结束")
+        case .pushToTalk: return uiText("按住说话 / 松开识别")
         }
     }
 }
@@ -1106,17 +1110,25 @@ public enum HotkeyPreset: String, CaseIterable, Codable, Identifiable, Sendable 
 
     public var title: String {
         switch self {
-        case .optionSpace: return "⌥ Space"
-        case .controlShiftSpace: return "⌃⇧ Space"
-        case .rightOptionHold: return "右 Option（长按）"
+        case .optionSpace: return uiText("⌥ Space")
+        case .controlShiftSpace: return uiText("⌃⇧ Space")
+        case .rightOptionHold: return uiText("右 Option（长按）")
         }
     }
 
     public var note: String {
         switch self {
-        case .optionSpace: return "按一次开始，再按一次结束"
-        case .controlShiftSpace: return "与大多数编辑器和输入法兼容"
-        case .rightOptionHold: return "按住说话，松开结束"
+        case .optionSpace: return uiText("按一次开始，再按一次结束")
+        case .controlShiftSpace: return uiText("与大多数编辑器和输入法兼容")
+        case .rightOptionHold: return uiText("按住说话，松开结束")
+        }
+    }
+
+    public var keyNames: String {
+        switch self {
+        case .optionSpace: return uiText("Option + 空格键")
+        case .controlShiftSpace: return uiText("Control + Shift + 空格键")
+        case .rightOptionHold: return title
         }
     }
 }
@@ -1131,19 +1143,19 @@ public enum AppPalette: String, CaseIterable, Codable, Identifiable, Sendable {
 
     public var title: String {
         switch self {
-        case .monoWarmGray: return "黑白 · 浅暖灰"
-        case .whiteOrange: return "白瓷橙"
-        case .whiteViolet: return "白瓷紫"
-        case .whiteBlue: return "白瓷蓝"
+        case .monoWarmGray: return uiText("黑白 · 浅暖灰")
+        case .whiteOrange: return uiText("白瓷橙")
+        case .whiteViolet: return uiText("白瓷紫")
+        case .whiteBlue: return uiText("白瓷蓝")
         }
     }
 
     public var subtitle: String {
         switch self {
-        case .monoWarmGray: return "TaroBird 默认"
-        case .whiteOrange: return "小鸟羽色"
-        case .whiteViolet: return "芋泥尾羽"
-        case .whiteBlue: return "清爽纯白"
+        case .monoWarmGray: return uiText("TaroBird 默认")
+        case .whiteOrange: return uiText("小鸟羽色")
+        case .whiteViolet: return uiText("芋泥尾羽")
+        case .whiteBlue: return uiText("清爽纯白")
         }
     }
 }
@@ -1368,13 +1380,13 @@ public struct EngineHealth: Equatable, Sendable {
         self.checkedAt = checkedAt
     }
 
-    public static let unknown = EngineHealth(
+    public static var unknown: EngineHealth { EngineHealth(
         isHealthy: false,
         location: .local,
-        title: "待检测",
-        detail: "尚未检测识别服务",
+        title: uiText("待检测"),
+        detail: uiText("尚未检测识别服务"),
         latencyMs: nil
-    )
+    ) }
 }
 
 public struct LexiconExportBundle: Codable, Sendable {

@@ -1,3 +1,4 @@
+import QingYuCore
 import Foundation
 import SwiftUI
 import AppKit
@@ -78,10 +79,10 @@ extension AppViewModel {
             if notice.isNewer(than: installed) {
                 updateNotice = notice
             } else if manual {
-                showBanner("清语 \(installed) 已是最新正式版")
+                showBanner(uiText("清语 \(installed) 已是最新正式版"))
             }
         } catch {
-            if manual && !Task.isCancelled { showBanner("暂时无法检查更新，请稍后重试") }
+            if manual && !Task.isCancelled { showBanner(uiText("暂时无法检查更新，请稍后重试")) }
         }
     }
 }
@@ -102,11 +103,11 @@ struct UpdatePrompt: ViewModifier {
             }
             .alert(item: $viewModel.updateNotice) { release in
                 let notes = (release.body ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                let summary = notes.isEmpty ? "前往 GitHub 查看更新说明并下载新版。" : String(notes.prefix(220))
-                return Alert(title: Text("发现清语新版本 \(release.tag_name)"),
+                let summary = notes.isEmpty ? uiText("前往 GitHub 查看更新说明并下载新版。") : String(notes.prefix(220))
+                return Alert(title: Text(uiText("发现清语新版本 \(release.tag_name)")),
                              message: Text(verbatim: summary),
-                             primaryButton: .default(Text("查看更新")) { NSWorkspace.shared.open(ReleaseNotice.page) },
-                             secondaryButton: .cancel(Text("稍后提醒")))
+                             primaryButton: .default(Text(uiText("查看更新"))) { NSWorkspace.shared.open(ReleaseNotice.page) },
+                             secondaryButton: .cancel(Text(uiText("稍后提醒"))))
             }
     }
 }

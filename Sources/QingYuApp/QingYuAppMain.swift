@@ -27,6 +27,10 @@ struct QingYuAppMain: App {
             Foundation.exit(ok ? 0 : 1)
         }
         if let idx = args.firstIndex(of: "--render-previews"), idx + 1 < args.count {
+            let previewLanguage = args.firstIndex(of: "--language").flatMap { index in
+                args.indices.contains(index + 1) ? InterfaceLanguage(rawValue: args[index + 1]) : nil
+            }
+            (previewLanguage ?? .chinese).activate()
             let outDir = args[idx + 1]
             let ok = MainActor.assumeIsolated { () -> Bool in
                 let app = NSApplication.shared
@@ -35,30 +39,33 @@ struct QingYuAppMain: App {
             }
             Foundation.exit(ok ? 0 : 1)
         }
+        InterfaceLanguage.saved().activate()
     }
 
     var body: some Scene {
-        Window("清语输入法", id: "main") {
+        Window(uiText("清语输入法"), id: "main") {
             MainWindowView(viewModel: viewModel)
                 .modifier(UpdatePrompt(viewModel: viewModel))
+                .environment(\.locale, viewModel.interfaceLanguage.locale)
         }
         .defaultSize(width: 1220, height: 808)
         .windowResizability(.contentMinSize)
         .commands {
             CommandGroup(after: .appInfo) {
-                Button(AppViewModel.updatesViaStore ? "在 App Store 检查更新…" : "检查更新…") {
+                Button(AppViewModel.updatesViaStore ? uiText("在 App Store 检查更新…") : uiText("检查更新…")) {
                     if !AppViewModel.updatesViaStore { viewModel.reopenMainWindow?() }
                     Task { await viewModel.checkForUpdates(manual: true) }
                 }
                 .disabled(viewModel.checkingForUpdates)
                 if !AppViewModel.updatesViaStore {
-                    Toggle("自动检查 GitHub 新版本", isOn: $automaticUpdates)
+                    Toggle(uiText("自动检查 GitHub 新版本"), isOn: $automaticUpdates)
                 }
             }
         }
 
         MenuBarExtra {
             QuickPanel(viewModel: viewModel)
+                .environment(\.locale, viewModel.interfaceLanguage.locale)
         } label: {
             Image(systemName: viewModel.recorder.isRecording ? "waveform.circle.fill" : "bird.fill")
         }
@@ -79,8 +86,8 @@ private enum PreviewSnapshotRenderer {
         QingYuTheme.currentPalette = .monoWarmGray
         let store = LexiconStore(dataDirectory: tempData)
 
-        // Single, internally consistent mixed sample produced by the real ChineseFormatter
-        let raw = "嗯，产品评审会定在明天上午。不对，是明天下午三点半。我会提前把 A P I 文档和 Git Hub 链接发到群里。"
+        // Synthetic text for the screenshots only. Always show the real formatter's output.
+        let raw = uiText("嗯，产品评审会定在明天上午。不对，是明天下午三点半。我会提前把 A P I 文档发到群里。")
         let out = ChineseFormatter.format(rawText: raw, scene: .general, settings: store.settings, entries: store.entries)
         let assoc = ChineseFormatter.predictAssociations(for: out.primaryText, rules: store.associations, entries: store.entries, history: [], limit: 4)
         let session = CandidateSession(
@@ -90,9 +97,9 @@ private enum PreviewSnapshotRenderer {
             asrLatencyMs: 637,
             polishLatencyMs: 4,
             scene: .general,
-            activeAppName: "微信",
+            activeAppName: uiText("微信"),
             activeBundleID: "com.tencent.xinWeChat",
-            target: FocusTarget(pid: 100, bundleID: "com.tencent.xinWeChat", appName: "微信"),
+            target: FocusTarget(pid: 100, bundleID: "com.tencent.xinWeChat", appName: uiText("微信")),
             isPrivateApp: false,
             candidates: out.candidates,
             edits: out.edits,
@@ -100,12 +107,12 @@ private enum PreviewSnapshotRenderer {
             appliedReplacements: out.appliedReplacements,
             corrections: out.corrections,
             associations: assoc,
-            asrEngineLabel: "本机 Qwen3-ASR 0.6B",
+            asrEngineLabel: uiText("本机 Qwen3-ASR 0.6B"),
             engineLocation: .local
         )
 
         // Consistent homophone + enumeration sample for drawer comparison
-        let rawEnum = "第一，按住快捷键就能开始说话。第二，日常沟通还需要一层清亮的上下文润色。第三，本地完成识别更安心。"
+        let rawEnum = uiText("第一，按住快捷键就能开始说话。第二，日常沟通还需要一层清亮的上下文润色。第三，本地完成识别更安心。")
         let outEnum = ChineseFormatter.format(rawText: rawEnum, scene: .notes, settings: store.settings, entries: store.entries)
         let enumSession = CandidateSession(
             rawText: rawEnum,
@@ -114,14 +121,14 @@ private enum PreviewSnapshotRenderer {
             asrLatencyMs: 1120,
             polishLatencyMs: 3,
             scene: .notes,
-            activeAppName: "备忘录",
+            activeAppName: uiText("备忘录"),
             candidates: outEnum.candidates,
             edits: outEnum.edits,
             diffSegments: outEnum.diffSegments,
             appliedReplacements: outEnum.appliedReplacements,
             corrections: outEnum.corrections,
             associations: [],
-            asrEngineLabel: "本机 Qwen3-ASR 0.6B",
+            asrEngineLabel: uiText("本机 Qwen3-ASR 0.6B"),
             engineLocation: .local
         )
 
@@ -129,7 +136,7 @@ private enum PreviewSnapshotRenderer {
         let hudDark = makeHUDShowcase(session: session, enumSession: enumSession, dark: true)
 
         let vmSandbox = AppViewModel(dataDirectory: tempData, enableSystemHooks: false)
-        vmSandbox.engineHealth = EngineHealth(isHealthy: true, location: .local, title: "本机已就绪", detail: "Qwen3-ASR-0.6B · 127.0.0.1:8412", latencyMs: 2)
+        vmSandbox.engineHealth = EngineHealth(isHealthy: true, location: .local, title: uiText("本机已就绪"), detail: "Qwen3-ASR-0.6B · 127.0.0.1:8412", latencyMs: 2)
         vmSandbox.sandboxRawInput = raw
         vmSandbox.sandboxText = out.primaryText
         vmSandbox.updateSandboxLiveAssociations()
@@ -138,23 +145,37 @@ private enum PreviewSnapshotRenderer {
         let sandboxView = MainWindowView(viewModel: vmSandbox)
             .frame(width: 1180, height: 800)
 
-        let vmLex = AppViewModel(dataDirectory: tempData, enableSystemHooks: false)
+        let vmLex = AppViewModel(dataDirectory: tempData.appendingPathComponent("dictionary"), enableSystemHooks: false)
+        if InterfaceLanguage.active.resolved() != .chinese {
+            // Keep the dictionary screenshot independent of the default Chinese vocabulary.
+            vmLex.entries = vmLex.entries.filter { entry in
+                entry.category == .tech && ([entry.term, entry.note] + entry.aliases)
+                    .allSatisfy { $0.allSatisfy(\.isASCII) }
+            }
+            vmLex.store.replaceEntries(vmLex.entries)
+        }
         vmLex.engineHealth = vmSandbox.engineHealth
         vmLex.selectedSection = .lexicon
-        vmLex.lexiconUndoStack.append(LexiconUndoItem(label: "新增「清语测试」", previousEntries: vmLex.entries))
+        vmLex.lexiconUndoStack.append(LexiconUndoItem(label: uiText("新增「清语测试」"), previousEntries: vmLex.entries))
         let lexView = MainWindowView(viewModel: vmLex)
             .frame(width: 1180, height: 740)
 
         let r1 = saveOffscreenWindow(hudLight, size: NSSize(width: 1190, height: 1140), dark: false, to: dirURL.appendingPathComponent("v03-hud-light.png"))
         let r2 = saveOffscreenWindow(hudDark, size: NSSize(width: 1190, height: 1140), dark: true, to: dirURL.appendingPathComponent("v03-hud-dark.png"))
         let r3 = saveOffscreenWindow(sandboxView, size: NSSize(width: 1180, height: 800), dark: false, to: dirURL.appendingPathComponent("v03-sandbox-light.png"))
+        vmSandbox.activeDrawer = .changes
+        let editView = FloatingHUDView(viewModel: vmSandbox)
+            .frame(width: 620, height: 480).background(QingYuTheme.sidebar)
+        guard saveOffscreenWindow(editView, size: NSSize(width: 620, height: 480), dark: false,
+                                  to: dirURL.appendingPathComponent("edit.png")) else { return false }
+        vmSandbox.activeDrawer = nil
         let r4 = saveOffscreenWindow(lexView, size: NSSize(width: 1180, height: 740), dark: false, to: dirURL.appendingPathComponent("v03-lexicon-light.png"))
 
         // Multi-provider EnginesView (empty key field, zero secrets, Aliyun Qwen selected)
         let vmEngines = AppViewModel(dataDirectory: tempData, enableSystemHooks: false)
         vmEngines.settings.asrMode = .aliyunQwen
         vmEngines.store.settings = vmEngines.settings
-        vmEngines.engineHealth = EngineHealth(isHealthy: false, location: .cloud, title: "外发已锁定", detail: "请开启「允许向阿里千问上传音频」")
+        vmEngines.engineHealth = EngineHealth(isHealthy: false, location: .cloud, title: uiText("外发已锁定"), detail: uiText("请开启「允许向阿里千问上传音频」"))
         vmEngines.selectedSection = .engines
         let enginesView = MainWindowView(viewModel: vmEngines)
             .frame(width: 1180, height: 800)
@@ -189,7 +210,7 @@ private enum PreviewSnapshotRenderer {
 
         vmOnboard.settings.asrMode = .localQwenHTTP
         vmOnboard.store.settings = vmOnboard.settings
-        vmOnboard.engineHealth = EngineHealth(isHealthy: false, title: "服务未启动", detail: "请启动本机服务", localState: .offline)
+        vmOnboard.engineHealth = EngineHealth(isHealthy: false, title: uiText("服务未启动"), detail: uiText("请启动本机服务"), localState: .offline)
         func localWelcome(_ name: String, dark: Bool = false) -> Bool {
             let sheet = OnboardingView(viewModel: vmOnboard, initialStep: 0)
                 .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
@@ -205,17 +226,17 @@ private enum PreviewSnapshotRenderer {
         QingYuTheme.largeText = false
         vmOnboard.installation = LocalASRInstallation(python: tempData, model: tempData)
         guard localWelcome("welcome-installed") else { return false }
-        vmOnboard.engineHealth = EngineHealth(isHealthy: false, title: "端口冲突",
-            detail: "8412 已被其他服务占用或接口不兼容，请检查本机服务地址。", localState: .conflict)
+        vmOnboard.engineHealth = EngineHealth(isHealthy: false, title: uiText("端口冲突"),
+            detail: uiText("8412 已被其他服务占用或接口不兼容，请检查本机服务地址。"), localState: .conflict)
         guard localWelcome("welcome-conflict") else { return false }
         vmOnboard.localAgent = .enabled
-        vmOnboard.engineHealth = EngineHealth(isHealthy: true, title: "清语常驻中",
+        vmOnboard.engineHealth = EngineHealth(isHealthy: true, title: uiText("清语常驻中"),
             detail: "Qwen3-ASR-0.6B · 127.0.0.1:18412", localState: .resident)
         guard localWelcome("welcome-resident") else { return false }
         vmOnboard.localAgent = .off
         vmOnboard.engineHealth = vmSandbox.engineHealth
         guard localWelcome("welcome-ready") else { return false }
-        vmOnboard.engineHealth = EngineHealth(isHealthy: true, title: "共用 TaroBird",
+        vmOnboard.engineHealth = EngineHealth(isHealthy: true, title: uiText("共用 TaroBird"),
             detail: "TaroBird · Qwen3-ASR · 127.0.0.1:8412", localState: .shared)
         guard localWelcome("welcome-tarobird") else { return false }
         vmOnboard.selectedSection = .engines
@@ -247,7 +268,7 @@ private enum PreviewSnapshotRenderer {
         let r8 = saveOffscreenWindow(heroHUD, size: NSSize(width: 630, height: 400), dark: false, transparent: true, to: dirURL.appendingPathComponent("v03-hero-hud-light.png"))
 
         let heroCapsule = RecordingCapsuleView(
-            appName: "微信",
+            appName: uiText("微信"),
             scene: .chat,
             location: .local,
             elapsed: 2.8,
@@ -263,11 +284,14 @@ private enum PreviewSnapshotRenderer {
         // Render only synthetic, in-memory examples, with no system hooks.
         let vmPanel = AppViewModel(dataDirectory: tempData, enableSystemHooks: false)
         vmPanel.engineHealth = vmSandbox.engineHealth
-        vmPanel.history = ["明天下午三点半开产品评审会。", "记得带上相机和备用电池。", "周末一起去海边看日出吧。"].map {
-            HistoryRecord(activeAppName: "备忘录", scene: .notes, rawText: $0, finalText: $0,
-                          selectedStyle: session.primaryStyle, asrEngineLabel: "本机千问", asrLatencyMs: 637)
+        vmPanel.history = [uiText("明天下午三点半开产品评审会。"), uiText("记得带上相机和备用电池。"), uiText("周末一起去海边看日出吧。")].map {
+            HistoryRecord(activeAppName: uiText("备忘录"), scene: .notes, rawText: $0, finalText: $0,
+                          selectedStyle: session.primaryStyle, asrEngineLabel: uiText("本机千问"), asrLatencyMs: 637)
         }
         vmPanel.setLauncher(.compact)
+        let banner = ReadmeBanner(viewModel: vmPanel)
+        guard saveOffscreenWindow(banner, size: ReadmeBanner.size, dark: false,
+                                  to: dirURL.appendingPathComponent("hero-banner.png")) else { return false }
         func panels(_ dark: Bool) -> Bool {
             // Check the same desktop root while it changes state, without ordering a panel on screen.
             let host = NSHostingView(rootView: FloatingHUDView(viewModel: vmPanel, isDesktop: true))
@@ -340,7 +364,7 @@ private enum PreviewSnapshotRenderer {
         return VStack(alignment: .leading, spacing: 18) {
             HStack(alignment: .top, spacing: 24) {
                 VStack(alignment: .leading, spacing: 14) {
-                    sectionTag("默认态（收起抽屉 · 单个可编辑结果）")
+                    sectionTag(uiText("默认态（收起抽屉 · 单个可编辑结果）"))
                     CompactCandidateHUD(
                         session: session,
                         activeDrawer: nil,
@@ -358,10 +382,11 @@ private enum PreviewSnapshotRenderer {
                     )
                     .frame(width: QingYuTheme.hudWidth)
 
-                    sectionTag("按需展开「建议」抽屉（高风险改口 / 同音默认不静默覆盖）")
+                    sectionTag(session.suggestedEdits.isEmpty ? uiText("查看其他候选")
+                        : uiText("按需展开「建议」抽屉（高风险改口 / 同音默认不静默覆盖）"))
                     CompactCandidateHUD(
                         session: session,
-                        activeDrawer: .suggestions,
+                        activeDrawer: session.suggestedEdits.isEmpty ? .alternatives : .suggestions,
                         onToggleDrawer: { _ in },
                         onEditText: { _ in },
                         onSwitchScene: { _ in },
@@ -378,7 +403,7 @@ private enum PreviewSnapshotRenderer {
                 }
 
                 VStack(alignment: .leading, spacing: 14) {
-                    sectionTag("按需展开「改动」抽屉（原文差异对比 + 逐项撤销 + 一键恢复）")
+                    sectionTag(uiText("按需展开「改动」抽屉（原文差异对比 + 逐项撤销 + 一键恢复）"))
                     CompactCandidateHUD(
                         session: enumSession,
                         activeDrawer: .changes,
@@ -396,9 +421,9 @@ private enum PreviewSnapshotRenderer {
                     )
                     .frame(width: QingYuTheme.hudWidth)
 
-                    sectionTag("全状态胶囊（录音 / 识别中 / 完成 / 焦点切换 / 失败恢复）")
+                    sectionTag(uiText("全状态胶囊（录音 / 识别中 / 完成 / 焦点切换 / 失败恢复）"))
                     RecordingCapsuleView(
-                        appName: "微信",
+                        appName: uiText("微信"),
                         scene: .chat,
                         location: .local,
                         elapsed: 3.4,
@@ -411,11 +436,11 @@ private enum PreviewSnapshotRenderer {
                     }
                     CommittedToastCapsule(
                         toast: CommittedToast(
-                            text: "明天下午三点半开产品评审会",
-                            rawText: "明天下午三点半开产品评审会。",
+                            text: uiText("明天下午三点半开产品评审会。"),
+                            rawText: uiText("明天下午三点半开产品评审会。"),
                             insertedIntoSandbox: false,
-                            outcomeTitle: "已发送",
-                            outcomeNote: "已向微信发送粘贴",
+                            outcomeTitle: uiText("已发送"),
+                            outcomeNote: uiText("已向微信发送粘贴"),
                             isClipboardFallback: false,
                             previousSandboxText: nil,
                             location: .local
@@ -430,7 +455,7 @@ private enum PreviewSnapshotRenderer {
                             rawText: session.rawText,
                             style: session.primaryStyle,
                             session: session,
-                            expected: FocusTarget(pid: 100, bundleID: "com.tencent.xinWeChat", appName: "微信"),
+                            expected: FocusTarget(pid: 100, bundleID: "com.tencent.xinWeChat", appName: uiText("微信")),
                             actual: FocusTarget(pid: 200, bundleID: "com.todesktop.cursor", appName: "Cursor")
                         ),
                         onReturnToExpected: {},
@@ -442,8 +467,8 @@ private enum PreviewSnapshotRenderer {
                     ErrorRecoveryCard(
                         info: HUDErrorInfo(
                             kind: .engineUnavailable,
-                            title: "识别服务不可用",
-                            message: "无法连接 127.0.0.1:8412。你的录音已暂存，服务恢复后可直接重试。",
+                            title: uiText("识别服务不可用"),
+                            message: uiText("无法连接 127.0.0.1:8412。你的录音已暂存，服务恢复后可直接重试。"),
                             location: .local,
                             canRetryAudio: true,
                             canRetryRecording: false,
@@ -508,7 +533,8 @@ private enum PreviewSnapshotRenderer {
 
     private static func saveOffscreenWindow<V: View>(_ view: V, size: NSSize, dark: Bool, transparent: Bool = false, to url: URL) -> Bool {
         let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-        let hosting = NSHostingView(rootView: view.environment(\.colorScheme, dark ? .dark : .light))
+        let hosting = NSHostingView(rootView: view.environment(\.colorScheme, dark ? .dark : .light)
+            .environment(\.locale, InterfaceLanguage.active.locale))
         hosting.frame = NSRect(origin: .zero, size: size)
         hosting.appearance = appearance
 

@@ -93,7 +93,7 @@ final class TextInjector {
         return FocusTarget(
             pid: app.processIdentifier,
             bundleID: app.bundleIdentifier ?? "",
-            appName: app.localizedName ?? "当前应用"
+            appName: app.localizedName ?? uiText("当前应用")
         )
     }
 

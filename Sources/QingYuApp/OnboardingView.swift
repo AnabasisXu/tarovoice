@@ -34,14 +34,14 @@ struct OnboardingView: View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 QingYuLogoMark(size: 44)
-                Text("欢迎使用清语").font(.qingYu(.heading, weight: .bold))
+                Text(uiText("欢迎使用清语")).font(.qingYu(.heading, weight: .bold))
                     .foregroundStyle(QingYuTheme.ink)
                 Spacer(minLength: 8)
-                stepPill(index: 0, title: "识别引擎")
+                stepPill(index: 0, title: uiText("识别引擎"))
                 stepLine
-                stepPill(index: 1, title: "快捷键与权限")
+                stepPill(index: 1, title: uiText("快捷键与权限"))
                 stepLine
-                stepPill(index: 2, title: "开始使用")
+                stepPill(index: 2, title: uiText("开始使用"))
             }
             .padding(.horizontal, 30)
             .padding(.vertical, 20)
@@ -69,8 +69,10 @@ struct OnboardingView: View {
             Divider().overlay(QingYuTheme.border)
 
             // Footer
-            HStack {
-                Button("跳过，先去试写区") {
+            HStack(spacing: 16) {
+                InterfaceLanguageMenu(viewModel: viewModel)
+                Divider().frame(height: 18)
+                Button(uiText("跳过，先去试写区")) {
                     viewModel.completeOnboarding()
                 }
                 .font(.qingYu(.action, weight: .medium))
@@ -80,7 +82,7 @@ struct OnboardingView: View {
                 Spacer()
 
                 if step > 0 {
-                    Button("上一步") {
+                    Button(uiText("上一步")) {
                         step -= 1
                     }
                     .buttonStyle(.bordered)
@@ -90,7 +92,7 @@ struct OnboardingView: View {
                     if step < 2 { step += 1 } else { viewModel.completeOnboarding() }
                 } label: {
                     HStack(spacing: 9) {
-                        Text(step < 2 ? "下一步" : "开始使用清语")
+                        Text(step < 2 ? uiText("下一步") : uiText("开始使用清语"))
                         Image(systemName: "arrow.right")
                     }
                     .font(.qingYu(.body, weight: .semibold))
@@ -146,7 +148,7 @@ struct OnboardingView: View {
     private var stepEngine: some View {
         HStack(alignment: .top, spacing: 26) {
             VStack(alignment: .leading, spacing: 9) {
-                Text("选择识别引擎")
+                Text(uiText("选择识别引擎"))
                     .font(.qingYu(.heading, weight: .bold))
                     .padding(.bottom, 9)
                 ForEach(featuredModes) { mode in
@@ -158,7 +160,7 @@ struct OnboardingView: View {
                     }
                 } label: {
                     HStack {
-                        Label(moreModes.contains(activeMode) ? activeMode.shortTitle : "更多在线引擎",
+                        Label(moreModes.contains(activeMode) ? activeMode.shortTitle : uiText("更多在线引擎"),
                               systemImage: "ellipsis.circle")
                         Spacer()
                         Image(systemName: "chevron.down")
@@ -178,7 +180,7 @@ struct OnboardingView: View {
                 VoiceIllustration(symbol: activeMode.symbolName)
                 if activeMode.isCloud {
                     Text(activeMode.shortTitle).font(.qingYu(.title, weight: .bold))
-                    Text("使用在线识别时，音频会发给所选服务商。")
+                    Text(uiText("使用在线识别时，音频会发给所选服务商。"))
                         .font(.qingYu(.action)).foregroundStyle(QingYuTheme.inkSecondary)
                     inlineCloudSetup(for: activeMode)
                 } else {
@@ -197,10 +199,10 @@ struct OnboardingView: View {
         let active = activeMode == mode
         let note: String
         switch mode {
-        case .localQwenHTTP: note = "离线识别 · 无需密钥"
-        case .aliyunQwen: note = "在线 · 中文与方言"
-        case .volcengineDoubao: note = "在线 · 日常口语"
-        case .googleGemini: note = "在线 · 多语言混输"
+        case .localQwenHTTP: note = uiText("离线识别 · 无需密钥")
+        case .aliyunQwen: note = uiText("在线 · 中文与方言")
+        case .volcengineDoubao: note = uiText("在线 · 日常口语")
+        case .googleGemini: note = uiText("在线 · 多语言混输")
         default: note = mode.subtitle
         }
         return Button { viewModel.selectASRProvider(mode) } label: {
@@ -237,20 +239,20 @@ struct OnboardingView: View {
         let cfg = viewModel.cloudConfig(for: mode)
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("\(mode.shortTitle) API Key（可稍后设置）")
+                Text(uiText("\(mode.shortTitle) API Key（可稍后设置）"))
                     .font(.qingYu(.action, weight: .semibold))
                     .foregroundStyle(QingYuTheme.ink)
                 Spacer()
                 if let urlStr = mode.consoleURLString, let url = URL(string: urlStr) {
                     Link(destination: url) {
-                        Label("获取 Key", systemImage: "arrow.up.right.square")
+                        Label(uiText("获取 Key"), systemImage: "arrow.up.right.square")
                             .font(.qingYu(.note, weight: .medium))
                             .foregroundStyle(QingYuTheme.accent)
                     }
                 }
             }
             if mode == .aliyunQwen {
-                Picker("模型", selection: Binding(
+                Picker(uiText("模型"), selection: Binding(
                     get: { cfg.model },
                     set: { selected in viewModel.updateCloudConfig(for: mode) { $0.model = selected } }
                 )) {
@@ -260,18 +262,18 @@ struct OnboardingView: View {
                 .font(.qingYu(.action))
             }
             if cfg.credentialMode == .environment {
-                Text("当前已设为环境变量模式（\(cfg.apiKeyEnvVar)），可在「识别与润色」中切换为钥匙串保存。")
+                Text(uiText("当前已设为环境变量模式（\(cfg.apiKeyEnvVar)），可在「识别与润色」中切换为钥匙串保存。"))
                     .font(.qingYu(.note))
                     .foregroundStyle(QingYuTheme.inkSecondary)
             } else {
                 if mode == .volcengineDoubao && cfg.volcAuthMode == .appKeyPair {
-                    SecureField("粘贴 App ID", text: $appIDDraft)
+                    SecureField(uiText("粘贴 App ID"), text: $appIDDraft)
                         .textFieldStyle(.roundedBorder)
                 }
                 HStack(spacing: 8) {
-                    SecureField(hasKey ? "已保存（可留空继续）" : "粘贴 \(mode.shortTitle) API Key（\(cfg.credentialMode.title)）", text: $keyDraft)
+                    SecureField(hasKey ? uiText("已保存（可留空继续）") : uiText("粘贴 \(mode.shortTitle) API Key（\(cfg.credentialMode.title)）"), text: $keyDraft)
                         .textFieldStyle(.roundedBorder)
-                    Button("保存") {
+                    Button(uiText("保存")) {
                         if mode == .volcengineDoubao && cfg.volcAuthMode == .appKeyPair && !appIDDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                             guard viewModel.saveSecret(appIDDraft, for: mode, slot: .secondary) else { return }
                             appIDDraft = ""
@@ -290,7 +292,7 @@ struct OnboardingView: View {
                     .opacity(keyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.55 : 1)
                 }
             }
-            Toggle("允许向「\(viewModel.uploadRecipient(for: mode))」上传音频（密码/终端等隐私应用仍强制本机）", isOn: Binding(
+            Toggle(uiText("允许向「\(viewModel.uploadRecipient(for: mode))」上传音频（密码/终端等隐私应用仍强制本机）"), isOn: Binding(
                 get: { consented },
                 set: { viewModel.setUploadConsent($0, for: mode) }
             ))
@@ -305,7 +307,7 @@ struct OnboardingView: View {
     private var stepHotkeyAndPermissions: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 7) {
-                Text("选择语音输入快捷键")
+                Text(uiText("选择语音输入快捷键"))
                     .font(.qingYu(.section, weight: .semibold))
                     .foregroundStyle(QingYuTheme.ink)
                 HStack(spacing: 10) {
@@ -316,7 +318,7 @@ struct OnboardingView: View {
                         } label: {
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack {
-                                    Text(preset.title)
+                                    Text(preset.keyNames)
                                         .font(.qingYu(.body, weight: .semibold))
                                         .foregroundStyle(QingYuTheme.ink)
                                     Spacer()
@@ -340,7 +342,7 @@ struct OnboardingView: View {
                     }
                 }
                 if viewModel.hotkeyRegistrationFailed {
-                    Label("当前快捷键与其他应用冲突，请换一个组合", systemImage: "exclamationmark.triangle.fill")
+                    Label(uiText("当前快捷键与其他应用冲突，请换一个组合"), systemImage: "exclamationmark.triangle.fill")
                         .font(.qingYu(.note, weight: .medium))
                         .foregroundStyle(QingYuTheme.warning)
                 }
@@ -348,10 +350,10 @@ struct OnboardingView: View {
 
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("说话结束后")
+                    Text(uiText("说话结束后"))
                         .font(.qingYu(.body, weight: .semibold))
                         .foregroundStyle(QingYuTheme.ink)
-                    Text(viewModel.settings.commitStyle == .directWithUndo ? "直接插入当前输入框，隐私应用先确认" : "先弹出简洁浮窗，编辑或按 ⌘↵ 后再上屏")
+                    Text(viewModel.settings.commitStyle == .directWithUndo ? uiText("直接插入当前输入框，隐私应用先确认") : uiText("先弹出简洁浮窗，编辑或按 ⌘↵ 后再上屏"))
                         .font(.qingYu(.caption))
                         .foregroundStyle(QingYuTheme.inkSecondary)
                 }
@@ -360,8 +362,8 @@ struct OnboardingView: View {
                     get: { viewModel.settings.commitStyle },
                     set: { viewModel.settings.commitStyle = $0; viewModel.persistSettings() }
                 )) {
-                    Text("直接上屏").tag(CommitStyle.directWithUndo)
-                    Text("浮窗先确认").tag(CommitStyle.candidateBar)
+                    Text(uiText("直接上屏")).tag(CommitStyle.directWithUndo)
+                    Text(uiText("浮窗先确认")).tag(CommitStyle.candidateBar)
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
@@ -373,16 +375,16 @@ struct OnboardingView: View {
             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(QingYuTheme.border, lineWidth: 1))
 
             VStack(alignment: .leading, spacing: 7) {
-                Text("开启系统权限（按快捷键直接出字需开启以下两项）")
+                Text(uiText("开启系统权限（按快捷键直接出字需开启以下两项）"))
                     .font(.qingYu(.section, weight: .semibold))
                     .foregroundStyle(QingYuTheme.ink)
 
                 permissionRow(
                     icon: "mic.fill",
-                    title: "麦克风权限",
-                    detail: "开始听写后才录音。识别成功后清理录音，失败时暂存以便重试。",
+                    title: uiText("麦克风权限"),
+                    detail: uiText("开始听写后才录音。识别成功后清理录音，失败时暂存以便重试。"),
                     granted: viewModel.micPermission == .authorized,
-                    buttonTitle: viewModel.micPermission == .denied ? "前往系统设置" : "允许麦克风",
+                    buttonTitle: viewModel.micPermission == .denied ? uiText("前往系统设置") : uiText("允许麦克风"),
                     action: {
                         if viewModel.micPermission == .denied {
                             viewModel.openMicrophoneSettings()
@@ -394,10 +396,10 @@ struct OnboardingView: View {
 
                 permissionRow(
                     icon: "cursorarrow.click.2",
-                    title: "辅助功能（自动上屏）",
-                    detail: "用于把文字自动插入微信、备忘录、编辑器光标处；不开启也可自动复制到剪贴板。",
+                    title: uiText("辅助功能（自动上屏）"),
+                    detail: uiText("用于把文字自动插入微信、备忘录、编辑器光标处；不开启也可自动复制到剪贴板。"),
                     granted: viewModel.accessibilityTrusted,
-                    buttonTitle: "前往开启",
+                    buttonTitle: uiText("前往开启"),
                     action: { viewModel.requestAccessibilityPermission() }
                 )
             }
@@ -432,7 +434,7 @@ struct OnboardingView: View {
             }
             Spacer()
             if granted {
-                PillTag(text: "已允许", foreground: QingYuTheme.success, background: QingYuTheme.successSoft, icon: "checkmark.circle.fill")
+                PillTag(text: uiText("已允许"), foreground: QingYuTheme.success, background: QingYuTheme.successSoft, icon: "checkmark.circle.fill")
             } else {
                 Button(buttonTitle, action: action)
                     .buttonStyle(.bordered)
@@ -451,25 +453,25 @@ struct OnboardingView: View {
                 .shadow(color: Color.black.opacity(0.10), radius: 14, y: 6)
 
             VStack(spacing: 5) {
-                Text(viewModel.isProviderQuickReady(activeMode) ? "引擎配置就绪" : "可先体验试写区")
+                Text(viewModel.isProviderQuickReady(activeMode) ? uiText("引擎配置就绪") : uiText("可先体验试写区"))
                     .font(.qingYu(.heading, weight: .bold))
                     .foregroundStyle(QingYuTheme.ink)
-                Text("语音输入需要可用的识别服务和麦克风权限，可在「识别与润色」中检查配置。")
+                Text(uiText("语音输入需要可用的识别服务和麦克风权限，可在「识别与润色」中检查配置。"))
                     .font(.qingYu(.action))
                     .foregroundStyle(QingYuTheme.inkSecondary)
             }
 
             HStack(spacing: 10) {
-                summaryChip(label: "当前引擎", value: activeMode.shortTitle, icon: activeMode.symbolName)
-                summaryChip(label: "快捷键", value: viewModel.settings.hotkeyPreset.title, icon: "command")
-                summaryChip(label: "安全保护", value: "隐私应用强制本机", icon: "lock.shield.fill")
+                summaryChip(label: uiText("当前引擎"), value: activeMode.shortTitle, icon: activeMode.symbolName)
+                summaryChip(label: uiText("快捷键"), value: viewModel.settings.hotkeyPreset.title, icon: "command")
+                summaryChip(label: uiText("安全保护"), value: uiText("隐私应用强制本机"), icon: "lock.shield.fill")
             }
 
             let isDirect = viewModel.settings.commitStyle == .directWithUndo
             HStack(spacing: 12) {
-                tipCard(num: "1", title: "在任意输入框按快捷键", detail: "悬窗实时显示录音与本地/云端标识")
-                tipCard(num: "2", title: "安全整理不改原意", detail: "自动去口水词与标点，高风险不静默覆盖")
-                tipCard(num: "3", title: isDirect ? "说完直接出字" : "确认后一键上屏", detail: isDirect ? "隐私应用会先确认，其他输入框默认直接插入" : "编辑或按 ⌘↵ 插入，切窗时自动防误贴")
+                tipCard(num: "1", title: uiText("在任意输入框按快捷键"), detail: uiText("悬窗实时显示录音与本地/云端标识"))
+                tipCard(num: "2", title: uiText("安全整理不改原意"), detail: uiText("自动去口水词与标点，高风险不静默覆盖"))
+                tipCard(num: "3", title: isDirect ? uiText("说完直接出字") : uiText("确认后一键上屏"), detail: isDirect ? uiText("隐私应用会先确认，其他输入框默认直接插入") : uiText("编辑或按 ⌘↵ 插入，切窗时自动防误贴"))
             }
             Spacer(minLength: 4)
         }
