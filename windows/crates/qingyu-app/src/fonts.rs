@@ -295,4 +295,27 @@ mod tests {
     fn broken_font_files_are_ignored() {
         assert!(VerticalMetrics::read(b"not a font", 0).is_none());
     }
+
+    #[test]
+    fn bundled_windows_icons_fill_canvas_with_transparent_corners() {
+        for (label, bytes, expected) in [
+            ("icon-256.png", APP_ICON_PNG, 256u32),
+            ("tray-32.png", TRAY_ICON_PNG, 32u32),
+        ] {
+            let img = image::load_from_memory(bytes).expect(label).to_rgba8();
+            assert_eq!(img.dimensions(), (expected, expected), "{label}");
+            let mid = expected / 2;
+            let last = expected - 1;
+            for (x, y) in [(0, mid), (last, mid), (mid, 0), (mid, last)] {
+                assert!(
+                    img.get_pixel(x, y)[3] >= 200,
+                    "{label} edge ({x},{y}) should be opaque, got {}",
+                    img.get_pixel(x, y)[3]
+                );
+            }
+            for (x, y) in [(0, 0), (last, 0), (0, last), (last, last)] {
+                assert_eq!(img.get_pixel(x, y)[3], 0, "{label} corner ({x},{y})");
+            }
+        }
+    }
 }

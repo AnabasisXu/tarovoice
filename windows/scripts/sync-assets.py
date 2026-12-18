@@ -19,6 +19,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 RESOURCES = ROOT / "Sources" / "QingYuApp" / "Resources"
 MASTER_ICON = ROOT / "docs" / "assets" / "app-icon-macos.png"
+MASTER_ICON_SIZE = 1024
+# macOS master icon has HIG squircle padding + drop shadow; alpha >= 128 spans (100, 100, 924, 924).
+# Crop to the solid tile so Windows taskbar/desktop/tray icons match native visual size at 16..256 px.
+MASTER_TILE_SIZE = 824
 I18N_OUT = ROOT / "windows" / "assets" / "i18n"
 ICON_OUT = ROOT / "windows" / "assets" / "icons"
 
@@ -130,16 +134,55 @@ def resize_png(src: Path, size: int, dst: Path) -> None:
     raise RuntimeError("Neither macOS sips nor Python Pillow is available to resize icons.")
 
 
+def crop_master_tile(src: Path, dst: Path) -> None:
+    if shutil.which("sips"):
+        probe = subprocess.run(
+            ["sips", "-g", "pixelWidth", "-g", "pixelHeight", str(src)],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        dims = {}
+        for line in probe.stdout.splitlines():
+            if ":" in line:
+                k, v = line.split(":", 1)
+                dims[k.strip()] = v.strip()
+        w, h = int(dims["pixelWidth"]), int(dims["pixelHeight"])
+        if (w, h) != (MASTER_ICON_SIZE, MASTER_ICON_SIZE):
+            raise ValueError(f"Expected {MASTER_ICON_SIZE}x{MASTER_ICON_SIZE} master icon, got {w}x{h}")
+        subprocess.run(
+            ["sips", "-c", str(MASTER_TILE_SIZE), str(MASTER_TILE_SIZE), str(src), "--out", str(dst)],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        return
+    try:
+        from PIL import Image
+        with Image.open(src) as im:
+            if im.size != (MASTER_ICON_SIZE, MASTER_ICON_SIZE):
+                raise ValueError(f"Expected {MASTER_ICON_SIZE}x{MASTER_ICON_SIZE} master icon, got {im.size}")
+            inset = (MASTER_ICON_SIZE - MASTER_TILE_SIZE) // 2
+            box = (inset, inset, inset + MASTER_TILE_SIZE, inset + MASTER_TILE_SIZE)
+            im.convert("RGBA").crop(box).save(dst, "PNG")
+        return
+    except ImportError:
+        pass
+    raise RuntimeError("Neither macOS sips nor Python Pillow is available to crop icons.")
+
+
 def sync_icons() -> None:
     ICON_OUT.mkdir(parents=True, exist_ok=True)
     if not MASTER_ICON.is_file():
         raise FileNotFoundError(f"Missing master icon: {MASTER_ICON}")
     with tempfile.TemporaryDirectory() as tmp:
         tmp_path = Path(tmp)
+        tile = tmp_path / "tile.png"
+        crop_master_tile(MASTER_ICON, tile)
         pngs = {}
         for size in (16, 20, 24, 32, 48, 64, 128, 256):
             p = tmp_path / f"icon_{size}.png"
-            resize_png(MASTER_ICON, size, p)
+            resize_png(tile, size, p)
             pngs[size] = p.read_bytes()
         build_ico_from_pngs(pngs, ICON_OUT / "qingyu.ico")
         (ICON_OUT / "tray-32.png").write_bytes(pngs[32])

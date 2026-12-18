@@ -959,9 +959,10 @@ pub fn reading_size_control(ui: &mut Ui, theme: &Theme, large_text: &mut bool) -
     changed
 }
 
-/// The bundled icon keeps a transparent margin with a soft shadow around the tile. Only the tile
-/// itself is shown, otherwise the shadow reads as a second frame around it, mostly in dark mode.
-const LOGO_TILE_UV: (f32, f32) = (26.0 / 256.0, 230.0 / 256.0);
+/// The bundled Windows icon is already cropped to the 824x824 squircle tile from the 1024x1024
+/// macOS master (matching the previous 26/256 inset inside the padded source). Trim ~1.25 px so
+/// the anti-aliased edge stays inside our painted border without double-cropping.
+const LOGO_TILE_UV: (f32, f32) = (1.25 / 256.0, 254.75 / 256.0);
 
 /// App icon tile. When `recording`, adds a red dot at the top right corner.
 pub fn logo_mark(
