@@ -153,7 +153,7 @@ final class AppViewModel: ObservableObject {
             Task { await refreshEngineHealth() }
             if isFloatingPanelVisible || launcher != .closed {
                 DispatchQueue.main.async { [weak self] in
-                    self?.hudController?.resizeAndPosition(keepOriginIfMoved: true)
+                    self?.hudController?.resizeAndPosition()
                 }
             }
         }
@@ -212,6 +212,7 @@ final class AppViewModel: ObservableObject {
     private var recordingCommitStyle: CommitStyle?
     private var sandboxInputAtCapture: String?
     private var transcriptionTask: Task<Void, Never>?
+    private var trackingHUD = false
     private var toastDismissTask: Task<Void, Never>?
     private var bannerDismissTask: Task<Void, Never>?
 
@@ -726,7 +727,7 @@ final class AppViewModel: ObservableObject {
         guard isFloatingPanelVisible || launcher != .closed else { return }
         if let editable { hudController?.setEditable(editable && isFloatingPanelVisible) }
         DispatchQueue.main.async {
-            self.hudController?.resizeAndPosition(keepOriginIfMoved: true)
+            self.hudController?.resizeAndPosition()
         }
     }
 
@@ -1567,6 +1568,19 @@ final class AppViewModel: ObservableObject {
             location: location
         )
         setHUDMode(.committed(toast), openPanel: openPanel)
+        scheduleToastDismissal()
+    }
+
+    func trackHUDInteraction(_ active: Bool) {
+        trackingHUD = active
+        guard case .committed = hudMode, pasteTask == nil else { return }
+        if active { toastDismissTask?.cancel() }
+        else { scheduleToastDismissal() }
+    }
+
+    private func scheduleToastDismissal() {
+        toastDismissTask?.cancel()
+        guard !trackingHUD else { return }
         toastDismissTask = Task {
             try? await Task.sleep(nanoseconds: 4_000_000_000)
             if !Task.isCancelled, case .committed = hudMode {
