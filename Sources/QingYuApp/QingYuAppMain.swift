@@ -215,6 +215,13 @@ private enum PreviewSnapshotRenderer {
         vmOnboard.localAgent = .off
         vmOnboard.engineHealth = vmSandbox.engineHealth
         guard localWelcome("welcome-ready") else { return false }
+        vmOnboard.engineHealth = EngineHealth(isHealthy: true, title: "共用 TaroBird",
+            detail: "TaroBird · Qwen3-ASR · 127.0.0.1:8412", localState: .shared)
+        guard localWelcome("welcome-tarobird") else { return false }
+        vmOnboard.selectedSection = .engines
+        let sharedView = MainWindowView(viewModel: vmOnboard).frame(width: 1220, height: 808)
+        guard saveOffscreenWindow(sharedView, size: NSSize(width: 1220, height: 808), dark: false,
+                                  to: dirURL.appendingPathComponent("engines-tarobird.png")) else { return false }
 
         // Standalone transparent HUD card & recording capsule for README hero banner compositing
         let heroHUD = CompactCandidateHUD(

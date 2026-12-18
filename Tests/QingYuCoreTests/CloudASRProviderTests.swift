@@ -554,6 +554,104 @@ extension CloudASRProviderTests {
 
     private var sharedReply: String { #"{"ok":true,"model":"/models/Qwen3-ASR-0.6B"}"# }
     private var agentReply: String { #"{"ok":true,"model":"Qwen3-ASR-0.6B","service":"qingyu-local-v1","state":"ready"}"# }
+    private var taroBirdStatus: String {
+        #"{"format":1,"service":"tarobot-qwen3-asr","installationId":"private-test-id","modelPresent":true,"activeRequests":1,"exiting":false,"consecutiveFailures":0,"watchdog":{"enabled":true}}"#
+    }
+
+    private func taroBirdClient(agent: Bool = true, status: String, code: Int = 200,
+                                postCode: Int = 200, postBody: String = "听写成功") -> LocalQwenASRClient {
+        StubURLProtocol.reset { request, _ in
+            let url = try XCTUnwrap(request.url)
+            let response: (Int, String)
+            switch url.path {
+            case "/health": response = (200, "ok\n")
+            case "/status":
+                if code == 0 { throw URLError(.timedOut) }
+                response = (code, status)
+            case "/transcribe": response = (postCode, postBody)
+            default: throw URLError(.badURL)
+            }
+            return (HTTPURLResponse(url: url, statusCode: response.0, httpVersion: nil,
+                                    headerFields: ["Content-Type": "text/plain; charset=utf-8"])!, Data(response.1.utf8))
+        }
+        return LocalQwenASRClient(session: session, localAgentEnabled: agent)
+    }
+
+    func testTaroBirdPlainHealthAndStatusShareWithOrWithoutAgent() async throws {
+        for agent in [false, true] {
+            let client = taroBirdClient(agent: agent, status: taroBirdStatus)
+            let health = await client.checkHealth()
+            XCTAssertTrue(health.isHealthy)
+            XCTAssertEqual(health.localState, .shared)
+            XCTAssertTrue(health.title.contains("TaroBird"))
+            XCTAssertFalse(health.detail.contains("private-test-id"))
+            let result = try await client.transcribe(audioFileURL: wavURL, contextHints: [], language: nil)
+            XCTAssertEqual(result.text, "听写成功")
+            let requests = StubURLProtocol.captured.map(\.0)
+            XCTAssertEqual(requests.map { $0.url?.path }, (agent ? ["/health", "/status"] : []) + ["/health", "/status", "/transcribe"])
+            XCTAssertTrue(requests.allSatisfy { $0.url?.port == 8412 })
+            XCTAssertTrue(requests.dropLast().allSatisfy { $0.httpMethod == "GET" && $0.cachePolicy == .reloadIgnoringLocalCacheData })
+        }
+    }
+
+    func testPlainHealthAloneCannotIdentifyASRorResident() async {
+        for (code, body) in [(200, "ok"), (200, "<html>"), (404, "not found"), (302, taroBirdStatus),
+                             (200, #"{"format":1,"service":"other"}"#), (200, #"{"format":true,"service":"tarobot-qwen3-asr"}"#)] {
+            let h = await taroBirdClient(agent: false, status: body, code: code).checkHealth()
+            XCTAssertFalse(h.isHealthy)
+            XCTAssertEqual(StubURLProtocol.captured.map { $0.0.url?.path }, ["/health", "/status"])
+        }
+        let agent = await taroBirdClient(status: taroBirdStatus).checkAgentPort()
+        XCTAssertEqual(agent.localState, .conflict)
+        XCTAssertEqual(StubURLProtocol.captured.count, 1)
+    }
+
+    func testTaroBirdUnavailableDoesNotRaceSecondModel() async {
+        for code in [0, 429, 503] {
+            let h = await taroBirdClient(status: taroBirdStatus, code: code).checkHealth()
+            XCTAssertEqual(h.localState, .busy)
+            XCTAssertEqual(StubURLProtocol.captured.count, 2)
+        }
+        let exiting = await taroBirdClient(status: #"{"service":"tarobot-qwen3-asr","format":1,"exiting":true}"#).checkHealth()
+        XCTAssertEqual(exiting.localState, .loading)
+        let missing = await taroBirdClient(status: #"{"service":"tarobot-qwen3-asr","format":1,"modelPresent":false}"#).checkHealth()
+        XCTAssertEqual(missing.localState, .failed)
+    }
+
+    func testResidentYieldsBetweenProbeAndPost() async throws {
+        let (agent, status) = (agentReply, taroBirdStatus)
+        StubURLProtocol.reset { request, _ in
+            let url = try XCTUnwrap(request.url)
+            if StubURLProtocol.captured.count == 1 { throw URLError(.cannotConnectToHost) }
+            let response: (Int, String)
+            switch (url.port, url.path) {
+            case (18412, "/health"): response = (200, agent)
+            case (18412, "/transcribe"): response = (503, "model not ready")
+            case (8412, "/health"): response = (200, "ok")
+            case (8412, "/status"): response = (200, status)
+            case (8412, "/transcribe"): response = (200, "已切换")
+            default: throw URLError(.badURL)
+            }
+            return (HTTPURLResponse(url: url, statusCode: response.0, httpVersion: nil, headerFields: nil)!, Data(response.1.utf8))
+        }
+        let client = LocalQwenASRClient(session: session, localAgentEnabled: true)
+        let result = try await client.transcribe(audioFileURL: wavURL, contextHints: [], language: nil)
+        XCTAssertEqual(result.text, "已切换")
+        XCTAssertEqual(StubURLProtocol.captured.filter { $0.0.httpMethod == "POST" }.map { $0.0.url?.port }, [18412, 8412])
+    }
+
+    func testTaroBirdSilenceAndBusyDoNotResubmit() async throws {
+        for (code, body) in [(422, "no speech recognized"), (503, "service busy; retry")] {
+            let client = taroBirdClient(status: taroBirdStatus, postCode: code, postBody: body)
+            do {
+                _ = try await client.transcribe(audioFileURL: wavURL, contextHints: [], language: nil)
+                XCTFail("Expected a rejected recording")
+            } catch let error as ASRError {
+                XCTAssertEqual(error, code == 422 ? .emptyTranscript : .serverError(code, body))
+            }
+            XCTAssertEqual(StubURLProtocol.captured.filter { $0.0.httpMethod == "POST" }.count, 1)
+        }
+    }
 
     func testExistingTaroBirdAlwaysWins() async throws {
         let client = localClient(primary: sharedReply, backup: agentReply)

@@ -6,7 +6,7 @@ import socket
 import types
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from unittest.mock import Mock
+from unittest.mock import Mock, call, patch
 
 spec = importlib.util.spec_from_file_location(
     "qingyu_local", Path(__file__).resolve().parents[1] / "Sources/QingYuApp/Resources/qingyu_local.py")
@@ -35,6 +35,65 @@ def exchange(worker, path, payload=None, **headers):
 
 
 class ResidentTests(unittest.TestCase):
+    def test_tarobird_plain_health_identified_by_status_in_both_start_orders(self):
+        connection = Mock()
+        reply = connection.return_value.getresponse.return_value
+        reply.status = 200
+        status = b'{"format":1,"service":"tarobot-qwen3-asr","modelPresent":true,"activeRequests":1,"exiting":false}'
+        reply.read.side_effect = [b"ok\n", status] * 3
+        worker = local.Worker("fixture", Mock())
+        for _ in range(2):
+            worker.reconcile(local.shared_status(connection))
+        worker.load.assert_not_called()
+        worker.reconcile("absent")
+        worker.reconcile("absent")
+        self.assertEqual(worker.state, "ready")
+        worker.reconcile(local.shared_status(connection))
+        self.assertEqual(worker.state, "standby")
+        self.assertIsNone(worker.session)
+        self.assertEqual(connection.return_value.request.call_args_list,
+                         [call("GET", "/health"), call("GET", "/status")] * 3)
+        self.assertEqual(connection.return_value.close.call_count, 6)
+
+    def test_tarobird_partial_failure_is_not_a_second_model_trigger(self):
+        for code, body, expected in [
+            (404, b'', "unconfirmed"), (302, b'', "unconfirmed"), (503, b'', "busy"),
+            (200, b'not json', "unconfirmed"), (200, b'{"format":1,"service":"other"}', "unconfirmed"),
+            (200, b'{"format":true,"service":"tarobot-qwen3-asr"}', "unconfirmed"),
+            (200, b'{"format":1,"service":"tarobot-qwen3-asr","exiting":true}', "busy"),
+            (200, b'{"format":1,"service":"tarobot-qwen3-asr","modelPresent":false}', "busy"),
+            (200, TimeoutError(), "busy"), (200, ConnectionRefusedError(), "busy")
+        ]:
+            connection = Mock()
+            first, second = Mock(status=200), Mock(status=code)
+            first.read.return_value = b"ok"
+            second.read.side_effect = [body]
+            connection.return_value.getresponse.side_effect = [first, second]
+            self.assertEqual(local.shared_status(connection), expected)
+        conn = Mock()
+        conn.return_value.getresponse.side_effect = local.http.client.RemoteDisconnected()
+        self.assertEqual(local.shared_status(conn), "busy")
+
+    def test_registered_tarobird_cold_start_and_bounded_fallback(self):
+        load, starting = Mock(), Mock(return_value=True)
+        worker = local.Worker("fixture", load, starting)
+        with patch.object(local.time, "monotonic", return_value=1) as now:
+            for _ in range(5):
+                worker.reconcile("absent")
+            starting.assert_called_once()
+            load.assert_not_called()
+            worker.reconcile("ready")
+            self.assertEqual(worker.state, "standby")
+            for _ in range(2):
+                worker.reconcile("absent")
+            now.return_value = 25
+            worker.reconcile("absent")
+            load.assert_called_once()
+            self.assertEqual(worker.state, "ready")
+        with patch.object(local.os.path, "isfile", return_value=False), patch.object(local.subprocess, "run") as command:
+            self.assertFalse(local.tarobird_starting())
+            command.assert_not_called()
+
     def test_shared_service_prevents_load_and_wins_after_recovery(self):
         load = Mock()
         worker = local.Worker("fixture", load)
@@ -93,7 +152,6 @@ class ResidentTests(unittest.TestCase):
         self.assertFalse(json.loads(exchange(worker, "/health")[1])["ok"])
 
     def test_no_load_when_resident_port_taken(self):
-        from unittest.mock import patch
         with patch.object(local, "ThreadingHTTPServer", side_effect=OSError("in use")) as server, \
                 patch.object(local, "Worker") as worker:
             with self.assertRaises(OSError):

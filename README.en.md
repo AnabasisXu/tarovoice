@@ -6,7 +6,7 @@
 
 **Chinese dictation for Mac. Speak a message, outline a note or mix English terms into a Chinese sentence.**
 
-**[Download v0.5.0 for Apple silicon](https://github.com/cloveric/tarobird-voice/releases/download/v0.5.0/QingYu-v0.5.0-arm64.dmg)** · [Releases and checksums](https://github.com/cloveric/tarobird-voice/releases/latest) · [简体中文](README.md)
+**[Download v0.5.1 for Apple silicon](https://github.com/cloveric/tarobird-voice/releases/download/v0.5.1/QingYu-v0.5.1-arm64.dmg)** · [Releases and checksums](https://github.com/cloveric/tarobird-voice/releases/latest) · [简体中文](README.md)
 
 macOS 14+ · 4.1 MB · Developer ID signed and Apple notarized · [Apache 2.0](LICENSE)
 
@@ -70,7 +70,7 @@ swift test
 ./scripts/run.sh
 ```
 
-Version 0.5.0 passed 70 Swift tests and eight Python tests. Cloud protocol tests use offline mocks. The 16 synthetic audio samples are regression fixtures. Results with live speech and third-party editors may vary.
+Version 0.5.1 passed 75 Swift tests and 11 Python tests. Cloud protocol tests use offline mocks. The 16 synthetic audio samples are regression fixtures. Results with live speech and third-party editors may vary.
 
 [Build notes and CLI](docs/DEVELOPMENT.md) · [Architecture](docs/DESIGN.md) · [Evaluation](eval/README.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 

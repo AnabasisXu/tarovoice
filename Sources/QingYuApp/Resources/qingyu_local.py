@@ -3,6 +3,7 @@ import gc
 import http.client
 import json
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -13,17 +14,44 @@ SHARED = ("127.0.0.1", 8412)
 RESIDENT = ("127.0.0.1", 18412)
 
 
-def shared_status(connect=http.client.HTTPConnection):
-    """A slow/timed-out server may be transcribing. Never race it to load weights."""
+def shared_get(connect, route):
     conn = connect(*SHARED, timeout=3)
     try:
-        conn.request("GET", "/health")
+        conn.request("GET", route)
         reply = conn.getresponse()
-        if reply.status >= 500:
+        return reply.status, reply.read(65536) if reply.status == 200 else b""
+    finally:
+        conn.close()
+
+
+def shared_status(connect=http.client.HTTPConnection):
+    """Keep this probe in sync with LocalQwenASRClient. Don't race a busy server."""
+    try:
+        code, body = shared_get(connect, "/health")
+        if code >= 500 or code == 429:
             return "busy"
-        if reply.status != 200:
+        if code != 200:
             return "foreign"
-        info = json.loads(reply.read(65536))
+        if body.strip() == b"ok":
+            try:
+                code, data = shared_get(connect, "/status")
+            except (OSError, http.client.HTTPException):
+                return "busy"
+            if code >= 500 or code == 429:
+                return "busy"
+            if code != 200:
+                return "unconfirmed"
+            try:
+                info = json.loads(data)
+            except ValueError:
+                return "unconfirmed"
+            if not (isinstance(info, dict) and info.get("service") == "tarobot-qwen3-asr"
+                    and type(info.get("format")) is int and info["format"] == 1):
+                return "unconfirmed"
+            if info.get("exiting") is True or info.get("modelPresent") is False:
+                return "busy"
+            return "ready"
+        info = json.loads(body)
         if not isinstance(info, dict):
             return "foreign"
         if info.get("ok") is False:
@@ -38,12 +66,13 @@ def shared_status(connect=http.client.HTTPConnection):
         return "foreign"
     except ConnectionRefusedError:
         return "absent"
+    except http.client.RemoteDisconnected:
+        # Also a BadStatusLine, but common during a managed service restart.
+        return "busy"
     except (ValueError, http.client.BadStatusLine):
         return "foreign"
     except (OSError, http.client.HTTPException):
         return "busy"
-    finally:
-        conn.close()
 
 
 def load_model(path):
@@ -51,10 +80,23 @@ def load_model(path):
     return Session(model=path)
 
 
+def tarobird_starting():
+    """The standard TaroBird job loads weights *before* binding its socket."""
+    if not os.path.isfile(os.path.expanduser("~/Library/LaunchAgents/com.tarobot.qwen3-asr.plist")):
+        return False
+    try:
+        job = f"gui/{os.getuid()}/com.tarobot.qwen3-asr"
+        return subprocess.run(["/bin/launchctl", "print", job], timeout=1,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
 class Worker:
     """Keep all MLX calls on one thread. GET /health stays responsive during inference."""
-    def __init__(self, path, load=load_model):
+    def __init__(self, path, load=load_model, starting=None):
         self.path, self.load = path, load
+        self.starting = starting
         self.session = None
         self.state = "standby"
         self.free_checks = 0
@@ -63,8 +105,11 @@ class Worker:
     def reconcile(self, shared):
         if shared not in ("absent", "foreign"):
             self.free_checks = 0
-            if shared == "ready" and self.session is not None:
+            if shared == "ready":
+                self.retry_after = 0
                 self.state = "standby"
+                if self.session is None:
+                    return
                 self.session = None
                 gc.collect()
                 mlx = sys.modules.get("mlx.core")
@@ -74,6 +119,12 @@ class Worker:
         self.free_checks += 1
         if self.free_checks < 2 or self.session is not None or time.monotonic() < self.retry_after:
             return
+        # Check launchd just once per outage, never on the transcription path.
+        # Keep probing 8412 during a cold start, with a bounded fallback if it fails.
+        if shared == "absent" and self.free_checks == 2 and self.starting and self.starting():
+            self.retry_after = time.monotonic() + 18
+            return
+        self.retry_after = 0
         self.state = "loading"
         try:
             self.session = self.load(self.path)
@@ -134,9 +185,10 @@ class Handler(BaseHTTPRequestHandler):
 def serve(path):
     # Claim only the dedicated port, before importing MLX. Never signal the owner of either socket.
     with ThreadingHTTPServer(RESIDENT, Handler) as server, ThreadPoolExecutor(max_workers=1) as executor:
-        server.worker, server.executor = Worker(path), executor
+        server.worker, server.executor = Worker(path, starting=tarobird_starting), executor
         threading.Thread(target=server.serve_forever, daemon=True).start()
         while True:
+            # Network probes must never block the inference queue.
             executor.submit(server.worker.reconcile, shared_status()).result()
             time.sleep(2 if server.worker.state == "standby" else 6)
 
