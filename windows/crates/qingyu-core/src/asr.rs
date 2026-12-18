@@ -262,25 +262,44 @@ impl LocalQwenASRClient {
     }
 
     // Windows loopback TCP connect() to a closed port stalls ~2 s before returning ECONNREFUSED.
-    // Cap connect_timeout so probing 8412 before falling back to 18412 stays snappy, while keeping
-    // the full per-request timeout for slow responses from a listening server.
-    const LOOPBACK_CONNECT_TIMEOUT: Duration = Duration::from_millis(300);
+    // Cap literal-IP loopback connects at 300 ms so probing 8412 before falling back to 18412
+    // stays snappy, but give `localhost` 1 s because Windows often resolves it to `::1` before
+    // `127.0.0.1` and hyper's Happy Eyeballs waits 300 ms before trying the second address.
+    const LOOPBACK_IP_CONNECT_TIMEOUT: Duration = Duration::from_millis(300);
+    const LOCALHOST_CONNECT_TIMEOUT: Duration = Duration::from_secs(1);
     const POOL_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 
-    fn shared_http_client() -> Result<&'static reqwest::Client, ASRError> {
-        static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
-        CLIENT
-            .get_or_init(|| {
-                reqwest::Client::builder()
-                    .connect_timeout(Self::LOOPBACK_CONNECT_TIMEOUT)
-                    .pool_idle_timeout(Self::POOL_IDLE_TIMEOUT)
-                    .redirect(Policy::none())
-                    .no_proxy()
-                    .build()
-                    .map_err(|e| e.to_string())
-            })
-            .as_ref()
-            .map_err(|e| ASRError::ServiceUnavailable(e.clone()))
+    pub(crate) fn connect_timeout_for(base: &Url) -> Duration {
+        if base
+            .host_str()
+            .is_some_and(|h| h.eq_ignore_ascii_case("localhost"))
+        {
+            Self::LOCALHOST_CONNECT_TIMEOUT
+        } else {
+            Self::LOOPBACK_IP_CONNECT_TIMEOUT
+        }
+    }
+
+    fn shared_http_client(base: &Url) -> Result<&'static reqwest::Client, ASRError> {
+        static IP_CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+        static LOCALHOST_CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+        let timeout = Self::connect_timeout_for(base);
+        let slot = if timeout == Self::LOCALHOST_CONNECT_TIMEOUT {
+            &LOCALHOST_CLIENT
+        } else {
+            &IP_CLIENT
+        };
+        slot.get_or_init(|| {
+            reqwest::Client::builder()
+                .connect_timeout(timeout)
+                .pool_idle_timeout(Self::POOL_IDLE_TIMEOUT)
+                .redirect(Policy::none())
+                .no_proxy()
+                .build()
+                .map_err(|e| e.to_string())
+        })
+        .as_ref()
+        .map_err(|e| ASRError::ServiceUnavailable(e.clone()))
     }
 
     async fn probe(&self, base: &Url, expect_agent: bool) -> EngineHealth {
@@ -315,7 +334,7 @@ impl LocalQwenASRClient {
             )
         };
 
-        let Ok(client) = Self::shared_http_client() else {
+        let Ok(client) = Self::shared_http_client(base) else {
             return result(
                 LocalServiceState::Busy,
                 ui_text("服务未响应"),
@@ -621,7 +640,7 @@ impl LocalQwenASRClient {
     }
 
     async fn post(&self, path: &str, base: &Url, timeout_secs: f64) -> Result<ASRResult, ASRError> {
-        let client = Self::shared_http_client()?;
+        let client = Self::shared_http_client(base)?;
         let url = join_route(base, "transcribe");
         let start = Instant::now();
         let resp = match client

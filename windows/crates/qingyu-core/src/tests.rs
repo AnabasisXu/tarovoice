@@ -1636,3 +1636,37 @@ async fn local_asr_reports_connect_failure_as_unavailable_not_timeout() {
 
     let _ = std::fs::remove_file(&wav);
 }
+
+#[test]
+fn loopback_connect_timeout_allows_localhost_happy_eyeballs() {
+    use std::time::Duration;
+    for (raw, expected_ms) in [
+        ("http://127.0.0.1:8412", 300),
+        ("http://[::1]:8412", 300),
+        ("http://localhost:8412", 1000),
+        ("http://LOCALHOST:18412", 1000),
+    ] {
+        let url = Url::parse(raw).unwrap();
+        assert_eq!(
+            LocalQwenASRClient::connect_timeout_for(&url),
+            Duration::from_millis(expected_ms),
+            "{raw}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn localhost_reaches_ipv4_only_mock_server() {
+    let (url, _reqs) = spawn_mock_server(|req| {
+        if req.target == "/health" {
+            MockResponse::text(200, "ok")
+        } else {
+            MockResponse::json(200, json!({"service": "tarobot-qwen3-asr", "format": 1, "modelPresent": true}))
+        }
+    })
+    .await;
+    let port = Url::parse(&url).unwrap().port().unwrap();
+    let client = LocalQwenASRClient::new(format!("http://localhost:{port}"), 3.0, false);
+    let health = client.check_health().await;
+    assert_eq!(health.local_state, Some(LocalServiceState::Shared));
+}

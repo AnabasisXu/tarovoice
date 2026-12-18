@@ -335,7 +335,7 @@ fn main() {
                     state,
                     started_ok: started_ok_app,
                     frames_rendered: 0,
-                    suppress_hud_focus_restore: false,
+                    suppress_hud_focus_restore_until: None,
                     transparent_root,
                     dwm_chrome_supported: true,
                     hud_border: None,
@@ -417,7 +417,7 @@ fn main() {
                 let restart = confirm_error_dialog(
                     &ui_text("清语输入法 — 运行中断"),
                     &ui_text_fmt(
-                        "图形界面意外中断（{0}）：{1}\n\n您的设置与已保存的历史记录不受影响，未上屏的草稿会在重启后自动恢复。是否立即重新启动清语？",
+                        "图形界面意外中断（{0}）：{1}\n\n您的设置与已保存的历史记录不受影响，未上屏的文字草稿会在重启后自动恢复。是否立即重新启动清语？",
                         &[choice.as_flag(), &msg],
                     ),
                 );
@@ -460,7 +460,9 @@ struct QingYuEframeApp {
     state: AppState,
     started_ok: Arc<AtomicBool>,
     frames_rendered: u8,
-    suppress_hud_focus_restore: bool,
+    /// Brief expiry window preventing passive-HUD transitions from yanking focus back away from
+    /// an async `request_show_main_window` activation; expires automatically so it cannot linger.
+    suppress_hud_focus_restore_until: Option<std::time::Instant>,
     transparent_root: bool,
     /// Cleared once DWM turns down rounded corners or border colors (Windows 10).
     dwm_chrome_supported: bool,
@@ -514,7 +516,8 @@ impl eframe::App for QingYuEframeApp {
             self.state.main_window_visible = true;
             self.main_was_cloaked = false;
             if self.state.hud_last_editable == Some(true) {
-                self.suppress_hud_focus_restore = true;
+                self.suppress_hud_focus_restore_until =
+                    Some(std::time::Instant::now() + std::time::Duration::from_secs(1));
             }
         }
 
@@ -636,7 +639,7 @@ impl QingYuEframeApp {
             self.state.hud_last_editable = None;
             self.state.is_dragging_hud = false;
             self.state.hud_drag_offset_phys = None;
-            self.suppress_hud_focus_restore = false;
+            self.suppress_hud_focus_restore_until = None;
             self.last_hud_mode_disc = None;
             self.hud_hwnd_styled = false;
             self.hud_border = None;
@@ -793,9 +796,12 @@ impl QingYuEframeApp {
                     if !is_focus_mismatch {
                         ctx.send_viewport_cmd_to(vp_id, ViewportCommand::Focus);
                     }
-                    self.suppress_hud_focus_restore = false;
+                    self.suppress_hud_focus_restore_until = None;
                 } else if prev_editable == Some(true) && !editable {
-                    let suppress = std::mem::take(&mut self.suppress_hud_focus_restore);
+                    let suppress = self
+                        .suppress_hud_focus_restore_until
+                        .take()
+                        .is_some_and(|until| until > std::time::Instant::now());
                     if !suppress && TextInjector::foreground_hwnd() == Some(hwnd as usize) {
                         if let Some(ext) = last_external_foreground_window() {
                             let _ = TextInjector::activate_window(ext);
@@ -986,7 +992,10 @@ impl QingYuEframeApp {
                         self.state.selected_tab = crate::state::AppTab::Engines;
                         self.state.close_tray_popover();
                         self.state.main_window_visible = true;
-                        self.suppress_hud_focus_restore = true;
+                        if self.state.hud_last_editable == Some(true) {
+                            self.suppress_hud_focus_restore_until =
+                                Some(std::time::Instant::now() + std::time::Duration::from_secs(1));
+                        }
                         if cfg!(windows) {
                             if let Some(hwnd) = self.main_hwnd {
                                 request_show_main_window(hwnd);
@@ -1007,7 +1016,10 @@ impl QingYuEframeApp {
                     }
                     self.state.close_tray_popover();
                     self.state.main_window_visible = true;
-                    self.suppress_hud_focus_restore = true;
+                    if self.state.hud_last_editable == Some(true) {
+                        self.suppress_hud_focus_restore_until =
+                            Some(std::time::Instant::now() + std::time::Duration::from_secs(1));
+                    }
                     if cfg!(windows) {
                         if let Some(hwnd) = self.main_hwnd {
                             request_show_main_window(hwnd);

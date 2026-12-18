@@ -116,7 +116,7 @@ mod imp {
         SetForegroundWindow, WindowFromPoint,
         SetWindowLongPtrW, SetWindowPos, ShowWindow, GWL_EXSTYLE, HTTRANSPARENT, HWND_BOTTOM,
         HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST, IDYES, MA_NOACTIVATE, MB_ICONERROR, MB_OK,
-        MB_YESNO, MSGFLT_ALLOW,
+        MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO, MSGFLT_ALLOW,
         SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE,
         SWP_SHOWWINDOW, SW_HIDE, SW_MINIMIZE, SW_RESTORE, SW_SHOW, SW_SHOWNA, SW_SHOWNORMAL,
         WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_NCDESTROY, WM_NCHITTEST,
@@ -662,7 +662,7 @@ mod imp {
                 HWND::default(),
                 PCWSTR(msg_w.as_ptr()),
                 PCWSTR(title_w.as_ptr()),
-                MB_YESNO | MB_ICONERROR,
+                MB_YESNO | MB_ICONERROR | MB_SETFOREGROUND | MB_TOPMOST,
             ) == IDYES
         }
     }

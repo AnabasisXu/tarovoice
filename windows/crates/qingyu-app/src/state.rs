@@ -516,6 +516,7 @@ pub struct AppState {
     pub preserved_audio_destination: Option<AudioDestination>,
     pub in_flight_owned_audio: std::collections::HashSet<PathBuf>,
     pub last_saved_draft: Option<PendingDraft>,
+    pub last_draft_save_failed_at: Option<Instant>,
     pub last_injection: Option<LastInjection>,
 
     // Sandbox
@@ -719,6 +720,7 @@ impl AppState {
             preserved_audio_destination: None,
             in_flight_owned_audio: std::collections::HashSet::new(),
             last_saved_draft: None,
+            last_draft_save_failed_at: None,
             last_injection: None,
             sandbox_raw_input: default_raw,
             sandbox_text: String::new(),
@@ -2419,16 +2421,27 @@ impl AppState {
         if desired == self.last_saved_draft {
             return;
         }
+        if desired.is_some()
+            && self
+                .last_draft_save_failed_at
+                .is_some_and(|at| at.elapsed() < Duration::from_secs(5))
+        {
+            return;
+        }
         if let Ok(guard) = self.store.lock() {
             match &desired {
                 Some(draft) => {
                     if guard.save_pending_draft(draft) {
                         self.last_saved_draft = desired;
+                        self.last_draft_save_failed_at = None;
+                    } else {
+                        self.last_draft_save_failed_at = Some(Instant::now());
                     }
                 }
                 None => {
                     guard.clear_pending_draft();
                     self.last_saved_draft = None;
+                    self.last_draft_save_failed_at = None;
                 }
             }
         }
