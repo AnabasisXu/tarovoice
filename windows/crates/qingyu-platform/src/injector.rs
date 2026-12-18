@@ -300,6 +300,19 @@ mod imp {
         if hwnd.0.is_null() {
             return None;
         }
+        capture_focus_inner(hwnd, true)
+    }
+
+    pub(super) fn capture_focus_for_hwnd(raw_hwnd: usize) -> Option<FocusSnapshot> {
+        if raw_hwnd == 0 {
+            return None;
+        }
+        let hwnd = HWND(raw_hwnd as *mut c_void);
+        let fg = unsafe { GetForegroundWindow() };
+        capture_focus_inner(hwnd, fg == hwnd)
+    }
+
+    fn capture_focus_inner(hwnd: HWND, is_foreground: bool) -> Option<FocusSnapshot> {
         let mut pid: u32 = 0;
         unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
         if pid == 0 {
@@ -310,7 +323,10 @@ mod imp {
         let (bundle_id, is_elevated) = match open_process_query_limited(pid) {
             Ok(handle) => {
                 let base = query_process_exe_basename(handle.0).unwrap_or_default();
-                let target_elevated = crate::win_util::is_process_elevated(handle.0).unwrap_or(false);
+                let target_elevated = match crate::win_util::is_process_elevated(handle.0) {
+                    Ok(v) => v,
+                    Err(access_denied) => access_denied,
+                };
                 (base, target_elevated && !self_elevated)
             }
             Err(access_denied) => (String::new(), access_denied && !self_elevated),
@@ -330,7 +346,11 @@ mod imp {
             ui_text("当前应用")
         };
 
-        let (is_password, element_runtime_id, caret) = query_uia_focus();
+        let (is_password, element_runtime_id, caret) = if is_foreground {
+            query_uia_focus()
+        } else {
+            (false, None, None)
+        };
         Some(FocusSnapshot {
             target: FocusTarget::new(pid as i32, bundle_id, app_name),
             is_password,
@@ -656,6 +676,18 @@ impl TextInjector {
         }
         #[cfg(not(windows))]
         {
+            None
+        }
+    }
+
+    pub fn capture_focus_for_hwnd(hwnd: usize) -> Option<FocusSnapshot> {
+        #[cfg(windows)]
+        {
+            imp::capture_focus_for_hwnd(hwnd)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = hwnd;
             None
         }
     }

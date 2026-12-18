@@ -55,30 +55,33 @@ mod imp {
     use windows::core::{w, PCWSTR};
     use windows::Win32::Foundation::{BOOL, FALSE, HWND, LPARAM, LRESULT, POINT, RECT, TRUE, WPARAM};
     use windows::Win32::Graphics::Dwm::{
-        DwmEnableBlurBehindWindow, DwmSetWindowAttribute, DWMWA_CLOAK, DWM_BB_BLURREGION,
-        DWM_BB_ENABLE, DWM_BLURBEHIND,
+        DwmEnableBlurBehindWindow, DwmSetWindowAttribute, DWMWCP_ROUND, DWMWA_BORDER_COLOR,
+        DWMWA_CLOAK, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE,
+        DWM_BB_BLURREGION, DWM_BB_ENABLE, DWM_BLURBEHIND,
     };
     use windows::Win32::Graphics::Gdi::{
         CreateRectRgn, DeleteObject, EnumDisplayMonitors, GetMonitorInfoW, MonitorFromPoint,
-        RedrawWindow, HDC, HMONITOR, MONITORINFO, MONITORINFOEXW, MONITOR_DEFAULTTOPRIMARY,
-        RDW_INTERNALPAINT, RDW_INVALIDATE,
+        MonitorFromWindow, RedrawWindow, HDC, HMONITOR, MONITORINFO, MONITORINFOEXW,
+        MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY, RDW_INTERNALPAINT, RDW_INVALIDATE,
     };
     use windows::Win32::System::Memory::{
         SetProcessWorkingSetSizeEx, SETPROCESSWORKINGSETSIZEEX_FLAGS,
     };
     use windows::Win32::System::Threading::{GetCurrentProcess, GetCurrentProcessId};
-    use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+    use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
     use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
     use windows::Win32::UI::Shell::{
         DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass, ShellExecuteW,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetCursorPos, GetWindowLongPtrW, GetWindowRect, GetWindowTextW,
-        GetWindowThreadProcessId, IsIconic, PostMessageW, RegisterWindowMessageW,
-        SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, GWL_EXSTYLE,
-        HTTRANSPARENT, HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST, MA_NOACTIVATE,
+        AllowSetForegroundWindow, ChangeWindowMessageFilterEx, EnumWindows, GetClassNameW,
+        GetCursorPos, GetWindowLongPtrW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
+        IsIconic, IsWindowVisible, MessageBoxW, PostMessageW, RegisterWindowMessageW,
+        SetForegroundWindow,
+        SetWindowLongPtrW, SetWindowPos, ShowWindow, GWL_EXSTYLE, HTTRANSPARENT, HWND_BOTTOM,
+        HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST, MA_NOACTIVATE, MB_ICONERROR, MB_OK, MSGFLT_ALLOW,
         SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE,
-        SWP_SHOWWINDOW, SW_HIDE, SW_RESTORE, SW_SHOW, SW_SHOWNOACTIVATE, SW_SHOWNORMAL,
+        SWP_SHOWWINDOW, SW_HIDE, SW_MINIMIZE, SW_RESTORE, SW_SHOW, SW_SHOWNA, SW_SHOWNORMAL,
         WM_MOUSEACTIVATE, WM_NCDESTROY, WM_NCHITTEST, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
         WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
     };
@@ -86,8 +89,9 @@ mod imp {
     use super::{default_monitor, MonitorInfo, NativeWindowId};
     use crate::quote_windows_arg;
     use crate::win_util::{
-        from_wide_slice, reg_delete_value_hkcu, reg_read_dword_hkcu, reg_read_string_hkcu,
-        reg_write_string_hkcu, to_wide, HKCU_RUN_SUBKEY,
+        from_wide_slice, open_process_query_limited, query_process_exe_basename,
+        reg_delete_value_hkcu, reg_read_dword_hkcu, reg_read_string_hkcu, reg_write_string_hkcu,
+        to_wide, HKCU_RUN_SUBKEY,
     };
 
     const HUD_SUBCLASS_ID: usize = 0x5159;
@@ -156,11 +160,16 @@ mod imp {
         if hwnd == 0 {
             return;
         }
-        let _ = wm_show_main();
+        let show_msg = wm_show_main();
         let _ = wm_hide_main();
         let _ = wm_wake_paint();
+        let h = HWND(hwnd as *mut c_void);
         unsafe {
-            let _ = SetWindowSubclass(HWND(hwnd as *mut c_void), Some(main_subclass_proc), MAIN_SUBCLASS_ID, 0);
+            let _ = SetWindowSubclass(h, Some(main_subclass_proc), MAIN_SUBCLASS_ID, 0);
+            if show_msg != 0 {
+                // Allow a non-elevated second instance to wake an elevated first instance.
+                let _ = ChangeWindowMessageFilterEx(h, show_msg, MSGFLT_ALLOW, None);
+            }
         }
     }
 
@@ -180,19 +189,27 @@ mod imp {
                 return;
             }
             let cloak: u32 = 1;
-            let _ = DwmSetWindowAttribute(
+            if DwmSetWindowAttribute(
                 h,
                 DWMWA_CLOAK,
                 &cloak as *const u32 as *const c_void,
                 std::mem::size_of::<u32>() as u32,
-            );
+            )
+            .is_err()
+            {
+                // Avoid leaving an uncloaked, disabled window behind if DWM cloaking fails.
+                MAIN_CLOAKED.store(false, Ordering::SeqCst);
+                let _ = ShowWindow(h, SW_MINIMIZE);
+                return;
+            }
             let _ = ShowWindow(h, SW_HIDE);
             let mut ex = GetWindowLongPtrW(h, GWL_EXSTYLE) as u32;
             ex |= WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0 | WS_EX_TRANSPARENT.0;
             ex &= !WS_EX_APPWINDOW.0;
             SetWindowLongPtrW(h, GWL_EXSTYLE, ex as isize);
             let _ = EnableWindow(h, FALSE);
-            let _ = ShowWindow(h, SW_SHOWNOACTIVATE);
+            // SW_SHOWNA keeps WS_VISIBLE=1 without restoring maximized/snapped windows.
+            let _ = ShowWindow(h, SW_SHOWNA);
             let _ = SetWindowPos(
                 h,
                 HWND_BOTTOM,
@@ -299,6 +316,51 @@ mod imp {
         }
     }
 
+    pub(super) fn apply_native_rounded_corners(hwnd: NativeWindowId, dark: bool, border_rgb: (u8, u8, u8)) {
+        if hwnd == 0 {
+            return;
+        }
+        let h = HWND(hwnd as *mut c_void);
+        let pref: i32 = DWMWCP_ROUND.0;
+        let dark_val: u32 = u32::from(dark);
+        let colorref: u32 = (border_rgb.0 as u32) | ((border_rgb.1 as u32) << 8) | ((border_rgb.2 as u32) << 16);
+        unsafe {
+            let _ = DwmSetWindowAttribute(
+                h,
+                DWMWA_WINDOW_CORNER_PREFERENCE,
+                &pref as *const i32 as *const c_void,
+                std::mem::size_of::<i32>() as u32,
+            );
+            let _ = DwmSetWindowAttribute(
+                h,
+                DWMWA_USE_IMMERSIVE_DARK_MODE,
+                &dark_val as *const u32 as *const c_void,
+                std::mem::size_of::<u32>() as u32,
+            );
+            let _ = DwmSetWindowAttribute(
+                h,
+                DWMWA_BORDER_COLOR,
+                &colorref as *const u32 as *const c_void,
+                std::mem::size_of::<u32>() as u32,
+            );
+        }
+    }
+
+    pub(super) fn apply_native_titlebar_dark(hwnd: NativeWindowId, dark: bool) {
+        if hwnd == 0 {
+            return;
+        }
+        let dark_val: u32 = u32::from(dark);
+        unsafe {
+            let _ = DwmSetWindowAttribute(
+                HWND(hwnd as *mut c_void),
+                DWMWA_USE_IMMERSIVE_DARK_MODE,
+                &dark_val as *const u32 as *const c_void,
+                std::mem::size_of::<u32>() as u32,
+            );
+        }
+    }
+
     pub(super) fn disable_dwm_blur_behind(hwnd: NativeWindowId) {
         if hwnd == 0 {
             return;
@@ -375,7 +437,6 @@ mod imp {
             }
             SetWindowLongPtrW(h, GWL_EXSTYLE, ex as isize);
             let _ = SetWindowSubclass(h, Some(hud_subclass_proc), HUD_SUBCLASS_ID, editable as usize);
-            enable_per_pixel_transparency(hwnd);
             let _ = SetWindowPos(
                 h,
                 HWND_TOPMOST,
@@ -409,6 +470,88 @@ mod imp {
                 w.max(1),
                 h.max(1),
                 SWP_NOACTIVATE | SWP_NOOWNERZORDER,
+            );
+        }
+    }
+
+    pub(super) fn move_window_no_activate(hwnd: NativeWindowId, x: i32, y: i32, topmost: bool) {
+        if hwnd == 0 {
+            return;
+        }
+        let insert_after = if topmost { HWND_TOPMOST } else { HWND_NOTOPMOST };
+        unsafe {
+            let _ = SetWindowPos(
+                HWND(hwnd as *mut c_void),
+                insert_after,
+                x,
+                y,
+                0,
+                0,
+                SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER,
+            );
+        }
+    }
+
+    pub(super) fn window_monitor_work_area(hwnd: NativeWindowId) -> MonitorInfo {
+        if hwnd != 0 {
+            let h = HWND(hwnd as *mut c_void);
+            let hmon = unsafe { MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) };
+            if !hmon.0.is_null() {
+                if let Some(mut info) = monitor_info_from_handle(hmon) {
+                    let dpi = unsafe { GetDpiForWindow(h) };
+                    if dpi > 0 {
+                        let old_s = info.scale_factor as f64;
+                        let new_s = dpi as f32 / 96.0;
+                        let ratio = old_s / new_s as f64;
+                        info.work_area = ScreenRect::new(
+                            info.work_area.x * ratio,
+                            info.work_area.y * ratio,
+                            info.work_area.width * ratio,
+                            info.work_area.height * ratio,
+                        );
+                        info.scale_factor = new_s;
+                    }
+                    return info;
+                }
+            }
+        }
+        current_monitor_work_area()
+    }
+
+    pub(crate) fn is_shell_taskbar_hwnd(hwnd: HWND) -> bool {
+        if hwnd.0.is_null() {
+            return false;
+        }
+        let mut buf = [0u16; 128];
+        let len = unsafe { GetClassNameW(hwnd, &mut buf) } as usize;
+        if len == 0 {
+            return false;
+        }
+        let cls = from_wide_slice(&buf[..len.min(buf.len())]);
+        matches!(
+            cls.as_str(),
+            "Shell_TrayWnd"
+                | "Shell_SecondaryTrayWnd"
+                | "NotifyIconOverflowWindow"
+                | "TopLevelWindowForOverflowXamlIsland"
+                | "Windows.UI.Core.CoreWindow"
+                | "TaskListThumbnailWnd"
+                | "MultitaskingViewFrame"
+                | "Progman"
+                | "WorkerW"
+                | "QingYuSystemTrayWindow"
+        )
+    }
+
+    pub(super) fn show_error_dialog(title: &str, message: &str) {
+        let title_w = to_wide(title);
+        let msg_w = to_wide(message);
+        unsafe {
+            let _ = MessageBoxW(
+                HWND::default(),
+                PCWSTR(msg_w.as_ptr()),
+                PCWSTR(title_w.as_ptr()),
+                MB_OK | MB_ICONERROR,
             );
         }
     }
@@ -513,7 +656,9 @@ mod imp {
         self_pid: u32,
         match_self: bool,
         exact: bool,
-        found: Option<HWND>,
+        require_visible: bool,
+        require_qingyu_exe: bool,
+        found: Option<(HWND, u32)>,
     }
 
     unsafe extern "system" fn enum_windows_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
@@ -530,6 +675,9 @@ mod imp {
         } else if pid == state.self_pid {
             return BOOL(1);
         }
+        if state.require_visible && !IsWindowVisible(hwnd).as_bool() {
+            return BOOL(1);
+        }
         let mut buf = [0u16; 256];
         let len = GetWindowTextW(hwnd, &mut buf) as usize;
         if len > 0 {
@@ -540,7 +688,27 @@ mod imp {
                 title.contains(state.needle)
             };
             if matched {
-                state.found = Some(hwnd);
+                if state.require_qingyu_exe {
+                    let exe_ok = match open_process_query_limited(pid) {
+                        Ok(h) => query_process_exe_basename(h.0)
+                            .is_some_and(|b| b.eq_ignore_ascii_case("qingyu.exe")),
+                        Err(access_denied) => {
+                            // Under Win11 Administrator protection an elevated instance runs as
+                            // another account; fall back to verifying winit's window class name.
+                            if access_denied {
+                                let mut cbuf = [0u16; 64];
+                                let clen = GetClassNameW(hwnd, &mut cbuf) as usize;
+                                from_wide_slice(&cbuf[..clen.min(cbuf.len())]) == "Window Class"
+                            } else {
+                                false
+                            }
+                        }
+                    };
+                    if !exe_ok {
+                        return BOOL(1);
+                    }
+                }
+                state.found = Some((hwnd, pid));
                 return BOOL(0);
             }
         }
@@ -556,6 +724,8 @@ mod imp {
             self_pid: unsafe { GetCurrentProcessId() },
             match_self: true,
             exact: true,
+            require_visible: true,
+            require_qingyu_exe: false,
             found: None,
         };
         unsafe {
@@ -564,18 +734,20 @@ mod imp {
                 LPARAM(&mut state as *mut SearchState<'_> as isize),
             );
         }
-        state.found.map(|h| h.0 as NativeWindowId).filter(|&id| id != 0)
+        state.found.map(|(h, _)| h.0 as NativeWindowId).filter(|&id| id != 0)
     }
 
-    pub(super) fn focus_existing_window_by_title(title_substr: &str) -> bool {
-        if title_substr.is_empty() {
+    pub(super) fn focus_existing_window_by_title(exact_title: &str) -> bool {
+        if exact_title.is_empty() {
             return false;
         }
         let mut state = SearchState {
-            needle: title_substr,
+            needle: exact_title,
             self_pid: unsafe { GetCurrentProcessId() },
             match_self: false,
-            exact: false,
+            exact: true,
+            require_visible: false,
+            require_qingyu_exe: true,
             found: None,
         };
         unsafe {
@@ -584,18 +756,15 @@ mod imp {
                 LPARAM(&mut state as *mut SearchState<'_> as isize),
             );
         }
-        if let Some(hwnd) = state.found {
+        if let Some((hwnd, pid)) = state.found {
             unsafe {
+                // Delegate foreground permission and let the owning instance uncloak/show
+                // itself without cross-process ShowWindow/SetForegroundWindow races.
+                let _ = AllowSetForegroundWindow(pid);
                 let msg = wm_show_main();
                 if msg != 0 {
                     let _ = PostMessageW(hwnd, msg, WPARAM(0), LPARAM(0));
                 }
-                let _ = EnableWindow(hwnd, TRUE);
-                let _ = ShowWindow(hwnd, SW_SHOW);
-                if IsIconic(hwnd).as_bool() {
-                    let _ = ShowWindow(hwnd, SW_RESTORE);
-                }
-                let _ = SetForegroundWindow(hwnd);
                 return true;
             }
         }
@@ -696,6 +865,20 @@ pub fn enable_per_pixel_transparency(hwnd: NativeWindowId) {
     let _ = hwnd;
 }
 
+pub fn apply_native_rounded_corners(hwnd: NativeWindowId, dark: bool, border_rgb: (u8, u8, u8)) {
+    #[cfg(windows)]
+    imp::apply_native_rounded_corners(hwnd, dark, border_rgb);
+    #[cfg(not(windows))]
+    let _ = (hwnd, dark, border_rgb);
+}
+
+pub fn apply_native_titlebar_dark(hwnd: NativeWindowId, dark: bool) {
+    #[cfg(windows)]
+    imp::apply_native_titlebar_dark(hwnd, dark);
+    #[cfg(not(windows))]
+    let _ = (hwnd, dark);
+}
+
 pub fn disable_dwm_blur_behind(hwnd: NativeWindowId) {
     #[cfg(windows)]
     imp::disable_dwm_blur_behind(hwnd);
@@ -745,6 +928,52 @@ pub fn set_window_position_no_activate(
     imp::set_window_position_no_activate(hwnd, x, y, w, h, topmost);
     #[cfg(not(windows))]
     let _ = (hwnd, x, y, w, h, topmost);
+}
+
+pub fn move_window_no_activate(hwnd: NativeWindowId, x: i32, y: i32, topmost: bool) {
+    #[cfg(windows)]
+    imp::move_window_no_activate(hwnd, x, y, topmost);
+    #[cfg(not(windows))]
+    let _ = (hwnd, x, y, topmost);
+}
+
+pub fn window_monitor_work_area(hwnd: NativeWindowId) -> MonitorInfo {
+    #[cfg(windows)]
+    {
+        imp::window_monitor_work_area(hwnd)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = hwnd;
+        default_monitor()
+    }
+}
+
+pub fn is_shell_taskbar_window(hwnd: usize) -> bool {
+    #[cfg(windows)]
+    {
+        if hwnd == 0 {
+            return false;
+        }
+        imp::is_shell_taskbar_hwnd(windows::Win32::Foundation::HWND(hwnd as *mut std::ffi::c_void))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = hwnd;
+        false
+    }
+}
+
+#[cfg(windows)]
+pub(crate) fn is_shell_taskbar_hwnd(hwnd: windows::Win32::Foundation::HWND) -> bool {
+    imp::is_shell_taskbar_hwnd(hwnd)
+}
+
+pub fn show_error_dialog(title: &str, message: &str) {
+    #[cfg(windows)]
+    imp::show_error_dialog(title, message);
+    #[cfg(not(windows))]
+    eprintln!("{title}: {message}");
 }
 
 pub fn all_monitors() -> Vec<MonitorInfo> {

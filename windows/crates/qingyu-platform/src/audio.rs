@@ -268,6 +268,21 @@ impl AudioRecorder {
     pub fn cleanup_file(path: &Path) {
         let _ = std::fs::remove_file(path);
     }
+
+    pub fn sweep_stale_temp_files() {
+        let temp_dir = std::env::temp_dir().join("qingyu-audio");
+        let Ok(entries) = std::fs::read_dir(&temp_dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+                if name.starts_with("rec-") && name.ends_with(".wav") {
+                    let _ = std::fs::remove_file(&path);
+                }
+            }
+        }
+    }
 }
 
 impl Drop for AudioRecorder {

@@ -39,7 +39,7 @@ pub enum HudAction {
     OpenMicSettings,
     RecheckEngine,
     CopyText(String),
-    DragStarted,
+    DragStarted(Option<(i32, i32)>),
     DragEnded(Pos2),
     DragMoved(Pos2),
 }
@@ -72,15 +72,36 @@ pub fn attach_hud_drag(
         return false;
     }
     let resp = ui.interact(rect, id, Sense::click_and_drag());
+    attach_hud_drag_to_response(ui, &resp, id, actions)
+}
+
+/// Attaches the 3px-threshold HUD drag state machine to an existing `Sense::click_and_drag` response.
+pub fn attach_hud_drag_to_response(
+    ui: &mut Ui,
+    resp: &egui::Response,
+    id: Id,
+    actions: &mut Vec<HudAction>,
+) -> bool {
     let delta = resp.drag_delta();
     let dragging_now = resp.dragged() && (delta.length() > 0.0 || resp.drag_started());
     let active_key = id.with("drag_active");
     let total_key = id.with("drag_total");
+    let press_offset_key = id.with("drag_press_offset");
 
     if resp.drag_started() {
+        let press_offset = if cfg!(windows) {
+            qingyu_platform::find_own_window_by_title("QingYuHUD").and_then(|hwnd| {
+                let (cx, cy) = qingyu_platform::cursor_screen_pos_physical()?;
+                let (wx, wy, _, _) = qingyu_platform::window_rect_physical(hwnd)?;
+                Some((cx - wx, cy - wy))
+            })
+        } else {
+            None
+        };
         ui.data_mut(|d| {
             d.insert_temp(active_key, false);
             d.insert_temp(total_key, egui::Vec2::ZERO);
+            d.insert_temp(press_offset_key, press_offset);
         });
     }
     if resp.dragged() {
@@ -89,7 +110,8 @@ pub fn attach_hud_drag(
         let mut active = ui.data_mut(|d| d.get_temp::<bool>(active_key).unwrap_or(false));
         if !active && total.length() >= 3.0 {
             active = true;
-            actions.push(HudAction::DragStarted);
+            let press_offset = ui.data_mut(|d| d.get_temp::<Option<(i32, i32)>>(press_offset_key).flatten());
+            actions.push(HudAction::DragStarted(press_offset));
         }
         ui.data_mut(|d| {
             d.insert_temp(active_key, active);
@@ -112,11 +134,14 @@ pub fn attach_hud_drag(
             let v = d.get_temp::<bool>(active_key).unwrap_or(false);
             d.remove_temp::<bool>(active_key);
             d.remove_temp::<egui::Vec2>(total_key);
+            d.remove_temp::<Option<(i32, i32)>>(press_offset_key);
             v
         });
         if was_active {
             if let Some(outer) = ui.ctx().input(|i| i.viewport().outer_rect) {
                 actions.push(HudAction::DragEnded(outer.min));
+            } else if cfg!(windows) {
+                actions.push(HudAction::DragEnded(egui::Pos2::ZERO));
             }
             return true;
         }
@@ -222,8 +247,8 @@ pub fn render_recording_capsule(
     let frame = Frame::new()
         .fill(theme.hud_background)
         .stroke(Stroke::new(0.85_f32, theme.border))
-        .corner_radius(CornerRadius::same(28))
-        .shadow(theme.hud_shadow())
+        .corner_radius(theme.floating_radius(28))
+        .shadow(theme.floating_shadow(theme.hud_shadow()))
         .inner_margin(Margin {
             left: 10,
             right: 8,
@@ -330,8 +355,8 @@ pub fn render_transcribing_capsule(
     let frame = Frame::new()
         .fill(theme.hud_background)
         .stroke(Stroke::new(0.85_f32, theme.border))
-        .corner_radius(CornerRadius::same(26))
-        .shadow(theme.hud_shadow())
+        .corner_radius(theme.floating_radius(26))
+        .shadow(theme.floating_shadow(theme.hud_shadow()))
         .inner_margin(Margin::symmetric(13, 8));
 
     frame.show(ui, |ui| {
@@ -443,8 +468,8 @@ pub fn render_candidate_hud(
     let frame = Frame::new()
         .fill(theme.hud_background)
         .stroke(Stroke::new(0.85_f32, border_col))
-        .corner_radius(CornerRadius::same(16))
-        .shadow(theme.hud_shadow())
+        .corner_radius(theme.floating_radius(16))
+        .shadow(theme.floating_shadow(theme.hud_shadow()))
         .inner_margin(Margin::ZERO);
 
     let card = frame.show(ui, |ui| {
@@ -1185,8 +1210,8 @@ pub fn render_focus_mismatch_card(
     Frame::new()
         .fill(theme.hud_background)
         .stroke(Stroke::new(1.2_f32, theme.warning_border))
-        .corner_radius(CornerRadius::same(Theme::PANEL_RADIUS))
-        .shadow(theme.hud_shadow())
+        .corner_radius(theme.floating_radius(Theme::PANEL_RADIUS))
+        .shadow(theme.floating_shadow(theme.hud_shadow()))
         .inner_margin(Margin::same(14))
         .show(ui, |ui| {
             ui.vertical(|ui| {
@@ -1278,8 +1303,8 @@ pub fn render_committed_toast(
     Frame::new()
         .fill(theme.hud_background)
         .stroke(Stroke::new(1.0_f32, theme.success_border))
-        .corner_radius(CornerRadius::same(28))
-        .shadow(theme.hud_shadow())
+        .corner_radius(theme.floating_radius(28))
+        .shadow(theme.floating_shadow(theme.hud_shadow()))
         .inner_margin(Margin::symmetric(14, 9))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
@@ -1357,8 +1382,8 @@ pub fn render_error_card(
     Frame::new()
         .fill(theme.hud_background)
         .stroke(Stroke::new(1.2_f32, theme.danger_border))
-        .corner_radius(CornerRadius::same(Theme::PANEL_RADIUS))
-        .shadow(theme.hud_shadow())
+        .corner_radius(theme.floating_radius(Theme::PANEL_RADIUS))
+        .shadow(theme.floating_shadow(theme.hud_shadow()))
         .inner_margin(Margin::same(14))
         .show(ui, |ui| {
             ui.vertical(|ui| {

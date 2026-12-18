@@ -555,25 +555,23 @@ pub fn apply_hud_actions(state: &mut AppState, actions: Vec<HudAction>, ctx: Opt
             HudAction::CopyText(t) => {
                 let _ = state.copy_text(&t);
             }
-            HudAction::DragStarted => {
+            HudAction::DragStarted(press_offset) => {
                 state.is_dragging_hud = true;
-                state.hud_drag_offset_phys = None;
-                if let (Some(hwnd), Some((cx, cy))) = (
-                    qingyu_platform::find_own_window_by_title("QingYuHUD"),
-                    qingyu_platform::cursor_screen_pos_physical(),
-                ) {
-                    if let Some((wx, wy, ww, wh)) = qingyu_platform::window_rect_physical(hwnd) {
-                        state.hud_drag_offset_phys = Some((cx - wx, cy - wy, ww, wh));
-                    }
-                }
+                state.hud_drag_offset_phys = press_offset.or_else(|| {
+                    let hwnd = qingyu_platform::find_own_window_by_title("QingYuHUD")?;
+                    let (cx, cy) = qingyu_platform::cursor_screen_pos_physical()?;
+                    let (wx, wy, _, _) = qingyu_platform::window_rect_physical(hwnd)?;
+                    Some((cx - wx, cy - wy))
+                });
             }
             HudAction::DragMoved(pos) => {
-                if let (Some((ox, oy, ww, wh)), Some(hwnd), Some((cx, cy))) = (
+                if let (Some((ox, oy)), Some(hwnd), Some((cx, cy))) = (
                     state.hud_drag_offset_phys,
                     qingyu_platform::find_own_window_by_title("QingYuHUD"),
                     qingyu_platform::cursor_screen_pos_physical(),
                 ) {
-                    qingyu_platform::set_window_position_no_activate(hwnd, cx - ox, cy - oy, ww, wh, true);
+                    // Use SWP_NOSIZE during drag so crossing DPI boundaries doesn't clip to old size.
+                    qingyu_platform::move_window_no_activate(hwnd, cx - ox, cy - oy, true);
                 } else if let Some(c) = ctx {
                     c.send_viewport_cmd_to(
                         egui::ViewportId::from_hash_of("qingyu_hud"),
@@ -583,10 +581,22 @@ pub fn apply_hud_actions(state: &mut AppState, actions: Vec<HudAction>, ctx: Opt
             }
             HudAction::DragEnded(pos) => {
                 state.is_dragging_hud = false;
-                let mon = qingyu_platform::current_monitor_work_area();
+                let hwnd = qingyu_platform::find_own_window_by_title("QingYuHUD");
+                if let (Some(h), Some((ox, oy)), Some((cx, cy))) = (
+                    hwnd,
+                    state.hud_drag_offset_phys,
+                    qingyu_platform::cursor_screen_pos_physical(),
+                ) {
+                    qingyu_platform::move_window_no_activate(h, cx - ox, cy - oy, true);
+                }
+                state.hud_drag_offset_phys = None;
+                // Read monitor & DPI of the window's final position so cross-DPI drops scale once.
+                let mon = hwnd
+                    .map(qingyu_platform::window_monitor_work_area)
+                    .unwrap_or_else(qingyu_platform::current_monitor_work_area);
                 let scale = mon.scale_factor.max(1.0) as f64;
-                let (lx, ly) = if let Some(hwnd) = qingyu_platform::find_own_window_by_title("QingYuHUD") {
-                    if let Some((wx, wy, _, _)) = qingyu_platform::window_rect_physical(hwnd) {
+                let (lx, ly) = if let Some(h) = hwnd {
+                    if let Some((wx, wy, _, _)) = qingyu_platform::window_rect_physical(h) {
                         (wx as f64 / scale, wy as f64 / scale)
                     } else {
                         (pos.x as f64, pos.y as f64)
@@ -594,7 +604,6 @@ pub fn apply_hud_actions(state: &mut AppState, actions: Vec<HudAction>, ctx: Opt
                 } else {
                     (pos.x as f64, pos.y as f64)
                 };
-                state.hud_drag_offset_phys = None;
                 let raw_frame = qingyu_core::ScreenRect::new(
                     lx,
                     ly,
@@ -609,9 +618,9 @@ pub fn apply_hud_actions(state: &mut AppState, actions: Vec<HudAction>, ctx: Opt
                     Some(&hud_pos),
                 );
                 state.hud_position = Some(hud_pos);
-                if let Some(hwnd) = qingyu_platform::find_own_window_by_title("QingYuHUD") {
+                if let Some(h) = hwnd {
                     qingyu_platform::set_window_position_no_activate(
-                        hwnd,
+                        h,
                         (clamped.x * scale).round() as i32,
                         (clamped.y * scale).round() as i32,
                         (clamped.width * scale).round() as i32,

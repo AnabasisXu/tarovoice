@@ -23,11 +23,11 @@ use qingyu_core::{
 };
 use qingyu_platform::{
     all_monitors, current_monitor_work_area, default_secret_store, is_app_autostart_enabled,
-    is_persistent_store_available, open_folder, open_system_mic_settings, open_url,
-    request_show_main_window, set_app_autostart, system_prefers_dark, wake_window_paint,
-    AudioRecorder, CaretRange, FocusSnapshot, HotkeyEvent, HotkeyManager, InjectionOutcome,
-    LocalServiceController, MicPermissionStatus, MonitorInfo, NativeWindowId, RecordedAudio,
-    SystemTray, TextInjector, TrayEvent,
+    is_persistent_store_available, is_shell_taskbar_window, last_external_foreground_window,
+    open_folder, open_system_mic_settings, open_url, request_show_main_window, set_app_autostart,
+    system_prefers_dark, wake_window_paint, AudioRecorder, CaretRange, FocusSnapshot, HotkeyEvent,
+    HotkeyManager, InjectionOutcome, LocalServiceController, MicPermissionStatus, MonitorInfo,
+    NativeWindowId, RecordedAudio, SystemTray, TextInjector, TrayEvent,
 };
 
 use crate::fonts::LOCAL_WORKER_PY;
@@ -467,12 +467,11 @@ pub struct AppState {
     pub hud_mode: HUDMode,
     pub hud_position: Option<HUDPosition>,
     pub is_dragging_hud: bool,
-    pub hud_drag_offset_phys: Option<(i32, i32, i32, i32)>,
+    pub hud_drag_offset_phys: Option<(i32, i32)>,
     pub hud_last_editable: Option<bool>,
     pub hud_last_size: egui::Vec2,
     pub candidate_warning: Option<(String, Instant)>,
     pub locked_focus: Option<FocusSnapshot>,
-    pub pending_tray_focus: Option<FocusSnapshot>,
     pub recording_destination: Option<AudioDestination>,
     pub recording_in_sandbox: bool,
     pub recording_commit_style: Option<CommitStyle>,
@@ -482,6 +481,7 @@ pub struct AppState {
     pub preserved_audio_sandbox: bool,
     pub preserved_audio_delete_on_success: bool,
     pub preserved_audio_destination: Option<AudioDestination>,
+    pub in_flight_owned_audio: std::collections::HashSet<PathBuf>,
     pub last_injection: Option<LastInjection>,
 
     // Sandbox
@@ -672,7 +672,6 @@ impl AppState {
             hud_last_size: egui::vec2(522.0, 200.0),
             candidate_warning: None,
             locked_focus: None,
-            pending_tray_focus: None,
             recording_destination: None,
             recording_in_sandbox: true,
             recording_commit_style: None,
@@ -682,6 +681,7 @@ impl AppState {
             preserved_audio_sandbox: true,
             preserved_audio_delete_on_success: false,
             preserved_audio_destination: None,
+            in_flight_owned_audio: std::collections::HashSet::new(),
             last_injection: None,
             sandbox_raw_input: default_raw,
             sandbox_text: String::new(),
@@ -739,6 +739,7 @@ impl AppState {
         if is_preview {
             state.seed_preview_showcase();
         } else {
+            AudioRecorder::sweep_stale_temp_files();
             state.refresh_permissions();
             state.refresh_all_cloud_secret_presence();
             state.init_system_hooks();
@@ -1246,6 +1247,9 @@ impl AppState {
                     result,
                     delete_on_success,
                 } => {
+                    if delete_on_success {
+                        self.in_flight_owned_audio.remove(&audio_path);
+                    }
                     if request_id != self.active_request_id {
                         if delete_on_success {
                             AudioRecorder::cleanup_file(&audio_path);
@@ -1383,17 +1387,6 @@ impl AppState {
                 AppMsg::Tray(ev) => match ev {
                     TrayEvent::TogglePopover { anchor_x, anchor_y } => {
                         self.tray_anchor = (anchor_x, anchor_y);
-                        if !self.tray_popover_open {
-                            // Cache the active external window before the tray popover takes focus.
-                            if let Some(snap) = TextInjector::capture_focus() {
-                                if snap.target.pid != std::process::id() as i32
-                                    && !snap.target.bundle_id.eq_ignore_ascii_case(TextInjector::self_bundle_id())
-                                    && !snap.target.bundle_id.eq_ignore_ascii_case("explorer.exe")
-                                {
-                                    self.pending_tray_focus = Some(snap);
-                                }
-                            }
-                        }
                         self.tray_popover_open = !self.tray_popover_open;
                     }
                     TrayEvent::OpenMainWindow => {
@@ -1441,15 +1434,28 @@ impl AppState {
         let focus = if in_sandbox {
             None
         } else {
-            let captured = TextInjector::capture_focus();
-            let is_self = captured.as_ref().is_some_and(|f| {
+            let is_self_or_shell = |f: &FocusSnapshot| {
                 f.target.pid == std::process::id() as i32
                     || f.target.bundle_id.eq_ignore_ascii_case(TextInjector::self_bundle_id())
-            });
-            if is_self {
-                self.pending_tray_focus.take().or(captured)
+                    || is_shell_taskbar_window(f.hwnd)
+            };
+            let captured = TextInjector::capture_focus();
+            let needs_restore = captured.as_ref().is_none_or(&is_self_or_shell);
+            if needs_restore {
+                if let Some(ext_hwnd) = last_external_foreground_window() {
+                    // Reactivate the last external app tracked by EVENT_SYSTEM_FOREGROUND so
+                    // password-field UIA checks and privacy-app routing inspect the real target.
+                    TextInjector::activate_window(ext_hwnd);
+                    std::thread::sleep(Duration::from_millis(60));
+                    match TextInjector::capture_focus() {
+                        Some(refreshed) if !is_self_or_shell(&refreshed) => Some(refreshed),
+                        _ => TextInjector::capture_focus_for_hwnd(ext_hwnd)
+                            .filter(|s| !is_self_or_shell(s)),
+                    }
+                } else {
+                    None
+                }
             } else {
-                self.pending_tray_focus = None;
                 captured
             }
         };
@@ -1637,6 +1643,9 @@ impl AppState {
 
         let req_id = Uuid::new_v4();
         self.active_request_id = req_id;
+        if delete_on_success {
+            self.in_flight_owned_audio.insert(audio_path.clone());
+        }
         let engine_label = self.settings.asr_mode.short_title();
         self.hud_mode = HUDMode::Transcribing {
             engine_label,
@@ -2006,8 +2015,7 @@ impl AppState {
                 }
                 InsertionDecision::ReactivateTargetFirst(_) => {
                     if let Some(ref exp) = expected {
-                        TextInjector::activate_window(exp.hwnd);
-                        std::thread::sleep(Duration::from_millis(70));
+                        activate_and_wait_for_target(exp.hwnd);
                     }
                 }
                 InsertionDecision::CopyOnlyNoPermission | InsertionDecision::CopyOnlyTargetGone(_) => {
@@ -2098,7 +2106,12 @@ impl AppState {
                 }
             }
             InjectionOutcome::FocusMismatch => {
-                if let (Some(exp), Some(act)) = (self.locked_focus.clone(), TextInjector::capture_focus()) {
+                let actual = TextInjector::capture_focus().filter(|act| {
+                    act.target.pid != std::process::id() as i32
+                        && !act.target.bundle_id.eq_ignore_ascii_case(TextInjector::self_bundle_id())
+                        && !is_shell_taskbar_window(act.hwnd)
+                });
+                if let (Some(exp), Some(act)) = (self.locked_focus.clone(), actual) {
                     self.hud_mode = HUDMode::FocusMismatch(FocusMismatchPrompt {
                         text,
                         raw_text,
@@ -2108,9 +2121,34 @@ impl AppState {
                         actual: act,
                     });
                     self.is_floating_panel_visible = true;
+                } else if self.copy_text(&text) {
+                    self.record_commit_history(&session, &raw_text, &text, style);
+                    self.hud_mode = HUDMode::Committed(CommittedToast {
+                        text,
+                        raw_text,
+                        inserted_into_sandbox: false,
+                        outcome_title: ui_text("已复制"),
+                        outcome_note: ui_text("文本已保存到剪贴板，请按 ⌘V 粘贴。"),
+                        is_clipboard_fallback: true,
+                        can_undo: false,
+                        committed_at: Instant::now(),
+                    });
+                    if self.settings.show_floating_hud {
+                        self.is_floating_panel_visible = true;
+                    }
                 } else {
-                    let _ = self.copy_text(&text);
-                    self.dismiss_hud();
+                    self.hud_mode = HUDMode::Error(HUDErrorInfo {
+                        kind: HUDErrorKind::InjectionFailed,
+                        title: ui_text("未能自动粘贴"),
+                        message: ui_text("剪贴板写入失败，请重试"),
+                        location: session.engine_location,
+                        can_retry_audio: false,
+                        can_retry_recording: false,
+                        can_open_mic_settings: false,
+                        can_recheck_engine: false,
+                        preserved_text: Some(text),
+                    });
+                    self.is_floating_panel_visible = true;
                 }
             }
             InjectionOutcome::PasswordField => {
@@ -2129,7 +2167,9 @@ impl AppState {
                 self.is_floating_panel_visible = true;
             }
             InjectionOutcome::NoPermission(msg) | InjectionOutcome::Failed(msg) => {
-                let _ = self.copy_text(&text);
+                if self.copy_text(&text) {
+                    self.record_commit_history(&session, &raw_text, &text, style);
+                }
                 self.hud_mode = HUDMode::Error(HUDErrorInfo {
                     kind: HUDErrorKind::InjectionFailed,
                     title: ui_text("未能自动粘贴"),
@@ -2166,36 +2206,37 @@ impl AppState {
                 });
             }
             FocusMismatchResolution::InsertIntoActual => {
-                TextInjector::activate_window(prompt.actual.hwnd);
-                std::thread::sleep(Duration::from_millis(100));
+                let mut session = prompt.session;
+                session.active_app_name = prompt.actual.target.app_name.clone();
+                session.active_bundle_id = prompt.actual.target.bundle_id.clone();
+                session.target = Some(prompt.actual.target.clone());
+                if self.settings.is_private_app(&prompt.actual.target.bundle_id) {
+                    session.is_private_app = true;
+                }
+                activate_and_wait_for_target(prompt.actual.hwnd);
                 let outcome = TextInjector::paste_text(&prompt.text, Some(&prompt.actual), self.settings.restore_clipboard);
                 if matches!(outcome, InjectionOutcome::FocusMismatch) {
                     // Never rewrite the focus-mismatch target to our own HUD if reactivation failed.
-                    let _ = self.copy_text(&prompt.text);
-                    self.apply_injection_outcome(
-                        prompt.session,
-                        prompt.text,
-                        prompt.raw_text,
-                        prompt.style,
-                        InjectionOutcome::CopiedOnly(ui_text("文本已保存到剪贴板，请按 ⌘V 粘贴。")),
-                    );
+                    let fallback = if self.copy_text(&prompt.text) {
+                        InjectionOutcome::CopiedOnly(ui_text("文本已保存到剪贴板，请按 ⌘V 粘贴。"))
+                    } else {
+                        InjectionOutcome::Failed(ui_text("剪贴板写入失败，请重试"))
+                    };
+                    self.apply_injection_outcome(session, prompt.text, prompt.raw_text, prompt.style, fallback);
                 } else {
-                    self.apply_injection_outcome(prompt.session, prompt.text, prompt.raw_text, prompt.style, outcome);
+                    self.apply_injection_outcome(session, prompt.text, prompt.raw_text, prompt.style, outcome);
                 }
             }
             FocusMismatchResolution::ReturnToExpected => {
-                TextInjector::activate_window(prompt.expected.hwnd);
-                std::thread::sleep(Duration::from_millis(100));
+                activate_and_wait_for_target(prompt.expected.hwnd);
                 let outcome = TextInjector::paste_text(&prompt.text, Some(&prompt.expected), self.settings.restore_clipboard);
                 if matches!(outcome, InjectionOutcome::FocusMismatch) {
-                    let _ = self.copy_text(&prompt.text);
-                    self.apply_injection_outcome(
-                        prompt.session,
-                        prompt.text,
-                        prompt.raw_text,
-                        prompt.style,
-                        InjectionOutcome::CopiedOnly(ui_text("文本已保存到剪贴板，请按 ⌘V 粘贴。")),
-                    );
+                    let fallback = if self.copy_text(&prompt.text) {
+                        InjectionOutcome::CopiedOnly(ui_text("文本已保存到剪贴板，请按 ⌘V 粘贴。"))
+                    } else {
+                        InjectionOutcome::Failed(ui_text("剪贴板写入失败，请重试"))
+                    };
+                    self.apply_injection_outcome(prompt.session, prompt.text, prompt.raw_text, prompt.style, fallback);
                 } else {
                     self.apply_injection_outcome(prompt.session, prompt.text, prompt.raw_text, prompt.style, outcome);
                 }
@@ -2925,6 +2966,9 @@ impl AppState {
             self.recorder.cancel();
         }
         self.clear_preserved_audio();
+        for path in self.in_flight_owned_audio.drain() {
+            AudioRecorder::cleanup_file(&path);
+        }
         if let Some(ref mgr) = self.hotkey_manager {
             mgr.stop();
         }
@@ -2935,6 +2979,24 @@ impl AppState {
             let _ = std::fs::remove_dir_all(dir);
         }
     }
+}
+
+/// Activates `hwnd`, waits up to 300 ms for it to become the foreground window, and pauses
+/// briefly so WinUI/XAML (e.g. Win11 Notepad `RichEditD2DPT`) and Electron editors finish
+/// restoring inner caret focus before `Ctrl+V` arrives.
+fn activate_and_wait_for_target(hwnd: usize) {
+    if hwnd == 0 {
+        return;
+    }
+    TextInjector::activate_window(hwnd);
+    let deadline = Instant::now() + Duration::from_millis(300);
+    while Instant::now() < deadline {
+        if TextInjector::capture_focus().is_some_and(|f| f.hwnd == hwnd) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    std::thread::sleep(Duration::from_millis(160));
 }
 
 pub fn local_is_default_address(url: &str) -> bool {

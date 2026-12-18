@@ -284,6 +284,8 @@ fn cloud_provider_card(
                 .layout(Layout::top_down(Align::LEFT)),
         );
         let ui = &mut child;
+            ui.style_mut().interaction.selectable_labels = false;
+            ui.set_clip_rect(inner.intersect(ui.clip_rect()));
             ui.set_width(iw);
             ui.set_max_width(iw);
             ui.spacing_mut().item_spacing = vec2(6.0, 7.0);

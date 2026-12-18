@@ -40,11 +40,13 @@ try {
     if (-not $SkipTests) {
         Write-Host "==> Running Rust workspace tests..."
         cargo test --workspace
+        if ($LASTEXITCODE -ne 0) { throw "cargo test --workspace failed with exit code $LASTEXITCODE" }
     }
 
     if (-not $SkipBuild) {
         Write-Host "==> Building release binaries..."
         cargo build --workspace --release
+        if ($LASTEXITCODE -ne 0) { throw "cargo build --workspace --release failed with exit code $LASTEXITCODE" }
     }
 
     $AppExe = Join-Path $WinRoot "target\release\QingYu.exe"
@@ -86,6 +88,7 @@ try {
     if ($MakeNsisPath) {
         Write-Host "==> Building NSIS installer: $SetupPath (using $MakeNsisPath)"
         & $MakeNsisPath `
+            "/INPUTCHARSET" "UTF8" `
             "/DAPP_VERSION=$Version" `
             "/DSTAGE_DIR=$StageDir" `
             "/DLICENSE_FILE=$(Join-Path $RepoRoot 'LICENSE')" `

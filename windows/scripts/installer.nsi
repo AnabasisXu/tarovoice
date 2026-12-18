@@ -1,4 +1,4 @@
-; QingYu (TaroBird Voice) — Per-user NSIS Installer (Apache-2.0)
+﻿; QingYu (TaroBird Voice) — Per-user NSIS Installer (Apache-2.0)
 Unicode True
 !include "MUI2.nsh"
 
@@ -31,6 +31,28 @@ SetCompressor /SOLID lzma
 !insertmacro MUI_LANGUAGE "SimpChinese"
 !insertmacro MUI_LANGUAGE "English"
 !insertmacro MUI_LANGUAGE "Japanese"
+
+Function .onInit
+  CheckRunningInstall:
+    FindWindow $0 "QingYuSystemTrayWindow" ""
+    StrCmp $0 0 NotRunningInstall
+    IfSilent 0 +2
+      Abort
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "检测到清语输入法正在运行。请先从系统托盘退出清语，再点击「重试」继续安装。" IDRETRY CheckRunningInstall
+    Abort
+  NotRunningInstall:
+FunctionEnd
+
+Function un.onInit
+  CheckRunningUninstall:
+    FindWindow $0 "QingYuSystemTrayWindow" ""
+    StrCmp $0 0 NotRunningUninstall
+    IfSilent 0 +2
+      Abort
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "检测到清语输入法正在运行。请先从系统托盘退出清语，再点击「重试」继续卸载。" IDRETRY CheckRunningUninstall
+    Abort
+  NotRunningUninstall:
+FunctionEnd
 
 Section "QingYu (必需)" SecMain
   SectionIn RO

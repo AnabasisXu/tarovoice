@@ -246,13 +246,17 @@ pub(crate) fn open_process_query_limited(pid: u32) -> Result<OwnedHandle, bool> 
 /// Returns whether the process referenced by `handle` runs with an elevated token.
 /// Unlike checking `OpenProcess` failure alone, this accurately detects same-user elevated
 /// processes where `PROCESS_QUERY_LIMITED_INFORMATION` still succeeds under Windows UIPI.
-pub(crate) fn is_process_elevated(handle: HANDLE) -> Option<bool> {
+/// Returns `Err(true)` on `ERROR_ACCESS_DENIED` (e.g. Win11 Administrator protection where
+/// the elevated process runs under a separate managed account).
+pub(crate) fn is_process_elevated(handle: HANDLE) -> Result<bool, bool> {
     let mut token = HANDLE::default();
-    unsafe { OpenProcessToken(handle, TOKEN_QUERY, &mut token) }.ok()?;
+    if let Err(e) = unsafe { OpenProcessToken(handle, TOKEN_QUERY, &mut token) } {
+        return Err(e.code() == ERROR_ACCESS_DENIED.into());
+    }
     let _token_guard = OwnedHandle(token);
     let mut elev = TOKEN_ELEVATION::default();
     let mut out_len = 0u32;
-    unsafe {
+    if let Err(e) = unsafe {
         GetTokenInformation(
             token,
             TokenElevation,
@@ -260,9 +264,10 @@ pub(crate) fn is_process_elevated(handle: HANDLE) -> Option<bool> {
             std::mem::size_of::<TOKEN_ELEVATION>() as u32,
             &mut out_len,
         )
+    } {
+        return Err(e.code() == ERROR_ACCESS_DENIED.into());
     }
-    .ok()?;
-    Some(elev.TokenIsElevated != 0)
+    Ok(elev.TokenIsElevated != 0)
 }
 
 pub(crate) fn is_current_process_elevated() -> bool {

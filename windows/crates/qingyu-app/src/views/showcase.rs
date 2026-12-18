@@ -200,7 +200,7 @@ pub fn render_panels_showcase(ctx: &egui::Context, theme: &Theme, state: &AppSta
                 ui.allocate_ui_with_layout(vec2(panel_w, 520.0), Layout::top_down(Align::Center), |ui| {
                     ui.add_space(44.0);
                     ui.spacing_mut().item_spacing.y = 24.0;
-                    let _ = render_floating_launcher(ui, theme, state, false);
+                    let _ = render_floating_launcher(ui, theme, state, false, None);
                     let _ = render_quick_panel(ui, theme, state, true, false, "sc_floating");
                 });
 

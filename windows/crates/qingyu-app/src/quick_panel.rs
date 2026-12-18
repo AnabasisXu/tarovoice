@@ -31,6 +31,7 @@ pub fn render_floating_launcher(
     theme: &Theme,
     state: &AppState,
     interactive: bool,
+    mut drag_actions: Option<&mut Vec<crate::hud::HudAction>>,
 ) -> Vec<QuickPanelAction> {
     let mut actions = Vec::new();
     let recording = state.recorder.is_recording();
@@ -38,8 +39,8 @@ pub fn render_floating_launcher(
     Frame::new()
         .fill(theme.hud_background)
         .stroke(Stroke::new(1.0_f32, theme.border))
-        .corner_radius(CornerRadius::same(29))
-        .shadow(theme.soft_shadow())
+        .corner_radius(theme.floating_radius(29))
+        .shadow(theme.floating_shadow(theme.soft_shadow()))
         .inner_margin(Margin::same(6))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
@@ -59,10 +60,24 @@ pub fn render_floating_launcher(
                         });
                     })
                     .response
-                    .interact(Sense::click())
+                    .interact(if drag_actions.is_some() && interactive {
+                        Sense::click_and_drag()
+                    } else {
+                        Sense::click()
+                    })
                     .on_hover_cursor(CursorIcon::PointingHand)
                     .on_hover_text(ui_text("展开清语面板"));
-                if left.clicked() && interactive {
+                let dragged = if let (true, Some(da)) = (interactive, drag_actions.as_deref_mut()) {
+                    crate::hud::attach_hud_drag_to_response(
+                        ui,
+                        &left,
+                        Id::new("compact_launcher_drag"),
+                        da,
+                    )
+                } else {
+                    false
+                };
+                if left.clicked() && interactive && !dragged {
                     actions.push(QuickPanelAction::SetLauncher(LauncherState::Expanded));
                 }
 
@@ -114,8 +129,8 @@ pub fn render_quick_panel(
     let frame = Frame::new()
         .fill(theme.hud_background)
         .stroke(Stroke::new(1.0_f32, theme.border))
-        .corner_radius(CornerRadius::same(20))
-        .shadow(theme.hud_shadow())
+        .corner_radius(theme.floating_radius(20))
+        .shadow(theme.floating_shadow(theme.hud_shadow()))
         .inner_margin(Margin::same(19));
 
     frame.show(ui, |ui| {

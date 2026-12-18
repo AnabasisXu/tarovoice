@@ -23,10 +23,11 @@ rfd.workspace = true
 dirs.workspace = true
 raw-window-handle.workspace = true
 
-# Windows uses Glow (WGL/EGL) for true per-pixel transparent HUD/tray viewports and ~5x lower idle RAM.
-# Non-Windows (e.g., macOS preview rendering) keeps wgpu (Metal).
+# Windows prefers Glow (WGL/EGL) for per-pixel transparent HUD/tray viewports and lower RAM,
+# while bundling wgpu (DX12/WARP) as an automatic fallback for OpenGL 1.1 / VM / RDP hosts.
+# Non-Windows (e.g., macOS preview rendering) uses wgpu (Metal).
 [target.'cfg(windows)'.dependencies]
-eframe = { workspace = true, features = ["glow"] }
+eframe = { workspace = true, features = ["glow", "wgpu"] }
 
 [target.'cfg(not(windows))'.dependencies]
 eframe = { workspace = true, features = ["wgpu"] }

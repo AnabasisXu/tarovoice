@@ -12,31 +12,66 @@ mod views;
 mod widgets;
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
-use egui::{vec2, Color32, CornerRadius, Frame, Key, Margin, ViewportBuilder, ViewportCommand, ViewportId, WindowLevel};
+use egui::{vec2, Color32, Frame, Key, Margin, ViewportBuilder, ViewportCommand, ViewportId, WindowLevel};
 use qingyu_core::{AppPalette, CommitStyle, InterfaceLanguage, LocalASRInstallation};
 use qingyu_platform::{
-    apply_hud_window_style, current_monitor_work_area, disable_dwm_blur_behind,
-    enable_per_pixel_transparency, find_own_window_by_title, focus_existing_window_by_title,
-    install_main_window_subclass, request_hide_main_window, request_show_main_window,
-    set_window_position_no_activate, take_show_main_requested, window_handle_from_raw,
-    LocalServiceController, NativeWindowId, SingleInstanceGuard,
+    apply_hud_window_style, apply_native_rounded_corners, apply_native_titlebar_dark,
+    current_monitor_work_area, disable_dwm_blur_behind, enable_per_pixel_transparency,
+    find_own_window_by_title, focus_existing_window_by_title, install_main_window_subclass,
+    request_hide_main_window, request_show_main_window, set_window_position_no_activate,
+    show_error_dialog, take_show_main_requested, window_handle_from_raw, LocalServiceController,
+    NativeWindowId, SingleInstanceGuard, TextInjector,
 };
 use raw_window_handle::HasWindowHandle;
 
 use crate::fonts::{install_fonts, load_app_icon_texture, load_window_icon, LOCAL_WORKER_PY};
 use crate::hud::{compute_hud_rect, render_hud_mode};
 use crate::quick_panel::{render_floating_launcher, render_quick_panel, QuickPanelAction};
-use crate::state::{AppState, LauncherState, PreviewConfig, PreviewRunner, APP_VERSION};
+use crate::state::{AppState, HUDMode, LauncherState, PreviewConfig, PreviewRunner, APP_VERSION};
 use crate::views::main_window::render_main_window;
 use crate::views::sandbox::apply_hud_actions;
 use crate::views::showcase::{render_hud_showcase, render_panels_showcase};
+
+const MAIN_WINDOW_TITLE: &str = "清语输入法 — TaroBird Voice";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RendererChoice {
+    WgpuDx12,
+    WgpuAuto,
+    GlowTransparent,
+    GlowOpaque,
+}
+
+impl RendererChoice {
+    fn as_flag(self) -> &'static str {
+        match self {
+            Self::WgpuDx12 => "wgpu",
+            Self::WgpuAuto => "wgpu-auto",
+            Self::GlowTransparent => "glow",
+            Self::GlowOpaque => "glow-opaque",
+        }
+    }
+
+    #[cfg(windows)]
+    fn next_windows_fallback(self) -> Option<Self> {
+        match self {
+            Self::WgpuDx12 => Some(Self::WgpuAuto),
+            Self::WgpuAuto => Some(Self::GlowOpaque),
+            Self::GlowTransparent => Some(Self::GlowOpaque),
+            Self::GlowOpaque => None,
+        }
+    }
+}
 
 struct CliArgs {
     render_previews: Option<PathBuf>,
     dark: bool,
     language: Option<InterfaceLanguage>,
     palette: Option<AppPalette>,
+    renderer: Option<RendererChoice>,
     local_agent: bool,
     version: bool,
 }
@@ -48,6 +83,7 @@ fn parse_args() -> CliArgs {
         dark: false,
         language: None,
         palette: None,
+        renderer: None,
         local_agent: false,
         version: false,
     };
@@ -75,6 +111,18 @@ fn parse_args() -> CliArgs {
                         "blue" | "whiteblue" | "white-blue" => AppPalette::WhiteBlue,
                         _ => AppPalette::MonoWarmGray,
                     });
+                    i += 1;
+                }
+            }
+            "--renderer" => {
+                if let Some(val) = args.get(i + 1) {
+                    out.renderer = match val.to_ascii_lowercase().as_str() {
+                        "wgpu" | "dx12" => Some(RendererChoice::WgpuDx12),
+                        "wgpu-auto" => Some(RendererChoice::WgpuAuto),
+                        "glow" => Some(RendererChoice::GlowTransparent),
+                        "glow-opaque" => Some(RendererChoice::GlowOpaque),
+                        _ => None,
+                    };
                     i += 1;
                 }
             }
@@ -122,11 +170,11 @@ fn main() {
         std::process::exit(run_local_agent_cli());
     }
 
-    let _instance_guard = if cli.render_previews.is_none() {
+    let instance_guard = if cli.render_previews.is_none() {
         match SingleInstanceGuard::acquire(r"Local\QingYuIME.SingleInstance") {
             Some(guard) => Some(guard),
             None => {
-                let _ = focus_existing_window_by_title("清语输入法");
+                let _ = focus_existing_window_by_title(MAIN_WINDOW_TITLE);
                 return;
             }
         }
@@ -148,14 +196,21 @@ fn main() {
         initial_size = PreviewRunner::desired_size("sandbox");
     }
 
+    // Windows defaults to wgpu on DX12 (LowPower + MemoryUsage) rather than native WGL because
+    // AMD hybrid-GPU OpenGL ICD drivers (e.g. Radeon 610M atio6axx.dll on Win11 26H2) can silently
+    // present blank white frames, while DX12 works across AMD/NVIDIA/Intel and WARP (VM/RDP)
+    // without loading Vulkan ICDs or waking the discrete GPU.
+    #[cfg(windows)]
+    let choice = cli.renderer.unwrap_or(RendererChoice::WgpuDx12);
+    #[cfg(not(windows))]
+    let choice = cli.renderer.unwrap_or(RendererChoice::WgpuAuto);
+
     let mut viewport = ViewportBuilder::default()
-        .with_title("清语输入法 — TaroBird Voice")
+        .with_title(MAIN_WINDOW_TITLE)
         .with_inner_size(initial_size)
         .with_min_inner_size(vec2(1040.0, 640.0));
-    // eframe 0.31 configures surface transparency globally from the root viewport's `transparent`
-    // flag. Enable it on Windows so secondary HUD/tray viewports get RGBA8 per-pixel transparency;
-    // the decorated main window immediately disables DWM blur-behind and fills opaque panels.
-    if cfg!(windows) && cli.render_previews.is_none() {
+    let transparent_root = cfg!(windows) && choice == RendererChoice::GlowTransparent;
+    if transparent_root {
         viewport = viewport.with_transparent(true);
     }
     if let Some(icon) = load_window_icon() {
@@ -163,10 +218,55 @@ fn main() {
     }
 
     #[cfg(windows)]
-    let renderer = eframe::Renderer::Glow;
+    let (renderer, is_wgpu) = match choice {
+        RendererChoice::WgpuDx12 | RendererChoice::WgpuAuto => (eframe::Renderer::Wgpu, true),
+        RendererChoice::GlowTransparent | RendererChoice::GlowOpaque => (eframe::Renderer::Glow, false),
+    };
     #[cfg(not(windows))]
-    let renderer = eframe::Renderer::Wgpu;
+    let (renderer, is_wgpu) = (eframe::Renderer::Wgpu, true);
 
+    #[cfg(windows)]
+    let wgpu_options = {
+        use eframe::egui_wgpu::{WgpuConfiguration, WgpuSetup, WgpuSetupCreateNew};
+        use eframe::wgpu;
+        let preferred_backends = if choice == RendererChoice::WgpuDx12 {
+            wgpu::Backends::DX12
+        } else {
+            wgpu::Backends::PRIMARY | wgpu::Backends::GL
+        };
+        let mut setup = WgpuSetupCreateNew::default();
+        setup.instance_descriptor.backends = wgpu::Backends::from_env().unwrap_or(preferred_backends);
+        setup.power_preference = wgpu::PowerPreference::from_env().unwrap_or(wgpu::PowerPreference::LowPower);
+        setup.device_descriptor = Arc::new(|adapter| {
+            let base_limits = if adapter.get_info().backend == wgpu::Backend::Gl {
+                wgpu::Limits::downlevel_webgl2_defaults()
+            } else {
+                wgpu::Limits::default()
+            };
+            wgpu::DeviceDescriptor {
+                label: Some("qingyu wgpu device"),
+                required_features: wgpu::Features::default(),
+                required_limits: wgpu::Limits {
+                    max_texture_dimension_2d: 8192,
+                    ..base_limits
+                },
+                memory_hints: wgpu::MemoryHints::MemoryUsage,
+            }
+        });
+        WgpuConfiguration {
+            wgpu_setup: WgpuSetup::CreateNew(setup),
+            ..Default::default()
+        }
+    };
+
+    #[cfg(windows)]
+    let options = eframe::NativeOptions {
+        viewport,
+        renderer,
+        wgpu_options,
+        ..Default::default()
+    };
+    #[cfg(not(windows))]
     let options = eframe::NativeOptions {
         viewport,
         renderer,
@@ -178,82 +278,167 @@ fn main() {
     let lang_override = cli.language;
     let palette_override = cli.palette;
 
-    let run_res = eframe::run_native(
-        "清语输入法 — TaroBird Voice",
-        options,
-        Box::new(move |cc| {
-            let logo = load_app_icon_texture(&cc.egui_ctx);
-            let mut state = AppState::new(render_previews, preview_cfg, dark_flag);
-            if preview_cfg.is_none() {
-                if let Some(lang) = lang_override {
-                    state.select_language(lang);
-                }
-                if let Some(pal) = palette_override {
-                    state.settings.palette = pal;
-                    state.persist_settings();
-                }
-            } else {
-                state.prepare_preview_screen("sandbox");
-            }
-            let init_lang = state.ui_preferences.interface_language.resolved();
-            install_fonts(&cc.egui_ctx, init_lang);
-            state.attach_context(&cc.egui_ctx, logo);
-            state.theme().apply_to_egui_context(&cc.egui_ctx);
-            Ok(Box::new(QingYuEframeApp {
-                state,
-                last_theme_key: None,
-                last_font_lang: Some(init_lang),
-                main_hwnd: None,
-                main_initialized: false,
-                main_was_cloaked: false,
-                hud_hwnd_styled: false,
-                tray_hwnd_styled: false,
-                tray_was_focused: false,
-                tray_opened_at: None,
-            }))
-        }),
-    );
+    let started_ok = Arc::new(AtomicBool::new(false));
+    let started_ok_app = Arc::clone(&started_ok);
 
-    if let Err(err) = run_res {
-        eprintln!("eframe exited with error: {err}");
+    let run_outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+        eframe::run_native(
+            MAIN_WINDOW_TITLE,
+            options,
+            Box::new(move |cc| {
+                let logo = load_app_icon_texture(&cc.egui_ctx);
+                let mut state = AppState::new(render_previews, preview_cfg, dark_flag);
+                if preview_cfg.is_none() {
+                    if let Some(lang) = lang_override {
+                        state.select_language(lang);
+                    }
+                    if let Some(pal) = palette_override {
+                        state.settings.palette = pal;
+                        state.persist_settings();
+                    }
+                } else {
+                    state.prepare_preview_screen("sandbox");
+                }
+                let init_lang = state.ui_preferences.interface_language.resolved();
+                install_fonts(&cc.egui_ctx, init_lang);
+                state.attach_context(&cc.egui_ctx, logo);
+                state.theme().apply_to_egui_context(&cc.egui_ctx);
+                Ok(Box::new(QingYuEframeApp {
+                    state,
+                    started_ok: started_ok_app,
+                    is_wgpu,
+                    transparent_root,
+                    last_theme_key: None,
+                    last_font_lang: Some(init_lang),
+                    last_hud_mode_disc: None,
+                    last_launcher: LauncherState::Closed,
+                    main_hwnd: None,
+                    main_initialized: false,
+                    main_was_cloaked: false,
+                    hud_hwnd_styled: false,
+                    tray_hwnd_styled: false,
+                    tray_last_size: vec2(374.0, 360.0),
+                    tray_was_focused: false,
+                    tray_opened_at: None,
+                }))
+            }),
+        )
+    }));
+
+    let err_msg: Option<String> = match run_outcome {
+        Ok(Ok(())) => None,
+        Ok(Err(err)) => Some(err.to_string()),
+        Err(payload) => {
+            if let Some(s) = payload.downcast_ref::<&str>() {
+                Some((*s).to_string())
+            } else if let Some(s) = payload.downcast_ref::<String>() {
+                Some(s.clone())
+            } else {
+                Some("graphics renderer panicked during startup".to_string())
+            }
+        }
+    };
+
+    if let Some(msg) = err_msg {
+        eprintln!("eframe exited with error ({}): {msg}", choice.as_flag());
+        let _ = &started_ok;
+        // winit forbids creating a second EventLoop in the same process, so re-exec into the
+        // next fallback renderer when startup fails (e.g. missing WGL_TRANSPARENT_ARB or GL 1.1).
+        #[cfg(windows)]
+        if !started_ok.load(Ordering::SeqCst) {
+            if let Some(next) = choice.next_windows_fallback() {
+                drop(instance_guard);
+                if let Ok(exe) = std::env::current_exe() {
+                    let mut fwd = Vec::new();
+                    let raw_args: Vec<String> = std::env::args().skip(1).collect();
+                    let mut idx = 0;
+                    while idx < raw_args.len() {
+                        if raw_args[idx] == "--renderer" {
+                            idx += 2;
+                            continue;
+                        }
+                        if raw_args[idx].starts_with("--renderer=") {
+                            idx += 1;
+                            continue;
+                        }
+                        fwd.push(raw_args[idx].clone());
+                        idx += 1;
+                    }
+                    fwd.push("--renderer".to_string());
+                    fwd.push(next.as_flag().to_string());
+                    if cli.render_previews.is_some() {
+                        let code = std::process::Command::new(exe)
+                            .args(&fwd)
+                            .status()
+                            .ok()
+                            .and_then(|s| s.code())
+                            .unwrap_or(1);
+                        std::process::exit(code);
+                    }
+                    if std::process::Command::new(exe).args(&fwd).spawn().is_ok() {
+                        return;
+                    }
+                }
+            }
+        }
+        if cli.render_previews.is_none() {
+            show_error_dialog(
+                "清语输入法 — 启动失败",
+                &format!(
+                    "图形渲染初始化失败（{}）：{msg}\n\n请确认显卡驱动或 DirectX 12 / OpenGL 2.0 运行环境正常。",
+                    choice.as_flag()
+                ),
+            );
+        }
+        std::process::exit(1);
     }
+    let _ = instance_guard;
 }
 
 struct QingYuEframeApp {
     state: AppState,
+    started_ok: Arc<AtomicBool>,
+    is_wgpu: bool,
+    transparent_root: bool,
     last_theme_key: Option<(AppPalette, bool, bool)>,
     last_font_lang: Option<InterfaceLanguage>,
+    last_hud_mode_disc: Option<std::mem::Discriminant<HUDMode>>,
+    last_launcher: LauncherState,
     main_hwnd: Option<NativeWindowId>,
     main_initialized: bool,
     main_was_cloaked: bool,
     hud_hwnd_styled: bool,
     tray_hwnd_styled: bool,
+    tray_last_size: egui::Vec2,
     tray_was_focused: bool,
     tray_opened_at: Option<std::time::Instant>,
 }
 
 impl eframe::App for QingYuEframeApp {
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
-        // Under eframe's Glow backend on Windows, `render_immediate_viewport` always clears
-        // secondary viewports (HUD/tray) to `[0, 0, 0, 0]`, while `clear_color` only applies
-        // to the decorated root window — keep it opaque to avoid resize flash.
+        let _ = (self.is_wgpu, self.transparent_root);
+        let theme = self.state.theme();
         if cfg!(not(windows)) && (self.state.desktop_hud_should_show() || self.state.tray_popover_open) {
             [0.0, 0.0, 0.0, 0.0]
+        } else if cfg!(windows) && (self.state.desktop_hud_should_show() || self.state.tray_popover_open) {
+            theme.hud_background.to_normalized_gamma_f32()
         } else {
-            self.state.theme().canvas.to_normalized_gamma_f32()
+            theme.canvas.to_normalized_gamma_f32()
         }
     }
 
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        self.started_ok.store(true, Ordering::SeqCst);
         if !self.main_initialized {
             if let Ok(wh) = frame.window_handle() {
                 if let Some(hwnd) = window_handle_from_raw(wh.as_raw()) {
                     self.main_hwnd = Some(hwnd);
                     self.state.set_main_hwnd(hwnd);
                     install_main_window_subclass(hwnd);
-                    if self.state.preview.is_none() {
+                    if self.transparent_root {
                         disable_dwm_blur_behind(hwnd);
                     }
+                    apply_native_titlebar_dark(hwnd, self.state.is_dark());
                     self.main_initialized = true;
                 }
             }
@@ -281,6 +466,11 @@ impl eframe::App for QingYuEframeApp {
         );
         if self.last_theme_key != Some(key) {
             self.state.theme().apply_to_egui_context(ctx);
+            if let Some(hwnd) = self.main_hwnd {
+                apply_native_titlebar_dark(hwnd, key.1);
+            }
+            self.hud_hwnd_styled = false;
+            self.tray_hwnd_styled = false;
             self.last_theme_key = Some(key);
         }
 
@@ -354,8 +544,19 @@ impl QingYuEframeApp {
     fn render_hud_viewport(&mut self, ctx: &egui::Context, theme: &crate::theme::Theme) {
         if !self.state.desktop_hud_should_show() {
             self.state.hud_last_editable = None;
+            self.state.is_dragging_hud = false;
+            self.state.hud_drag_offset_phys = None;
+            self.last_hud_mode_disc = None;
             self.hud_hwnd_styled = false;
             return;
+        }
+        let cur_disc = std::mem::discriminant(&self.state.hud_mode);
+        if self.last_hud_mode_disc != Some(cur_disc) || self.last_launcher != self.state.launcher {
+            // Clear drag state if the HUD swapped widgets mid-drag before DragEnded fired.
+            self.state.is_dragging_hud = false;
+            self.state.hud_drag_offset_phys = None;
+            self.last_hud_mode_disc = Some(cur_disc);
+            self.last_launcher = self.state.launcher;
         }
 
         let show_live_hud = self.state.is_floating_panel_visible && !self.state.hud_mode.is_hidden();
@@ -365,7 +566,11 @@ impl QingYuEframeApp {
             self.state.launcher == LauncherState::Expanded
         };
 
-        let est_size = self.state.hud_last_size.max(vec2(170.0, 68.0));
+        let use_transparent = cfg!(not(windows)) || self.transparent_root;
+        let pad: i8 = if use_transparent { 14 } else { 0 };
+        let hud_theme = theme.with_native_rounded_window(cfg!(windows) && !self.transparent_root);
+        let min_est = if use_transparent { vec2(170.0, 68.0) } else { vec2(140.0, 48.0) };
+        let est_size = self.state.hud_last_size.max(min_est);
         let mon = self.state.active_monitor();
         let target_rect = compute_hud_rect(
             est_size,
@@ -377,7 +582,7 @@ impl QingYuEframeApp {
         let builder = ViewportBuilder::default()
             .with_title("QingYuHUD")
             .with_decorations(false)
-            .with_transparent(true)
+            .with_transparent(use_transparent)
             .with_taskbar(false)
             .with_resizable(false)
             .with_window_level(WindowLevel::AlwaysOnTop)
@@ -388,9 +593,11 @@ impl QingYuEframeApp {
         let mut hud_actions = Vec::new();
         let mut panel_actions = Vec::new();
         let mut measured_size = est_size;
+        let mut pointer_primary_down = false;
 
         ctx.show_viewport_immediate(vp_id, builder, |vctx, _class| {
-            theme.apply_to_egui_context(vctx);
+            hud_theme.apply_to_egui_context(vctx);
+            pointer_primary_down = vctx.input(|i| i.pointer.primary_down());
             if vctx.input(|i| i.key_pressed(Key::Escape)) {
                 if show_live_hud {
                     hud_actions.push(crate::hud::HudAction::Cancel);
@@ -398,8 +605,13 @@ impl QingYuEframeApp {
                     panel_actions.push(QuickPanelAction::SetLauncher(LauncherState::Compact));
                 }
             }
+            let bg_fill = if use_transparent {
+                Color32::TRANSPARENT
+            } else {
+                hud_theme.hud_background
+            };
             egui::CentralPanel::default()
-                .frame(Frame::new().fill(Color32::TRANSPARENT).inner_margin(Margin::same(14)))
+                .frame(Frame::new().fill(bg_fill).inner_margin(Margin::same(pad)))
                 .show(vctx, |ui| {
                     let resp = ui
                         .vertical(|ui| {
@@ -409,7 +621,7 @@ impl QingYuEframeApp {
                                 let warning = self.state.candidate_warning.as_ref().map(|(s, _)| s.as_str());
                                 hud_actions.extend(render_hud_mode(
                                     ui,
-                                    theme,
+                                    &hud_theme,
                                     self.state.logo_texture.as_ref(),
                                     &self.state.hud_mode,
                                     &bars,
@@ -419,18 +631,25 @@ impl QingYuEframeApp {
                                     true,
                                 ));
                             } else if self.state.launcher == LauncherState::Expanded {
-                                panel_actions.extend(render_quick_panel(ui, theme, &self.state, true, true, "desk_panel"));
+                                panel_actions.extend(render_quick_panel(ui, &hud_theme, &self.state, true, true, "desk_panel"));
                             } else {
-                                panel_actions.extend(render_floating_launcher(ui, theme, &self.state, true));
+                                panel_actions.extend(render_floating_launcher(
+                                    ui,
+                                    &hud_theme,
+                                    &self.state,
+                                    true,
+                                    Some(&mut hud_actions),
+                                ));
                             }
                         })
                         .response;
-                    measured_size = resp.rect.size() + vec2(28.0, 28.0);
+                    measured_size = resp.rect.size() + vec2(pad as f32 * 2.0, pad as f32 * 2.0);
                 });
         });
 
-        let size_changed = (measured_size - self.state.hud_last_size).length() > 3.0;
-        let editable_changed = self.state.hud_last_editable != Some(editable) || !self.hud_hwnd_styled;
+        let prev_editable = self.state.hud_last_editable;
+        let size_changed = (measured_size - self.state.hud_last_size).length() > 2.0;
+        let editable_changed = prev_editable != Some(editable) || !self.hud_hwnd_styled;
         if (size_changed || editable_changed) && !self.state.is_dragging_hud {
             self.state.hud_last_size = measured_size;
             let next_rect = compute_hud_rect(
@@ -446,6 +665,12 @@ impl QingYuEframeApp {
             if let Some(hwnd) = find_own_window_by_title("QingYuHUD") {
                 if editable_changed {
                     apply_hud_window_style(hwnd, editable);
+                    if self.transparent_root {
+                        enable_per_pixel_transparency(hwnd);
+                    } else {
+                        let b = hud_theme.border;
+                        apply_native_rounded_corners(hwnd, hud_theme.dark, (b.r(), b.g(), b.b()));
+                    }
                     self.hud_hwnd_styled = true;
                     self.state.hud_last_editable = Some(editable);
                 }
@@ -458,13 +683,28 @@ impl QingYuEframeApp {
                     (measured_size.y as f64 * s).round() as i32,
                     true,
                 );
+                // Focus the expanded desktop launcher immediately so Escape collapses on first press.
+                if !show_live_hud
+                    && self.state.launcher == LauncherState::Expanded
+                    && prev_editable != Some(true)
+                {
+                    let _ = TextInjector::activate_window(hwnd as usize);
+                    ctx.send_viewport_cmd_to(vp_id, ViewportCommand::Focus);
+                }
             } else if cfg!(not(windows)) {
                 self.hud_hwnd_styled = true;
                 self.state.hud_last_editable = Some(editable);
             }
         }
 
+        let started_drag = hud_actions
+            .iter()
+            .any(|a| matches!(a, crate::hud::HudAction::DragStarted(_)));
         apply_hud_actions(&mut self.state, hud_actions, Some(ctx));
+        if self.state.is_dragging_hud && !pointer_primary_down && !started_drag {
+            self.state.is_dragging_hud = false;
+            self.state.hud_drag_offset_phys = None;
+        }
         self.apply_quick_panel_actions(ctx, panel_actions);
     }
 
@@ -476,61 +716,99 @@ impl QingYuEframeApp {
             return;
         }
         let opened_at = *self.tray_opened_at.get_or_insert_with(std::time::Instant::now);
-        let panel_w = theme.quick_panel_width();
-        let has_hist = !self.state.history.is_empty();
-        let panel_h = if has_hist { 520.0 } else { 360.0 };
+        let use_transparent = cfg!(not(windows)) || self.transparent_root;
+        let pad: i8 = if use_transparent { 8 } else { 0 };
+        let tray_theme = theme.with_native_rounded_window(cfg!(windows) && !self.transparent_root);
+        let panel_w = tray_theme.quick_panel_width();
+        let est_w = (self.tray_last_size.x.max(panel_w + pad as f32 * 2.0)).max(260.0);
+        let est_h = self.tray_last_size.y.max(220.0);
         let mon = current_monitor_work_area();
         let scale = mon.scale_factor.max(1.0) as f64;
         let (ax_phys, ay_phys) = self.state.tray_anchor;
         let ax = ax_phys as f64 / scale;
         let ay = ay_phys as f64 / scale;
-        let x = (ax - panel_w as f64 * 0.5)
-            .clamp(mon.work_area.x + 8.0, (mon.work_area.right() - panel_w as f64 - 24.0).max(mon.work_area.x));
-        let y = if ay > 0.0 && ay > mon.work_area.y + mon.work_area.height * 0.5 {
-            (ay - panel_h as f64 - 16.0).max(mon.work_area.y + 8.0)
-        } else {
-            (mon.work_area.bottom() - panel_h as f64 - 16.0).max(mon.work_area.y + 8.0)
+        let compute_tray_pos = |sz: egui::Vec2| -> (f64, f64) {
+            let x = (ax - sz.x as f64 * 0.5)
+                .clamp(mon.work_area.x + 8.0, (mon.work_area.right() - sz.x as f64 - 8.0).max(mon.work_area.x));
+            let y = if ay > 0.0 && ay > mon.work_area.y + mon.work_area.height * 0.5 {
+                (ay - sz.y as f64 - 12.0).max(mon.work_area.y + 8.0)
+            } else {
+                (mon.work_area.bottom() - sz.y as f64 - 12.0).max(mon.work_area.y + 8.0)
+            };
+            (x, y)
         };
+        let (x, y) = compute_tray_pos(vec2(est_w, est_h));
 
         let vp_id = ViewportId::from_hash_of("qingyu_tray");
         let builder = ViewportBuilder::default()
             .with_title("QingYuTray")
             .with_decorations(false)
-            .with_transparent(true)
+            .with_transparent(use_transparent)
             .with_taskbar(false)
             .with_resizable(false)
             .with_window_level(WindowLevel::AlwaysOnTop)
-            .with_inner_size(vec2(panel_w + 16.0, panel_h + 16.0))
+            .with_inner_size(vec2(est_w, est_h))
             .with_position(egui::pos2(x as f32, y as f32));
 
         let mut panel_actions = Vec::new();
         let mut close_tray = false;
         let mut tray_focused: Option<bool> = None;
+        let mut measured_size = vec2(est_w, est_h);
 
         ctx.show_viewport_immediate(vp_id, builder, |vctx, _class| {
-            theme.apply_to_egui_context(vctx);
+            tray_theme.apply_to_egui_context(vctx);
             vctx.input(|i| {
                 tray_focused = i.viewport().focused;
                 if i.key_pressed(Key::Escape) || i.viewport().close_requested() {
                     close_tray = true;
                 }
             });
+            let bg_fill = if use_transparent {
+                Color32::TRANSPARENT
+            } else {
+                tray_theme.hud_background
+            };
             egui::CentralPanel::default()
                 .frame(
                     Frame::new()
-                        .fill(Color32::TRANSPARENT)
-                        .corner_radius(CornerRadius::same(20))
-                        .inner_margin(Margin::same(8)),
+                        .fill(bg_fill)
+                        .corner_radius(tray_theme.floating_radius(20))
+                        .inner_margin(Margin::same(pad)),
                 )
                 .show(vctx, |ui| {
-                    panel_actions = render_quick_panel(ui, theme, &self.state, false, true, "tray_panel");
+                    let resp = ui
+                        .vertical(|ui| {
+                            panel_actions = render_quick_panel(ui, &tray_theme, &self.state, false, true, "tray_panel");
+                        })
+                        .response;
+                    measured_size = resp.rect.size() + vec2(pad as f32 * 2.0, pad as f32 * 2.0);
                 });
         });
 
-        if !self.tray_hwnd_styled {
+        let size_changed = (measured_size - self.tray_last_size).length() > 2.0;
+        if size_changed || !self.tray_hwnd_styled {
+            self.tray_last_size = measured_size;
+            let (nx, ny) = compute_tray_pos(measured_size);
+            ctx.send_viewport_cmd_to(vp_id, ViewportCommand::InnerSize(measured_size));
+            ctx.send_viewport_cmd_to(vp_id, ViewportCommand::OuterPosition(egui::pos2(nx as f32, ny as f32)));
             if let Some(hwnd) = find_own_window_by_title("QingYuTray") {
-                enable_per_pixel_transparency(hwnd);
-                self.tray_hwnd_styled = true;
+                if !self.tray_hwnd_styled {
+                    if self.transparent_root {
+                        enable_per_pixel_transparency(hwnd);
+                    } else {
+                        let b = tray_theme.border;
+                        apply_native_rounded_corners(hwnd, tray_theme.dark, (b.r(), b.g(), b.b()));
+                    }
+                    self.tray_hwnd_styled = true;
+                }
+                set_window_position_no_activate(
+                    hwnd,
+                    (nx * scale).round() as i32,
+                    (ny * scale).round() as i32,
+                    (measured_size.x as f64 * scale).round() as i32,
+                    (measured_size.y as f64 * scale).round() as i32,
+                    true,
+                );
             } else if cfg!(not(windows)) {
                 self.tray_hwnd_styled = true;
             }

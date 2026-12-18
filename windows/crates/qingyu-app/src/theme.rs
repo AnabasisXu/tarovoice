@@ -160,6 +160,7 @@ pub struct Theme {
     pub palette: AppPalette,
     pub dark: bool,
     pub large_text: bool,
+    pub native_rounded_window: bool,
 
     pub canvas: Color32,
     pub sidebar: Color32,
@@ -243,6 +244,24 @@ impl Theme {
             assoc_border: pick(t.assoc_border),
             diff_delete_bg: pick((0xFDECEC, 0x3A1B1C)),
             diff_insert_bg: pick((0xEBF6EE, 0x173120)),
+            native_rounded_window: false,
+        }
+    }
+
+    pub fn with_native_rounded_window(mut self, enabled: bool) -> Self {
+        self.native_rounded_window = enabled;
+        self
+    }
+
+    pub fn floating_radius(&self, r: u8) -> CornerRadius {
+        CornerRadius::same(if self.native_rounded_window { 8 } else { r })
+    }
+
+    pub fn floating_shadow(&self, fallback: Shadow) -> Shadow {
+        if self.native_rounded_window {
+            Shadow::NONE
+        } else {
+            fallback
         }
     }
 

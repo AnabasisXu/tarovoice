@@ -2,7 +2,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use egui::{ColorImage, Context, FontData, FontDefinitions, FontFamily, IconData, TextureHandle, TextureOptions};
+use egui::{ColorImage, Context, FontData, FontDefinitions, FontFamily, FontTweak, IconData, TextureHandle, TextureOptions};
 use qingyu_core::InterfaceLanguage;
 
 use crate::theme::FONT_BOLD;
@@ -11,11 +11,17 @@ pub const APP_ICON_PNG: &[u8] = include_bytes!("../../../assets/icons/icon-256.p
 pub const TRAY_ICON_PNG: &[u8] = include_bytes!("../../../assets/icons/tray-32.png");
 pub const LOCAL_WORKER_PY: &[u8] = include_bytes!("../../../assets/qingyu_local_win.py");
 
-fn load_font_file(path: &PathBuf, index: u32) -> Option<Arc<FontData>> {
+fn load_font_file_tweaked(path: &PathBuf, index: u32, tweak: FontTweak) -> Option<Arc<FontData>> {
     let bytes = fs::read(path).ok()?;
     let mut data = FontData::from_owned(bytes);
     data.index = index;
+    data.tweak = tweak;
     Some(Arc::new(data))
+}
+
+#[allow(dead_code)]
+fn load_font_file(path: &PathBuf, index: u32) -> Option<Arc<FontData>> {
+    load_font_file_tweaked(path, index, FontTweak::default())
 }
 
 fn push_unique(list: &mut Vec<String>, name: &str) {
@@ -52,8 +58,8 @@ pub fn install_fonts(ctx: &Context, language: InterfaceLanguage) {
 
         // Load Latin UI + monospace + symbol fonts plus only the CJK family needed for the active
         // interface language (re-installed if the user switches language), cutting startup RAM.
-        let mut try_load = |name: &str, file: &str, idx: u32, in_prop: bool, in_bold: bool, in_mono: bool| -> bool {
-            let Some(fd) = load_font_file(&dir.join(file), idx) else {
+        let mut try_load = |name: &str, file: &str, idx: u32, in_prop: bool, in_bold: bool, in_mono: bool, tweak: FontTweak| -> bool {
+            let Some(fd) = load_font_file_tweaked(&dir.join(file), idx, tweak) else {
                 return false;
             };
             defs.font_data.insert(name.to_string(), fd);
@@ -68,33 +74,39 @@ pub fn install_fonts(ctx: &Context, language: InterfaceLanguage) {
             }
             true
         };
+        let plain = FontTweak::default();
 
-        try_load("win_consola", "consola.ttf", 0, false, false, true);
-        try_load("win_segoe_ui", "segoeui.ttf", 0, true, false, false);
-        if !try_load("win_segoe_sb", "seguisb.ttf", 0, false, true, false) {
-            try_load("win_segoe_b", "segoeuib.ttf", 0, false, true, false);
+        try_load("win_consola", "consola.ttf", 0, false, false, true, plain);
+        try_load("win_segoe_ui", "segoeui.ttf", 0, true, false, false, plain);
+        if !try_load("win_segoe_sb", "seguisb.ttf", 0, false, true, false, plain) {
+            try_load("win_segoe_b", "segoeuib.ttf", 0, false, true, false, plain);
         }
 
         match _resolved_lang {
             InterfaceLanguage::Ja => {
-                if !try_load("win_yugoth", "YuGothR.ttc", 0, true, false, true) {
-                    try_load("win_meiryo", "meiryo.ttc", 0, true, false, true);
+                // Yu Gothic document metrics sit ~0.14 em above Segoe UI in ab_glyph/egui.
+                let yg_tweak = FontTweak {
+                    y_offset_factor: 0.14,
+                    ..Default::default()
+                };
+                if !try_load("win_yugoth", "YuGothR.ttc", 0, true, false, true, yg_tweak) {
+                    try_load("win_meiryo", "meiryo.ttc", 0, true, false, true, plain);
                 }
-                if !try_load("win_yugoth_b", "YuGothB.ttc", 0, false, true, false) {
-                    try_load("win_meiryo_b", "meiryob.ttc", 0, false, true, false);
+                if !try_load("win_yugoth_b", "YuGothB.ttc", 0, false, true, false, yg_tweak) {
+                    try_load("win_meiryo_b", "meiryob.ttc", 0, false, true, false, plain);
                 }
-                // Keep Simplified Chinese regular fallback for Chinese dictation while in JA UI.
-                try_load("win_msyh", "msyh.ttc", 0, true, false, false);
+                // Keep Simplified Chinese regular fallback (including monospace paths) while in JA UI.
+                try_load("win_msyh", "msyh.ttc", 0, true, false, true, plain);
             }
             InterfaceLanguage::En => {
-                try_load("win_msyh", "msyh.ttc", 0, true, false, true);
+                try_load("win_msyh", "msyh.ttc", 0, true, false, true, plain);
             }
             InterfaceLanguage::ZhHans | InterfaceLanguage::System => {
-                try_load("win_msyh", "msyh.ttc", 0, true, false, true);
-                try_load("win_msyh_bd", "msyhbd.ttc", 0, false, true, false);
+                try_load("win_msyh", "msyh.ttc", 0, true, false, true, plain);
+                try_load("win_msyh_bd", "msyhbd.ttc", 0, false, true, false, plain);
             }
         }
-        try_load("win_segoe_sym", "seguisym.ttf", 0, true, true, true);
+        try_load("win_segoe_sym", "seguisym.ttf", 0, true, true, true, plain);
     }
 
     #[cfg(target_os = "macos")]

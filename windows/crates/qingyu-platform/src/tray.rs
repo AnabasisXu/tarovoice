@@ -25,6 +25,7 @@ fn decode_tray_icon_rgba(png_bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
 #[cfg(windows)]
 mod imp {
     use std::ffi::c_void;
+    use std::sync::atomic::{AtomicIsize, Ordering};
     use std::sync::{mpsc, Arc, Mutex};
     use std::thread::JoinHandle;
 
@@ -39,7 +40,8 @@ mod imp {
         BITMAPV5HEADER, BI_BITFIELDS, DIB_RGB_COLORS, HBITMAP,
     };
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-    use windows::Win32::System::Threading::{CreateMutexW, ReleaseMutex};
+    use windows::Win32::System::Threading::{CreateMutexW, GetCurrentProcessId, ReleaseMutex};
+    use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
     use windows::Win32::UI::Shell::{
         Shell_NotifyIconGetRect, Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD,
         NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW, NOTIFYICONIDENTIFIER,
@@ -47,12 +49,15 @@ mod imp {
     use windows::Win32::UI::WindowsAndMessaging::{
         AppendMenuW, CreateIconIndirect, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
         DestroyIcon, DestroyMenu, DestroyWindow, DispatchMessageW, GetCursorPos,
-        GetWindowLongPtrW, LoadIconW, PostMessageW, PostQuitMessage, RegisterClassW,
+        GetForegroundWindow, GetWindowLongPtrW, GetWindowThreadProcessId, IsWindow,
+        IsWindowVisible, LoadIconW, PostMessageW, PostQuitMessage, RegisterClassW,
         RegisterWindowMessageW, SetForegroundWindow, SetWindowLongPtrW, TrackPopupMenu,
-        TranslateMessage, CREATESTRUCTW, GWLP_USERDATA, HICON, ICONINFO, IDI_APPLICATION,
-        MF_SEPARATOR, MF_STRING, MSG, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, WM_APP,
-        WM_CLOSE, WM_CONTEXTMENU, WM_DESTROY, WM_LBUTTONUP, WM_NCCREATE, WM_NULL, WM_RBUTTONUP,
-        WNDCLASSW, WS_EX_TOOLWINDOW, WS_OVERLAPPED,
+        TranslateMessage, CREATESTRUCTW, EVENT_SYSTEM_FOREGROUND, GWL_EXSTYLE, GWLP_USERDATA,
+        HICON, ICONINFO, IDI_APPLICATION, MF_SEPARATOR, MF_STRING, MSG, OBJID_WINDOW,
+        TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, WINEVENT_OUTOFCONTEXT,
+        WINEVENT_SKIPOWNPROCESS, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_DESTROY, WM_LBUTTONUP,
+        WM_NCCREATE, WM_NULL, WM_RBUTTONUP, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+        WS_OVERLAPPED,
     };
 
     use super::TrayEvent;
@@ -66,6 +71,51 @@ mod imp {
     const CMD_DICTATE: usize = 1002;
     const CMD_LAUNCHER: usize = 1003;
     const CMD_QUIT: usize = 1004;
+
+    static LAST_EXTERNAL_HWND: AtomicIsize = AtomicIsize::new(0);
+
+    unsafe fn is_trackable_external_hwnd(hwnd: HWND) -> bool {
+        if hwnd.0.is_null() || !IsWindow(hwnd).as_bool() || !IsWindowVisible(hwnd).as_bool() {
+            return false;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if pid == 0 || pid == GetCurrentProcessId() {
+            return false;
+        }
+        if crate::window_style::is_shell_taskbar_hwnd(hwnd) {
+            return false;
+        }
+        let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+        (ex & WS_EX_NOACTIVATE.0) == 0
+    }
+
+    unsafe extern "system" fn foreground_event_proc(
+        _hook: HWINEVENTHOOK,
+        _event: u32,
+        hwnd: HWND,
+        id_object: i32,
+        id_child: i32,
+        _event_thread: u32,
+        _event_time: u32,
+    ) {
+        if id_object == OBJID_WINDOW.0 && id_child == 0 && is_trackable_external_hwnd(hwnd) {
+            LAST_EXTERNAL_HWND.store(hwnd.0 as isize, Ordering::SeqCst);
+        }
+    }
+
+    pub(super) fn last_external_foreground_window() -> Option<usize> {
+        let raw = LAST_EXTERNAL_HWND.load(Ordering::SeqCst);
+        if raw == 0 {
+            return None;
+        }
+        let hwnd = HWND(raw as *mut c_void);
+        if unsafe { is_trackable_external_hwnd(hwnd) } {
+            Some(raw as usize)
+        } else {
+            None
+        }
+    }
 
     struct MenuLabels {
         open: String,
@@ -225,6 +275,10 @@ mod imp {
             if msg == WM_TRAY_ICON {
                 let ev = (lparam.0 as u32) & 0xFFFF;
                 if ev == WM_LBUTTONUP {
+                    let fg = GetForegroundWindow();
+                    if is_trackable_external_hwnd(fg) {
+                        LAST_EXTERNAL_HWND.store(fg.0 as isize, Ordering::SeqCst);
+                    }
                     let ident = NOTIFYICONIDENTIFIER {
                         cbSize: std::mem::size_of::<NOTIFYICONIDENTIFIER>() as u32,
                         hWnd: hwnd,
@@ -294,6 +348,10 @@ mod imp {
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
         let _ = AppendMenuW(menu, MF_STRING, CMD_QUIT, PCWSTR(quit_w.as_ptr()));
 
+        let fg = GetForegroundWindow();
+        if is_trackable_external_hwnd(fg) {
+            LAST_EXTERNAL_HWND.store(fg.0 as isize, Ordering::SeqCst);
+        }
         let _ = SetForegroundWindow(hwnd);
         let mut pt = POINT::default();
         let _ = GetCursorPos(&mut pt);
@@ -395,7 +453,7 @@ mod imp {
                         let hwnd = match CreateWindowExW(
                             WS_EX_TOOLWINDOW,
                             class_name,
-                            w!("QingYuTray"),
+                            w!("QingYuTrayHost"),
                             WS_OVERLAPPED,
                             0,
                             0,
@@ -425,6 +483,20 @@ mod imp {
                         let _ = Shell_NotifyIconW(NIM_ADD, &nid);
                         let _ = ready_tx.send(Ok(hwnd.0 as usize));
 
+                        let fg_hook = SetWinEventHook(
+                            EVENT_SYSTEM_FOREGROUND,
+                            EVENT_SYSTEM_FOREGROUND,
+                            None,
+                            Some(foreground_event_proc),
+                            0,
+                            0,
+                            WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
+                        );
+                        let initial_fg = GetForegroundWindow();
+                        if is_trackable_external_hwnd(initial_fg) {
+                            LAST_EXTERNAL_HWND.store(initial_fg.0 as isize, Ordering::SeqCst);
+                        }
+
                         let mut msg = MSG::default();
                         while windows::Win32::UI::WindowsAndMessaging::GetMessageW(
                             &mut msg,
@@ -436,6 +508,10 @@ mod imp {
                         {
                             let _ = TranslateMessage(&msg);
                             DispatchMessageW(&msg);
+                        }
+
+                        if !fg_hook.is_invalid() {
+                            let _ = UnhookWinEvent(fg_hook);
                         }
 
                         let _ = Shell_NotifyIconW(NIM_DELETE, &nid);
@@ -608,6 +684,17 @@ impl SystemTray {
 impl Drop for SystemTray {
     fn drop(&mut self) {
         self.stop();
+    }
+}
+
+pub fn last_external_foreground_window() -> Option<usize> {
+    #[cfg(windows)]
+    {
+        imp::last_external_foreground_window()
+    }
+    #[cfg(not(windows))]
+    {
+        None
     }
 }
 
