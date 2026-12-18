@@ -16,7 +16,26 @@ $SetupPath = Join-Path $DistDir "QingYu-v$Version-win-x64-setup.exe"
 Push-Location $WinRoot
 try {
     Write-Host "==> Checking synced i18n and icon assets..."
-    python "$WinRoot\scripts\sync-assets.py" --check
+    $PythonCmd = $null
+    $PythonPrefix = @()
+    foreach ($cand in @("python", "python3")) {
+        $found = Get-Command $cand -ErrorAction SilentlyContinue
+        if ($found -and $found.Source -notlike "*\WindowsApps\*") {
+            $PythonCmd = $found.Source
+            break
+        }
+    }
+    if (-not $PythonCmd) {
+        $pyLauncher = Get-Command py -ErrorAction SilentlyContinue
+        if ($pyLauncher) {
+            $PythonCmd = $pyLauncher.Source
+            $PythonPrefix = @("-3")
+        } else {
+            throw "Python 3 not found (checked python, python3, and py -3)."
+        }
+    }
+    & $PythonCmd @PythonPrefix "$WinRoot\scripts\sync-assets.py" --check
+    if ($LASTEXITCODE -ne 0) { throw "sync-assets.py --check failed with exit code $LASTEXITCODE" }
 
     if (-not $SkipTests) {
         Write-Host "==> Running Rust workspace tests..."
@@ -49,10 +68,24 @@ try {
     Write-Host "==> Creating portable ZIP: $ZipPath"
     Compress-Archive -Path $StageDir -DestinationPath $ZipPath -CompressionLevel Optimal
 
+    $MakeNsisPath = $null
     $MakeNsis = Get-Command makensis -ErrorAction SilentlyContinue
     if ($MakeNsis) {
-        Write-Host "==> Building NSIS installer: $SetupPath"
-        & $MakeNsis.Source `
+        $MakeNsisPath = $MakeNsis.Source
+    } else {
+        foreach ($candidate in @(
+            (Join-Path ${env:ProgramFiles(x86)} "NSIS\makensis.exe"),
+            (Join-Path $env:ProgramFiles "NSIS\makensis.exe")
+        )) {
+            if ($candidate -and (Test-Path $candidate)) {
+                $MakeNsisPath = $candidate
+                break
+            }
+        }
+    }
+    if ($MakeNsisPath) {
+        Write-Host "==> Building NSIS installer: $SetupPath (using $MakeNsisPath)"
+        & $MakeNsisPath `
             "/DAPP_VERSION=$Version" `
             "/DSTAGE_DIR=$StageDir" `
             "/DLICENSE_FILE=$(Join-Path $RepoRoot 'LICENSE')" `
@@ -61,7 +94,7 @@ try {
             "$WinRoot\scripts\installer.nsi"
         if ($LASTEXITCODE -ne 0) { throw "makensis failed with exit code $LASTEXITCODE" }
     } else {
-        Write-Warning "makensis not found on PATH; skipping installer build."
+        Write-Warning "makensis not found on PATH or standard Program Files paths; skipping installer build."
     }
 
     Write-Host "==> Generating SHA256SUMS.txt..."

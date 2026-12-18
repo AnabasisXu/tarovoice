@@ -306,9 +306,14 @@ mod imp {
             return None;
         }
 
+        let self_elevated = crate::win_util::is_current_process_elevated();
         let (bundle_id, is_elevated) = match open_process_query_limited(pid) {
-            Ok(handle) => (query_process_exe_basename(handle.0).unwrap_or_default(), false),
-            Err(access_denied) => (String::new(), access_denied),
+            Ok(handle) => {
+                let base = query_process_exe_basename(handle.0).unwrap_or_default();
+                let target_elevated = crate::win_util::is_process_elevated(handle.0).unwrap_or(false);
+                (base, target_elevated && !self_elevated)
+            }
+            Err(access_denied) => (String::new(), access_denied && !self_elevated),
         };
 
         let mut title_buf = [0u16; 512];

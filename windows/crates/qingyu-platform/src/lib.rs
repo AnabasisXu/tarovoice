@@ -16,10 +16,13 @@ pub use local_service::{LocalServiceController, LocalServiceStatus};
 pub use secrets::{default_secret_store, is_persistent_store_available, WindowsCredentialStore};
 pub use tray::{SingleInstanceGuard, SystemTray, TrayEvent};
 pub use window_style::{
-    all_monitors, apply_hud_window_style, current_monitor_work_area, find_own_window_by_title,
-    focus_existing_window_by_title, is_app_autostart_enabled, open_folder,
-    open_system_mic_settings, open_url, set_app_autostart, set_window_position_no_activate,
-    system_prefers_dark, window_handle_from_raw, MonitorInfo, NativeWindowId,
+    all_monitors, apply_hud_window_style, current_monitor_work_area, cursor_screen_pos_physical,
+    disable_dwm_blur_behind, enable_per_pixel_transparency, find_own_window_by_title,
+    focus_existing_window_by_title, install_main_window_subclass, is_app_autostart_enabled,
+    open_folder, open_system_mic_settings, open_url, request_hide_main_window,
+    request_show_main_window, set_app_autostart, set_window_position_no_activate, system_prefers_dark,
+    take_show_main_requested, wake_window_paint, window_handle_from_raw, window_rect_physical,
+    MonitorInfo, NativeWindowId,
 };
 
 pub const INJECTED_EVENT_MARKER: usize = 0x5159_5531;

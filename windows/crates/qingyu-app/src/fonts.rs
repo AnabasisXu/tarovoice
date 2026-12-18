@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use egui::{ColorImage, Context, FontData, FontDefinitions, FontFamily, IconData, TextureHandle, TextureOptions};
+use qingyu_core::InterfaceLanguage;
 
 use crate::theme::FONT_BOLD;
 
@@ -23,7 +24,8 @@ fn push_unique(list: &mut Vec<String>, name: &str) {
     }
 }
 
-pub fn install_fonts(ctx: &Context) {
+pub fn install_fonts(ctx: &Context, language: InterfaceLanguage) {
+    let _resolved_lang = language.resolved();
     let mut defs = FontDefinitions::default();
     let default_prop = defs
         .families
@@ -48,43 +50,51 @@ pub fn install_fonts(ctx: &Context) {
             .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
         let dir = windir.join("Fonts");
 
-        let candidates: &[(&str, &str, u32, bool, bool, bool)] = &[
-            ("win_segoe_ui", "segoeui.ttf", 0, true, false, false),
-            ("win_segoe_sb", "seguisb.ttf", 0, false, true, false),
-            ("win_segoe_b", "segoeuib.ttf", 0, false, true, false),
-            ("win_msyh", "msyh.ttc", 0, true, false, true),
-            ("win_msyh_bd", "msyhbd.ttc", 0, false, true, false),
-            ("win_yugoth", "YuGothR.ttc", 0, true, false, true),
-            ("win_yugoth_b", "YuGothB.ttc", 0, false, true, false),
-            ("win_meiryo", "meiryo.ttc", 0, true, false, false),
-            ("win_meiryo_b", "meiryob.ttc", 0, false, true, false),
-            ("win_segoe_sym", "seguisym.ttf", 0, true, true, true),
-            ("win_consola", "consola.ttf", 0, false, false, true),
-        ];
+        // Load Latin UI + monospace + symbol fonts plus only the CJK family needed for the active
+        // interface language (re-installed if the user switches language), cutting startup RAM.
+        let mut try_load = |name: &str, file: &str, idx: u32, in_prop: bool, in_bold: bool, in_mono: bool| -> bool {
+            let Some(fd) = load_font_file(&dir.join(file), idx) else {
+                return false;
+            };
+            defs.font_data.insert(name.to_string(), fd);
+            if in_prop {
+                push_unique(&mut prop_chain, name);
+            }
+            if in_bold {
+                push_unique(&mut bold_chain, name);
+            }
+            if in_mono {
+                push_unique(&mut mono_chain, name);
+            }
+            true
+        };
 
-        // Put Consolas first for monospace if present.
-        if let Some(fd) = load_font_file(&dir.join("consola.ttf"), 0) {
-            defs.font_data.insert("win_consola".to_string(), fd);
-            push_unique(&mut mono_chain, "win_consola");
+        try_load("win_consola", "consola.ttf", 0, false, false, true);
+        try_load("win_segoe_ui", "segoeui.ttf", 0, true, false, false);
+        if !try_load("win_segoe_sb", "seguisb.ttf", 0, false, true, false) {
+            try_load("win_segoe_b", "segoeuib.ttf", 0, false, true, false);
         }
 
-        for &(name, file, idx, in_prop, in_bold, in_mono) in candidates {
-            if name == "win_consola" {
-                continue;
+        match _resolved_lang {
+            InterfaceLanguage::Ja => {
+                if !try_load("win_yugoth", "YuGothR.ttc", 0, true, false, true) {
+                    try_load("win_meiryo", "meiryo.ttc", 0, true, false, true);
+                }
+                if !try_load("win_yugoth_b", "YuGothB.ttc", 0, false, true, false) {
+                    try_load("win_meiryo_b", "meiryob.ttc", 0, false, true, false);
+                }
+                // Keep Simplified Chinese regular fallback for Chinese dictation while in JA UI.
+                try_load("win_msyh", "msyh.ttc", 0, true, false, false);
             }
-            if let Some(fd) = load_font_file(&dir.join(file), idx) {
-                defs.font_data.insert(name.to_string(), fd);
-                if in_prop {
-                    push_unique(&mut prop_chain, name);
-                }
-                if in_bold {
-                    push_unique(&mut bold_chain, name);
-                }
-                if in_mono {
-                    push_unique(&mut mono_chain, name);
-                }
+            InterfaceLanguage::En => {
+                try_load("win_msyh", "msyh.ttc", 0, true, false, true);
+            }
+            InterfaceLanguage::ZhHans | InterfaceLanguage::System => {
+                try_load("win_msyh", "msyh.ttc", 0, true, false, true);
+                try_load("win_msyh_bd", "msyhbd.ttc", 0, false, true, false);
             }
         }
+        try_load("win_segoe_sym", "seguisym.ttf", 0, true, true, true);
     }
 
     #[cfg(target_os = "macos")]

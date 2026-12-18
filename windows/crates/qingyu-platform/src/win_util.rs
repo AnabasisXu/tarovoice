@@ -6,14 +6,15 @@ use windows::Win32::Foundation::{
     CloseHandle, ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_SUCCESS, HANDLE,
     STILL_ACTIVE,
 };
+use windows::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
 use windows::Win32::System::Registry::{
     RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
     HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ,
     REG_VALUE_TYPE,
 };
 use windows::Win32::System::Threading::{
-    GetExitCodeProcess, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
-    PROCESS_QUERY_LIMITED_INFORMATION,
+    GetCurrentProcess, GetExitCodeProcess, OpenProcess, OpenProcessToken,
+    QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 
 pub(crate) const HKCU_RUN_SUBKEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -240,6 +241,36 @@ pub(crate) fn open_process_query_limited(pid: u32) -> Result<OwnedHandle, bool> 
         Ok(h) => Ok(OwnedHandle(h)),
         Err(e) => Err(e.code() == ERROR_ACCESS_DENIED.into()),
     }
+}
+
+/// Returns whether the process referenced by `handle` runs with an elevated token.
+/// Unlike checking `OpenProcess` failure alone, this accurately detects same-user elevated
+/// processes where `PROCESS_QUERY_LIMITED_INFORMATION` still succeeds under Windows UIPI.
+pub(crate) fn is_process_elevated(handle: HANDLE) -> Option<bool> {
+    let mut token = HANDLE::default();
+    unsafe { OpenProcessToken(handle, TOKEN_QUERY, &mut token) }.ok()?;
+    let _token_guard = OwnedHandle(token);
+    let mut elev = TOKEN_ELEVATION::default();
+    let mut out_len = 0u32;
+    unsafe {
+        GetTokenInformation(
+            token,
+            TokenElevation,
+            Some(&mut elev as *mut TOKEN_ELEVATION as *mut std::ffi::c_void),
+            std::mem::size_of::<TOKEN_ELEVATION>() as u32,
+            &mut out_len,
+        )
+    }
+    .ok()?;
+    Some(elev.TokenIsElevated != 0)
+}
+
+pub(crate) fn is_current_process_elevated() -> bool {
+    static SELF_ELEVATED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *SELF_ELEVATED.get_or_init(|| {
+        let current = unsafe { GetCurrentProcess() };
+        is_process_elevated(current).unwrap_or(false)
+    })
 }
 
 pub(crate) fn is_pid_alive(pid: u32) -> bool {

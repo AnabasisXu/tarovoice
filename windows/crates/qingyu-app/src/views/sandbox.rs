@@ -119,45 +119,65 @@ fn render_voice_strip(ui: &mut Ui, theme: &Theme, state: &mut AppState, width: f
     let inner = rect.shrink2(vec2(22.0, 18.0));
     let mut toggle_clicked = false;
     ui.allocate_new_ui(egui::UiBuilder::new().max_rect(inner).layout(Layout::left_to_right(Align::Center)), |ui| {
-        ui.spacing_mut().item_spacing.x = 20.0;
-        let left_w = 276.0_f32.min(inner.width() * 0.42);
-        let right_w = 148.0_f32;
-        let ribbon_w = (inner.width() - left_w - right_w - 40.0).max(80.0);
+        let gap = 18.0;
+        ui.spacing_mut().item_spacing.x = gap;
+        let lbl = ui_text(if recording { "结束听写" } else { "开始听写" });
+        let btn_text_w = ui.painter().layout_no_wrap(lbl.clone(), theme.font_bold(TypeScale::Section), theme.ink).size().x;
+        let right_w = (btn_text_w + 54.0).clamp(148.0, 200.0);
+        let key_title = state.settings.hotkey_preset.title();
+        let hint = if state.hotkey_registration_failed {
+            ui_text("快捷键不可用")
+        } else if state.settings.hotkey_preset == HotkeyPreset::RightOptionHold {
+            ui_text("按住说话，松开结束")
+        } else {
+            ui_text("按一下开始，再按一下结束")
+        };
+        let key_w = ui.painter().layout_no_wrap(key_title.clone(), theme.font_bold(TypeScale::Caption), theme.ink).size().x + 14.0;
+        let hint_w = ui.painter().layout_no_wrap(hint.clone(), theme.font(TypeScale::Action), theme.ink).size().x;
+        let title_w = ui.painter().layout_no_wrap(status.clone(), theme.font_bold(TypeScale::Editor), theme.ink).size().x
+            + ui.painter().layout_no_wrap(loc.label(), theme.font_bold(TypeScale::Caption), theme.ink).size().x
+            + 38.0;
+        let desired_left = (key_w + hint_w + 14.0).max(title_w).max(260.0);
+        let max_left = (inner.width() - right_w - gap * 2.0 - 96.0).max(220.0);
+        let left_w = desired_left.min(max_left);
+        let ribbon_w = (inner.width() - left_w - right_w - gap * 2.0).max(80.0);
 
-        ui.allocate_ui(vec2(left_w, inner.height()), |ui| {
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 9.0;
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    draw_icon(
-                        ui,
-                        if recording { Icon::RecordDot } else { icon_for_location(loc) },
-                        18.0,
-                        tint,
-                    );
-                    ui.label(
-                        RichText::new(&status)
-                            .font(theme.font_bold(TypeScale::Editor))
-                            .color(theme.ink),
-                    );
-                    ui.label(
-                        RichText::new(loc.label())
-                            .font(theme.font_bold(TypeScale::Caption))
-                            .color(if loc == EngineLocation::Cloud { theme.warning } else { theme.success }),
-                    );
-                });
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 9.0;
-                    keycap_badge(ui, theme, &state.settings.hotkey_preset.title(), false);
-                    let hint = if state.hotkey_registration_failed {
-                        ui_text("快捷键不可用")
-                    } else if state.settings.hotkey_preset == HotkeyPreset::RightOptionHold {
-                        ui_text("按住说话，松开结束")
-                    } else {
-                        ui_text("按一下开始，再按一下结束")
-                    };
-                    ui.label(RichText::new(hint).font(theme.font(TypeScale::Action)).color(theme.ink_secondary));
-                });
+        ui.allocate_ui_with_layout(vec2(left_w, inner.height()), Layout::top_down(Align::LEFT), |ui| {
+            ui.set_width(left_w);
+            ui.set_max_width(left_w);
+            ui.spacing_mut().item_spacing.y = 9.0;
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                draw_icon(
+                    ui,
+                    if recording { Icon::RecordDot } else { icon_for_location(loc) },
+                    18.0,
+                    tint,
+                );
+                ui.label(
+                    RichText::new(&status)
+                        .font(theme.font_bold(TypeScale::Editor))
+                        .color(theme.ink),
+                );
+                ui.label(
+                    RichText::new(loc.label())
+                        .font(theme.font_bold(TypeScale::Caption))
+                        .color(if loc == EngineLocation::Cloud { theme.warning } else { theme.success }),
+                );
+            });
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 9.0;
+                keycap_badge(ui, theme, &key_title, false);
+                let hint_max = (left_w - key_w - 10.0).max(80.0);
+                if hint_w <= hint_max {
+                    ui.label(RichText::new(&hint).font(theme.font(TypeScale::Action)).color(theme.ink_secondary));
+                } else {
+                    ui.allocate_ui_with_layout(vec2(hint_max, 0.0), Layout::top_down(Align::LEFT), |ui| {
+                        ui.set_width(hint_max);
+                        ui.set_max_width(hint_max);
+                        ui.add(egui::Label::new(RichText::new(&hint).font(theme.font(TypeScale::Action)).color(theme.ink_secondary)).wrap());
+                    });
+                }
             });
         });
 
@@ -174,7 +194,6 @@ fn render_voice_strip(ui: &mut Ui, theme: &Theme, state: &mut AppState, width: f
         bstyle.radius = 14;
         bstyle.min_width = right_w;
         bstyle.min_height = 48.0;
-        let lbl = ui_text(if recording { "结束听写" } else { "开始听写" });
         let ic = if recording { Icon::Stop } else { Icon::Mic };
         if styled_button(ui, theme, &lbl, Some(ic), None, bstyle, true)
             .on_hover_text(ui_text("在试写区录音，使用当前选择的识别引擎"))
@@ -536,9 +555,26 @@ pub fn apply_hud_actions(state: &mut AppState, actions: Vec<HudAction>, ctx: Opt
             HudAction::CopyText(t) => {
                 let _ = state.copy_text(&t);
             }
-            HudAction::DragStarted => state.is_dragging_hud = true,
+            HudAction::DragStarted => {
+                state.is_dragging_hud = true;
+                state.hud_drag_offset_phys = None;
+                if let (Some(hwnd), Some((cx, cy))) = (
+                    qingyu_platform::find_own_window_by_title("QingYuHUD"),
+                    qingyu_platform::cursor_screen_pos_physical(),
+                ) {
+                    if let Some((wx, wy, ww, wh)) = qingyu_platform::window_rect_physical(hwnd) {
+                        state.hud_drag_offset_phys = Some((cx - wx, cy - wy, ww, wh));
+                    }
+                }
+            }
             HudAction::DragMoved(pos) => {
-                if let Some(c) = ctx {
+                if let (Some((ox, oy, ww, wh)), Some(hwnd), Some((cx, cy))) = (
+                    state.hud_drag_offset_phys,
+                    qingyu_platform::find_own_window_by_title("QingYuHUD"),
+                    qingyu_platform::cursor_screen_pos_physical(),
+                ) {
+                    qingyu_platform::set_window_position_no_activate(hwnd, cx - ox, cy - oy, ww, wh, true);
+                } else if let Some(c) = ctx {
                     c.send_viewport_cmd_to(
                         egui::ViewportId::from_hash_of("qingyu_hud"),
                         egui::ViewportCommand::OuterPosition(pos),
@@ -547,18 +583,42 @@ pub fn apply_hud_actions(state: &mut AppState, actions: Vec<HudAction>, ctx: Opt
             }
             HudAction::DragEnded(pos) => {
                 state.is_dragging_hud = false;
-                let mon = state.active_monitor();
-                let frame = qingyu_core::ScreenRect::new(
-                    pos.x as f64,
-                    pos.y as f64,
+                let mon = qingyu_platform::current_monitor_work_area();
+                let scale = mon.scale_factor.max(1.0) as f64;
+                let (lx, ly) = if let Some(hwnd) = qingyu_platform::find_own_window_by_title("QingYuHUD") {
+                    if let Some((wx, wy, _, _)) = qingyu_platform::window_rect_physical(hwnd) {
+                        (wx as f64 / scale, wy as f64 / scale)
+                    } else {
+                        (pos.x as f64, pos.y as f64)
+                    }
+                } else {
+                    (pos.x as f64, pos.y as f64)
+                };
+                state.hud_drag_offset_phys = None;
+                let raw_frame = qingyu_core::ScreenRect::new(
+                    lx,
+                    ly,
                     state.hud_last_size.x as f64,
                     state.hud_last_size.y as f64,
                 );
-                state.hud_position = Some(qingyu_core::HUDPosition::from_frame(
-                    frame,
+                let hud_pos = qingyu_core::HUDPosition::from_frame(raw_frame, mon.work_area, Some(mon.id));
+                let clamped = qingyu_core::HUDPosition::frame_for(
+                    raw_frame.width,
+                    raw_frame.height,
                     mon.work_area,
-                    Some(mon.id),
-                ));
+                    Some(&hud_pos),
+                );
+                state.hud_position = Some(hud_pos);
+                if let Some(hwnd) = qingyu_platform::find_own_window_by_title("QingYuHUD") {
+                    qingyu_platform::set_window_position_no_activate(
+                        hwnd,
+                        (clamped.x * scale).round() as i32,
+                        (clamped.y * scale).round() as i32,
+                        (clamped.width * scale).round() as i32,
+                        (clamped.height * scale).round() as i32,
+                        true,
+                    );
+                }
             }
         }
     }

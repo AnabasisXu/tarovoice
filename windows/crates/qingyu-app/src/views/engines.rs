@@ -29,9 +29,19 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                 ui.set_width(w);
                 ui.spacing_mut().item_spacing.y = 18.0;
 
-                // Header
+                // Header (reserve exact width for right-hand Setup Guide button so EN/JA subtitles wrap)
+                let guide_lbl = ui_text("快速上手向导");
+                let guide_btn_w = ui
+                    .painter()
+                    .layout_no_wrap(guide_lbl.clone(), theme.font_bold(TypeScale::Action), theme.ink)
+                    .size()
+                    .x
+                    + 54.0;
+                let title_col_w = (w - guide_btn_w - 20.0).max(260.0);
                 ui.horizontal(|ui| {
-                    ui.vertical(|ui| {
+                    ui.allocate_ui_with_layout(vec2(title_col_w, 0.0), Layout::top_down(Align::LEFT), |ui| {
+                        ui.set_width(title_col_w);
+                        ui.set_max_width(title_col_w);
                         ui.spacing_mut().item_spacing.y = 4.0;
                         ui.label(
                             RichText::new(ui_text("识别与润色引擎"))
@@ -49,12 +59,18 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                             .wrap(),
                         );
                     });
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if secondary_button(ui, theme, &ui_text("快速上手向导"), Some(Icon::Sparkles)).clicked() {
-                            state.onboarding_step = 0;
-                            state.show_onboarding = true;
-                        }
-                    });
+                    let btn_slot_w = (w - title_col_w - ui.spacing().item_spacing.x).max(guide_btn_w);
+                    ui.allocate_ui_with_layout(
+                        vec2(btn_slot_w, 38.0),
+                        Layout::right_to_left(Align::Center),
+                        |ui| {
+                            ui.set_width(btn_slot_w);
+                            if secondary_button(ui, theme, &guide_lbl, Some(Icon::Sparkles)).clicked() {
+                                state.onboarding_step = 0;
+                                state.show_onboarding = true;
+                            }
+                        },
+                    );
                 });
 
                 // 1. Speech Recognition (ASR) card
@@ -243,17 +259,34 @@ fn cloud_provider_card(
     let summary = compact_summary(state, mode);
     let min_h = if theme.large_text { 148.0 } else { 134.0 };
 
-    let resp = Frame::new()
-        .fill(if active { with_alpha(theme.accent_soft, 0.72) } else { theme.surface })
-        .stroke(Stroke::new(if active { 1.4_f32 } else { 1.0_f32 }, if active { theme.accent_border } else { theme.border }))
-        .corner_radius(CornerRadius::same(10))
-        .inner_margin(Margin::same(11))
-        .show(ui, |ui| {
-            let iw = width - 22.0;
-            ui.vertical(|ui| {
-                ui.set_min_size(vec2(iw, min_h - 22.0));
-                ui.set_max_width(iw);
-                ui.spacing_mut().item_spacing = vec2(6.0, 7.0);
+    let (rect, resp) = ui.allocate_exact_size(vec2(width, min_h), Sense::click());
+    if ui.is_rect_visible(rect) {
+        let p = ui.painter();
+        let fill = if active {
+            with_alpha(theme.accent_soft, 0.72)
+        } else if resp.hovered() {
+            with_alpha(theme.surface_subtle, 0.7)
+        } else {
+            theme.surface
+        };
+        let stroke = Stroke::new(
+            if active { 1.4_f32 } else { 1.0_f32 },
+            if active { theme.accent_border } else { theme.border },
+        );
+        p.rect(rect, CornerRadius::same(10), fill, stroke, StrokeKind::Inside);
+    }
+    let inner = rect.shrink(11.0);
+    let iw = inner.width();
+    {
+        let mut child = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(inner)
+                .layout(Layout::top_down(Align::LEFT)),
+        );
+        let ui = &mut child;
+            ui.set_width(iw);
+            ui.set_max_width(iw);
+            ui.spacing_mut().item_spacing = vec2(6.0, 7.0);
 
             ui.horizontal(|ui| {
                 draw_icon(
@@ -288,15 +321,16 @@ fn cloud_provider_card(
             });
 
             ui.horizontal(|ui| {
+                ui.set_min_height(20.0);
                 ui.label(
                     RichText::new(mode.short_title())
                         .font(theme.font_bold(TypeScale::Body))
                         .color(theme.ink),
                 );
                 if active {
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        draw_icon(ui, Icon::CheckCircle, 15.5, theme.accent);
-                    });
+                    let rem = (ui.available_width() - 16.0 - ui.spacing().item_spacing.x).max(0.0);
+                    ui.add_space(rem);
+                    draw_icon(ui, Icon::CheckCircle, 15.5, theme.accent);
                 }
             });
 
@@ -308,12 +342,8 @@ fn cloud_provider_card(
                 )
                 .wrap(),
             );
-            });
-        })
-        .response
-        .interact(Sense::click())
-        .on_hover_cursor(CursorIcon::PointingHand);
-    resp.clicked()
+    }
+    resp.on_hover_cursor(CursorIcon::PointingHand).clicked()
 }
 
 fn compact_summary(state: &AppState, mode: ASREngineMode) -> String {
@@ -462,23 +492,34 @@ fn render_cloud_config_panel(
                 // Credential storage mode segmented control
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 5.0;
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 10.0;
-                        ui.label(
-                            RichText::new(ui_text("密钥存放方式"))
-                                .font(theme.font(TypeScale::Action))
-                                .color(theme.ink_secondary),
-                        );
-                        let mut cred = cfg.credential_mode;
-                        let opts: Vec<(CredentialStorageMode, String)> = CredentialStorageMode::ALL
-                            .iter()
-                            .map(|&m| (m, m.title()))
-                            .collect();
-                        if segmented_control(ui, theme, &mut cred, &opts, 360.0_f32.min(iw - 110.0), 34.0) {
-                            state.update_cloud_config(mode, |c| c.credential_mode = cred);
-                            state.refresh_engine_health();
-                        }
-                    });
+                    let cred_lbl = ui_text("密钥存放方式");
+                    let cred_lbl_w = ui.painter().layout_no_wrap(cred_lbl.clone(), theme.font(TypeScale::Action), theme.ink).size().x;
+                    let mut cred = cfg.credential_mode;
+                    let opts: Vec<(CredentialStorageMode, String)> = CredentialStorageMode::ALL
+                        .iter()
+                        .map(|&m| (m, m.title()))
+                        .collect();
+                    let max_opt_w = opts
+                        .iter()
+                        .map(|(_, s)| ui.painter().layout_no_wrap(s.clone(), theme.font_bold(TypeScale::Action), theme.ink).size().x)
+                        .fold(0.0_f32, f32::max);
+                    let needed_seg_w = ((max_opt_w + 22.0) * opts.len() as f32 + 12.0).max(360.0);
+                    let stack_vert = cred_lbl_w + 10.0 + needed_seg_w > iw;
+                    let mut cred_changed = false;
+                    if stack_vert {
+                        ui.label(RichText::new(&cred_lbl).font(theme.font(TypeScale::Action)).color(theme.ink_secondary));
+                        cred_changed = segmented_control(ui, theme, &mut cred, &opts, needed_seg_w.min(iw), 34.0);
+                    } else {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 10.0;
+                            ui.label(RichText::new(&cred_lbl).font(theme.font(TypeScale::Action)).color(theme.ink_secondary));
+                            cred_changed = segmented_control(ui, theme, &mut cred, &opts, needed_seg_w.min(iw - cred_lbl_w - 10.0), 34.0);
+                        });
+                    }
+                    if cred_changed {
+                        state.update_cloud_config(mode, |c| c.credential_mode = cred);
+                        state.refresh_engine_health();
+                    }
                     ui.label(
                         RichText::new(cfg.credential_mode.subtitle())
                             .font(theme.font(TypeScale::Caption))

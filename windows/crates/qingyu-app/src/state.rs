@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -23,9 +24,10 @@ use qingyu_core::{
 use qingyu_platform::{
     all_monitors, current_monitor_work_area, default_secret_store, is_app_autostart_enabled,
     is_persistent_store_available, open_folder, open_system_mic_settings, open_url,
-    set_app_autostart, system_prefers_dark, AudioRecorder, CaretRange, FocusSnapshot, HotkeyEvent,
-    HotkeyManager, InjectionOutcome, LocalServiceController, MicPermissionStatus, MonitorInfo,
-    RecordedAudio, SystemTray, TextInjector, TrayEvent,
+    request_show_main_window, set_app_autostart, system_prefers_dark, wake_window_paint,
+    AudioRecorder, CaretRange, FocusSnapshot, HotkeyEvent, HotkeyManager, InjectionOutcome,
+    LocalServiceController, MicPermissionStatus, MonitorInfo, NativeWindowId, RecordedAudio,
+    SystemTray, TextInjector, TrayEvent,
 };
 
 use crate::fonts::LOCAL_WORKER_PY;
@@ -425,6 +427,7 @@ pub struct AppState {
     pub tx: UnboundedSender<AppMsg>,
     pub rx: UnboundedReceiver<AppMsg>,
     pub repaint_ctx: Arc<Mutex<Option<egui::Context>>>,
+    pub main_hwnd_shared: Arc<AtomicIsize>,
 
     pub store: Arc<Mutex<LexiconStore>>,
     pub pipeline: Arc<DictationPipeline>,
@@ -464,10 +467,12 @@ pub struct AppState {
     pub hud_mode: HUDMode,
     pub hud_position: Option<HUDPosition>,
     pub is_dragging_hud: bool,
+    pub hud_drag_offset_phys: Option<(i32, i32, i32, i32)>,
     pub hud_last_editable: Option<bool>,
     pub hud_last_size: egui::Vec2,
     pub candidate_warning: Option<(String, Instant)>,
     pub locked_focus: Option<FocusSnapshot>,
+    pub pending_tray_focus: Option<FocusSnapshot>,
     pub recording_destination: Option<AudioDestination>,
     pub recording_in_sandbox: bool,
     pub recording_commit_style: Option<CommitStyle>,
@@ -475,6 +480,7 @@ pub struct AppState {
     pub preserved_audio_path: Option<PathBuf>,
     pub preserved_audio_duration_ms: i64,
     pub preserved_audio_sandbox: bool,
+    pub preserved_audio_delete_on_success: bool,
     pub preserved_audio_destination: Option<AudioDestination>,
     pub last_injection: Option<LastInjection>,
 
@@ -628,6 +634,7 @@ impl AppState {
             tx,
             rx,
             repaint_ctx,
+            main_hwnd_shared: Arc::new(AtomicIsize::new(0)),
             store,
             pipeline,
             secret_store,
@@ -660,10 +667,12 @@ impl AppState {
             hud_mode: HUDMode::Hidden,
             hud_position: None,
             is_dragging_hud: false,
+            hud_drag_offset_phys: None,
             hud_last_editable: None,
             hud_last_size: egui::vec2(522.0, 200.0),
             candidate_warning: None,
             locked_focus: None,
+            pending_tray_focus: None,
             recording_destination: None,
             recording_in_sandbox: true,
             recording_commit_style: None,
@@ -671,6 +680,7 @@ impl AppState {
             preserved_audio_path: None,
             preserved_audio_duration_ms: 0,
             preserved_audio_sandbox: true,
+            preserved_audio_delete_on_success: false,
             preserved_audio_destination: None,
             last_injection: None,
             sandbox_raw_input: default_raw,
@@ -746,10 +756,15 @@ impl AppState {
         self.logo_texture = logo;
     }
 
+    pub fn set_main_hwnd(&self, hwnd: NativeWindowId) {
+        self.main_hwnd_shared.store(hwnd, Ordering::SeqCst);
+    }
+
     fn init_system_hooks(&mut self) {
         // Hotkey manager
         let tx_hk = self.tx.clone();
         let ctx_hk = Arc::clone(&self.repaint_ctx);
+        let hwnd_hk = Arc::clone(&self.main_hwnd_shared);
         match HotkeyManager::start(self.settings.hotkey_preset, true, move |ev| {
             let _ = tx_hk.send(AppMsg::Hotkey(ev));
             if let Ok(g) = ctx_hk.lock() {
@@ -757,6 +772,7 @@ impl AppState {
                     c.request_repaint();
                 }
             }
+            wake_window_paint(hwnd_hk.load(Ordering::SeqCst));
         }) {
             Ok(mgr) => {
                 self.hotkey_registration_failed = !mgr.is_active();
@@ -770,9 +786,16 @@ impl AppState {
         // System tray
         let tx_tr = self.tx.clone();
         let ctx_tr = Arc::clone(&self.repaint_ctx);
+        let hwnd_tr = Arc::clone(&self.main_hwnd_shared);
         let tooltip = ui_text("清语输入法");
         if let Ok(tray) = SystemTray::start(crate::fonts::TRAY_ICON_PNG, &tooltip, move |ev| {
             let _ = tx_tr.send(AppMsg::Tray(ev));
+            let hwnd = hwnd_tr.load(Ordering::SeqCst);
+            if matches!(ev, TrayEvent::OpenMainWindow) {
+                request_show_main_window(hwnd);
+            } else {
+                wake_window_paint(hwnd);
+            }
             if let Ok(g) = ctx_tr.lock() {
                 if let Some(c) = g.as_ref() {
                     c.request_repaint();
@@ -967,6 +990,7 @@ impl AppState {
         self.lexicon_editor = None;
         self.lexicon_import = None;
         self.show_update_dialog = false;
+        self.launcher = LauncherState::Closed;
         match screen {
             "sandbox" => {
                 self.selected_tab = AppTab::Sandbox;
@@ -1234,15 +1258,26 @@ impl AppState {
                                 AudioRecorder::cleanup_file(&audio_path);
                             }
                             self.preserved_audio_path = None;
+                            self.preserved_audio_delete_on_success = false;
                             self.preserved_audio_destination = None;
                             self.handle_transcription_session(session, in_sandbox, false);
                         }
                         Err(err) => {
                             let loc = self.current_engine_location();
-                            let can_retry = delete_on_success || audio_path.is_file();
-                            if delete_on_success {
+                            let is_empty = matches!(err, ASRError::EmptyTranscript);
+                            let can_retry = !is_empty && (delete_on_success || audio_path.is_file());
+                            if is_empty {
+                                if delete_on_success {
+                                    AudioRecorder::cleanup_file(&audio_path);
+                                }
+                                self.preserved_audio_path = None;
+                                self.preserved_audio_delete_on_success = false;
+                            } else if can_retry {
+                                // Preserve both temporary recordings and user-imported audio files
+                                // for retry, tracking ownership so imported files are never deleted.
                                 self.preserved_audio_path = Some(audio_path);
                                 self.preserved_audio_sandbox = in_sandbox;
+                                self.preserved_audio_delete_on_success = delete_on_success;
                             }
                             let (kind, title, can_recheck) = match err {
                                 ASRError::Timeout(_) => (HUDErrorKind::Timeout, ui_text("识别超时"), true),
@@ -1348,12 +1383,25 @@ impl AppState {
                 AppMsg::Tray(ev) => match ev {
                     TrayEvent::TogglePopover { anchor_x, anchor_y } => {
                         self.tray_anchor = (anchor_x, anchor_y);
+                        if !self.tray_popover_open {
+                            // Cache the active external window before the tray popover takes focus.
+                            if let Some(snap) = TextInjector::capture_focus() {
+                                if snap.target.pid != std::process::id() as i32
+                                    && !snap.target.bundle_id.eq_ignore_ascii_case(TextInjector::self_bundle_id())
+                                    && !snap.target.bundle_id.eq_ignore_ascii_case("explorer.exe")
+                                {
+                                    self.pending_tray_focus = Some(snap);
+                                }
+                            }
+                        }
                         self.tray_popover_open = !self.tray_popover_open;
                     }
                     TrayEvent::OpenMainWindow => {
                         self.tray_popover_open = false;
                         self.main_window_visible = true;
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+                        if cfg!(not(windows)) {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+                        }
                         ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
                         ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
                     }
@@ -1393,7 +1441,17 @@ impl AppState {
         let focus = if in_sandbox {
             None
         } else {
-            TextInjector::capture_focus()
+            let captured = TextInjector::capture_focus();
+            let is_self = captured.as_ref().is_some_and(|f| {
+                f.target.pid == std::process::id() as i32
+                    || f.target.bundle_id.eq_ignore_ascii_case(TextInjector::self_bundle_id())
+            });
+            if is_self {
+                self.pending_tray_focus.take().or(captured)
+            } else {
+                self.pending_tray_focus = None;
+                captured
+            }
         };
 
         // Password-field check BEFORE starting recording!
@@ -1536,6 +1594,7 @@ impl AppState {
     }
 
     pub fn transcribe_local_audio_file(&mut self, path: PathBuf) {
+        self.clear_preserved_audio();
         let dest = AudioDestination::from_settings(&self.settings, self.current_engine_location());
         self.locked_focus = None;
         self.recording_in_sandbox = true;
@@ -1559,6 +1618,9 @@ impl AppState {
             if delete_on_success {
                 AudioRecorder::cleanup_file(&audio_path);
             }
+            self.preserved_audio_path = None;
+            self.preserved_audio_delete_on_success = false;
+            self.preserved_audio_destination = None;
             self.hud_mode = HUDMode::Error(HUDErrorInfo {
                 kind: HUDErrorKind::Generic,
                 title: ui_text("引擎已切换"),
@@ -1587,6 +1649,7 @@ impl AppState {
         let pipeline = Arc::clone(&self.pipeline);
         let tx = self.tx.clone();
         let repaint = Arc::clone(&self.repaint_ctx);
+        let hwnd_shared = Arc::clone(&self.main_hwnd_shared);
         let target = if in_sandbox {
             None
         } else {
@@ -1628,6 +1691,7 @@ impl AppState {
                     c.request_repaint();
                 }
             }
+            wake_window_paint(hwnd_shared.load(Ordering::SeqCst));
         });
     }
 
@@ -1638,12 +1702,22 @@ impl AppState {
         let Some(dest) = self.preserved_audio_destination.clone() else {
             return;
         };
-        self.start_transcription(path, self.preserved_audio_duration_ms, self.preserved_audio_sandbox, dest, true);
+        self.start_transcription(
+            path,
+            self.preserved_audio_duration_ms,
+            self.preserved_audio_sandbox,
+            dest,
+            self.preserved_audio_delete_on_success,
+        );
     }
 
     fn clear_preserved_audio(&mut self) {
+        let owned = self.preserved_audio_delete_on_success;
+        self.preserved_audio_delete_on_success = false;
         if let Some(path) = self.preserved_audio_path.take() {
-            AudioRecorder::cleanup_file(&path);
+            if owned {
+                AudioRecorder::cleanup_file(&path);
+            }
         }
         self.preserved_audio_destination = None;
     }
@@ -1658,6 +1732,7 @@ impl AppState {
         let pipeline = Arc::clone(&self.pipeline);
         let tx = self.tx.clone();
         let repaint = Arc::clone(&self.repaint_ctx);
+        let hwnd_shared = Arc::clone(&self.main_hwnd_shared);
         let raw_owned = trimmed.to_string();
         self.runtime.spawn(async move {
             let mut req = ProcessTextRequest::new(raw_owned);
@@ -1673,6 +1748,7 @@ impl AppState {
                     c.request_repaint();
                 }
             }
+            wake_window_paint(hwnd_shared.load(Ordering::SeqCst));
         });
     }
 
@@ -1744,6 +1820,7 @@ impl AppState {
         let pipeline = Arc::clone(&self.pipeline);
         let tx = self.tx.clone();
         let repaint = Arc::clone(&self.repaint_ctx);
+        let hwnd_shared = Arc::clone(&self.main_hwnd_shared);
         self.runtime.spawn(async move {
             let rebuilt = pipeline.rebuild_session(&cloned, scene).await;
             let _ = tx.send(AppMsg::SceneRebuilt { session: rebuilt });
@@ -1752,6 +1829,7 @@ impl AppState {
                     c.request_repaint();
                 }
             }
+            wake_window_paint(hwnd_shared.load(Ordering::SeqCst));
         });
     }
 
@@ -1967,7 +2045,6 @@ impl AppState {
         style: CandidateStyle,
         outcome: InjectionOutcome,
     ) {
-        self.record_commit_history(&session, &raw_text, &text, style);
         match outcome {
             InjectionOutcome::Inserted {
                 can_undo,
@@ -1975,6 +2052,7 @@ impl AppState {
                 target,
                 ..
             } => {
+                self.record_commit_history(&session, &raw_text, &text, style);
                 let note = ui_text_fmt("已向{0}发送粘贴", &[&target.target.app_name]);
                 self.last_injection = Some(LastInjection {
                     inserted_into_sandbox: false,
@@ -2000,6 +2078,7 @@ impl AppState {
                 }
             }
             InjectionOutcome::CopiedOnly(reason) => {
+                self.record_commit_history(&session, &raw_text, &text, style);
                 self.hud_mode = HUDMode::Committed(CommittedToast {
                     text,
                     raw_text,
@@ -2087,14 +2166,39 @@ impl AppState {
                 });
             }
             FocusMismatchResolution::InsertIntoActual => {
+                TextInjector::activate_window(prompt.actual.hwnd);
+                std::thread::sleep(Duration::from_millis(100));
                 let outcome = TextInjector::paste_text(&prompt.text, Some(&prompt.actual), self.settings.restore_clipboard);
-                self.apply_injection_outcome(prompt.session, prompt.text, prompt.raw_text, prompt.style, outcome);
+                if matches!(outcome, InjectionOutcome::FocusMismatch) {
+                    // Never rewrite the focus-mismatch target to our own HUD if reactivation failed.
+                    let _ = self.copy_text(&prompt.text);
+                    self.apply_injection_outcome(
+                        prompt.session,
+                        prompt.text,
+                        prompt.raw_text,
+                        prompt.style,
+                        InjectionOutcome::CopiedOnly(ui_text("文本已保存到剪贴板，请按 ⌘V 粘贴。")),
+                    );
+                } else {
+                    self.apply_injection_outcome(prompt.session, prompt.text, prompt.raw_text, prompt.style, outcome);
+                }
             }
             FocusMismatchResolution::ReturnToExpected => {
                 TextInjector::activate_window(prompt.expected.hwnd);
-                std::thread::sleep(Duration::from_millis(80));
+                std::thread::sleep(Duration::from_millis(100));
                 let outcome = TextInjector::paste_text(&prompt.text, Some(&prompt.expected), self.settings.restore_clipboard);
-                self.apply_injection_outcome(prompt.session, prompt.text, prompt.raw_text, prompt.style, outcome);
+                if matches!(outcome, InjectionOutcome::FocusMismatch) {
+                    let _ = self.copy_text(&prompt.text);
+                    self.apply_injection_outcome(
+                        prompt.session,
+                        prompt.text,
+                        prompt.raw_text,
+                        prompt.style,
+                        InjectionOutcome::CopiedOnly(ui_text("文本已保存到剪贴板，请按 ⌘V 粘贴。")),
+                    );
+                } else {
+                    self.apply_injection_outcome(prompt.session, prompt.text, prompt.raw_text, prompt.style, outcome);
+                }
             }
         }
     }
@@ -2567,6 +2671,7 @@ impl AppState {
         let pipeline = Arc::clone(&self.pipeline);
         let tx = self.tx.clone();
         let repaint = Arc::clone(&self.repaint_ctx);
+        let hwnd_shared = Arc::clone(&self.main_hwnd_shared);
         let is_local = self.settings.asr_mode == ASREngineMode::LocalQwenHTTP;
         self.runtime.spawn(async move {
             let (install, service) = if is_local {
@@ -2593,6 +2698,7 @@ impl AppState {
                     c.request_repaint();
                 }
             }
+            wake_window_paint(hwnd_shared.load(Ordering::SeqCst));
         });
     }
 
@@ -2637,6 +2743,7 @@ impl AppState {
         self.local_service_message = None;
         let tx = self.tx.clone();
         let repaint = Arc::clone(&self.repaint_ctx);
+        let hwnd_shared = Arc::clone(&self.main_hwnd_shared);
         self.runtime.spawn_blocking(move || {
             let res = LocalServiceController::ensure_worker_script_extracted(LOCAL_WORKER_PY)
                 .and_then(|script| {
@@ -2660,6 +2767,7 @@ impl AppState {
                     c.request_repaint();
                 }
             }
+            wake_window_paint(hwnd_shared.load(Ordering::SeqCst));
         });
     }
 
@@ -2667,6 +2775,7 @@ impl AppState {
         self.changing_local_service = true;
         let tx = self.tx.clone();
         let repaint = Arc::clone(&self.repaint_ctx);
+        let hwnd_shared = Arc::clone(&self.main_hwnd_shared);
         self.runtime.spawn_blocking(move || {
             let res = LocalServiceController::stop();
             let _ = LocalServiceController::set_autostart(false, None, None, None);
@@ -2679,6 +2788,7 @@ impl AppState {
                     c.request_repaint();
                 }
             }
+            wake_window_paint(hwnd_shared.load(Ordering::SeqCst));
         });
     }
 
@@ -2771,6 +2881,7 @@ impl AppState {
         self.checking_updates = true;
         let tx = self.tx.clone();
         let repaint = Arc::clone(&self.repaint_ctx);
+        let hwnd_shared = Arc::clone(&self.main_hwnd_shared);
         self.runtime.spawn(async move {
             let res = check_latest_release(None).await.map_err(|e| e.to_string());
             let _ = tx.send(AppMsg::UpdateChecked { manual, result: res });
@@ -2779,6 +2890,7 @@ impl AppState {
                     c.request_repaint();
                 }
             }
+            wake_window_paint(hwnd_shared.load(Ordering::SeqCst));
         });
     }
 

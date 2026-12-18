@@ -16,9 +16,11 @@ use std::path::PathBuf;
 use egui::{vec2, Color32, CornerRadius, Frame, Key, Margin, ViewportBuilder, ViewportCommand, ViewportId, WindowLevel};
 use qingyu_core::{AppPalette, CommitStyle, InterfaceLanguage, LocalASRInstallation};
 use qingyu_platform::{
-    apply_hud_window_style, current_monitor_work_area, find_own_window_by_title,
-    focus_existing_window_by_title, set_window_position_no_activate, window_handle_from_raw,
-    LocalServiceController, SingleInstanceGuard,
+    apply_hud_window_style, current_monitor_work_area, disable_dwm_blur_behind,
+    enable_per_pixel_transparency, find_own_window_by_title, focus_existing_window_by_title,
+    install_main_window_subclass, request_hide_main_window, request_show_main_window,
+    set_window_position_no_activate, take_show_main_requested, window_handle_from_raw,
+    LocalServiceController, NativeWindowId, SingleInstanceGuard,
 };
 use raw_window_handle::HasWindowHandle;
 
@@ -150,13 +152,24 @@ fn main() {
         .with_title("清语输入法 — TaroBird Voice")
         .with_inner_size(initial_size)
         .with_min_inner_size(vec2(1040.0, 640.0));
+    // eframe 0.31 configures surface transparency globally from the root viewport's `transparent`
+    // flag. Enable it on Windows so secondary HUD/tray viewports get RGBA8 per-pixel transparency;
+    // the decorated main window immediately disables DWM blur-behind and fills opaque panels.
+    if cfg!(windows) && cli.render_previews.is_none() {
+        viewport = viewport.with_transparent(true);
+    }
     if let Some(icon) = load_window_icon() {
         viewport = viewport.with_icon(icon);
     }
 
+    #[cfg(windows)]
+    let renderer = eframe::Renderer::Glow;
+    #[cfg(not(windows))]
+    let renderer = eframe::Renderer::Wgpu;
+
     let options = eframe::NativeOptions {
         viewport,
-        renderer: eframe::Renderer::Wgpu,
+        renderer,
         ..Default::default()
     };
 
@@ -169,7 +182,6 @@ fn main() {
         "清语输入法 — TaroBird Voice",
         options,
         Box::new(move |cc| {
-            install_fonts(&cc.egui_ctx);
             let logo = load_app_icon_texture(&cc.egui_ctx);
             let mut state = AppState::new(render_previews, preview_cfg, dark_flag);
             if preview_cfg.is_none() {
@@ -183,12 +195,19 @@ fn main() {
             } else {
                 state.prepare_preview_screen("sandbox");
             }
+            let init_lang = state.ui_preferences.interface_language.resolved();
+            install_fonts(&cc.egui_ctx, init_lang);
             state.attach_context(&cc.egui_ctx, logo);
             state.theme().apply_to_egui_context(&cc.egui_ctx);
             Ok(Box::new(QingYuEframeApp {
                 state,
                 last_theme_key: None,
+                last_font_lang: Some(init_lang),
+                main_hwnd: None,
+                main_initialized: false,
+                main_was_cloaked: false,
                 hud_hwnd_styled: false,
+                tray_hwnd_styled: false,
                 tray_was_focused: false,
                 tray_opened_at: None,
             }))
@@ -203,14 +222,22 @@ fn main() {
 struct QingYuEframeApp {
     state: AppState,
     last_theme_key: Option<(AppPalette, bool, bool)>,
+    last_font_lang: Option<InterfaceLanguage>,
+    main_hwnd: Option<NativeWindowId>,
+    main_initialized: bool,
+    main_was_cloaked: bool,
     hud_hwnd_styled: bool,
+    tray_hwnd_styled: bool,
     tray_was_focused: bool,
     tray_opened_at: Option<std::time::Instant>,
 }
 
 impl eframe::App for QingYuEframeApp {
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
-        if self.state.desktop_hud_should_show() || self.state.tray_popover_open {
+        // Under eframe's Glow backend on Windows, `render_immediate_viewport` always clears
+        // secondary viewports (HUD/tray) to `[0, 0, 0, 0]`, while `clear_color` only applies
+        // to the decorated root window — keep it opaque to avoid resize flash.
+        if cfg!(not(windows)) && (self.state.desktop_hud_should_show() || self.state.tray_popover_open) {
             [0.0, 0.0, 0.0, 0.0]
         } else {
             self.state.theme().canvas.to_normalized_gamma_f32()
@@ -218,7 +245,33 @@ impl eframe::App for QingYuEframeApp {
     }
 
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        if !self.main_initialized {
+            if let Ok(wh) = frame.window_handle() {
+                if let Some(hwnd) = window_handle_from_raw(wh.as_raw()) {
+                    self.main_hwnd = Some(hwnd);
+                    self.state.set_main_hwnd(hwnd);
+                    install_main_window_subclass(hwnd);
+                    if self.state.preview.is_none() {
+                        disable_dwm_blur_behind(hwnd);
+                    }
+                    self.main_initialized = true;
+                }
+            }
+        }
+
+        if take_show_main_requested() {
+            self.state.main_window_visible = true;
+            self.main_was_cloaked = false;
+        }
+
         self.state.tick(ctx);
+
+        // Reload fonts on demand when interface language changes (saves startup RAM on Windows).
+        let cur_lang = self.state.ui_preferences.interface_language.resolved();
+        if self.last_font_lang != Some(cur_lang) {
+            install_fonts(ctx, cur_lang);
+            self.last_font_lang = Some(cur_lang);
+        }
 
         // Apply theme visuals when palette / dark / large_text changes
         let key = (
@@ -231,7 +284,9 @@ impl eframe::App for QingYuEframeApp {
             self.last_theme_key = Some(key);
         }
 
-        // Intercept close-to-tray on normal desktop sessions
+        // Intercept close-to-tray on normal desktop sessions.
+        // On Windows we cloak with `DWMWA_CLOAK` instead of `Visible(false)` so `WS_VISIBLE` stays 1
+        // and `winit`'s `RedrawWindow(RDW_INTERNALPAINT)` still wakes `update()` for tray & hotkeys.
         let close_requested = ctx.input(|i| i.viewport().close_requested());
         if close_requested
             && !self.state.is_quitting
@@ -240,7 +295,20 @@ impl eframe::App for QingYuEframeApp {
         {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             self.state.main_window_visible = false;
-            ctx.send_viewport_cmd(ViewportCommand::Visible(false));
+            if let Some(hwnd) = self.main_hwnd {
+                request_hide_main_window(hwnd);
+                self.main_was_cloaked = true;
+            } else {
+                ctx.send_viewport_cmd(ViewportCommand::Visible(false));
+            }
+        }
+
+        // Uncloak if tray / quick panel requested showing the main window.
+        if self.state.main_window_visible && self.main_was_cloaked {
+            if let Some(hwnd) = self.main_hwnd {
+                request_show_main_window(hwnd);
+            }
+            self.main_was_cloaked = false;
         }
 
         let theme = self.state.theme();
@@ -256,17 +324,12 @@ impl eframe::App for QingYuEframeApp {
             return;
         }
 
-        // Sync visibility if another instance reactivated our hidden-to-tray window via ShowWindow.
-        if !self.state.main_window_visible && ctx.input(|i| i.viewport().focused == Some(true)) {
+        // Sync visibility if another instance reactivated our window externally.
+        if !self.state.main_window_visible && !self.main_was_cloaked && ctx.input(|i| i.viewport().focused == Some(true)) {
             self.state.main_window_visible = true;
         }
         if self.state.main_window_visible {
             render_main_window(ctx, &theme, &mut self.state);
-        }
-
-        // Keep native window handle check available for Windows styling
-        if let Ok(wh) = frame.window_handle() {
-            let _native = window_handle_from_raw(wh.as_raw());
         }
 
         // Secondary immediate viewport: desktop HUD / floating launcher
@@ -276,6 +339,12 @@ impl eframe::App for QingYuEframeApp {
         self.render_tray_viewport(ctx, &theme);
     }
 
+    #[cfg(windows)]
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.state.shutdown();
+    }
+
+    #[cfg(not(windows))]
     fn on_exit(&mut self) {
         self.state.shutdown();
     }
@@ -338,7 +407,7 @@ impl QingYuEframeApp {
                                 let bars = self.state.recorder.meter_bars();
                                 let elapsed = self.state.recorder.elapsed_secs();
                                 let warning = self.state.candidate_warning.as_ref().map(|(s, _)| s.as_str());
-                                hud_actions = render_hud_mode(
+                                hud_actions.extend(render_hud_mode(
                                     ui,
                                     theme,
                                     self.state.logo_texture.as_ref(),
@@ -348,11 +417,11 @@ impl QingYuEframeApp {
                                     warning,
                                     true,
                                     true,
-                                );
+                                ));
                             } else if self.state.launcher == LauncherState::Expanded {
-                                panel_actions = render_quick_panel(ui, theme, &self.state, true, true, "desk_panel");
+                                panel_actions.extend(render_quick_panel(ui, theme, &self.state, true, true, "desk_panel"));
                             } else {
-                                panel_actions = render_floating_launcher(ui, theme, &self.state, true);
+                                panel_actions.extend(render_floating_launcher(ui, theme, &self.state, true));
                             }
                         })
                         .response;
@@ -401,6 +470,7 @@ impl QingYuEframeApp {
 
     fn render_tray_viewport(&mut self, ctx: &egui::Context, theme: &crate::theme::Theme) {
         if !self.state.tray_popover_open {
+            self.tray_hwnd_styled = false;
             self.tray_was_focused = false;
             self.tray_opened_at = None;
             return;
@@ -457,6 +527,15 @@ impl QingYuEframeApp {
                 });
         });
 
+        if !self.tray_hwnd_styled {
+            if let Some(hwnd) = find_own_window_by_title("QingYuTray") {
+                enable_per_pixel_transparency(hwnd);
+                self.tray_hwnd_styled = true;
+            } else if cfg!(not(windows)) {
+                self.tray_hwnd_styled = true;
+            }
+        }
+
         if tray_focused == Some(true) {
             self.tray_was_focused = true;
         } else if self.tray_was_focused
@@ -502,7 +581,14 @@ impl QingYuEframeApp {
                         self.state.selected_tab = crate::state::AppTab::Engines;
                         self.state.tray_popover_open = false;
                         self.state.main_window_visible = true;
-                        ctx.send_viewport_cmd(ViewportCommand::Visible(true));
+                        if cfg!(windows) {
+                            if let Some(hwnd) = self.main_hwnd {
+                                request_show_main_window(hwnd);
+                            }
+                            self.main_was_cloaked = false;
+                        } else {
+                            ctx.send_viewport_cmd(ViewportCommand::Visible(true));
+                        }
                         ctx.send_viewport_cmd(ViewportCommand::Focus);
                     }
                 }
@@ -515,7 +601,14 @@ impl QingYuEframeApp {
                     }
                     self.state.tray_popover_open = false;
                     self.state.main_window_visible = true;
-                    ctx.send_viewport_cmd(ViewportCommand::Visible(true));
+                    if cfg!(windows) {
+                        if let Some(hwnd) = self.main_hwnd {
+                            request_show_main_window(hwnd);
+                        }
+                        self.main_was_cloaked = false;
+                    } else {
+                        ctx.send_viewport_cmd(ViewportCommand::Visible(true));
+                    }
                     ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
                     ctx.send_viewport_cmd(ViewportCommand::Focus);
                 }

@@ -14,6 +14,8 @@ fn main() {
             res.set("FileDescription", "清语 · QingYu — TaroBird Voice Input for Windows");
             res.set("CompanyName", "TaroBird / cloveric");
             res.set("LegalCopyright", "Copyright 2026 cloveric · Apache-2.0");
+            res.set("InternalName", "QingYu");
+            res.set("OriginalFilename", "QingYu.exe");
             res.set_manifest_file("qingyu.manifest");
             if let Err(err) = res.compile() {
                 panic!("failed to compile Windows resources: {err}");

@@ -48,25 +48,39 @@ fn validate_open_url(raw: &str) -> Result<Url, String> {
 mod imp {
     use std::ffi::c_void;
     use std::path::Path;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::OnceLock;
 
     use qingyu_core::ScreenRect;
     use windows::core::{w, PCWSTR};
-    use windows::Win32::Foundation::{BOOL, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
-    use windows::Win32::Graphics::Gdi::{
-        EnumDisplayMonitors, GetMonitorInfoW, MonitorFromPoint, HDC, HMONITOR, MONITORINFO,
-        MONITORINFOEXW, MONITOR_DEFAULTTOPRIMARY,
+    use windows::Win32::Foundation::{BOOL, FALSE, HWND, LPARAM, LRESULT, POINT, RECT, TRUE, WPARAM};
+    use windows::Win32::Graphics::Dwm::{
+        DwmEnableBlurBehindWindow, DwmSetWindowAttribute, DWMWA_CLOAK, DWM_BB_BLURREGION,
+        DWM_BB_ENABLE, DWM_BLURBEHIND,
     };
-    use windows::Win32::System::Threading::GetCurrentProcessId;
+    use windows::Win32::Graphics::Gdi::{
+        CreateRectRgn, DeleteObject, EnumDisplayMonitors, GetMonitorInfoW, MonitorFromPoint,
+        RedrawWindow, HDC, HMONITOR, MONITORINFO, MONITORINFOEXW, MONITOR_DEFAULTTOPRIMARY,
+        RDW_INTERNALPAINT, RDW_INVALIDATE,
+    };
+    use windows::Win32::System::Memory::{
+        SetProcessWorkingSetSizeEx, SETPROCESSWORKINGSETSIZEEX_FLAGS,
+    };
+    use windows::Win32::System::Threading::{GetCurrentProcess, GetCurrentProcessId};
     use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+    use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
     use windows::Win32::UI::Shell::{
         DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass, ShellExecuteW,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetCursorPos, GetWindowLongPtrW, GetWindowTextW, GetWindowThreadProcessId,
-        IsIconic, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, GWL_EXSTYLE,
-        HWND_NOTOPMOST, HWND_TOPMOST, MA_NOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
-        SWP_NOOWNERZORDER, SWP_NOSIZE, SW_RESTORE, SW_SHOW, SW_SHOWNORMAL, WM_MOUSEACTIVATE,
-        WM_NCDESTROY, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+        EnumWindows, GetCursorPos, GetWindowLongPtrW, GetWindowRect, GetWindowTextW,
+        GetWindowThreadProcessId, IsIconic, PostMessageW, RegisterWindowMessageW,
+        SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, GWL_EXSTYLE,
+        HTTRANSPARENT, HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST, MA_NOACTIVATE,
+        SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE,
+        SWP_SHOWWINDOW, SW_HIDE, SW_RESTORE, SW_SHOW, SW_SHOWNOACTIVATE, SW_SHOWNORMAL,
+        WM_MOUSEACTIVATE, WM_NCDESTROY, WM_NCHITTEST, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
+        WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
     };
 
     use super::{default_monitor, MonitorInfo, NativeWindowId};
@@ -77,10 +91,248 @@ mod imp {
     };
 
     const HUD_SUBCLASS_ID: usize = 0x5159;
+    const MAIN_SUBCLASS_ID: usize = 0x515A;
     const MONITORINFOF_PRIMARY: u32 = 1;
     const APP_AUTOSTART_VALUE: &str = "QingYuIME";
     const PERSONALIZE_SUBKEY: &str =
         r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+
+    static SHOW_MAIN_REQUESTED: AtomicBool = AtomicBool::new(false);
+    static DESIRED_TRAY_HIDDEN: AtomicBool = AtomicBool::new(false);
+    static MAIN_CLOAKED: AtomicBool = AtomicBool::new(false);
+
+    fn wm_show_main() -> u32 {
+        static MSG: OnceLock<u32> = OnceLock::new();
+        *MSG.get_or_init(|| unsafe { RegisterWindowMessageW(w!("QingYuIME.ShowMain")) })
+    }
+
+    fn wm_hide_main() -> u32 {
+        static MSG: OnceLock<u32> = OnceLock::new();
+        *MSG.get_or_init(|| unsafe { RegisterWindowMessageW(w!("QingYuIME.HideMain")) })
+    }
+
+    fn wm_wake_paint() -> u32 {
+        static MSG: OnceLock<u32> = OnceLock::new();
+        *MSG.get_or_init(|| unsafe { RegisterWindowMessageW(w!("QingYuIME.WakePaint")) })
+    }
+
+    unsafe extern "system" fn main_subclass_proc(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+        uid: usize,
+        _ref_data: usize,
+    ) -> LRESULT {
+        if msg == WM_NCHITTEST && MAIN_CLOAKED.load(Ordering::SeqCst) {
+            return LRESULT(HTTRANSPARENT as isize);
+        }
+        let show_msg = wm_show_main();
+        let hide_msg = wm_hide_main();
+        let wake_msg = wm_wake_paint();
+        if show_msg != 0 && msg == show_msg {
+            DESIRED_TRAY_HIDDEN.store(false, Ordering::SeqCst);
+            SHOW_MAIN_REQUESTED.store(true, Ordering::SeqCst);
+            apply_tray_hidden_now(hwnd, false);
+            return LRESULT(0);
+        }
+        if hide_msg != 0 && msg == hide_msg {
+            if DESIRED_TRAY_HIDDEN.load(Ordering::SeqCst) {
+                apply_tray_hidden_now(hwnd, true);
+            }
+            return LRESULT(0);
+        }
+        if wake_msg != 0 && msg == wake_msg {
+            let _ = RedrawWindow(hwnd, None, None, RDW_INTERNALPAINT);
+            return LRESULT(0);
+        }
+        if msg == WM_NCDESTROY {
+            let _ = RemoveWindowSubclass(hwnd, Some(main_subclass_proc), uid);
+        }
+        DefSubclassProc(hwnd, msg, wparam, lparam)
+    }
+
+    pub(super) fn install_main_window_subclass(hwnd: NativeWindowId) {
+        if hwnd == 0 {
+            return;
+        }
+        let _ = wm_show_main();
+        let _ = wm_hide_main();
+        let _ = wm_wake_paint();
+        unsafe {
+            let _ = SetWindowSubclass(HWND(hwnd as *mut c_void), Some(main_subclass_proc), MAIN_SUBCLASS_ID, 0);
+        }
+    }
+
+    pub(super) fn take_show_main_requested() -> bool {
+        SHOW_MAIN_REQUESTED.swap(false, Ordering::SeqCst)
+    }
+
+    /// Hides or restores the main window to/from the tray using `DWMWA_CLOAK` instead of
+    /// leaving `WS_VISIBLE == 0`. Keeping `WS_VISIBLE == 1` ensures `winit`'s
+    /// `RedrawWindow(RDW_INTERNALPAINT)` still delivers `WM_PAINT` so tray clicks and global
+    /// hotkeys keep waking `eframe`'s `App::update()` when no secondary viewport is open.
+    /// Always invoked from top-level posted messages (`wm_hide_main` / `wm_show_main`) rather
+    /// than synchronously inside `App::update()` to avoid Win32 `ShowWindow` re-entrancy.
+    unsafe fn apply_tray_hidden_now(h: HWND, hidden: bool) {
+        if hidden {
+            if MAIN_CLOAKED.swap(true, Ordering::SeqCst) {
+                return;
+            }
+            let cloak: u32 = 1;
+            let _ = DwmSetWindowAttribute(
+                h,
+                DWMWA_CLOAK,
+                &cloak as *const u32 as *const c_void,
+                std::mem::size_of::<u32>() as u32,
+            );
+            let _ = ShowWindow(h, SW_HIDE);
+            let mut ex = GetWindowLongPtrW(h, GWL_EXSTYLE) as u32;
+            ex |= WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0 | WS_EX_TRANSPARENT.0;
+            ex &= !WS_EX_APPWINDOW.0;
+            SetWindowLongPtrW(h, GWL_EXSTYLE, ex as isize);
+            let _ = EnableWindow(h, FALSE);
+            let _ = ShowWindow(h, SW_SHOWNOACTIVATE);
+            let _ = SetWindowPos(
+                h,
+                HWND_BOTTOM,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            );
+            let _ = SetProcessWorkingSetSizeEx(
+                GetCurrentProcess(),
+                usize::MAX,
+                usize::MAX,
+                SETPROCESSWORKINGSETSIZEEX_FLAGS(0),
+            );
+        } else {
+            let ex_before = GetWindowLongPtrW(h, GWL_EXSTYLE) as u32;
+            let was_cloaked = MAIN_CLOAKED.swap(false, Ordering::SeqCst)
+                || (ex_before & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0 | WS_EX_TRANSPARENT.0)) != 0;
+            let _ = EnableWindow(h, TRUE);
+            if was_cloaked {
+                let _ = ShowWindow(h, SW_HIDE);
+                let mut ex = ex_before;
+                ex &= !(WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0 | WS_EX_TRANSPARENT.0);
+                ex |= WS_EX_APPWINDOW.0;
+                SetWindowLongPtrW(h, GWL_EXSTYLE, ex as isize);
+                let cloak: u32 = 0;
+                let _ = DwmSetWindowAttribute(
+                    h,
+                    DWMWA_CLOAK,
+                    &cloak as *const u32 as *const c_void,
+                    std::mem::size_of::<u32>() as u32,
+                );
+                let _ = ShowWindow(h, SW_SHOW);
+            }
+            if IsIconic(h).as_bool() {
+                let _ = ShowWindow(h, SW_RESTORE);
+            }
+            let flags = if was_cloaked {
+                SWP_NOMOVE | SWP_NOSIZE | SWP_FRAMECHANGED | SWP_SHOWWINDOW
+            } else {
+                SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW
+            };
+            let _ = SetWindowPos(h, HWND_TOP, 0, 0, 0, 0, flags);
+            let _ = SetForegroundWindow(h);
+            let _ = RedrawWindow(h, None, None, RDW_INTERNALPAINT | RDW_INVALIDATE);
+        }
+    }
+
+    pub(super) fn request_hide_main_window(hwnd: NativeWindowId) {
+        if hwnd == 0 {
+            return;
+        }
+        DESIRED_TRAY_HIDDEN.store(true, Ordering::SeqCst);
+        let msg = wm_hide_main();
+        if msg != 0 {
+            unsafe {
+                let _ = PostMessageW(HWND(hwnd as *mut c_void), msg, WPARAM(0), LPARAM(0));
+            }
+        }
+    }
+
+    pub(super) fn request_show_main_window(hwnd: NativeWindowId) {
+        if hwnd == 0 {
+            return;
+        }
+        DESIRED_TRAY_HIDDEN.store(false, Ordering::SeqCst);
+        let msg = wm_show_main();
+        if msg != 0 {
+            unsafe {
+                let _ = PostMessageW(HWND(hwnd as *mut c_void), msg, WPARAM(0), LPARAM(0));
+            }
+        }
+    }
+
+    pub(super) fn wake_window_paint(hwnd: NativeWindowId) {
+        if hwnd == 0 {
+            return;
+        }
+        let msg = wm_wake_paint();
+        if msg != 0 {
+            unsafe {
+                let _ = PostMessageW(HWND(hwnd as *mut c_void), msg, WPARAM(0), LPARAM(0));
+            }
+        }
+    }
+
+    pub(super) fn enable_per_pixel_transparency(hwnd: NativeWindowId) {
+        if hwnd == 0 {
+            return;
+        }
+        unsafe {
+            let region = CreateRectRgn(0, 0, -1, -1);
+            let bb = DWM_BLURBEHIND {
+                dwFlags: DWM_BB_ENABLE | DWM_BB_BLURREGION,
+                fEnable: TRUE,
+                hRgnBlur: region,
+                fTransitionOnMaximized: FALSE,
+            };
+            let _ = DwmEnableBlurBehindWindow(HWND(hwnd as *mut c_void), &bb);
+            if !region.0.is_null() {
+                let _ = DeleteObject(region);
+            }
+        }
+    }
+
+    pub(super) fn disable_dwm_blur_behind(hwnd: NativeWindowId) {
+        if hwnd == 0 {
+            return;
+        }
+        unsafe {
+            let bb = DWM_BLURBEHIND {
+                dwFlags: DWM_BB_ENABLE,
+                fEnable: FALSE,
+                ..Default::default()
+            };
+            let _ = DwmEnableBlurBehindWindow(HWND(hwnd as *mut c_void), &bb);
+        }
+    }
+
+    pub(super) fn cursor_screen_pos_physical() -> Option<(i32, i32)> {
+        let mut pt = POINT::default();
+        if unsafe { GetCursorPos(&mut pt) }.is_ok() {
+            Some((pt.x, pt.y))
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn window_rect_physical(hwnd: NativeWindowId) -> Option<(i32, i32, i32, i32)> {
+        if hwnd == 0 {
+            return None;
+        }
+        let mut rc = RECT::default();
+        if unsafe { GetWindowRect(HWND(hwnd as *mut c_void), &mut rc) }.is_ok() {
+            Some((rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top))
+        } else {
+            None
+        }
+    }
 
     fn fnv1a_32(s: &str) -> u32 {
         let mut h: u32 = 0x811c_9dc5;
@@ -123,6 +375,7 @@ mod imp {
             }
             SetWindowLongPtrW(h, GWL_EXSTYLE, ex as isize);
             let _ = SetWindowSubclass(h, Some(hud_subclass_proc), HUD_SUBCLASS_ID, editable as usize);
+            enable_per_pixel_transparency(hwnd);
             let _ = SetWindowPos(
                 h,
                 HWND_TOPMOST,
@@ -333,11 +586,17 @@ mod imp {
         }
         if let Some(hwnd) = state.found {
             unsafe {
+                let msg = wm_show_main();
+                if msg != 0 {
+                    let _ = PostMessageW(hwnd, msg, WPARAM(0), LPARAM(0));
+                }
+                let _ = EnableWindow(hwnd, TRUE);
                 let _ = ShowWindow(hwnd, SW_SHOW);
                 if IsIconic(hwnd).as_bool() {
                     let _ = ShowWindow(hwnd, SW_RESTORE);
                 }
-                return SetForegroundWindow(hwnd).as_bool();
+                let _ = SetForegroundWindow(hwnd);
+                return true;
             }
         }
         false
@@ -388,6 +647,82 @@ mod imp {
 
     pub(super) fn system_prefers_dark() -> bool {
         reg_read_dword_hkcu(PERSONALIZE_SUBKEY, "AppsUseLightTheme") == Some(0)
+    }
+}
+
+pub fn install_main_window_subclass(hwnd: NativeWindowId) {
+    #[cfg(windows)]
+    imp::install_main_window_subclass(hwnd);
+    #[cfg(not(windows))]
+    let _ = hwnd;
+}
+
+pub fn take_show_main_requested() -> bool {
+    #[cfg(windows)]
+    {
+        imp::take_show_main_requested()
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+pub fn request_hide_main_window(hwnd: NativeWindowId) {
+    #[cfg(windows)]
+    imp::request_hide_main_window(hwnd);
+    #[cfg(not(windows))]
+    let _ = hwnd;
+}
+
+pub fn request_show_main_window(hwnd: NativeWindowId) {
+    #[cfg(windows)]
+    imp::request_show_main_window(hwnd);
+    #[cfg(not(windows))]
+    let _ = hwnd;
+}
+
+pub fn wake_window_paint(hwnd: NativeWindowId) {
+    #[cfg(windows)]
+    imp::wake_window_paint(hwnd);
+    #[cfg(not(windows))]
+    let _ = hwnd;
+}
+
+pub fn enable_per_pixel_transparency(hwnd: NativeWindowId) {
+    #[cfg(windows)]
+    imp::enable_per_pixel_transparency(hwnd);
+    #[cfg(not(windows))]
+    let _ = hwnd;
+}
+
+pub fn disable_dwm_blur_behind(hwnd: NativeWindowId) {
+    #[cfg(windows)]
+    imp::disable_dwm_blur_behind(hwnd);
+    #[cfg(not(windows))]
+    let _ = hwnd;
+}
+
+pub fn cursor_screen_pos_physical() -> Option<(i32, i32)> {
+    #[cfg(windows)]
+    {
+        imp::cursor_screen_pos_physical()
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+pub fn window_rect_physical(hwnd: NativeWindowId) -> Option<(i32, i32, i32, i32)> {
+    #[cfg(windows)]
+    {
+        imp::window_rect_physical(hwnd)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = hwnd;
+        None
     }
 }
 

@@ -95,10 +95,15 @@ pub fn attach_hud_drag(
             d.insert_temp(active_key, active);
             d.insert_temp(total_key, total);
         });
-        if active && delta.length() > 0.0 {
+        if active && (cfg!(windows) || delta.length() > 0.0) {
             if let Some(outer) = ui.ctx().input(|i| i.viewport().outer_rect) {
                 let next = outer.min + delta;
                 actions.push(HudAction::DragMoved(next));
+            } else if cfg!(windows) {
+                actions.push(HudAction::DragMoved(egui::Pos2::ZERO));
+            }
+            if cfg!(windows) {
+                ui.ctx().request_repaint();
             }
         }
     }
@@ -1396,8 +1401,12 @@ pub fn render_error_card(
                 .wrap(),
             );
 
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
+            ui.allocate_ui_with_layout(
+                vec2(width - 28.0, 34.0),
+                Layout::right_to_left(Align::Center),
+                |ui| {
+                    ui.set_width(width - 28.0);
+                    ui.spacing_mut().item_spacing.x = 8.0;
                 let sec = ButtonStyle::subtle(theme);
                 let pri = ButtonStyle::primary(theme);
                 if styled_button(ui, theme, &ui_text("关闭"), None, None, sec, true).clicked() {

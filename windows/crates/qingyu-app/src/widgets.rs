@@ -488,10 +488,18 @@ pub fn segmented_control<T: Copy + PartialEq>(
     let n = items.len().max(1);
     let pad = 3.0;
     let gap = 2.0;
-    let seg_w = ((total_width - pad * 2.0 - gap * (n - 1) as f32) / n as f32).max(28.0);
+    // Grow segment width if a localized label (e.g. EN/JA) exceeds the requested minimum width.
+    let font_bold = theme.font_bold(TypeScale::Action);
+    let max_label_w = items
+        .iter()
+        .map(|(_, l)| ui.painter().layout_no_wrap(l.clone(), font_bold.clone(), theme.ink).size().x)
+        .fold(0.0_f32, f32::max);
+    let min_needed = (max_label_w + 18.0) * n as f32 + pad * 2.0 + gap * (n - 1) as f32;
+    let effective_width = total_width.max(min_needed).min(ui.available_width().max(total_width));
+    let seg_w = ((effective_width - pad * 2.0 - gap * (n - 1) as f32) / n as f32).max(28.0);
     let seg_h = (height - pad * 2.0).max(20.0);
 
-    let (outer, _) = ui.allocate_exact_size(vec2(total_width, height), Sense::hover());
+    let (outer, _) = ui.allocate_exact_size(vec2(effective_width, height), Sense::hover());
     if ui.is_rect_visible(outer) {
         let p = ui.painter();
         p.rect_filled(outer, CornerRadius::same(10), theme.surface_subtle);
@@ -1078,6 +1086,7 @@ pub fn modal_card<R>(
 
     egui::Area::new(Id::new(format!("{id}_backdrop")))
         .order(egui::Order::Foreground)
+        .fade_in(false)
         .fixed_pos(screen.min)
         .interactable(true)
         .show(ctx, |ui| {
@@ -1102,6 +1111,7 @@ pub fn modal_card<R>(
 
     let area_resp = egui::Area::new(Id::new(id))
         .order(egui::Order::Foreground)
+        .fade_in(false)
         .fixed_pos(pos)
         .show(ctx, |ui| {
             let inner = Frame::new()
