@@ -4,13 +4,13 @@
 
 # 清语 · QingYu
 
-Mac 上的多语言听写。用本机千问离线识别，也可用自己的 API 密钥接入在线服务。
+Mac 和 Windows 上的多语言听写。用本机千问离线识别，也可用自己的 API 密钥接入在线服务。
 
 <p>
-  <a href="https://github.com/cloveric/tarobird-voice/releases/tag/v0.6.0"><img src="docs/assets/badges/tag.svg" height="22" alt="清语 v0.6.0" /></a>
+  <a href="https://github.com/cloveric/tarobird-voice/releases/tag/v0.6.1"><img src="docs/assets/badges/tag.svg" height="22" alt="清语 v0.6.1" /></a>
   <a href="https://github.com/cloveric/tarobird-voice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14 及以上" /></a>
   <a href="docs/PROVIDERS.md"><img src="docs/assets/badges/asr-zh.svg" height="22" alt="本机识别和 8 种 API 接入方式" /></a>
-  <a href="https://github.com/cloveric/tarobird-voice/releases/tag/v0.6.0"><img src="docs/assets/badges/verified-zh.svg" height="22" alt="Apple 已公证" /></a>
+  <a href="https://github.com/cloveric/tarobird-voice/releases/tag/v0.6.1"><img src="docs/assets/badges/verified-zh.svg" height="22" alt="Apple 已公证" /></a>
   <br />
   <a href="Package.swift"><img src="docs/assets/badges/swift.svg" height="22" alt="Swift 5 和 6" /></a>
   <a href="Package.swift"><img src="docs/assets/badges/deps-zh.svg" height="22" alt="无第三方 Swift 包依赖" /></a>
@@ -20,13 +20,13 @@ Mac 上的多语言听写。用本机千问离线识别，也可用自己的 API
 
 <a href="https://github.com/cloveric/tarobird-voice/releases/latest"><img src="docs/assets/hero-banner.png" width="100%" alt="清语输入法，按快捷键听写，识别完成后直接上屏" /></a>
 
-<a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.6.0/QingYu-v0.6.0-arm64.dmg"><img src="docs/assets/badges/download-zh.svg" width="244" height="56" alt="下载清语 Mac 版 · Apple 芯片 · 4.3 MB DMG" /></a>
+<a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.6.1/QingYu-v0.6.1-arm64.dmg"><img src="docs/assets/badges/download-zh.svg" width="244" height="56" alt="下载清语 Mac 版 · Apple 芯片 · 4.3 MB DMG" /></a>&nbsp;&nbsp;<a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.6.1/QingYu-v0.6.1-win-x64-setup.exe"><img src="docs/assets/badges/download-win-zh.svg" width="244" height="56" alt="下载清语 Windows 版 · Windows x64 · 5.3 MB EXE" /></a>
 
-[快速上手](#快速上手) &nbsp; &nbsp; [界面一览](#界面一览) &nbsp; &nbsp; [本机配置](docs/LOCAL_ASR.md) &nbsp; &nbsp; [在线接口](docs/PROVIDERS.md) &nbsp; &nbsp; [校验文件](https://github.com/cloveric/tarobird-voice/releases/tag/v0.6.0) &nbsp; &nbsp; [更新日志](CHANGELOG.md)
+[快速上手](#快速上手) &nbsp; &nbsp; [Windows&nbsp;版](windows/README.md) &nbsp; &nbsp; [界面一览](#界面一览) &nbsp; &nbsp; [本机配置](docs/LOCAL_ASR.md) &nbsp; &nbsp; [在线接口](docs/PROVIDERS.md) &nbsp; &nbsp; [校验文件](https://github.com/cloveric/tarobird-voice/releases/tag/v0.6.1) &nbsp; &nbsp; [更新日志](CHANGELOG.md)
 
 </div>
 
-> **v0.6.0 更新** · 支持简体中文、英文和日文界面。提示条挡住输入框时，按住左侧状态或中间文字就能拖走，识别中也能拖。退出清语前，后续听写都会沿用这个位置。
+> **v0.6.1 更新** · 正式加入 Windows 10/11（x64）纯 Rust + `egui` 桌面版（零 Electron / WebView2），默认 DX12 渲染与 Win11 原生单层圆角边框，功能、三语界面与 JSON 配置格式与 macOS 版对齐。Release 页同时提供每用户安装程序（`.exe`）与免安装便携版（`.zip`，目前暂未签名）。macOS 版同步至 `v0.6.1`，功能与 `v0.6.0` 一致。
 
 ## 快速上手
 
@@ -116,7 +116,7 @@ swift test
 ./scripts/run.sh
 ```
 
-v0.6.0 通过 83 项 Swift 测试和 11 项 Python 测试。云端协议使用离线模拟，16 条合成语音用于回归对比。第三方编辑器对自动粘贴的支持会有差异。
+v0.6.1 通过 83 项 Swift 测试、11 项 Python 测试和 71 项 Windows Rust 测试。云端协议使用离线模拟，16 条合成语音用于回归对比。第三方编辑器对自动粘贴的支持会有差异。
 
 [构建、CLI 与实测记录](docs/DEVELOPMENT.md) · [架构设计](docs/DESIGN.md) · [复现评测](eval/README.md) · [更新日志](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md)
 

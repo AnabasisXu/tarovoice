@@ -1,5 +1,11 @@
 # 更新日志（Changelog）
 
+## v0.6.1 — 2026-12-19
+
+- 新增 Windows 10/11（x64）原生桌面版（纯 Rust + `egui` / `eframe`，零 Electron / WebView2），默认 `wgpu` DX12 渲染与 Win11 原生 DWM 圆角单层边框，对齐 macOS 版功能、三语界面（简中/英/日）、4 套配色与深浅色、隐私应用强制本地与 JSON 配置格式。
+- Windows 版提供免安装便携版 `QingYu-v0.6.1-win-x64.zip` 与每用户 NSIS 安装包 `QingYu-v0.6.1-win-x64-setup.exe`（不要求管理员权限，目前暂未做代码签名），详见 [`windows/README.md`](windows/README.md)。
+- macOS 版同步版本号至 `0.6.1`（build `10`），与 Windows 版保持双端一致，功能与 `v0.6.0` 相同。
+
 ## v0.6.0 — 2026-12-18
 
 - 提示条挡住输入框时，可以拖动状态标记或文字。桌面浮标左侧单击展开、拖动移位。浮窗在本次运行期间共用位置，退出后重启恢复底部居中。

@@ -4,13 +4,13 @@
 
 # QingYu · TaroBird Voice
 
-Multilingual dictation for Mac. Run Qwen locally or use your own API key.
+Multilingual dictation for Mac and Windows. Run Qwen locally or use your own API key.
 
 <p>
-  <a href="https://github.com/cloveric/tarobird-voice/releases/tag/v0.6.0"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.6.0" /></a>
+  <a href="https://github.com/cloveric/tarobird-voice/releases/tag/v0.6.1"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.6.1" /></a>
   <a href="https://github.com/cloveric/tarobird-voice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14 or later" /></a>
   <a href="docs/PROVIDERS.md"><img src="docs/assets/badges/asr-en.svg" height="22" alt="Local ASR and 8 API options" /></a>
-  <a href="https://github.com/cloveric/tarobird-voice/releases/tag/v0.6.0"><img src="docs/assets/badges/verified-en.svg" height="22" alt="Notarized by Apple" /></a>
+  <a href="https://github.com/cloveric/tarobird-voice/releases/tag/v0.6.1"><img src="docs/assets/badges/verified-en.svg" height="22" alt="Notarized by Apple" /></a>
   <br />
   <a href="Package.swift"><img src="docs/assets/badges/swift.svg" height="22" alt="Swift 5 and 6" /></a>
   <a href="Package.swift"><img src="docs/assets/badges/deps-en.svg" height="22" alt="No third-party Swift packages" /></a>
@@ -20,13 +20,13 @@ Multilingual dictation for Mac. Run Qwen locally or use your own API key.
 
 <a href="https://github.com/cloveric/tarobird-voice/releases/latest"><img src="docs/assets/hero-banner-en.png" width="100%" alt="QingYu dictation on Mac, from recording to inserted text" /></a>
 
-<a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.6.0/QingYu-v0.6.0-arm64.dmg"><img src="docs/assets/badges/download-en.svg" width="244" height="56" alt="Download QingYu for Mac · Apple silicon · 4.3 MB DMG" /></a>
+<a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.6.1/QingYu-v0.6.1-arm64.dmg"><img src="docs/assets/badges/download-en.svg" width="244" height="56" alt="Download QingYu for Mac · Apple silicon · 4.3 MB DMG" /></a>&nbsp;&nbsp;<a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.6.1/QingYu-v0.6.1-win-x64-setup.exe"><img src="docs/assets/badges/download-win-en.svg" width="244" height="56" alt="Download QingYu for Windows · Windows x64 · 5.3 MB EXE" /></a>
 
-[Quick&nbsp;start](#quick-start) &nbsp; &nbsp; [Screenshots](#qingyu-in-action) &nbsp; &nbsp; [Local&nbsp;setup](docs/LOCAL_ASR.md) &nbsp; &nbsp; [Cloud&nbsp;APIs](docs/PROVIDERS.md) &nbsp; &nbsp; [Checksums](https://github.com/cloveric/tarobird-voice/releases/tag/v0.6.0) &nbsp; &nbsp; [Changelog](CHANGELOG.md)
+[Quick&nbsp;start](#quick-start) &nbsp; &nbsp; [Windows](windows/README.md) &nbsp; &nbsp; [Screenshots](#qingyu-in-action) &nbsp; &nbsp; [Local&nbsp;setup](docs/LOCAL_ASR.md) &nbsp; &nbsp; [Cloud&nbsp;APIs](docs/PROVIDERS.md) &nbsp; &nbsp; [Checksums](https://github.com/cloveric/tarobird-voice/releases/tag/v0.6.1) &nbsp; &nbsp; [Changelog](CHANGELOG.md)
 
 </div>
 
-> **New in v0.6.0** · Choose English, Simplified Chinese or Japanese. Drag the status or transcript out of your way, even while QingYu is transcribing. The window stays where you leave it until you quit.
+> **New in v0.6.1** · Adds the pure Rust + `egui` desktop app for Windows 10/11 (x64, no Electron or WebView2), with DX12 rendering, native Windows 11 rounded borders, shared JSON settings and the same English, Simplified Chinese and Japanese UI. Both installer (`.exe`) and portable `.zip` are available on the release page (currently unsigned). macOS is bumped to `v0.6.1` with the same features as `v0.6.0`.
 
 ## Quick start
 
@@ -105,7 +105,7 @@ swift test
 ./scripts/run.sh
 ```
 
-Version 0.6.0 passed 83 Swift tests and 11 Python tests. Cloud protocol tests use offline mocks. The 16 synthetic audio samples are regression fixtures. Results with live speech and third-party editors may vary.
+Version 0.6.1 passed 83 Swift tests, 11 Python tests and 71 Windows Rust tests. Cloud protocol tests use offline mocks. The 16 synthetic audio samples are regression fixtures. Results with live speech and third-party editors may vary.
 
 [Build notes and CLI](docs/DEVELOPMENT.md) · [Architecture](docs/DESIGN.md) · [Evaluation](eval/README.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 

@@ -1,14 +1,14 @@
 # 清语 · QingYu for Windows（TaroBird Voice）
 
-> **100% 纯 Rust + `egui` / `eframe`（`wgpu`）** 实现的 Windows 桌面版，对齐主仓库 `v0.6.0`（macOS 版）的全部核心功能、安全护栏与界面设计——**零 Node.js、零 Electron、零 WebView2**。
+> **100% 纯 Rust + `egui` / `eframe`（`wgpu`）** 实现的 Windows 桌面版，对齐主仓库 `v0.6.1`（macOS 版）的全部核心功能、安全护栏与界面设计——**零 Node.js、零 Electron、零 WebView2**。
 
 ## 为什么选纯 Rust + `egui`
 
 - **单一原生可执行文件**：无需打包 Chromium / WebView2 运行时，启动快、常驻内存占用低。
-- **跨平台数据互通**：与 macOS 版共用 `v0.6.0` JSON 配置格式（`settings.json`、`lexicon.json`、`associations.json`、`history.json`），以及同一份 B2 图标与 838 条 `en` / `ja` 本地化词条。
+- **跨平台数据互通**：与 macOS 版共用 `v0.6.1` JSON 配置格式（`settings.json`、`lexicon.json`、`associations.json`、`history.json`），以及同一份 B2 图标与 838 条 `en` / `ja` 本地化词条。
 - **默认离线与安全护栏**：默认本机优先、所有云端引擎逐项显式授权、隐私应用强制退回本机、密钥不落配置文件、高风险改写默认仅作建议。
 
-## 功能对齐清单（对照 macOS `v0.6.0`）
+## 功能对齐清单（对照 macOS `v0.6.1`）
 
 | 能力模块 | Windows 实现 |
 | --- | --- |
@@ -59,13 +59,13 @@ windows/
 python windows/scripts/sync-assets.py --check
 
 # 2. 运行全部测试并打 Release 包（生成 ZIP、setup.exe 与 SHA256SUMS.txt）
-./windows/scripts/build-windows.ps1 -Version "0.6.0"
+./windows/scripts/build-windows.ps1 -Version "0.6.1"
 ```
 
 产物输出到 `windows/dist/`：
 
-- `QingYu-v0.6.0-win-x64.zip`（免安装便携版）
-- `QingYu-v0.6.0-win-x64-setup.exe`（每用户 NSIS 安装包，不要求管理员权限）
+- `QingYu-v0.6.1-win-x64.zip`（免安装便携版）
+- `QingYu-v0.6.1-win-x64-setup.exe`（每用户 NSIS 安装包，不要求管理员权限）
 - `SHA256SUMS.txt`
 
 ### 从源码直接运行
