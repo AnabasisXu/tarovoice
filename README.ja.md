@@ -7,10 +7,10 @@
 Mac で多言語の音声入力。ローカルの Qwen か、お手持ちの API キーで利用できます。
 
 <p>
-  <a href="https://github.com/cloveric/tarobird-voice/releases/tag/v0.5.1"><img src="docs/assets/badges/tag.svg" height="22" alt="清語 v0.5.1" /></a>
+  <a href="https://github.com/cloveric/tarobird-voice/releases/tag/v0.6.0"><img src="docs/assets/badges/tag.svg" height="22" alt="清語 v0.6.0" /></a>
   <a href="https://github.com/cloveric/tarobird-voice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14 以降" /></a>
   <a href="docs/PROVIDERS.md"><img src="docs/assets/badges/asr-ja.svg" height="22" alt="端末内での認識と 8 種類の API" /></a>
-  <a href="https://github.com/cloveric/tarobird-voice/releases/tag/v0.5.1"><img src="docs/assets/badges/verified-ja.svg" height="22" alt="Apple 公証済み" /></a>
+  <a href="https://github.com/cloveric/tarobird-voice/releases/tag/v0.6.0"><img src="docs/assets/badges/verified-ja.svg" height="22" alt="Apple 公証済み" /></a>
   <br />
   <a href="Package.swift"><img src="docs/assets/badges/swift.svg" height="22" alt="Swift 5 と 6" /></a>
   <a href="Package.swift"><img src="docs/assets/badges/deps-ja.svg" height="22" alt="外部の Swift パッケージに依存しません" /></a>
@@ -20,13 +20,13 @@ Mac で多言語の音声入力。ローカルの Qwen か、お手持ちの API
 
 <a href="https://github.com/cloveric/tarobird-voice/releases/latest"><img src="docs/assets/hero-banner-ja.png" width="100%" alt="清語で録音を始め、話した内容を入力するまで" /></a>
 
-<a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.5.1/QingYu-v0.5.1-arm64.dmg"><img src="docs/assets/badges/download-ja.svg" width="244" height="56" alt="清語 Mac 版をダウンロード · Apple シリコン · 4.1 MB DMG" /></a>
+<a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.6.0/QingYu-v0.6.0-arm64.dmg"><img src="docs/assets/badges/download-ja.svg" width="244" height="56" alt="清語 Mac 版をダウンロード · Apple シリコン · 4.3 MB DMG" /></a>
 
-[使い方](#使い方) &nbsp; &nbsp; [画面紹介](#画面紹介) &nbsp; &nbsp; [ローカル設定](docs/LOCAL_ASR.md) &nbsp; &nbsp; [クラウド&nbsp;API](docs/PROVIDERS.md) &nbsp; &nbsp; [チェックサム](https://github.com/cloveric/tarobird-voice/releases/tag/v0.5.1) &nbsp; &nbsp; [更新履歴](CHANGELOG.md)
+[使い方](#使い方) &nbsp; &nbsp; [画面紹介](#画面紹介) &nbsp; &nbsp; [ローカル設定](docs/LOCAL_ASR.md) &nbsp; &nbsp; [クラウド&nbsp;API](docs/PROVIDERS.md) &nbsp; &nbsp; [チェックサム](https://github.com/cloveric/tarobird-voice/releases/tag/v0.6.0) &nbsp; &nbsp; [更新履歴](CHANGELOG.md)
 
 </div>
 
-> v0.5.1 の表示言語は簡体字中国語です。以下の画像は日本語を含む 3 言語に対応した開発版のものです。
+> **v0.6.0 の新機能** · 日本語、英語、簡体字中国語の表示に対応しました。入力欄にバーが重なったら、認識中でもステータスやテキストをドラッグして移動できます。アプリを終了するまで位置を記憶します。
 
 ## 使い方
 
@@ -105,7 +105,7 @@ swift test
 ./scripts/run.sh
 ```
 
-v0.5.1 では Swift 75 件、Python 11 件のテストに合格しました。クラウド API のテストにはオフラインのモックを使用しています。合成音声 16 件は回帰テスト用です。実際の認識結果は話し方や録音環境によって異なります。
+v0.6.0 では Swift 83 件、Python 11 件のテストに合格しました。クラウド API のテストにはオフラインのモックを使用しています。合成音声 16 件は回帰テスト用です。実際の認識結果は話し方や録音環境によって異なります。
 
 [開発ガイドと CLI](docs/DEVELOPMENT.md) · [設計](docs/DESIGN.md) · [評価](eval/README.md) · [更新履歴](CHANGELOG.md) · [開発への参加](CONTRIBUTING.md)
 
