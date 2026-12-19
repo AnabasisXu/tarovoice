@@ -10,298 +10,135 @@ struct EnginesView: View {
     @State private var showLocalAdvanced = false
     @State private var showRewriteAdvanced = false
 
-    private var cloudColumns: [GridItem] {
-        [GridItem(.adaptive(minimum: QingYuTheme.largeText ? 238 : 202), spacing: 12)]
+    private var activeMode: ASREngineMode { viewModel.settings.asrMode }
+    /// The service shown on the right. Browsing never changes the one in use.
+    private var viewedMode: ASREngineMode { viewModel.enginesUI.viewedASR ?? activeMode }
+    private var viewedPreset: RewritePreset {
+        viewModel.enginesUI.viewedPresetID.map { RewritePresetCatalog.shared.preset(id: $0) }
+            ?? viewModel.settings.activeRewritePreset
     }
 
-    private var activeMode: ASREngineMode { viewModel.settings.asrMode }
-
     var body: some View {
-        ScrollViewReader { proxy in
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 16) {
                 header
-
-                // 1. Speech Recognition (Local + 8 Cloud Providers)
-                SectionCard(padding: 18) {
-                    VStack(alignment: .leading, spacing: 14) {
-                        HStack {
-                            Label(uiText("语音识别（ASR）"), systemImage: "waveform")
-                                .font(.qingYu(.editor, weight: .semibold))
-                                .foregroundStyle(QingYuTheme.ink)
-                            Spacer()
-                            Button {
-                                Task { await viewModel.refreshEngineHealth() }
-                            } label: {
-                                Label(
-                                    viewModel.isCheckingHealth ? uiText("检测中…") : (activeMode.isCloud ? uiText("检查配置") : uiText("测试连接")),
-                                    systemImage: "arrow.clockwise"
-                                )
-                                .font(.qingYu(.action, weight: .medium))
-                                .foregroundStyle(QingYuTheme.accent)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 5)
-                                .background(Capsule().fill(QingYuTheme.accentSoft))
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(viewModel.isCheckingHealth)
-                        }
-
-                        // Local offline card
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(uiText("本地离线 · 免费且音频不出电脑"))
-                                .font(.qingYu(.note, weight: .semibold))
-                                .foregroundStyle(QingYuTheme.inkTertiary)
-                            localProviderCard
-                        }
-
-                        // Online cloud grid
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack(spacing: 6) {
-                                Text(uiText("在线云端 · 免装模型，粘贴 API Key 即用"))
-                                    .font(.qingYu(.note, weight: .semibold))
-                                    .foregroundStyle(QingYuTheme.inkTertiary)
-                                Spacer()
-                                Text(uiText("所有云端默认关闭，需逐项授权"))
-                                    .font(.qingYu(.caption))
-                                    .foregroundStyle(QingYuTheme.inkTertiary)
-                            }
-                            LazyVGrid(columns: cloudColumns, spacing: 10) {
-                                ForEach(ASREngineMode.cloudProviders) { mode in
-                                    cloudProviderCard(mode)
-                                }
-                            }
-                        }
-
-                        Divider().overlay(QingYuTheme.border)
-
-                        // Focused configuration panel for the selected engine
-                        if activeMode == .localQwenHTTP {
-                            localConfigPanel
-                        } else {
-                            cloudConfigPanel(for: activeMode)
-                        }
-                    }
+                switch viewModel.enginesUI.page {
+                case .speech: speechPage
+                case .polish: polishPage
                 }
-
-                // 2. Rewrite Section (Optional text-only polish)
-                rewriteSection
-                    .id("rewrite-section")
             }
             .padding(24)
         }
         .onAppear {
-            if activeMode.isCloud {
-                viewModel.refreshSecretPresence(for: activeMode)
-            }
             viewModel.refreshAllLLMSecretPresence()
-            if viewModel.scrollToRewriteTrigger > 0 {
-                viewModel.scrollToRewriteTrigger = 0
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                    withAnimation { proxy.scrollTo("rewrite-section", anchor: .top) }
-                }
-            }
         }
-        .onChange(of: viewModel.scrollToRewriteTrigger) { _, newValue in
-            guard newValue > 0 else { return }
-            viewModel.scrollToRewriteTrigger = 0
-            withAnimation { proxy.scrollTo("rewrite-section", anchor: .top) }
-        }
-        .onChange(of: viewModel.cloudConfig(for: activeMode).credentialMode) { _, _ in
-            primaryDraft = ""
-            secondaryDraft = ""
-        }
-        .onChange(of: viewModel.cloudConfig(for: activeMode).volcAuthMode) { _, _ in
-            primaryDraft = ""
-            secondaryDraft = ""
-        }
-        .onChange(of: viewModel.cloudConfig(for: activeMode).endpoint) { _, _ in
-            primaryDraft = ""
-            secondaryDraft = ""
-        }
-        .onChange(of: viewModel.settings.asrMode) { _, newMode in
-            primaryDraft = ""
-            secondaryDraft = ""
+        .onChange(of: viewModel.cloudConfig(for: viewedMode).credentialMode) { _, _ in clearASRDrafts() }
+        .onChange(of: viewModel.cloudConfig(for: viewedMode).volcAuthMode) { _, _ in clearASRDrafts() }
+        .onChange(of: viewModel.cloudConfig(for: viewedMode).endpoint) { _, _ in clearASRDrafts() }
+        .onChange(of: viewedMode) { _, newMode in
+            clearASRDrafts()
             showAdvanced = false
-            if newMode.isCloud {
-                viewModel.refreshSecretPresence(for: newMode)
-            }
+            viewModel.refreshSecretPresence(for: newMode)
         }
+        .onChange(of: viewedPreset.id) { _, newID in
+            llmKeyDraft = ""
+            showRewriteAdvanced = false
+            viewModel.refreshLLMSecretPresence(for: newID)
         }
+    }
+
+    private func clearASRDrafts() {
+        primaryDraft = ""
+        secondaryDraft = ""
     }
 
     private var header: some View {
-        HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(uiText("识别与润色引擎"))
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .center, spacing: 12) {
+                Text(uiText("识别与润色"))
                     .font(.qingYu(.title, weight: .bold))
                     .foregroundStyle(QingYuTheme.ink)
-                Text(uiText("本地免费离线与主流在线识别自由切换。密钥仅存于本机钥匙串、内存或环境变量，绝不写入配置文件。"))
-                    .font(.qingYu(.body))
-                    .foregroundStyle(QingYuTheme.inkSecondary)
-            }
-            Spacer()
-            Button {
-                viewModel.showOnboarding = true
-            } label: {
-                Label(uiText("快速上手向导"), systemImage: "sparkles")
-                    .font(.qingYu(.action, weight: .medium))
-                    .foregroundStyle(QingYuTheme.ink)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(QingYuTheme.surface))
-                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(QingYuTheme.border, lineWidth: 1))
-            }
-            .buttonStyle(.plain)
-        }
-    }
-
-    private var localProviderCard: some View {
-        let mode = ASREngineMode.localQwenHTTP
-        let active = activeMode == mode
-        let localReady = active && viewModel.engineHealth.isHealthy && viewModel.engineHealth.location == .local
-        return Button {
-            viewModel.selectASRProvider(mode)
-        } label: {
-            HStack(spacing: 12) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .fill(active ? QingYuTheme.accentButtonBg : QingYuTheme.surface)
-                        .frame(width: 36, height: 36)
-                        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(QingYuTheme.border, lineWidth: active ? 0 : 1))
-                    Image(systemName: mode.symbolName)
-                        .font(.qingYu(.editor, weight: .semibold))
-                        .foregroundStyle(active ? QingYuTheme.accentButtonFg : QingYuTheme.inkSecondary)
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 8) {
-                        Text(mode.title)
-                            .font(.qingYu(.body, weight: .semibold))
-                            .foregroundStyle(QingYuTheme.ink)
-                        PillTag(
-                            text: mode.badge,
-                            foreground: QingYuTheme.success,
-                            background: QingYuTheme.successSoft
-                        )
-                    }
-                    Text(mode.subtitle)
-                        .font(.qingYu(.action))
-                        .foregroundStyle(QingYuTheme.inkSecondary)
-                        .lineLimit(1)
-                }
                 Spacer()
-                if localReady {
-                    PillTag(
-                        text: uiText("本机已就绪"),
-                        foreground: QingYuTheme.success,
-                        background: QingYuTheme.successSoft,
-                        icon: "checkmark.circle.fill"
-                    )
+                Button {
+                    viewModel.showOnboarding = true
+                } label: {
+                    Label(uiText("快速上手向导"), systemImage: "questionmark.circle")
+                        .font(.qingYu(.action, weight: .medium))
+                        .foregroundStyle(QingYuTheme.inkSecondary)
+                        .contentShape(Rectangle())
                 }
-                Image(systemName: active ? "checkmark.circle.fill" : "circle")
-                    .font(.qingYu(.heading))
-                    .foregroundStyle(active ? QingYuTheme.accent : QingYuTheme.borderStrong)
+                .buttonStyle(.plain)
             }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .fill(active ? QingYuTheme.accentSoft.opacity(0.65) : QingYuTheme.surfaceSubtle.opacity(0.55))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .strokeBorder(active ? QingYuTheme.accentBorder : QingYuTheme.border, lineWidth: active ? 1.4 : 1)
-            )
+            SegmentedPicker(EnginesPage.allCases, selection: viewModel.enginesUI.page, minWidth: 132,
+                      title: { $0.title }, icon: { $0.symbolName }) { viewModel.enginesUI.page = $0 }
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(uiText("选择\(mode.title)"))
     }
 
-    private func cloudProviderCard(_ mode: ASREngineMode) -> some View {
-        let active = activeMode == mode
-        let ready = viewModel.isProviderQuickReady(mode)
-        let summary = compactSummary(for: mode)
-        return Button {
-            viewModel.selectASRProvider(mode)
-        } label: {
-            VStack(alignment: .leading, spacing: 7) {
-                HStack(spacing: 6) {
-                    Image(systemName: mode.symbolName)
-                        .font(.qingYu(.body, weight: .semibold))
-                        .foregroundStyle(active ? QingYuTheme.accent : QingYuTheme.inkSecondary)
-                    Spacer()
-                    if ready {
-                        PillTag(
-                            text: uiText("已就绪"),
-                            foreground: QingYuTheme.success,
-                            background: QingYuTheme.successSoft,
-                            icon: "checkmark"
-                        )
-                    } else {
-                        Text(mode.badge)
-                            .font(.qingYu(.caption, weight: .medium))
-                            .foregroundStyle(active ? QingYuTheme.accent : QingYuTheme.inkTertiary)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Capsule().fill(active ? QingYuTheme.surface : QingYuTheme.surfaceSubtle))
+    // MARK: Speech recognition
+
+    private var speechPage: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            SectionCard(padding: 16) {
+                HStack(spacing: 14) {
+                    iconTile(activeMode.symbolName)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(uiText("正在使用"))
+                            .font(.qingYu(.caption))
+                            .foregroundStyle(QingYuTheme.inkTertiary)
+                        Text(activeMode.title)
+                            .font(.qingYu(.section, weight: .semibold))
+                            .foregroundStyle(QingYuTheme.ink)
                     }
-                }
-                HStack(spacing: 4) {
-                    Text(mode.shortTitle)
-                        .font(.qingYu(.body, weight: .semibold))
-                        .foregroundStyle(QingYuTheme.ink)
-                        .lineLimit(1)
-                    if active {
-                        Spacer()
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.qingYu(.body))
-                            .foregroundStyle(QingYuTheme.accent)
+                    Spacer(minLength: 12)
+                    statusLabel(viewModel.engineHealth.title, ok: viewModel.engineHealth.isHealthy)
+                    plainButton(viewModel.isCheckingHealth ? uiText("检测中…") : uiText("重新检测")) {
+                        viewModel.agentMessage = nil
+                        Task { await viewModel.refreshEngineHealth() }
                     }
+                    .disabled(viewModel.isCheckingHealth)
                 }
-                Text(summary)
-                    .font(.qingYu(.caption))
-                    .foregroundStyle(QingYuTheme.inkSecondary)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(11)
-            .frame(maxWidth: .infinity, minHeight: QingYuTheme.largeText ? 122 : 108, alignment: .topLeading)
-            .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(active ? QingYuTheme.accentSoft.opacity(0.65) : QingYuTheme.surface)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(active ? QingYuTheme.accentBorder : QingYuTheme.border, lineWidth: active ? 1.4 : 1)
-            )
+
+            splitPane {
+                railHeader(uiText("本机"))
+                asrRailRow(.localQwenHTTP)
+                railHeader(uiText("在线")).padding(.top, 8)
+                ForEach(ASREngineMode.cloudProviders) { asrRailRow($0) }
+            } detail: {
+                if viewedMode == .localQwenHTTP {
+                    localConfigPanel
+                } else {
+                    cloudConfigPanel(for: viewedMode)
+                }
+            }
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(uiText("选择\(mode.title)"))
     }
 
-    private func compactSummary(for mode: ASREngineMode) -> String {
-        let selected = viewModel.cloudConfig(for: mode).model
-        switch mode {
-        case .aliyunQwen: return uiText("\(selected) · 中文与方言")
-        case .volcengineDoubao: return uiText("豆包极速版 · 口语与混排佳")
-        case .googleGemini: return uiText("\(selected) · 原生音频理解")
-        case .googleCloudSTT: return uiText("Speech v1 · 稳定多语标准转写")
-        case .openai: return uiText("\(selected) · 多语言")
-        case .groq: return uiText("\(selected) · 语音转写")
-        case .deepgram: return uiText("\(selected) · 智能标点")
-        case .openAICompatibleCloud: return uiText("任意 OpenAI 兼容或本机服务")
-        case .localQwenHTTP: return uiText("本机离线")
-        }
+    private func asrRailRow(_ mode: ASREngineMode) -> some View {
+        railRow(
+            mode.shortTitle,
+            selected: viewedMode == mode,
+            inUse: activeMode == mode,
+            ready: mode.isCloud && viewModel.isProviderQuickReady(mode)
+        ) { viewModel.enginesUI.viewedASR = mode }
     }
 
     private var localConfigPanel: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            LocalSetupView(viewModel: viewModel, compact: true)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
+        VStack(alignment: .leading, spacing: 14) {
+            panelTitle(ASREngineMode.localQwenHTTP.title)
+            if activeMode == .localQwenHTTP {
+                LocalSetupView(viewModel: viewModel, compact: true, quietWhenReady: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                Text(uiText("语音在这台 Mac 上识别，免费，音频不出电脑。"))
+                    .font(.qingYu(.action))
+                    .foregroundStyle(QingYuTheme.inkSecondary)
+                primaryButton(uiText("切换到本机千问"), enabled: true) {
+                    viewModel.selectASRProvider(.localQwenHTTP)
+                }
+            }
 
-            DisclosureGroup(uiText("本机服务地址（高级）"), isExpanded: $showLocalAdvanced) {
+            DisclosureGroup(uiText("服务地址"), isExpanded: $showLocalAdvanced) {
                 VStack(alignment: .leading, spacing: 8) {
                     labeledField(uiText("本机服务地址（仅限 127.0.0.1 / localhost）"), text: Binding(
                         get: { viewModel.settings.localQwenURL },
@@ -318,9 +155,6 @@ struct EnginesView: View {
             .font(.qingYu(.action, weight: .medium))
             .foregroundStyle(QingYuTheme.inkSecondary)
         }
-        .padding(14)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(QingYuTheme.surfaceSubtle.opacity(0.6)))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(QingYuTheme.border, lineWidth: 1))
     }
 
     private func cloudConfigPanel(for mode: ASREngineMode) -> some View {
@@ -331,80 +165,34 @@ struct EnginesView: View {
         let isLoopbackCustom = mode == .openAICompatibleCloud
             && ["127.0.0.1", "localhost", "::1", "[::1]"].contains(URL(string: cfg.endpoint)?.host?.lowercased() ?? "")
 
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .center, spacing: 8) {
-                Image(systemName: mode.symbolName)
-                    .font(.qingYu(.section, weight: .semibold))
-                    .foregroundStyle(QingYuTheme.accent)
-                Text(mode.title)
-                    .font(.qingYu(.section, weight: .semibold))
-                    .foregroundStyle(QingYuTheme.ink)
-                PillTag(
-                    text: viewModel.engineHealth.title,
-                    foreground: viewModel.engineHealth.isHealthy ? QingYuTheme.success : QingYuTheme.warning,
-                    background: viewModel.engineHealth.isHealthy ? QingYuTheme.successSoft : QingYuTheme.warningSoft,
-                    icon: viewModel.engineHealth.isHealthy ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"
-                )
+        let active = activeMode == mode
+        let ready = viewModel.isProviderQuickReady(mode)
+
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .center, spacing: 10) {
+                panelTitle(mode.title)
                 Spacer()
                 if let urlStr = mode.consoleURLString, let url = URL(string: urlStr) {
                     Link(destination: url) {
-                        Label(mode.consoleLabel, systemImage: "arrow.up.right.square")
+                        Label(uiText("获取 API Key"), systemImage: "arrow.up.right")
                             .font(.qingYu(.action, weight: .medium))
                             .foregroundStyle(QingYuTheme.accent)
                     }
+                    .help(mode.consoleLabel)
                 }
             }
+            Text(mode.subtitle)
+                .font(.qingYu(.action))
+                .foregroundStyle(QingYuTheme.inkSecondary)
+                .fixedSize(horizontal: false, vertical: true)
 
-            // Explicit per-provider consent + privacy assurance
             if !isLoopbackCustom {
-                HStack(alignment: .center, spacing: 10) {
-                    Toggle(uiText("允许向「\(viewModel.uploadRecipient(for: mode))」上传音频"), isOn: Binding(
-                        get: { consented },
-                        set: { viewModel.setUploadConsent($0, for: mode) }
-                    ))
-                    .font(.qingYu(.action, weight: .semibold))
-                    .foregroundStyle(QingYuTheme.ink)
-                    Spacer()
-                    PillTag(
-                        text: uiText("隐私应用仍强制本机"),
-                        foreground: QingYuTheme.success,
-                        background: QingYuTheme.successSoft,
-                        icon: "lock.shield.fill"
-                    )
-                }
-                .padding(10)
-                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(consented ? QingYuTheme.surface : QingYuTheme.warningSoft.opacity(0.65)))
-                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(consented ? QingYuTheme.border : QingYuTheme.warningBorder, lineWidth: 1))
-
-                // Storage mode picker
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 10) {
-                        Text(uiText("密钥存放方式"))
-                            .font(.qingYu(.action, weight: .medium))
-                            .foregroundStyle(QingYuTheme.inkSecondary)
-                        Picker("", selection: Binding(
-                            get: { cfg.credentialMode },
-                            set: { newStorage in
-                                viewModel.updateCloudConfig(for: mode) { $0.credentialMode = newStorage }
-                                if newStorage == .keychain {
-                                    viewModel.refreshSecretPresence(for: mode)
-                                }
-                                Task { await viewModel.refreshEngineHealth() }
-                            }
-                        )) {
-                            ForEach(CredentialStorageMode.allCases) { m in
-                                Text(m.title).tag(m)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                        .frame(maxWidth: 344)
-                        Spacer()
-                    }
-                    Text(cfg.credentialMode.subtitle)
-                        .font(.qingYu(.caption))
-                        .foregroundStyle(QingYuTheme.inkTertiary)
-                }
+                Toggle(uiText("允许向「\(viewModel.uploadRecipient(for: mode))」上传音频"), isOn: Binding(
+                    get: { consented },
+                    set: { viewModel.setUploadConsent($0, for: mode) }
+                ))
+                .font(.qingYu(.action, weight: .medium))
+                .foregroundStyle(QingYuTheme.ink)
 
                 // Volcengine auth mode toggle
                 if mode == .volcengineDoubao {
@@ -444,7 +232,7 @@ struct EnginesView: View {
                             ))
                         }
                     }
-                    Text(hasPrimary ? uiText("✓ 当前进程已检测到环境变量 \(cfg.apiKeyEnvVar)。") : uiText("尚未检测到环境变量 \(cfg.apiKeyEnvVar)。普通用户建议改用上方「钥匙串保存」，无需配置终端。"))
+                    Text(hasPrimary ? uiText("✓ 当前进程已检测到环境变量 \(cfg.apiKeyEnvVar)。") : uiText("尚未检测到环境变量 \(cfg.apiKeyEnvVar)。也可以在「高级参数」里改成「钥匙串保存」。"))
                         .font(.qingYu(.note))
                         .foregroundStyle(hasPrimary ? QingYuTheme.success : QingYuTheme.inkSecondary)
                 } else {
@@ -488,8 +276,38 @@ struct EnginesView: View {
             }
 
             // Collapsible advanced parameters
-            DisclosureGroup(uiText("高级参数（模型 / 接口地址 / 语言）"), isExpanded: $showAdvanced) {
+            DisclosureGroup(uiText("高级参数"), isExpanded: $showAdvanced) {
                 VStack(alignment: .leading, spacing: 10) {
+                    if !isLoopbackCustom {
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 10) {
+                                Text(uiText("密钥存放方式"))
+                                    .font(.qingYu(.action, weight: .medium))
+                                    .foregroundStyle(QingYuTheme.inkSecondary)
+                                Picker("", selection: Binding(
+                                    get: { cfg.credentialMode },
+                                    set: { newStorage in
+                                        viewModel.updateCloudConfig(for: mode) { $0.credentialMode = newStorage }
+                                        if newStorage == .keychain {
+                                            viewModel.refreshSecretPresence(for: mode)
+                                        }
+                                        Task { await viewModel.refreshEngineHealth() }
+                                    }
+                                )) {
+                                    ForEach(CredentialStorageMode.allCases) { m in
+                                        Text(m.title).tag(m)
+                                    }
+                                }
+                                .pickerStyle(.segmented)
+                                .labelsHidden()
+                                .frame(maxWidth: 344)
+                                Spacer()
+                            }
+                            Text(cfg.credentialMode.subtitle)
+                                .font(.qingYu(.caption))
+                                .foregroundStyle(QingYuTheme.inkTertiary)
+                        }
+                    }
                     if mode == .aliyunQwen {
                         HStack(spacing: 8) {
                             Text(uiText("地域节点"))
@@ -593,13 +411,21 @@ struct EnginesView: View {
             .font(.qingYu(.action, weight: .medium))
             .foregroundStyle(QingYuTheme.inkSecondary)
 
-            Text(uiText("提示：「检查配置」仅校验地址、授权与密钥是否填写，不会上传语音或产生 API 费用。个人词库与历史记录不会随在线请求外发。"))
-                .font(.qingYu(.caption))
-                .foregroundStyle(QingYuTheme.inkTertiary)
+            HStack(spacing: 12) {
+                if active {
+                    statusLabel(uiText("当前使用"), ok: true)
+                } else {
+                    primaryButton(uiText("切换到\(mode.shortTitle)"), enabled: ready) {
+                        viewModel.selectASRProvider(mode)
+                    }
+                    if !ready {
+                        Text(uiText("授权并保存密钥后可切换，现在仍使用\(activeMode.shortTitle)"))
+                            .font(.qingYu(.caption))
+                            .foregroundStyle(QingYuTheme.inkTertiary)
+                    }
+                }
+            }
         }
-        .padding(14)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(QingYuTheme.surfaceSubtle.opacity(0.6)))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(QingYuTheme.border, lineWidth: 1))
     }
 
     private func secretRow(
@@ -651,448 +477,266 @@ struct EnginesView: View {
             .buttonStyle(.plain)
     }
 
-    private var rewriteSection: some View {
+    // MARK: AI polish
+
+    private var polishPage: some View {
+        let on = viewModel.settings.aiPolishEnabled
+        let preset = viewModel.settings.activeRewritePreset
+        let cfg = viewModel.rewriteConfig(for: preset.id)
+        let configured = viewModel.isRewriteConfiguredCached(for: preset.id, config: cfg)
+        let picking = viewModel.enginesUI.modelPickerOpen
+
+        return VStack(alignment: .leading, spacing: 14) {
+            SectionCard(padding: 0) {
+                VStack(spacing: 0) {
+                    SettingRow(uiText("AI 润色"),
+                               on ? uiText("说完后由大模型整理文字，不上传音频") : uiText("已关闭，使用本机规则整理。原有设置会保留")) {
+                        Toggle("", isOn: Binding(
+                            get: { on },
+                            set: { viewModel.toggleAIPolish($0) }
+                        ))
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .accessibilityLabel(uiText("开关 AI 润色"))
+                    }
+                    if on || picking {
+                        SettingRowDivider()
+                        SettingRow(uiText("模型"), cfg.model.isEmpty ? preset.localizedShortTitle : "\(preset.localizedShortTitle) · \(cfg.model)") {
+                            HStack(spacing: 12) {
+                                statusLabel(configured ? uiText("已就绪") : uiText("待配置"), ok: configured)
+                                plainButton(picking ? uiText("收起") : uiText("更换")) {
+                                    viewModel.enginesUI.modelPickerOpen.toggle()
+                                    viewModel.enginesUI.viewedPresetID = nil
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if picking { modelPicker }
+
+            if on {
+                effectCard
+                moreCard
+            }
+        }
+    }
+
+    private var modelPicker: some View {
         let catalog = RewritePresetCatalog.shared
-        let activePreset = viewModel.settings.activeRewritePreset
-        let cfg = viewModel.rewriteConfig(for: activePreset.id)
-        let isConfigured = viewModel.isRewriteConfiguredCached(for: activePreset.id, config: cfg)
-        let hasCustomRule = !viewModel.settings.rewriteCustomInstruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        let activeTone = viewModel.settings.rewriteToneStyle
+        let cfg = viewModel.rewriteConfig(for: viewedPreset.id)
+        return splitPane {
+            railHeader(uiText("在线"))
+            ForEach(catalog.onlinePresets) { presetRailRow($0) }
+            railHeader(uiText("本机")).padding(.top, 8)
+            ForEach(catalog.localPresets) { presetRailRow($0) }
+            presetRailRow(catalog.customPreset)
+        } detail: {
+            rewriteConfigPanel(
+                for: viewedPreset, config: cfg,
+                isConfigured: viewModel.isRewriteConfiguredCached(for: viewedPreset.id, config: cfg)
+            )
+        }
+    }
 
-        return SectionCard(padding: 18) {
-            VStack(alignment: .leading, spacing: 14) {
-                // Header
-                HStack(alignment: .center, spacing: 10) {
-                    Label(uiText("AI 后端润色（后处理）"), systemImage: "sparkles")
-                        .font(.qingYu(.editor, weight: .semibold))
-                        .foregroundStyle(QingYuTheme.ink)
-                    PillTag(
-                        text: viewModel.settings.aiPolishEnabled
-                            ? (isConfigured ? uiText("已开启") : uiText("待配置"))
-                            : uiText("默认关闭"),
-                        foreground: viewModel.settings.aiPolishEnabled
-                            ? (isConfigured ? QingYuTheme.success : QingYuTheme.warning)
-                            : QingYuTheme.inkSecondary,
-                        background: viewModel.settings.aiPolishEnabled
-                            ? (isConfigured ? QingYuTheme.successSoft : QingYuTheme.warningSoft)
-                            : QingYuTheme.surfaceSubtle
-                    )
-                    Spacer()
-                    Toggle(uiText("启用 AI 后端润色"), isOn: Binding(
-                        get: { viewModel.settings.aiPolishEnabled },
-                        set: { viewModel.toggleAIPolish($0) }
-                    ))
-                    .toggleStyle(.switch)
-                    .font(.qingYu(.body, weight: .semibold))
+    private func presetRailRow(_ preset: RewritePreset) -> some View {
+        railRow(
+            preset.localizedShortTitle,
+            selected: viewedPreset.id == preset.id,
+            inUse: viewModel.settings.rewritePresetID == preset.id,
+            ready: viewModel.isRewriteConfiguredCached(for: preset.id)
+        ) { viewModel.enginesUI.viewedPresetID = preset.id }
+    }
+
+    private var effectCard: some View {
+        let tier = viewModel.settings.rewriteIntensity
+        let tone = viewModel.settings.rewriteToneStyle
+        return SectionCard(padding: 0) {
+            VStack(spacing: 0) {
+                SettingRow(uiText("整理程度"), tier.summary) {
+                    SegmentedPicker(RewriteIntensity.allCases, selection: tier, minWidth: 76, title: { $0.title }) {
+                        viewModel.settings.rewriteIntensity = $0
+                        viewModel.persistSettings()
+                    }
                 }
-
-                // 3-Card Polish Intensity Picker + Proposal C Apple System Settings Grouped Form
-                VStack(alignment: .leading, spacing: 10) {
-                    FlowLayout(spacing: 8, lineSpacing: 4) {
-                        Text(uiText("整理程度"))
-                            .font(.qingYu(.action, weight: .semibold))
-                            .foregroundStyle(QingYuTheme.inkSecondary)
-                        Text(uiText("明确改口（如「不是这样 / 改到」）和英文专有名词拼写在全部档位均生效"))
-                            .font(.qingYu(.caption))
-                            .foregroundStyle(QingYuTheme.inkTertiary)
+                SettingRowDivider()
+                SettingRow(uiText("语气风格"), uiText("只改口吻，不改事实和数字")) {
+                    Menu {
+                        ForEach(RewriteToneStyle.allCases) { style in
+                            Button {
+                                viewModel.settings.rewriteToneStyle = style
+                                viewModel.persistSettings()
+                            } label: {
+                                if tone == style { Label(style.title, systemImage: "checkmark") } else { Text(style.title) }
+                            }
+                        }
+                    } label: {
+                        popupLabel(icon: toneIconName(tone), iconColor: toneIconColor(tone), text: tone.title, minWidth: 150)
                     }
-
-                    HStack(alignment: .top, spacing: 10) {
-                        ForEach(RewriteIntensity.allCases) { tier in
-                            rewriteIntensityCard(tier)
-                        }
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
-
-                    // Apple-style Grouped Inset Form: Tone Style, Punctuation Style, Custom Instruction, Trigger & Wait
-                    VStack(spacing: 0) {
-                        // Row 1: Tone Style + optional live sample preview
-                        VStack(alignment: .leading, spacing: 7) {
-                            formRowLayout(
-                                title: uiText("语气风格"),
-                                subtitle: uiText("默认无风格；切换后按对应口吻润色，不改事实与数字")
-                            ) {
-                                Menu {
-                                    ForEach(RewriteToneStyle.allCases) { style in
-                                        Button {
-                                            viewModel.settings.rewriteToneStyle = style
-                                            viewModel.persistSettings()
-                                        } label: {
-                                            if activeTone == style {
-                                                Label(style.title, systemImage: "checkmark")
-                                            } else {
-                                                Text(style.title)
-                                            }
-                                        }
-                                    }
-                                } label: {
-                                    popupLabel(
-                                        icon: toneIconName(activeTone),
-                                        iconColor: toneIconColor(activeTone),
-                                        text: activeTone.title,
-                                        minWidth: 164
-                                    )
-                                }
-                                .menuStyle(.button)
-                                .buttonStyle(.plain)
-                                .menuIndicator(.hidden)
-                                .fixedSize()
-                            }
-
-                            if let sample = activeTone.samplePreview {
-                                Text(uiText("预览：\(sample)"))
-                                    .font(.qingYu(.caption))
-                                    .foregroundStyle(QingYuTheme.inkSecondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                    .padding(.horizontal, 9)
-                                    .padding(.vertical, 5)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(QingYuTheme.surface.opacity(0.85)))
-                            }
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 11)
-
-                        Divider().padding(.horizontal, 14)
-
-                        // Row 2: Punctuation Style (shared across local rules & AI polish)
-                        VStack(alignment: .leading, spacing: 7) {
-                            formRowLayout(
-                                title: uiText("标点风格"),
-                                badge: uiText("本机与 AI 均生效"),
-                                subtitle: viewModel.settings.punctuationStyle.summary
-                            ) {
-                                let activePunct = viewModel.settings.punctuationStyle
-                                Menu {
-                                    ForEach(PunctuationStyle.allCases) { style in
-                                        Button {
-                                            viewModel.settings.punctuationStyle = style
-                                            viewModel.persistSettings()
-                                        } label: {
-                                            let label = "\(style.title) · \(style.badge)"
-                                            if activePunct == style {
-                                                Label(label, systemImage: "checkmark")
-                                            } else {
-                                                Text(label)
-                                            }
-                                        }
-                                    }
-                                } label: {
-                                    popupLabel(
-                                        icon: nil,
-                                        iconColor: QingYuTheme.inkSecondary,
-                                        text: "\(activePunct.title) · \(activePunct.badge)",
-                                        minWidth: 184
-                                    )
-                                }
-                                .menuStyle(.button)
-                                .buttonStyle(.plain)
-                                .menuIndicator(.hidden)
-                                .fixedSize()
-                            }
-
-                            if viewModel.settings.punctuationStyle != .standard {
-                                Toggle(isOn: Binding(
-                                    get: { viewModel.settings.punctuationChatOnly },
-                                    set: { viewModel.settings.punctuationChatOnly = $0; viewModel.persistSettings() }
-                                )) {
-                                    Text(uiText("仅聊天场景生效（写文档 / 邮件 / 代码自动保持标准标点）"))
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
-                                .font(.qingYu(.caption, weight: .medium))
-                                .foregroundStyle(QingYuTheme.inkSecondary)
-                            }
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 11)
-
-                        Divider().padding(.horizontal, 14)
-
-                        // Row 3: Custom Instruction (always-visible inline field; overlay Clear avoids focus loss & aligns flush right)
-                        formRowLayout(
-                            title: uiText("补充要求"),
-                            subtitle: uiText("可选，最多 200 字（用于中文整理，不用于整段翻译）")
-                        ) {
-                            TextField(
-                                uiText("例如：偏要点列表、保留英文原词…"),
-                                text: Binding(
-                                    get: { viewModel.settings.rewriteCustomInstruction },
-                                    set: { val in
-                                        viewModel.settings.rewriteCustomInstruction = String(val.prefix(200))
-                                        viewModel.persistSettings()
-                                    }
-                                )
-                            )
-                            .textFieldStyle(.roundedBorder)
-                            .frame(minWidth: 220, idealWidth: 300, maxWidth: 340)
-                            .overlay(alignment: .trailing) {
-                                Button {
-                                    viewModel.settings.rewriteCustomInstruction = ""
-                                    viewModel.persistSettings()
-                                } label: {
-                                    Image(systemName: "xmark.circle.fill")
-                                        .font(.system(size: 13))
-                                        .foregroundStyle(QingYuTheme.inkSecondary)
-                                }
-                                .buttonStyle(.plain)
-                                .padding(.trailing, 6)
-                                .help(uiText("清空"))
-                                .accessibilityLabel(uiText("清空"))
-                                .opacity(hasCustomRule ? 1 : 0)
-                                .disabled(!hasCustomRule)
-                            }
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-
-                        Divider().padding(.horizontal, 14)
-
-                        // Row 4: Auto-Trigger & Wait Budget (two crisp side-by-side popups, right-aligned)
-                        formRowLayout(
-                            title: uiText("自动触发与等待"),
-                            subtitle: uiText("关闭 AI 时 100% 保持本机规则；代码与超 1500 字不触发，超时先上规则版，晚到可一键换润色版")
-                        ) {
-                            HStack(spacing: 8) {
-                                Menu {
-                                    Button {
-                                        viewModel.settings.rewriteTriggerMode = .always
-                                        viewModel.persistSettings()
-                                    } label: {
-                                        if viewModel.settings.rewriteTriggerMode == .always {
-                                            Label(uiText("全部（每句都润色）"), systemImage: "checkmark")
-                                        } else {
-                                            Text(uiText("全部（每句都润色）"))
-                                        }
-                                    }
-                                    Divider()
-                                    ForEach([40, 60, 100], id: \.self) { chars in
-                                        let selected = viewModel.settings.rewriteTriggerMode == .chars && viewModel.settings.rewriteMinChars == chars
-                                        let label = chars == 60
-                                            ? uiText("满 \(chars) 字触发（推荐）")
-                                            : uiText("满 \(chars) 字触发")
-                                        Button {
-                                            viewModel.settings.rewriteTriggerMode = .chars
-                                            viewModel.settings.rewriteMinChars = chars
-                                            viewModel.persistSettings()
-                                        } label: {
-                                            if selected {
-                                                Label(label, systemImage: "checkmark")
-                                            } else {
-                                                Text(label)
-                                            }
-                                        }
-                                    }
-                                    Divider()
-                                    ForEach([10, 15], id: \.self) { secs in
-                                        let selected = viewModel.settings.rewriteTriggerMode == .duration && viewModel.settings.rewriteMinDurationSeconds == secs
-                                        let label = uiText("满 \(secs) 秒语音触发")
-                                        Button {
-                                            viewModel.settings.rewriteTriggerMode = .duration
-                                            viewModel.settings.rewriteMinDurationSeconds = secs
-                                            viewModel.persistSettings()
-                                        } label: {
-                                            if selected {
-                                                Label(label, systemImage: "checkmark")
-                                            } else {
-                                                Text(label)
-                                            }
-                                        }
-                                    }
-                                } label: {
-                                    popupLabel(
-                                        icon: nil,
-                                        iconColor: QingYuTheme.inkSecondary,
-                                        text: currentTriggerLabel,
-                                        minWidth: 158
-                                    )
-                                }
-                                .menuStyle(.button)
-                                .buttonStyle(.plain)
-                                .menuIndicator(.hidden)
-                                .fixedSize()
-
-                                Menu {
-                                    ForEach([1.5, 2.5, 4.0], id: \.self) { sec in
-                                        let selected = abs(viewModel.settings.rewriteDirectTimeoutSeconds - sec) < 0.1
-                                        let secStr = String(format: "%.1f", sec)
-                                        let label = abs(sec - 2.5) < 0.1
-                                            ? uiText("最多等 \(secStr) 秒（推荐）")
-                                            : uiText("最多等 \(secStr) 秒")
-                                        Button {
-                                            viewModel.settings.rewriteDirectTimeoutSeconds = sec
-                                            viewModel.persistSettings()
-                                        } label: {
-                                            if selected {
-                                                Label(label, systemImage: "checkmark")
-                                            } else {
-                                                Text(label)
-                                            }
-                                        }
-                                    }
-                                } label: {
-                                    popupLabel(
-                                        icon: nil,
-                                        iconColor: QingYuTheme.inkSecondary,
-                                        text: uiText("最多等 \(String(format: "%.1f", viewModel.settings.rewriteDirectTimeoutSeconds)) 秒"),
-                                        minWidth: 118
-                                    )
-                                }
-                                .menuStyle(.button)
-                                .buttonStyle(.plain)
-                                .menuIndicator(.hidden)
-                                .fixedSize()
-                            }
-                            .fixedSize()
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-
-                        Divider().padding(.horizontal, 14)
-
-                        // Row 5: Strict Accuracy Guard Toggle (off by default so creative/playful styles pass freely)
-                        formRowLayout(
-                            title: uiText("防跑偏自动拦截"),
-                            subtitle: uiText("默认关闭，直接采用 AI 润色结果（仅防空输出）；开启后在数字、时间、否定或字数大幅变化时自动退回本地规则版")
-                        ) {
-                            Toggle(
-                                "",
-                                isOn: Binding(
-                                    get: { viewModel.settings.rewriteStrictGuard },
-                                    set: { val in
-                                        viewModel.settings.rewriteStrictGuard = val
-                                        viewModel.persistSettings()
-                                    }
-                                )
-                            )
-                            .labelsHidden()
-                            .toggleStyle(.switch)
-                            .controlSize(.small)
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                    }
-                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(QingYuTheme.surfaceSubtle))
-                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(QingYuTheme.border, lineWidth: 1))
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
                 }
+                effectSample(tier: tier, tone: tone)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 16)
+            }
+        }
+    }
 
-                // Proposal C: Master-Detail Split Workbench (Left Engine Rail + Right Config Pane)
-                HStack(alignment: .top, spacing: 0) {
-                    // Left Engine Rail
-                    VStack(alignment: .leading, spacing: 3) {
-                        rewriteRailHeader(uiText("在线模型"))
-                        ForEach(catalog.onlinePresets) { preset in
-                            rewriteRailRow(preset)
-                        }
-                        rewriteRailHeader(uiText("本机离线"))
-                            .padding(.top, 8)
-                        ForEach(catalog.localPresets) { preset in
-                            rewriteRailRow(preset)
-                        }
-                        Divider()
-                            .overlay(QingYuTheme.border)
-                            .padding(.vertical, 6)
-                        rewriteRailRow(catalog.customPreset)
-                    }
-                    .padding(10)
-                    .frame(
-                        minWidth: QingYuTheme.largeText ? 216 : 196,
-                        maxWidth: QingYuTheme.largeText ? 216 : 196,
-                        maxHeight: .infinity,
-                        alignment: .topLeading
-                    )
-                    .background(QingYuTheme.surfaceSubtle.opacity(0.75))
+    /// Fixed examples, so the preview never calls a model.
+    private func effectSample(tier: RewriteIntensity, tone: RewriteToneStyle) -> some View {
+        let before = uiText("嗯，明天下午两点，不对，三点开评审会，我觉得那个文档还得再改一下，然后我晚点发群里。")
+        let after: String
+        switch tier {
+        case .light: after = uiText("明天下午三点开评审会，我觉得文档还得再改一下，然后我晚点发群里。")
+        case .natural: after = uiText("明天下午三点开评审会。文档还需要再改一下，我晚点发到群里。")
+        case .concise: after = uiText("明天下午三点评审会；文档改完后发群。")
+        }
+        return Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 10) {
+            SampleLine(uiText("原话"), before, strong: false)
+            SampleLine(tier.title, after, strong: true)
+            if let sample = tone.samplePreview {
+                SampleLine(tone.shortTitle, sample, strong: false)
+            }
+        }
+        .padding(13)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(QingYuTheme.surfaceSubtle))
+    }
 
-                    Rectangle()
-                        .fill(QingYuTheme.border)
-                        .frame(width: 1)
-
-                    // Right Active Preset Config Panel
-                    rewriteConfigPanel(for: activePreset, config: cfg, isConfigured: isConfigured)
-                        .frame(maxWidth: .infinity, alignment: .topLeading)
+    private var moreCard: some View {
+        let open = viewModel.enginesUI.moreOpen
+        let wait = String(format: "%.1f", viewModel.settings.rewriteDirectTimeoutSeconds)
+        let summary = [
+            triggerSummary,
+            uiText("最多等 \(wait) 秒"),
+            viewModel.settings.rewriteStrictGuard ? uiText("防跑偏已开") : uiText("防跑偏未开")
+        ].joined(separator: " · ")
+        return SectionCard(padding: 0) {
+            VStack(spacing: 0) {
+                SettingRow(uiText("更多设置"), summary) {
+                    plainButton(open ? uiText("收起") : uiText("展开")) { viewModel.enginesUI.moreOpen.toggle() }
                 }
-                .fixedSize(horizontal: false, vertical: true)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .strokeBorder(QingYuTheme.border, lineWidth: 1)
-                )
-
-                Divider().overlay(QingYuTheme.border)
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(uiText("隐私应用强制本地列表（仅本机识别和规则整理，不记录历史）"))
-                        .font(.qingYu(.action, weight: .medium))
-                        .foregroundStyle(QingYuTheme.inkSecondary)
-                    FlowLayout(spacing: 6, lineSpacing: 6) {
-                        ForEach(viewModel.settings.privateAppBundleIDs, id: \.self) { bid in
-                            PillTag(text: bid, foreground: QingYuTheme.inkSecondary, background: QingYuTheme.surfaceSubtle, icon: "lock.fill")
-                        }
+                if open {
+                    SettingRowDivider()
+                    SettingRow(uiText("自动触发"), uiText("代码和超过 1500 字的内容不触发")) { triggerMenu }
+                    SettingRowDivider()
+                    SettingRow(uiText("最多等待"), uiText("超时先用规则版，润色好后可一键替换")) { waitMenu }
+                    SettingRowDivider()
+                    SettingRow(uiText("防跑偏拦截"), uiText("数字、时间或否定词变化较大时，退回规则版")) {
+                        Toggle("", isOn: Binding(
+                            get: { viewModel.settings.rewriteStrictGuard },
+                            set: { viewModel.settings.rewriteStrictGuard = $0; viewModel.persistSettings() }
+                        ))
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                        .accessibilityLabel(uiText("防跑偏拦截"))
                     }
+                    SettingRowDivider()
+                    SettingRow(uiText("补充要求"), uiText("可选，最多 200 字")) { customInstructionField }
                 }
             }
         }
     }
 
-    private func rewriteIntensityCard(_ tier: RewriteIntensity) -> some View {
-        let selected = viewModel.settings.rewriteIntensity == tier
-        return Button {
-            viewModel.settings.rewriteIntensity = tier
+    private var customInstructionField: some View {
+        let hasText = !viewModel.settings.rewriteCustomInstruction.isEmpty
+        return TextField(
+            uiText("例如：偏要点列表、保留英文原词…"),
+            text: Binding(
+                get: { viewModel.settings.rewriteCustomInstruction },
+                set: { val in
+                    viewModel.settings.rewriteCustomInstruction = String(val.prefix(200))
+                    viewModel.persistSettings()
+                }
+            )
+        )
+        .textFieldStyle(.roundedBorder)
+        .frame(minWidth: 220, idealWidth: 300, maxWidth: 340)
+        .overlay(alignment: .trailing) {
+            Button {
+                viewModel.settings.rewriteCustomInstruction = ""
+                viewModel.persistSettings()
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 13))
+                    .foregroundStyle(QingYuTheme.inkSecondary)
+            }
+            .buttonStyle(.plain)
+            .padding(.trailing, 6)
+            .accessibilityLabel(uiText("清空"))
+            .opacity(hasText ? 1 : 0)
+            .disabled(!hasText)
+        }
+    }
+
+    private var triggerMenu: some View {
+        let s = viewModel.settings
+        return Menu {
+            menuItem(uiText("全部（每句都润色）"), selected: s.rewriteTriggerMode == .always) {
+                viewModel.settings.rewriteTriggerMode = .always
+            }
+            Divider()
+            ForEach([40, 60, 100], id: \.self) { chars in
+                menuItem(chars == 60 ? uiText("满 \(chars) 字触发（推荐）") : uiText("满 \(chars) 字触发"),
+                         selected: s.rewriteTriggerMode == .chars && s.rewriteMinChars == chars) {
+                    viewModel.settings.rewriteTriggerMode = .chars
+                    viewModel.settings.rewriteMinChars = chars
+                }
+            }
+            Divider()
+            ForEach([10, 15], id: \.self) { secs in
+                menuItem(uiText("满 \(secs) 秒语音触发"),
+                         selected: s.rewriteTriggerMode == .duration && s.rewriteMinDurationSeconds == secs) {
+                    viewModel.settings.rewriteTriggerMode = .duration
+                    viewModel.settings.rewriteMinDurationSeconds = secs
+                }
+            }
+        } label: {
+            popupLabel(icon: nil, iconColor: QingYuTheme.inkSecondary, text: currentTriggerLabel, minWidth: 158)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+    }
+
+    private var waitMenu: some View {
+        let current = viewModel.settings.rewriteDirectTimeoutSeconds
+        return Menu {
+            ForEach([1.5, 2.5, 4.0], id: \.self) { sec in
+                let text = String(format: "%.1f", sec)
+                menuItem(abs(sec - 2.5) < 0.1 ? uiText("最多等 \(text) 秒（推荐）") : uiText("最多等 \(text) 秒"),
+                         selected: abs(current - sec) < 0.1) {
+                    viewModel.settings.rewriteDirectTimeoutSeconds = sec
+                }
+            }
+        } label: {
+            popupLabel(icon: nil, iconColor: QingYuTheme.inkSecondary,
+                       text: uiText("最多等 \(String(format: "%.1f", current)) 秒"), minWidth: 118)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+    }
+
+    private func menuItem(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            action()
             viewModel.persistSettings()
         } label: {
-            VStack(alignment: .leading, spacing: 5) {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 6) {
-                        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                            .font(.qingYu(.action))
-                            .foregroundStyle(selected ? QingYuTheme.accent : QingYuTheme.inkTertiary)
-                        Text(tier.title)
-                            .font(.qingYu(.action, weight: .semibold))
-                            .foregroundStyle(QingYuTheme.ink)
-                            .fixedSize(horizontal: true, vertical: false)
-                        Spacer(minLength: 4)
-                        intensityBadge(tier.badge, selected: selected)
-                    }
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 6) {
-                            Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                                .font(.qingYu(.action))
-                                .foregroundStyle(selected ? QingYuTheme.accent : QingYuTheme.inkTertiary)
-                            Text(tier.title)
-                                .font(.qingYu(.action, weight: .semibold))
-                                .foregroundStyle(QingYuTheme.ink)
-                                .lineLimit(1)
-                        }
-                        intensityBadge(tier.badge, selected: selected)
-                    }
-                }
-                Text(tier.summary)
-                    .font(.qingYu(.caption))
-                    .foregroundStyle(QingYuTheme.inkSecondary)
-                    .lineSpacing(2)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(11)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .fill(selected ? QingYuTheme.accentSoft.opacity(0.82) : QingYuTheme.surfaceSubtle.opacity(0.62))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .strokeBorder(selected ? QingYuTheme.accentBorder : QingYuTheme.border, lineWidth: selected ? 1.25 : 1)
-            )
+            if selected { Label(title, systemImage: "checkmark") } else { Text(title) }
         }
-        .buttonStyle(.plain)
     }
 
-    private func intensityBadge(_ text: String, selected: Bool) -> some View {
-        Text(text)
-            .font(.qingYu(.caption, weight: .semibold))
-            .foregroundStyle(selected ? QingYuTheme.accentButtonFg : QingYuTheme.inkTertiary)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 2)
-            .background(Capsule().fill(selected ? QingYuTheme.accentButtonBg : QingYuTheme.surface))
-            .fixedSize(horizontal: true, vertical: false)
+    private var triggerSummary: String {
+        viewModel.settings.rewriteTriggerMode == .chars
+            ? uiText("满 \(viewModel.settings.rewriteMinChars) 字触发") : currentTriggerLabel
     }
 
     private var currentTriggerLabel: String {
@@ -1155,82 +799,126 @@ struct EnginesView: View {
         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(QingYuTheme.border, lineWidth: 1))
     }
 
-    @ViewBuilder
-    private func formRowLayout<Control: View>(
-        title: String,
-        badge: String? = nil,
-        subtitle: String,
-        @ViewBuilder control: () -> Control
+
+    // MARK: Shared pieces
+
+    private func splitPane<Rail: View, Detail: View>(
+        @ViewBuilder rail: () -> Rail, @ViewBuilder detail: () -> Detail
     ) -> some View {
-        // Stable two-column layout where the left column wraps cleanly instead of jumping between HStack/VStack.
-        HStack(alignment: .center, spacing: 14) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(title)
-                        .font(.qingYu(.action, weight: .semibold))
-                        .foregroundStyle(QingYuTheme.ink)
-                    if let badge {
-                        Text(badge)
-                            .font(.qingYu(.caption, weight: .medium))
-                            .foregroundStyle(QingYuTheme.accent)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 1.5)
-                            .background(Capsule().fill(QingYuTheme.accentSoft))
-                    }
-                }
-                Text(subtitle)
-                    .font(.qingYu(.caption))
-                    .foregroundStyle(QingYuTheme.inkTertiary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(minWidth: 160, maxWidth: .infinity, alignment: .leading)
-            control()
+        HStack(alignment: .top, spacing: 0) {
+            VStack(alignment: .leading, spacing: 2) { rail() }
+                .padding(10)
+                .frame(width: QingYuTheme.largeText ? 226 : 204, alignment: .topLeading)
+                .frame(maxHeight: .infinity, alignment: .topLeading)
+                .background(QingYuTheme.surfaceSubtle)
+            Rectangle().fill(QingYuTheme.border).frame(width: 1)
+            VStack(alignment: .leading, spacing: 0) { detail() }
+                .padding(20)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .background(QingYuTheme.surface)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .clipShape(RoundedRectangle(cornerRadius: QingYuTheme.cardRadius, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: QingYuTheme.cardRadius, style: .continuous)
+                .strokeBorder(QingYuTheme.border, lineWidth: 1)
+        )
     }
 
-    private func rewriteRailHeader(_ title: String) -> some View {
+    private func railHeader(_ title: String) -> some View {
         Text(title)
             .font(.qingYu(.caption, weight: .semibold))
             .foregroundStyle(QingYuTheme.inkTertiary)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 2)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 3)
     }
 
-    private func rewriteRailRow(_ preset: RewritePreset) -> some View {
-        let active = viewModel.settings.rewritePresetID == preset.id
-        let ready = viewModel.isRewriteConfiguredCached(for: preset.id)
-        let label = preset.id == "custom" ? preset.localizedTitle : preset.localizedShortTitle
-        return Button {
-            llmKeyDraft = ""
-            viewModel.selectRewritePreset(preset.id)
-        } label: {
+    private func railRow(_ title: String, selected: Bool, inUse: Bool, ready: Bool,
+                         action: @escaping () -> Void) -> some View {
+        Button(action: action) {
             HStack(spacing: 7) {
-                Text(label)
-                    .font(.qingYu(.action, weight: active ? .semibold : .medium))
-                    .foregroundStyle(active ? QingYuTheme.ink : QingYuTheme.inkSecondary)
+                Text(title)
+                    .font(.qingYu(.action, weight: selected ? .semibold : .medium))
+                    .foregroundStyle(selected ? QingYuTheme.ink : QingYuTheme.inkSecondary)
                     .lineLimit(1)
                 Spacer(minLength: 4)
-                if ready {
-                    Circle()
-                        .fill(QingYuTheme.success)
-                        .frame(width: 6.5, height: 6.5)
+                if inUse {
+                    Text(uiText("使用中"))
+                        .font(.qingYu(.caption, weight: .medium))
+                        .foregroundStyle(QingYuTheme.success)
+                } else if ready {
+                    Text(uiText("已配置"))
+                        .font(.qingYu(.caption))
+                        .foregroundStyle(QingYuTheme.inkTertiary)
                 }
             }
             .padding(.horizontal, 9)
-            .frame(maxWidth: .infinity, minHeight: QingYuTheme.largeText ? 34 : 30, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: QingYuTheme.largeText ? 36 : 32, alignment: .leading)
             .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(active ? QingYuTheme.surface : Color.clear)
-                    .shadow(color: active ? Color.black.opacity(0.05) : .clear, radius: 1.5, y: 1)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(selected ? QingYuTheme.surface : Color.clear)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .strokeBorder(active ? QingYuTheme.accentBorder : Color.clear, lineWidth: 1)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(selected ? QingYuTheme.accentBorder : Color.clear, lineWidth: 1)
             )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func panelTitle(_ title: String) -> some View {
+        Text(title)
+            .font(.qingYu(.section, weight: .semibold))
+            .foregroundStyle(QingYuTheme.ink)
+    }
+
+    private func iconTile(_ symbol: String) -> some View {
+        Image(systemName: symbol)
+            .font(.qingYu(.editor, weight: .semibold))
+            .foregroundStyle(QingYuTheme.accentButtonFg)
+            .frame(width: 40, height: 40)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(QingYuTheme.accentButtonBg))
+    }
+
+    private func statusLabel(_ text: String, ok: Bool) -> some View {
+        Label(text, systemImage: ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+            .font(.qingYu(.action, weight: .medium))
+            .foregroundStyle(ok ? QingYuTheme.success : QingYuTheme.warning)
+            .lineLimit(1)
+            .fixedSize()
+    }
+
+    private func plainButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.qingYu(.action, weight: .medium))
+                .foregroundStyle(QingYuTheme.ink)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(QingYuTheme.surface))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(QingYuTheme.borderStrong.opacity(0.7), lineWidth: 1))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+    }
+
+    private func primaryButton(_ title: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.qingYu(.action, weight: .semibold))
+                .foregroundStyle(enabled ? QingYuTheme.accentButtonFg : QingYuTheme.inkTertiary)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 7)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(enabled ? QingYuTheme.accentButtonBg : QingYuTheme.accentSoft))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .fixedSize()
     }
 
     @ViewBuilder
@@ -1239,16 +927,10 @@ struct EnginesView: View {
         let isLocal = URL(string: effectiveEP).map(EngineEndpoint.loopback)
             ?? (preset.isLocal && cfg.endpoint.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         let hasOwnKey = viewModel.hasConfiguredLLMSecret(for: preset.id)
-        VStack(alignment: .leading, spacing: 11) {
+        let active = viewModel.settings.rewritePresetID == preset.id
+        VStack(alignment: .leading, spacing: 13) {
             HStack(spacing: 8) {
-                Text(preset.localizedTitle)
-                    .font(.qingYu(.section, weight: .semibold))
-                    .foregroundStyle(QingYuTheme.ink)
-                PillTag(
-                    text: isConfigured ? uiText("已就绪") : uiText("待配置"),
-                    foreground: isConfigured ? QingYuTheme.success : QingYuTheme.warning,
-                    background: isConfigured ? QingYuTheme.successSoft : QingYuTheme.warningSoft
-                )
+                panelTitle(preset.localizedTitle)
                 Spacer()
                 if let urlStr = preset.consoleURL, let url = URL(string: urlStr), let lbl = preset.localizedConsoleLabel {
                     Link(destination: url) {
@@ -1265,7 +947,7 @@ struct EnginesView: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             // Local probe
-            if preset.probe != nil {
+            if active, preset.probe != nil {
                 HStack(spacing: 10) {
                     Button {
                         Task { await viewModel.probeLocalLLMModels(for: preset.id) }
@@ -1356,28 +1038,6 @@ struct EnginesView: View {
                 }
 
                 if !(cfg.reuseASRKey && preset.reusableASR != nil) {
-                    HStack(spacing: 10) {
-                        Text(uiText("密钥存放方式"))
-                            .font(.qingYu(.action, weight: .medium))
-                            .foregroundStyle(QingYuTheme.inkSecondary)
-                        Picker("", selection: Binding(
-                            get: { cfg.credentialMode },
-                            set: { newMode in
-                                llmKeyDraft = ""
-                                viewModel.updateRewriteConfig(for: preset.id) { $0.credentialMode = newMode }
-                                viewModel.refreshLLMSecretPresence(for: preset.id)
-                            }
-                        )) {
-                            ForEach(CredentialStorageMode.allCases) { m in
-                                Text(m.title).tag(m)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                        .frame(maxWidth: 344)
-                        Spacer()
-                    }
-
                     if cfg.credentialMode == .environment {
                         labeledField(uiText("API Key 环境变量名"), text: Binding(
                             get: { cfg.apiKeyEnvVar },
@@ -1411,14 +1071,31 @@ struct EnginesView: View {
                 ))
             }
 
-            Toggle(uiText("关闭深度思考（推荐，响应更快）"), isOn: Binding(
-                get: { cfg.disableThinking },
-                set: { val in viewModel.updateRewriteConfig(for: preset.id) { $0.disableThinking = val } }
-            ))
-            .font(.qingYu(.action))
-
-            DisclosureGroup(uiText("高级参数（接口地址 / extraBody JSON）"), isExpanded: $showRewriteAdvanced) {
+            DisclosureGroup(uiText("高级参数"), isExpanded: $showRewriteAdvanced) {
                 VStack(alignment: .leading, spacing: 8) {
+                    if !isLocal, !(cfg.reuseASRKey && preset.reusableASR != nil) {
+                        HStack(spacing: 10) {
+                            Text(uiText("密钥存放方式"))
+                                .font(.qingYu(.action, weight: .medium))
+                                .foregroundStyle(QingYuTheme.inkSecondary)
+                            Picker("", selection: Binding(
+                                get: { cfg.credentialMode },
+                                set: { newMode in
+                                    llmKeyDraft = ""
+                                    viewModel.updateRewriteConfig(for: preset.id) { $0.credentialMode = newMode }
+                                    viewModel.refreshLLMSecretPresence(for: preset.id)
+                                }
+                            )) {
+                                ForEach(CredentialStorageMode.allCases) { m in
+                                    Text(m.title).tag(m)
+                                }
+                            }
+                            .pickerStyle(.segmented)
+                            .labelsHidden()
+                            .frame(maxWidth: 344)
+                            Spacer()
+                        }
+                    }
                     if preset.id != "custom" {
                         labeledField(uiText("Chat Completions 接口地址"), text: Binding(
                             get: { cfg.endpoint },
@@ -1429,6 +1106,11 @@ struct EnginesView: View {
                         get: { cfg.extraBodyJSON },
                         set: { val in viewModel.updateRewriteConfig(for: preset.id) { $0.extraBodyJSON = val } }
                     ))
+                    Toggle(uiText("关闭深度思考（推荐，响应更快）"), isOn: Binding(
+                        get: { cfg.disableThinking },
+                        set: { val in viewModel.updateRewriteConfig(for: preset.id) { $0.disableThinking = val } }
+                    ))
+                    .font(.qingYu(.action))
                     Button(uiText("恢复当前预设默认")) {
                         viewModel.updateRewriteConfig(for: preset.id) { $0 = preset.defaultConfig }
                     }
@@ -1441,19 +1123,25 @@ struct EnginesView: View {
             .foregroundStyle(QingYuTheme.inkSecondary)
 
             // Test connection with real ~100-char spoken sample
-            HStack(spacing: 10) {
-                Button {
-                    Task { await viewModel.testRewriteConnection() }
-                } label: {
-                    Label(
-                        viewModel.isTestingRewrite ? uiText("试跑中…") : uiText("测试连接（真实口语试跑）"),
-                        systemImage: "play.fill"
-                    )
+            HStack(spacing: 12) {
+                if active {
+                    primaryButton(viewModel.isTestingRewrite ? uiText("试跑中…") : uiText("测试连接"),
+                                  enabled: !viewModel.isTestingRewrite && isConfigured) {
+                        Task { await viewModel.testRewriteConnection() }
+                    }
+                } else {
+                    // Local servers are detected after switching, so they can be chosen before a model is known.
+                    primaryButton(uiText("切换到\(preset.localizedShortTitle)"), enabled: isConfigured || preset.isLocal) {
+                        viewModel.selectRewritePreset(preset.id)
+                    }
+                    if !isConfigured && !preset.isLocal {
+                        Text(uiText("保存密钥后可切换，现在仍使用\(viewModel.settings.activeRewritePreset.localizedShortTitle)"))
+                            .font(.qingYu(.caption))
+                            .foregroundStyle(QingYuTheme.inkTertiary)
+                    }
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(viewModel.isTestingRewrite || !isConfigured)
 
-                if let outcome = viewModel.rewriteTestOutcome {
+                if active, let outcome = viewModel.rewriteTestOutcome {
                     let okLabel: String = {
                         if outcome.model.isEmpty {
                             return uiText("成功 · \(outcome.latencyMs) ms")
@@ -1471,7 +1159,7 @@ struct EnginesView: View {
                 }
             }
 
-            if let outcome = viewModel.rewriteTestOutcome, outcome.ok {
+            if active, let outcome = viewModel.rewriteTestOutcome, outcome.ok {
                 let cleanPass = outcome.qualityNote == nil
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 6) {
@@ -1515,8 +1203,6 @@ struct EnginesView: View {
                 .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(cleanPass ? QingYuTheme.successBorder : QingYuTheme.border, lineWidth: 1))
             }
         }
-        .padding(16)
-        .background(QingYuTheme.surface)
     }
 
     private func labeledField(_ label: String, text: Binding<String>) -> some View {

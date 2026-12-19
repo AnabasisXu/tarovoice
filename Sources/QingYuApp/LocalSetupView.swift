@@ -10,6 +10,7 @@ enum LocalSetup {
 struct LocalSetupView: View {
     @ObservedObject var viewModel: AppViewModel
     var compact = false
+    var quietWhenReady = false
     @State private var copied: Bool?
 
     private var health: EngineHealth { viewModel.engineHealth }
@@ -63,6 +64,21 @@ struct LocalSetupView: View {
     }
 
     var body: some View {
+        Group {
+            if quietWhenReady && ready && !warning { quietBody } else { setupBody }
+        }
+        .task(id: viewModel.settings.localQwenURL) {
+            guard viewModel.systemHooksEnabled else { return }
+            while !Task.isCancelled && viewModel.settings.asrMode == .localQwenHTTP {
+                let interval = ready ? 15 : 3
+                do { try await Task.sleep(for: .seconds(interval)) } catch { return }
+                guard !Task.isCancelled, viewModel.settings.asrMode == .localQwenHTTP else { return }
+                if !viewModel.isCheckingHealth && !viewModel.changingAgent { await viewModel.refreshEngineHealth() }
+            }
+        }
+    }
+
+    private var setupBody: some View {
         VStack(spacing: compact ? 12 : 15) {
             VStack(spacing: 7) {
                 Text(title).font(.qingYu(compact ? .editor : .title, weight: .bold))
@@ -126,14 +142,27 @@ struct LocalSetupView: View {
         .fixedSize(horizontal: false, vertical: true)
         .buttonStyle(.plain)
         .foregroundStyle(QingYuTheme.ink)
-        .task(id: viewModel.settings.localQwenURL) {
-            guard viewModel.systemHooksEnabled else { return }
-            while !Task.isCancelled && viewModel.settings.asrMode == .localQwenHTTP {
-                let interval = ready ? 15 : 3
-                do { try await Task.sleep(for: .seconds(interval)) } catch { return }
-                guard !Task.isCancelled, viewModel.settings.asrMode == .localQwenHTTP else { return }
-                if !viewModel.isCheckingHealth && !viewModel.changingAgent { await viewModel.refreshEngineHealth() }
+    }
+
+    private var quietBody: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(hint)
+                .font(.qingYu(.action))
+                .foregroundStyle(QingYuTheme.inkSecondary)
+            Text(health.detail)
+                .font(.qingYu(.caption))
+                .foregroundStyle(QingYuTheme.inkTertiary)
+                .textSelection(.enabled)
+            HStack(spacing: 18) {
+                Link(uiText("安装指南"), destination: LocalSetup.guideURL)
+                if agent.registered {
+                    Button(uiText("关闭清语常驻")) { Task { await viewModel.changeLocalAgent(enable: false) } }
+                        .disabled(viewModel.changingAgent)
+                        .buttonStyle(.plain)
+                }
             }
+            .font(.qingYu(.action, weight: .medium))
+            .foregroundStyle(QingYuTheme.accent)
         }
     }
 

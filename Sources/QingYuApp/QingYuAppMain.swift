@@ -73,6 +73,12 @@ struct QingYuAppMain: App {
     }
 }
 
+/// Reports itself as key so that switches and buttons draw in their active colours off screen.
+private final class PreviewWindow: NSWindow {
+    override var isKeyWindow: Bool { true }
+    override var isMainWindow: Bool { true }
+}
+
 @MainActor
 private enum PreviewSnapshotRenderer {
     static func render(to directory: String) -> Bool {
@@ -181,28 +187,50 @@ private enum PreviewSnapshotRenderer {
             .frame(width: 1180, height: 800)
         let r5 = saveOffscreenWindow(enginesView, size: NSSize(width: 1180, height: 800), dark: false, to: dirURL.appendingPathComponent("v03-engines-light.png"))
 
-        // Full EnginesView (Proposal C AI Backend Polish) & ModesView (shared vs local offline split)
-        let vmAIPolish = AppViewModel(dataDirectory: tempData, enableSystemHooks: false)
-        vmAIPolish.settings.asrMode = .localQwenHTTP
-        vmAIPolish.settings.aiPolishEnabled = true
-        vmAIPolish.settings.rewritePresetID = "googleGemini"
-        vmAIPolish.settings.rewriteIntensity = .natural
-        vmAIPolish.settings.rewriteToneStyle = .poetic
-        vmAIPolish.settings.punctuationStyle = .spaced
-        vmAIPolish.store.settings = vmAIPolish.settings
-        vmAIPolish.engineHealth = vmSandbox.engineHealth
-        let aiPolishFull = EnginesView(viewModel: vmAIPolish)
-            .frame(width: 960, height: 1520)
-            .background(QingYuTheme.canvas)
-        guard saveOffscreenWindow(aiPolishFull, size: NSSize(width: 960, height: 1520), dark: false,
-                                  to: dirURL.appendingPathComponent("v071-ai-polish-light.png")) else { return false }
-        guard saveOffscreenWindow(aiPolishFull, size: NSSize(width: 960, height: 1520), dark: true,
-                                  to: dirURL.appendingPathComponent("v071-ai-polish-dark.png")) else { return false }
-        let modesFull = ModesView(viewModel: vmAIPolish)
-            .frame(width: 960, height: 1280)
-            .background(QingYuTheme.canvas)
-        guard saveOffscreenWindow(modesFull, size: NSSize(width: 960, height: 1280), dark: false,
-                                  to: dirURL.appendingPathComponent("v071-modes-light.png")) else { return false }
+        // Settings pages that open in more than one state, with an in-memory demo key.
+        let demoSecrets = InMemorySecretStore()
+        try? demoSecrets.saveLLM("demo", presetID: "googleGemini", storage: .keychain)
+        func settingsShot(_ name: String, section: NavSection, dark: Bool = false, height: CGFloat = 808,
+                          _ setup: (AppViewModel) -> Void = { _ in }) -> Bool {
+            let vm = AppViewModel(dataDirectory: tempData.appendingPathComponent(name), enableSystemHooks: false,
+                                  secretStore: demoSecrets)
+            vm.settings.asrMode = .localQwenHTTP
+            vm.settings.rewritePresetID = "googleGemini"
+            vm.engineHealth = vmSandbox.engineHealth
+            vm.micPermission = .authorized
+            vm.accessibilityTrusted = true
+            vm.refreshAllLLMSecretPresence()
+            vm.selectedSection = section
+            setup(vm)
+            return saveOffscreenWindow(MainWindowView(viewModel: vm).frame(width: 1220, height: height),
+                                       size: NSSize(width: 1220, height: height), dark: dark,
+                                       to: dirURL.appendingPathComponent(name + ".png"))
+        }
+        func showPolish(_ vm: AppViewModel) {
+            vm.settings.aiPolishEnabled = true
+            vm.enginesUI.page = .polish
+        }
+        guard settingsShot("engines-browse", section: .engines, { $0.enginesUI.viewedASR = .aliyunQwen }),
+              settingsShot("engines-polish", section: .engines, showPolish),
+              settingsShot("engines-polish-dark", section: .engines, dark: true, showPolish),
+              settingsShot("engines-polish-model", section: .engines, {
+                  showPolish($0)
+                  $0.enginesUI.modelPickerOpen = true
+                  $0.enginesUI.viewedPresetID = "deepseek"
+              }),
+              settingsShot("engines-polish-more", section: .engines, height: 900, {
+                  showPolish($0)
+                  $0.settings.rewriteToneStyle = .warm
+                  $0.enginesUI.moreOpen = true
+              }),
+              settingsShot("modes", section: .modes),
+              settingsShot("modes-dark", section: .modes, dark: true),
+              settingsShot("modes-chat", section: .modes, height: 880, {
+                  $0.settings.defaultScene = .chat
+                  $0.settings.punctuationStyle = .spaced
+                  $0.settings.autoApplyHighRiskEdits = true
+              }),
+              settingsShot("permissions", section: .permissions, height: 1000) else { return false }
 
         // 3-step beginner-friendly OnboardingView framed on warm-stone surface
         let vmOnboard = AppViewModel(dataDirectory: tempData, enableSystemHooks: false)
@@ -557,11 +585,12 @@ private enum PreviewSnapshotRenderer {
     private static func saveOffscreenWindow<V: View>(_ view: V, size: NSSize, dark: Bool, transparent: Bool = false, to url: URL) -> Bool {
         let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         let hosting = NSHostingView(rootView: view.environment(\.colorScheme, dark ? .dark : .light)
-            .environment(\.locale, InterfaceLanguage.active.locale))
+            .environment(\.locale, InterfaceLanguage.active.locale)
+            .environment(\.controlActiveState, .key))
         hosting.frame = NSRect(origin: .zero, size: size)
         hosting.appearance = appearance
 
-        let win = NSWindow(
+        let win = PreviewWindow(
             contentRect: NSRect(x: -10000, y: -10000, width: size.width, height: size.height),
             styleMask: [.borderless],
             backing: .buffered,

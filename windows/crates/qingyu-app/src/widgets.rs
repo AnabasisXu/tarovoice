@@ -1414,6 +1414,180 @@ pub fn language_menu_ui(
     picked
 }
 
+/// Page title with optional buttons on the right, for pages that need no subtitle.
+pub fn page_title(ui: &mut Ui, theme: &Theme, title: &str, actions: impl FnOnce(&mut Ui)) {
+    let width = ui.available_width();
+    let height = wrapped_height(ui, "Ag", theme.font_bold(TypeScale::Title), f32::INFINITY).max(34.0);
+    centered_row(ui, width, height, |ui| {
+        ui.label(RichText::new(title).font(theme.font_bold(TypeScale::Title)).color(theme.ink));
+        ui.with_layout(Layout::right_to_left(Align::Center), actions);
+    });
+}
+
+/// One setting: name and a short note on the left, its control of a known size on the right. The
+/// control moves below the text when it would leave too little room, as with EN/JA or large text.
+pub fn setting_row(
+    ui: &mut Ui,
+    theme: &Theme,
+    title: &str,
+    note: &str,
+    control_size: Vec2,
+    control: impl FnOnce(&mut Ui),
+) {
+    const GAP: f32 = 3.0;
+    let title_font = theme.font_bold(TypeScale::Body);
+    let note_font = theme.font(TypeScale::Caption);
+    let text = |ui: &mut Ui| {
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = GAP;
+            ui.add(egui::Label::new(RichText::new(title).font(title_font.clone()).color(theme.ink)).wrap());
+            ui.add(egui::Label::new(RichText::new(note).font(note_font.clone()).color(theme.ink_tertiary)).wrap());
+        });
+    };
+    if ui.available_width() - control_size.x < 200.0 {
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 8.0;
+            text(ui);
+            ui.horizontal(control);
+        });
+        return;
+    }
+    split_row(
+        ui,
+        control_size,
+        |ui, w| {
+            wrapped_height(ui, title, title_font.clone(), w) + GAP + wrapped_height(ui, note, note_font.clone(), w)
+        },
+        text,
+        control,
+    );
+}
+
+/// `setting_row` with a switch. Returns `true` when it was flipped.
+pub fn setting_switch(ui: &mut Ui, theme: &Theme, id: &str, title: &str, note: &str, on: &mut bool) -> bool {
+    let mut changed = false;
+    setting_row(ui, theme, title, note, vec2(40.0, 22.0), |ui| {
+        changed = compact_switch(ui, theme, id, on).changed();
+    });
+    changed
+}
+
+/// Width `segmented_control` needs so that every label fits.
+pub fn segmented_width<T>(ui: &Ui, theme: &Theme, items: &[(T, String)], min_segment: f32) -> f32 {
+    let widest = items
+        .iter()
+        .map(|(_, label)| text_width(ui, label, theme.font_bold(TypeScale::Action)) + 24.0)
+        .fold(min_segment, f32::max);
+    (widest * items.len() as f32 + 6.0 + 2.0 * items.len().saturating_sub(1) as f32).ceil()
+}
+
+/// `setting_row` with a segmented control. Returns the newly picked value.
+pub fn setting_segments<T: Copy + PartialEq>(
+    ui: &mut Ui,
+    theme: &Theme,
+    title: &str,
+    note: &str,
+    current: T,
+    items: &[(T, String)],
+    min_segment: f32,
+) -> Option<T> {
+    let width = segmented_width(ui, theme, items, min_segment).min(ui.available_width());
+    let height = theme.control_height().max(32.0);
+    let mut value = current;
+    let mut changed = false;
+    setting_row(ui, theme, title, note, vec2(width, height), |ui| {
+        changed = segmented_control(ui, theme, &mut value, items, width, height);
+    });
+    changed.then_some(value)
+}
+
+/// Drop-down with themed text. Returns the newly picked value.
+pub fn picker<T: Copy>(
+    ui: &mut Ui,
+    theme: &Theme,
+    id: &str,
+    width: f32,
+    selected_text: &str,
+    items: &[(T, String, bool)],
+) -> Option<T> {
+    let mut picked = None;
+    egui::ComboBox::from_id_salt(id)
+        .icon(combo_chevron)
+        .width(width)
+        .selected_text(RichText::new(selected_text).font(theme.font(TypeScale::Caption)).color(theme.ink))
+        .show_ui(ui, |ui| {
+            for (value, label, selected) in items {
+                if ui.selectable_label(*selected, label).clicked() {
+                    picked = Some(*value);
+                }
+            }
+        });
+    picked
+}
+
+/// Width `picker` needs for its longest entry.
+pub fn picker_width<T>(ui: &Ui, theme: &Theme, items: &[(T, String, bool)], min: f32) -> f32 {
+    items
+        .iter()
+        .map(|(_, label, _)| text_width(ui, label, theme.font(TypeScale::Caption)))
+        .fold(min, f32::max)
+        + 42.0
+}
+
+/// Before/after example. Rows are `(label, text, emphasized)`.
+pub fn sample_box(ui: &mut Ui, theme: &Theme, rows: &[(String, String, bool)]) {
+    const PAD: f32 = 13.0;
+    let width = ui.available_width() - PAD * 2.0;
+    let label_font = theme.font(TypeScale::Caption);
+    let label_w = rows
+        .iter()
+        .map(|(label, _, _)| text_width(ui, label, label_font.clone()))
+        .fold(62.0_f32, f32::max)
+        .min(width * 0.35);
+    Frame::new()
+        .fill(theme.surface_subtle)
+        .corner_radius(CornerRadius::same(10))
+        .inner_margin(Margin::same(PAD as i8))
+        .show(ui, |ui| {
+            ui.set_width(width);
+            ui.spacing_mut().item_spacing.y = 10.0;
+            for (label, text, strong) in rows {
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = 12.0;
+                    ui.vertical(|ui| {
+                        ui.set_width(label_w);
+                        ui.add_space(1.5);
+                        ui.add(
+                            egui::Label::new(RichText::new(label).font(label_font.clone()).color(theme.ink_tertiary))
+                                .wrap(),
+                        );
+                    });
+                    let (font, color) = if *strong {
+                        (theme.font_bold(TypeScale::Action), theme.ink)
+                    } else {
+                        (theme.font(TypeScale::Action), theme.ink_secondary)
+                    };
+                    ui.add(egui::Label::new(RichText::new(text).font(font).color(color)).wrap());
+                });
+            }
+        });
+}
+
+/// Check mark or warning sign with its text, used for the state of a service.
+pub fn status_label(ui: &mut Ui, theme: &Theme, text: &str, ok: bool) {
+    let color = if ok { theme.success } else { theme.warning };
+    let size = vec2(status_label_width(ui, theme, text), 22.0);
+    centered_row(ui, size.x, size.y, |ui| {
+        ui.spacing_mut().item_spacing.x = 5.0;
+        draw_icon(ui, if ok { Icon::CheckCircle } else { Icon::AlertTriangle }, 14.0, color);
+        ui.label(RichText::new(text).font(theme.font(TypeScale::Action)).color(color));
+    });
+}
+
+pub fn status_label_width(ui: &Ui, theme: &Theme, text: &str) -> f32 {
+    (text_width(ui, text, theme.font(TypeScale::Action)) + 20.0).ceil()
+}
+
 /// Simple disclosure toggle header (`▸ Label` / `▾ Label`).
 pub fn disclosure_header(ui: &mut Ui, theme: &Theme, open: &mut bool, label: &str) -> Response {
     let (rect, mut resp) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::click());

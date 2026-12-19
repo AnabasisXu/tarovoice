@@ -3,288 +3,164 @@ import QingYuCore
 
 struct ModesView: View {
     @ObservedObject var viewModel: AppViewModel
-    @State private var previewScene: SceneMode = .general
-    private let sampleRaw = "嗯，那个，我们今天把Mac上的原型跑通,不对,是先用Qwen 3 ASR测一下延迟!第一，响应够快。第二，支持中文排版。"
+    private let sampleRaw = "嗯，那个，我们先把Mac上的原型跑通,不对,是先测一下延迟!第一，响应够快。第二，支持中文排版。"
 
-    private var previewOutput: FormatOutput {
-        ChineseFormatter.format(
-            rawText: sampleRaw,
-            scene: previewScene,
-            settings: viewModel.settings,
-            entries: viewModel.entries
-        )
+    private enum RepairMode: CaseIterable {
+        case off, suggest, auto
+        var title: String {
+            switch self {
+            case .off: return uiText("关")
+            case .suggest: return uiText("只提示")
+            case .auto: return uiText("自动改")
+            }
+        }
     }
+
+    private var scene: SceneMode { viewModel.settings.defaultScene }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 10) {
-                        Text(uiText("场景与排版"))
-                            .font(.qingYu(.title, weight: .bold))
-                            .foregroundStyle(QingYuTheme.ink)
-                        PillTag(
-                            text: uiText("默认纯本机离线 < 5 ms"),
-                            foreground: QingYuTheme.success,
-                            background: QingYuTheme.successSoft,
-                            icon: "desktopcomputer"
-                        )
-                    }
-                    Text(uiText("按当前前台应用自动切换中文语气与标点；下方已区分「本机与 AI 均生效」的通用排版与「仅本机离线」的整理规则。"))
-                        .font(.qingYu(.body))
-                        .foregroundStyle(QingYuTheme.inkSecondary)
-                }
+            VStack(alignment: .leading, spacing: 12) {
+                Text(uiText("场景与排版"))
+                    .font(.qingYu(.title, weight: .bold))
+                    .foregroundStyle(QingYuTheme.ink)
 
-                // Scene cards
-                SectionCard {
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack {
-                            Text(uiText("默认场景模式"))
-                                .font(.qingYu(.section, weight: .semibold))
-                            Spacer()
-                            Picker("", selection: Binding(
-                                get: { viewModel.settings.defaultScene },
-                                set: { viewModel.settings.defaultScene = $0; viewModel.persistSettings() }
-                            )) {
-                                ForEach(SceneMode.allCases) { mode in
-                                    Text(mode.title).tag(mode)
-                                }
-                            }
-                            .labelsHidden()
-                            .frame(width: 140)
-                        }
+                group(uiText("场景"), note: uiText("本机整理和 AI 润色都会参考"))
+                sceneCard
 
-                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                            ForEach(SceneMode.concreteCases) { mode in
-                                let selected = previewScene == mode
-                                Button {
-                                    previewScene = mode
-                                } label: {
-                                    VStack(alignment: .leading, spacing: 6) {
-                                        HStack {
-                                            Image(systemName: mode.symbolName)
-                                                .foregroundStyle(selected ? QingYuTheme.accent : QingYuTheme.inkSecondary)
-                                            Text(mode.title)
-                                                .font(.qingYu(.body, weight: .semibold))
-                                                .foregroundStyle(QingYuTheme.ink)
-                                            Spacer()
-                                            Text(uiText("首选：\(mode.defaultStyle.title)"))
-                                                .font(.qingYu(.caption))
-                                                .foregroundStyle(QingYuTheme.accent)
-                                        }
-                                        Text(mode.subtitle)
-                                            .font(.qingYu(.note))
-                                            .foregroundStyle(QingYuTheme.inkSecondary)
-                                            .lineLimit(2)
-                                            .multilineTextAlignment(.leading)
-                                    }
-                                    .padding(12)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .background(RoundedRectangle(cornerRadius: 10).fill(selected ? QingYuTheme.accentSoft.opacity(0.6) : QingYuTheme.surfaceSubtle.opacity(0.7)))
-                                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(selected ? QingYuTheme.accentBorder : QingYuTheme.border, lineWidth: 1))
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
-                }
+                group(uiText("排版"), note: uiText("本机整理和 AI 润色都生效"))
+                typographyCard
 
-                // Formatting switches + live diff
-                HStack(alignment: .top, spacing: 14) {
-                    SectionCard {
-                        VStack(alignment: .leading, spacing: 14) {
-                            // Group 1: Shared typography & punctuation (applies to BOTH local rules and AI polish)
-                            VStack(alignment: .leading, spacing: 10) {
-                                HStack(spacing: 8) {
-                                    Text(uiText("通用排版与标点"))
-                                        .font(.qingYu(.section, weight: .semibold))
-                                        .foregroundStyle(QingYuTheme.ink)
-                                    PillTag(
-                                        text: uiText("本机与 AI 润色均生效"),
-                                        foreground: QingYuTheme.accent,
-                                        background: QingYuTheme.accentSoft
-                                    )
-                                }
-
-                                // Synced compact link to Punctuation Style inside "Speech & Style"
-                                HStack(spacing: 10) {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(uiText("标点风格"))
-                                            .font(.qingYu(.body, weight: .medium))
-                                            .foregroundStyle(QingYuTheme.ink)
-                                        Text(
-                                            viewModel.settings.punctuationStyle == .standard
-                                            ? "\(viewModel.settings.punctuationStyle.title) · \(viewModel.settings.punctuationStyle.badge)"
-                                            : (viewModel.settings.punctuationChatOnly
-                                               ? uiText("\(viewModel.settings.punctuationStyle.title) · 仅聊天场景")
-                                               : uiText("\(viewModel.settings.punctuationStyle.title) · 除代码外均生效"))
-                                        )
-                                        .font(.qingYu(.caption))
-                                        .foregroundStyle(QingYuTheme.inkSecondary)
-                                    }
-                                    Spacer()
-                                    Button {
-                                        viewModel.openRewriteSettings()
-                                    } label: {
-                                        HStack(spacing: 4) {
-                                            Text(uiText("前往「识别与润色」调整"))
-                                                .font(.qingYu(.caption, weight: .medium))
-                                            Image(systemName: "arrow.right")
-                                                .font(.system(size: 10, weight: .semibold))
-                                        }
-                                        .foregroundStyle(QingYuTheme.accent)
-                                        .padding(.horizontal, 9)
-                                        .padding(.vertical, 5)
-                                        .background(Capsule().fill(QingYuTheme.accentSoft))
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 8)
-                                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(QingYuTheme.surfaceSubtle))
-                                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(QingYuTheme.border, lineWidth: 1))
-
-                                ruleToggle(uiText("中英文之间自动加空格"), desc: uiText("在 Mac 上用 Swift 开发（盘古之白）"), binding: Binding(
-                                    get: { viewModel.settings.autoSpaceCJK },
-                                    set: { viewModel.settings.autoSpaceCJK = $0; viewModel.persistSettings() }
-                                ))
-                                ruleToggle(uiText("规范中文全角标点"), desc: uiText("紧邻中文的 , ? ! : 转为中文标点，保护 URL 与数字"), binding: Binding(
-                                    get: { viewModel.settings.normalizePunctuation },
-                                    set: { viewModel.settings.normalizePunctuation = $0; viewModel.persistSettings() }
-                                ))
-                            }
-
-                            Divider().overlay(QingYuTheme.border)
-
-                            // Group 2: Local offline rule-only settings (never calls AI)
-                            VStack(alignment: .leading, spacing: 10) {
-                                HStack(spacing: 8) {
-                                    Text(uiText("本机离线整理规则"))
-                                        .font(.qingYu(.section, weight: .semibold))
-                                        .foregroundStyle(QingYuTheme.ink)
-                                    PillTag(
-                                        text: uiText("仅本机规则 · 不调用 AI"),
-                                        foreground: QingYuTheme.success,
-                                        background: QingYuTheme.successSoft
-                                    )
-                                }
-                                Text(uiText("关闭 AI 润色或未触发 AI 时生效；触发 AI 后口水词、改口与分点由 AI 接管。"))
-                                    .font(.qingYu(.caption))
-                                    .foregroundStyle(QingYuTheme.inkTertiary)
-                                    .fixedSize(horizontal: false, vertical: true)
-
-                                ruleToggle(uiText("去除句首/独立口水词"), desc: uiText("清理「嗯、啊、那个、就是说」，保留「那个文件」等正常用语"), binding: Binding(
-                                    get: { viewModel.settings.removeFillers },
-                                    set: { viewModel.settings.removeFillers = $0; viewModel.persistSettings() }
-                                ))
-                                ruleToggle(uiText("检测中途改口（默认仅作建议）"), desc: uiText("如「……不对，是……」，默认放入「建议」抽屉供确认，不静默覆盖"), binding: Binding(
-                                    get: { viewModel.settings.applySelfCorrection },
-                                    set: { viewModel.settings.applySelfCorrection = $0; viewModel.persistSettings() }
-                                ))
-                                ruleToggle(uiText("允许自动应用高风险改写（不推荐）"), desc: uiText("开启后会自动应用改口删句与高风险别名；默认关闭以保护原意、数字与否定词"), binding: Binding(
-                                    get: { viewModel.settings.autoApplyHighRiskEdits },
-                                    set: { viewModel.settings.autoApplyHighRiskEdits = $0; viewModel.persistSettings() }
-                                ))
-                                ruleToggle(uiText("自动分点排版"), desc: uiText("识别「第一/第二/第三」「首先/其次/最后」并生成列表"), binding: Binding(
-                                    get: { viewModel.settings.autoBulletedList },
-                                    set: { viewModel.settings.autoBulletedList = $0; viewModel.persistSettings() }
-                                ))
-                            }
-                        }
-                    }
-                    .frame(maxWidth: .infinity)
-
-                    SectionCard {
-                        VStack(alignment: .leading, spacing: 12) {
-                            HStack {
-                                Text(uiText("实时排版对比（\(previewScene.title)）"))
-                                    .font(.qingYu(.section, weight: .semibold))
-                                Spacer()
-                                PillTag(text: uiText("离线 < 5 ms"), foreground: QingYuTheme.success, background: QingYuTheme.successSoft)
-                            }
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(uiText("原始听写")).font(.qingYu(.caption, weight: .semibold)).foregroundStyle(QingYuTheme.inkTertiary)
-                                Text(sampleRaw)
-                                    .font(.qingYu(.action))
-                                    .foregroundStyle(QingYuTheme.inkSecondary)
-                                    .lineSpacing(4)
-                                    .padding(10)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .background(RoundedRectangle(cornerRadius: 8).fill(QingYuTheme.surfaceSubtle))
-                            }
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(uiText("整理首选（\(previewOutput.candidates.first?.style.title ?? "-")）"))
-                                    .font(.qingYu(.caption, weight: .semibold))
-                                    .foregroundStyle(QingYuTheme.accent)
-                                Text(previewOutput.candidates.first?.text ?? "")
-                                    .font(.qingYu(.body, weight: .medium))
-                                    .foregroundStyle(QingYuTheme.ink)
-                                    .lineSpacing(5)
-                                    .padding(10)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .background(RoundedRectangle(cornerRadius: 8).fill(QingYuTheme.accentSoft.opacity(0.6)))
-                                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(QingYuTheme.accentBorder, lineWidth: 1))
-                            }
-                            Spacer(minLength: 0)
-                        }
-                    }
-                    .frame(maxWidth: .infinity)
-                }
-
-                // Commit style
-                SectionCard {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text(uiText("上屏交互方式"))
-                            .font(.qingYu(.section, weight: .semibold))
-                        HStack(spacing: 12) {
-                            ForEach(CommitStyle.allCases) { style in
-                                let active = viewModel.settings.commitStyle == style
-                                Button {
-                                    viewModel.settings.commitStyle = style
-                                    viewModel.persistSettings()
-                                } label: {
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        HStack {
-                                            Image(systemName: active ? "checkmark.circle.fill" : "circle")
-                                                .foregroundStyle(active ? QingYuTheme.accent : QingYuTheme.inkTertiary)
-                                            Text(style.title)
-                                                .font(.qingYu(.body, weight: .semibold))
-                                                .foregroundStyle(QingYuTheme.ink)
-                                        }
-                                        Text(style.summary)
-                                            .font(.qingYu(.note))
-                                            .foregroundStyle(QingYuTheme.inkSecondary)
-                                    }
-                                    .padding(12)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .background(RoundedRectangle(cornerRadius: 10).fill(active ? QingYuTheme.accentSoft.opacity(0.55) : QingYuTheme.surfaceSubtle.opacity(0.6)))
-                                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(active ? QingYuTheme.accentBorder : QingYuTheme.border, lineWidth: 1))
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-
-                        Toggle(uiText("自动上屏粘贴后恢复原剪贴板内容"), isOn: Binding(
-                            get: { viewModel.settings.restoreClipboard },
-                            set: { viewModel.settings.restoreClipboard = $0; viewModel.persistSettings() }
-                        ))
-                        .font(.qingYu(.action))
-                        .padding(.top, 4)
-                    }
-                }
+                group(uiText("口语整理"), note: uiText("只管本机整理，交给 AI 润色的句子由 AI 处理"))
+                spokenCard
             }
             .padding(24)
         }
     }
 
-    private func ruleToggle(_ title: String, desc: String, binding: Binding<Bool>) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.qingYu(.body, weight: .medium)).foregroundStyle(QingYuTheme.ink)
-                Text(desc).font(.qingYu(.note)).foregroundStyle(QingYuTheme.inkTertiary)
+    private var sceneCard: some View {
+        SectionCard(padding: 0) {
+            VStack(spacing: 0) {
+                SettingRow(uiText("使用场景"), sceneNote) {
+                    SegmentedPicker(SceneMode.allCases, selection: scene, minWidth: 62, title: { $0.shortTitle }) {
+                        viewModel.settings.defaultScene = $0
+                        viewModel.persistSettings()
+                    }
+                }
+                preview
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 16)
             }
-            Spacer()
-            Toggle("", isOn: binding).labelsHidden().toggleStyle(.switch).controlSize(.regular)
         }
+    }
+
+    private var sceneNote: String {
+        switch scene {
+        case .auto: return uiText("按当前应用自动选，比如微信用聊天，VS Code 用代码")
+        case .coding: return uiText("保留英文术语和代码格式，不自动触发 AI 润色")
+        default: return scene.subtitle
+        }
+    }
+
+    /// Runs the real offline formatter, so every switch below shows its effect here.
+    private var preview: some View {
+        let output = ChineseFormatter.format(
+            rawText: sampleRaw,
+            scene: scene == .auto ? .general : scene,
+            settings: viewModel.settings,
+            entries: viewModel.entries
+        )
+        let pendingRepair = output.edits.contains { $0.kind == .selfCorrection && !$0.applied }
+        return Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 10) {
+            SampleLine(uiText("原话"), sampleRaw, strong: false)
+            SampleLine(uiText("本机整理"), output.primaryText, strong: true)
+            if pendingRepair {
+                SampleLine(uiText("提示"), uiText("检测到一处改口，可在浮窗的「建议」里确认"), strong: false)
+            }
+        }
+        .padding(13)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(QingYuTheme.surfaceSubtle))
+    }
+
+    private var typographyCard: some View {
+        let style = viewModel.settings.punctuationStyle
+        return SectionCard(padding: 0) {
+            VStack(spacing: 0) {
+                SettingRow(uiText("标点风格"), style.summary) {
+                    SegmentedPicker(PunctuationStyle.allCases, selection: style, minWidth: 76, title: { $0.title }) {
+                        viewModel.settings.punctuationStyle = $0
+                        viewModel.persistSettings()
+                    }
+                }
+                if style != .standard {
+                    SettingRowDivider()
+                    SettingSwitch(uiText("只在聊天时用这种标点"), uiText("文档、邮件和代码保持标准标点"),
+                                  isOn: setting(\.punctuationChatOnly))
+                }
+                SettingRowDivider()
+                SettingSwitch(uiText("中英文之间加空格"), uiText("在 Mac 上用 Swift 开发"), isOn: setting(\.autoSpaceCJK))
+                SettingRowDivider()
+                SettingSwitch(uiText("统一成中文标点"), uiText("中文旁边的 , ? ! 转成全角，网址和数字不变"),
+                              isOn: setting(\.normalizePunctuation))
+            }
+        }
+    }
+
+    private var spokenCard: some View {
+        SectionCard(padding: 0) {
+            VStack(spacing: 0) {
+                SettingSwitch(uiText("去掉口水词"), uiText("去掉「嗯、啊、那个」，保留「那个文件」这类正常用语"),
+                              isOn: setting(\.removeFillers))
+                SettingRowDivider()
+                SettingRow(uiText("中途改口"), repairNote) {
+                    SegmentedPicker(RepairMode.allCases, selection: repairMode, minWidth: 62, title: { $0.title }) { mode in
+                        viewModel.settings.applySelfCorrection = mode != .off
+                        viewModel.settings.autoApplyHighRiskEdits = mode == .auto
+                        viewModel.persistSettings()
+                    }
+                }
+                SettingRowDivider()
+                SettingSwitch(uiText("自动分点"), uiText("说「第一、第二」或「首先、其次」时排成列表"),
+                              isOn: setting(\.autoBulletedList))
+            }
+        }
+    }
+
+    private var repairMode: RepairMode {
+        guard viewModel.settings.applySelfCorrection else { return .off }
+        return viewModel.settings.autoApplyHighRiskEdits ? .auto : .suggest
+    }
+
+    private var repairNote: String {
+        switch repairMode {
+        case .suggest: return uiText("听到「不对，是……」时给出建议，由你确认")
+        case .auto: return uiText("直接删掉改口前的话，词库里的高风险别名也会自动替换")
+        case .off:
+            // Settings saved by older versions can still combine these two.
+            return viewModel.settings.autoApplyHighRiskEdits
+                ? uiText("不检测改口，词库里的高风险别名仍会自动替换")
+                : uiText("不检测「不对，是……」这类改口")
+        }
+    }
+
+    private func setting(_ key: WritableKeyPath<AppSettings, Bool>) -> Binding<Bool> {
+        Binding(
+            get: { viewModel.settings[keyPath: key] },
+            set: { viewModel.settings[keyPath: key] = $0; viewModel.persistSettings() }
+        )
+    }
+
+    private func group(_ title: String, note: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(title)
+                .font(.qingYu(.section, weight: .semibold))
+                .foregroundStyle(QingYuTheme.ink)
+            Text(note)
+                .font(.qingYu(.caption))
+                .foregroundStyle(QingYuTheme.inkTertiary)
+        }
+        .padding(.leading, 2)
+        .padding(.top, 2)
     }
 }

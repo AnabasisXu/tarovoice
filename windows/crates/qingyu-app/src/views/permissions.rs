@@ -1,5 +1,8 @@
 use egui::{vec2, Align, Color32, Frame, Layout, Margin, RichText, ScrollArea, Ui};
-use qingyu_core::{ui_text, ui_text_fmt, CommitStyle, HotkeyPreset};
+use qingyu_core::{
+    default_private_apps, is_bundle_identifier, normalize_private_app_entry,
+    private_app_display_order, ui_text, ui_text_fmt, CommitStyle, HotkeyPreset,
+};
 use qingyu_platform::MicPermissionStatus;
 
 use crate::icons::{draw_icon, Icon};
@@ -7,8 +10,9 @@ use crate::state::{mic_permission_label, AppState, UpdateDownloadState, APP_VERS
 use crate::theme::{Theme, TypeScale};
 use crate::widgets::{
     centered_row, checkbox_row, choice_card, compact_switch, keycap_badge, matched_card,
-    page_header, pill_size, pill_tag, primary_button, radio_mark, secondary_button, section_card,
-    styled_button, title_row, wrapped_height, ButtonStyle,
+    page_header, pill_size, pill_tag, primary_button, radio_mark, removable_chip,
+    secondary_button, section_card, setting_row, styled_button, styled_text_edit, text_width,
+    title_row, wrapped_height, ButtonStyle,
 };
 
 const PRESET_ORDER: [HotkeyPreset; 3] = [
@@ -218,6 +222,8 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                     });
                 });
 
+                section_card(ui, theme, 18, |ui| render_private_apps(ui, theme, state));
+
                 // Data directory & Version/Update (2 columns)
                 let mut open_dir = false;
                 let mut check_upd = false;
@@ -377,4 +383,66 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                 });
             });
         });
+}
+
+fn render_private_apps(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
+    ui.spacing_mut().item_spacing.y = 10.0;
+    let reset = ui_text("恢复默认");
+    let style = ButtonStyle::secondary(theme);
+    let size = vec2(text_width(ui, &reset, theme.font(TypeScale::Action)) + 2.0 * style.pad_x, style.min_height);
+    let mut reset_clicked = false;
+    setting_row(
+        ui,
+        theme,
+        &ui_text("隐私应用"),
+        &ui_text("在这些应用里只用本机识别和规则整理，也不记录历史。"),
+        size,
+        |ui| reset_clicked = styled_button(ui, theme, &reset, None, None, style, true).clicked(),
+    );
+    if reset_clicked {
+        state.settings.private_app_bundle_ids = default_private_apps();
+        state.persist_settings();
+    }
+
+    let mut remove_idx: Option<usize> = None;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(6.0, 7.0);
+        let apps = &state.settings.private_app_bundle_ids;
+        for idx in private_app_display_order(apps) {
+            let app = &apps[idx];
+            // Bundle identifiers come from macOS and never match here, so they stay in the background.
+            if removable_chip(ui, theme, Icon::Lock, app, is_bundle_identifier(app)) {
+                remove_idx = Some(idx);
+            }
+        }
+    });
+    if let Some(i) = remove_idx {
+        state.settings.private_app_bundle_ids.remove(i);
+        state.persist_settings();
+    }
+
+    ui.horizontal(|ui| {
+        let add_w = (ui.available_width() - 88.0).clamp(160.0, 280.0);
+        styled_text_edit(
+            ui,
+            theme,
+            &mut state.new_private_app_draft,
+            &ui_text("添加进程名（如 keepass.exe）"),
+            false,
+            add_w,
+            None,
+        );
+        let can_add = !state.new_private_app_draft.trim().is_empty();
+        let mut st = ButtonStyle::secondary(theme);
+        st.min_height = 30.0;
+        if styled_button(ui, theme, &ui_text("添加"), Some(Icon::Plus), None, st, can_add).clicked() {
+            if let Some(next) = normalize_private_app_entry(&state.new_private_app_draft) {
+                if !state.settings.is_private_app(&next) {
+                    state.settings.private_app_bundle_ids.push(next);
+                    state.persist_settings();
+                }
+            }
+            state.new_private_app_draft.clear();
+        }
+    });
 }

@@ -337,7 +337,7 @@ fn render_step_engine(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                         );
                         render_inline_cloud_setup(ui, theme, state, active_mode, right_w - 50.0);
                     } else {
-                        render_local_setup(ui, theme, state, false);
+                        render_local_setup(ui, theme, state, false, false);
                     }
                 });
             });

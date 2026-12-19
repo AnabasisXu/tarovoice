@@ -142,6 +142,22 @@ struct DemoSample: Identifiable {
     let rawText: String
 }
 
+enum EnginesPage: String, CaseIterable, Identifiable {
+    case speech, polish
+    var id: String { rawValue }
+    var title: String { self == .speech ? uiText("语音识别") : uiText("AI 润色") }
+    var symbolName: String { self == .speech ? "waveform" : "sparkles" }
+}
+
+struct EnginesUIState: Equatable {
+    var page: EnginesPage = .speech
+    /// `nil` means the service in use.
+    var viewedASR: ASREngineMode?
+    var viewedPresetID: String?
+    var modelPickerOpen = false
+    var moreOpen = false
+}
+
 @MainActor
 final class AppViewModel: ObservableObject {
     @Published private(set) var interfaceLanguage = InterfaceLanguage.active
@@ -218,7 +234,8 @@ final class AppViewModel: ObservableObject {
     @Published var rewriteTestOutcome: RewriteTestOutcome?
     @Published var isProbingLocalLLM = false
     @Published var localLLMProbeResult: LocalLLMProbeResult?
-    @Published var scrollToRewriteTrigger = 0
+    /// 「识别与润色」页面的浏览状态。只影响界面，不改变正在使用的服务。
+    @Published var enginesUI = EnginesUIState()
 
     let store: LexiconStore
     let pipeline: DictationPipeline
@@ -440,6 +457,7 @@ final class AppViewModel: ObservableObject {
 
     func selectASRProvider(_ mode: ASREngineMode) {
         settings.asrMode = mode
+        enginesUI.viewedASR = nil
         persistSettings()
         if mode.isCloud {
             refreshSecretPresence(for: mode)
@@ -452,6 +470,7 @@ final class AppViewModel: ObservableObject {
     func selectQuickEngine(_ mode: ASREngineMode, openSettings: () -> Void) {
         selectASRProvider(mode)
         if mode.isCloud && !isProviderQuickReady(mode) {
+            enginesUI.page = .speech
             openSettings()
         }
     }
@@ -676,7 +695,11 @@ final class AppViewModel: ObservableObject {
 
     func openRewriteSettings() {
         selectedSection = .engines
-        scrollToRewriteTrigger += 1
+        enginesUI.page = .polish
+        if !isRewriteConfiguredCached() {
+            enginesUI.viewedPresetID = nil
+            enginesUI.modelPickerOpen = true
+        }
         refreshAllLLMSecretPresence()
         reopenMainWindow?()
         if systemHooksEnabled {

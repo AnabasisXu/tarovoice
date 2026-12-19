@@ -40,7 +40,7 @@ use crate::icons::Icon;
 use crate::theme::Theme;
 use crate::widgets::{extract_host, is_loopback_host};
 
-pub const APP_VERSION: &str = "0.7.3";
+pub const APP_VERSION: &str = "0.7.4";
 const MAX_UNDO_STEPS: usize = 20;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -484,6 +484,24 @@ pub struct PreviewConfig {
     pub page_height: Option<f32>,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum EnginesPage {
+    #[default]
+    Speech,
+    Polish,
+}
+
+/// Browsing state of "Speech & Style". It never changes which service is in use.
+#[derive(Clone, Debug, Default)]
+pub struct EnginesUiState {
+    pub page: EnginesPage,
+    /// `None` means the service in use.
+    pub viewed_asr: Option<ASREngineMode>,
+    pub viewed_preset: Option<String>,
+    pub model_picker_open: bool,
+    pub more_open: bool,
+}
+
 pub struct PreviewRunner {
     pub output_dir: PathBuf,
     pub screens: Vec<&'static str>,
@@ -503,6 +521,8 @@ impl PreviewRunner {
         let screens = vec![
             "sandbox",
             "engines",
+            "engines_polish",
+            "engines_model",
             "lexicon",
             "onboarding",
             "hud_showcase",
@@ -654,10 +674,10 @@ pub struct AppState {
     pub assoc_editing_id: Option<Uuid>,
 
     // Modes & Privacy
-    pub modes_preview_scene: SceneMode,
     pub new_private_app_draft: String,
 
     // Engines & Credentials (drafts stay strictly in RAM)
+    pub engines_ui: EnginesUiState,
     pub engine_primary_draft: String,
     pub engine_secondary_draft: String,
     pub engine_show_advanced: bool,
@@ -678,7 +698,6 @@ pub struct AppState {
     pub local_llm_probe_request_id: Uuid,
     pub local_llm_probe_task: Option<tokio::task::JoinHandle<()>>,
     pub local_llm_probe_result: Option<LocalLLMProbeResult>,
-    pub scroll_to_rewrite_pending: bool,
     pub open_main_for_rewrite_requested: bool,
 
     // History
@@ -882,8 +901,8 @@ impl AppState {
             assoc_new_suggestion: String::new(),
             assoc_new_category: String::new(),
             assoc_editing_id: None,
-            modes_preview_scene: SceneMode::General,
             new_private_app_draft: String::new(),
+            engines_ui: EnginesUiState::default(),
             engine_primary_draft: String::new(),
             engine_secondary_draft: String::new(),
             engine_show_advanced: false,
@@ -904,7 +923,6 @@ impl AppState {
             local_llm_probe_request_id: Uuid::new_v4(),
             local_llm_probe_task: None,
             local_llm_probe_result: None,
-            scroll_to_rewrite_pending: false,
             open_main_for_rewrite_requested: false,
             history_query: String::new(),
             history_diff_ids: std::collections::HashSet::new(),
@@ -1246,6 +1264,27 @@ impl AppState {
                     Some(qingyu_core::LocalServiceState::Shared),
                 );
             }
+            "engines_polish" | "engines_model" => {
+                self.selected_tab = AppTab::Engines;
+                self.settings.asr_mode = ASREngineMode::LocalQwenHTTP;
+                self.settings.ai_polish_enabled = true;
+                self.engine_health = EngineHealth::new(
+                    true,
+                    EngineLocation::Local,
+                    ui_text("本机已就绪"),
+                    "Qwen3-ASR-0.6B · 127.0.0.1:8412",
+                    Some(2),
+                    Some(qingyu_core::LocalServiceState::Shared),
+                );
+                let model = screen == "engines_model";
+                self.engines_ui = EnginesUiState {
+                    page: EnginesPage::Polish,
+                    viewed_preset: model.then(|| "deepseek".to_string()),
+                    model_picker_open: model,
+                    more_open: !model,
+                    ..Default::default()
+                };
+            }
             "engines" => {
                 self.selected_tab = AppTab::Engines;
                 self.settings.asr_mode = ASREngineMode::AliyunQwen;
@@ -1259,6 +1298,7 @@ impl AppState {
                 );
             }
             "lexicon" => {
+                self.settings.ai_polish_enabled = false;
                 self.selected_tab = AppTab::Lexicon;
                 self.settings.asr_mode = ASREngineMode::LocalQwenHTTP;
                 self.engine_health = EngineHealth::new(
@@ -3753,7 +3793,41 @@ impl AppState {
 
     // MARK: - Engines & Credentials
 
+    /// The speech service shown on the right of the engines page.
+    pub fn viewed_asr(&self) -> ASREngineMode {
+        self.engines_ui.viewed_asr.unwrap_or(self.settings.asr_mode)
+    }
+
+    /// Shows a speech service without switching to it.
+    pub fn view_asr(&mut self, mode: ASREngineMode) {
+        if self.viewed_asr() != mode {
+            self.clear_engine_drafts();
+            self.engine_show_advanced = false;
+        }
+        self.engines_ui.viewed_asr = Some(mode);
+        self.refresh_secret_presence(mode);
+    }
+
+    pub fn viewed_rewrite_preset_id(&self) -> String {
+        self.engines_ui
+            .viewed_preset
+            .clone()
+            .unwrap_or_else(|| self.settings.rewrite_preset_id.clone())
+    }
+
+    /// Shows an AI polish model without switching to it. `None` goes back to the one in use.
+    pub fn view_rewrite_preset(&mut self, preset_id: Option<&str>) {
+        let next = preset_id.unwrap_or(&self.settings.rewrite_preset_id).to_string();
+        if self.viewed_rewrite_preset_id() != next {
+            self.llm_key_draft.clear();
+            self.rewrite_show_advanced = false;
+        }
+        self.engines_ui.viewed_preset = preset_id.map(str::to_string);
+        self.refresh_llm_secret_presence(&next);
+    }
+
     pub fn select_asr_provider(&mut self, mode: ASREngineMode) {
+        self.engines_ui.viewed_asr = None;
         if self.settings.asr_mode == mode {
             return;
         }
@@ -3771,7 +3845,11 @@ impl AppState {
 
     pub fn select_quick_engine(&mut self, mode: ASREngineMode) -> bool {
         self.select_asr_provider(mode);
-        mode.is_cloud() && !self.is_provider_quick_ready(mode)
+        let needs_setup = mode.is_cloud() && !self.is_provider_quick_ready(mode);
+        if needs_setup {
+            self.engines_ui.page = EnginesPage::Speech;
+        }
+        needs_setup
     }
 
     pub fn update_cloud_config(&mut self, mode: ASREngineMode, mutate: impl FnOnce(&mut CloudASRConfig)) {
@@ -4100,8 +4178,12 @@ impl AppState {
 
     pub fn open_rewrite_settings(&mut self) {
         self.selected_tab = AppTab::Engines;
-        self.scroll_to_rewrite_pending = true;
         self.refresh_all_llm_secret_presence();
+        self.engines_ui.page = EnginesPage::Polish;
+        if !self.is_rewrite_configured_cached(None, None) {
+            self.view_rewrite_preset(None);
+            self.engines_ui.model_picker_open = true;
+        }
         self.open_main_for_rewrite_requested = true;
     }
 

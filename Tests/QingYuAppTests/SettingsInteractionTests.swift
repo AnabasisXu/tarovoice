@@ -1,0 +1,310 @@
+import AppKit
+import SwiftUI
+import XCTest
+import QingYuCore
+@testable import QingYuApp
+
+/// Clicks through the settings pages in a real but invisible window. Events stay inside this process.
+final class SettingsInteractionTests: XCTestCase {
+    private final class TestWindow: NSWindow {
+        override var canBecomeKey: Bool { true }
+        override var isKeyWindow: Bool { true }
+        // Keeps the window, and any sheet attached to it, away from the visible desktop.
+        override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+    }
+
+    private final class TestHost<Content: View>: NSHostingView<Content> {
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    }
+
+    override func setUp() { continueAfterFailure = false }
+
+    private struct Element {
+        let label: String
+        let role: String
+        let frame: NSRect
+    }
+
+    @MainActor
+    private struct Page {
+        let vm: AppViewModel
+        let directory: URL
+        let window: NSWindow
+
+        private func elements() -> [Element] {
+            var found: [Element] = []
+            func text(_ object: NSObject, _ key: String) -> String {
+                guard object.responds(to: NSSelectorFromString(key)) else { return "" }
+                return object.value(forKey: key) as? String ?? ""
+            }
+            func visit(_ object: NSObject) {
+                let label = [text(object, "accessibilityLabel"), text(object, "accessibilityTitle")].first { !$0.isEmpty }
+                if let label, let frame = (object.value(forKey: "accessibilityFrame") as? NSValue)?.rectValue {
+                    found.append(Element(label: label, role: text(object, "accessibilityRole"), frame: frame))
+                }
+                guard object.responds(to: NSSelectorFromString("accessibilityChildren")) else { return }
+                for child in object.value(forKey: "accessibilityChildren") as? [NSObject] ?? [] { visit(child) }
+            }
+            if let root = window.contentView { visit(root) }
+            return found
+        }
+
+        func settle() async throws {
+            window.contentView?.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(60))
+        }
+
+        private static let controls: Set<String> = ["AXButton", "AXCheckBox", "AXSwitch", "AXDisclosureTriangle", "AXPopUpButton"]
+
+        /// Controls with this label, right of the sidebar. List entries may add a state, as in “DeepSeek、已配置”.
+        private func matches(_ label: String) -> [Element] {
+            elements().filter {
+                ($0.label == label || $0.label.hasPrefix(label + "、") || $0.label.hasPrefix(label + ", "))
+                    && Self.controls.contains($0.role)
+                    && $0.frame.midX > window.frame.minX + 250
+            }
+        }
+
+        /// Waits for the control to appear or go away. Returns whether it is there.
+        func isShown(_ label: String, expecting expected: Bool = true) async throws -> Bool {
+            let deadline = ContinuousClock.now + .seconds(3)
+            while matches(label).isEmpty == expected, ContinuousClock.now < deadline { try await settle() }
+            return !matches(label).isEmpty
+        }
+
+        func click(_ label: String, file: StaticString = #filePath, line: UInt = #line) async throws {
+            let deadline = ContinuousClock.now + .seconds(5)
+            while matches(label).isEmpty, ContinuousClock.now < deadline { try await settle() }
+            guard let target = matches(label).first else {
+                let shown = elements().filter { Self.controls.contains($0.role) }.map { "\($0.role) \($0.label)" }
+                XCTFail("No control “\(label)”. Shown: \(shown)", file: file, line: line)
+                return
+            }
+            try press(at: window.convertPoint(fromScreen: NSPoint(x: target.frame.midX, y: target.frame.midY)))
+            try await settle()
+        }
+
+        func press(at point: NSPoint) throws {
+            func event(_ type: NSEvent.EventType) throws -> NSEvent {
+                try XCTUnwrap(NSEvent.mouseEvent(
+                    with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+            }
+            // AppKit-backed switches track the mouse in their own loop, so the release has to be queued first.
+            let app = NSApplication.shared
+            app.postEvent(try event(.leftMouseUp), atStart: false)
+            app.sendEvent(try event(.leftMouseDown))
+            if let up = app.nextEvent(matching: .leftMouseUp, until: nil, inMode: .default, dequeue: true) {
+                app.sendEvent(up)
+            }
+        }
+    }
+
+    @MainActor
+    private func withPage(_ section: NavSection, secrets: InMemorySecretStore = InMemorySecretStore(),
+                          prepare: (AppViewModel) -> Void = { _ in },
+                          _ operation: @MainActor (Page) async throws -> Void) async throws {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.prohibited)
+        try XCTSkipUnless(NSScreen.main != nil, "Requires a macOS display")
+        // SwiftUI builds its accessibility tree only after a client asks for it.
+        let enable = NSSelectorFromString("accessibilitySetValue:forAttribute:")
+        try XCTSkipUnless(app.responds(to: enable), "Cannot read the accessibility tree")
+        app.perform(enable, with: NSNumber(value: true), with: "AXEnhancedUserInterface" as NSString)
+
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let vm = AppViewModel(dataDirectory: directory, enableSystemHooks: false, secretStore: secrets)
+        defer { vm.shutDown() }
+        vm.settings.asrMode = .localQwenHTTP
+        vm.showOnboarding = false
+        prepare(vm)
+        vm.persistSettings()
+        vm.refreshAllLLMSecretPresence()
+        vm.selectedSection = section
+        let size = NSSize(width: 1180, height: 1200)
+        let window = TestWindow(contentRect: NSRect(origin: NSPoint(x: -9000, y: -9000), size: size),
+                                styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = TestHost(rootView: MainWindowView(viewModel: vm).frame(width: size.width, height: size.height))
+        window.alphaValue = 0
+        window.orderFrontRegardless()
+        defer { window.orderOut(nil) }
+        let page = Page(vm: vm, directory: directory, window: window)
+        try await page.settle()
+        // AppKit uses up the first click in a window that has just been opened. Spend it on an empty corner.
+        try page.press(at: NSPoint(x: size.width - 4, y: 4))
+        try await page.settle()
+        try await operation(page)
+    }
+
+    @MainActor
+    private func saved(_ page: Page) -> AppSettings {
+        LexiconStore(dataDirectory: page.directory).settings
+    }
+
+    @MainActor
+    func testBrowsingASpeechServiceDoesNotSwitchToIt() async throws {
+        try await withPage(.engines) { page in
+            let vm = page.vm
+            try await page.click(uiText("阿里千问"))
+            XCTAssertEqual(vm.enginesUI.viewedASR, .aliyunQwen)
+            XCTAssertEqual(vm.settings.asrMode, .localQwenHTTP)
+
+            // Not set up yet: the button is there but must not switch.
+            try await page.click(uiText("切换到\(ASREngineMode.aliyunQwen.shortTitle)"))
+            XCTAssertEqual(vm.settings.asrMode, .localQwenHTTP)
+
+            try await page.click(uiText("允许向「\(vm.uploadRecipient(for: .aliyunQwen))」上传音频"))
+            XCTAssertTrue(vm.settings.isUploadConsented(for: .aliyunQwen))
+            XCTAssertTrue(vm.saveSecret("test-key", for: .aliyunQwen))
+            try await page.settle()
+            XCTAssertEqual(vm.settings.asrMode, .localQwenHTTP)
+
+            try await page.click(uiText("切换到\(ASREngineMode.aliyunQwen.shortTitle)"))
+            XCTAssertEqual(vm.settings.asrMode, .aliyunQwen)
+            XCTAssertNil(vm.enginesUI.viewedASR)
+            XCTAssertEqual(saved(page).asrMode, .aliyunQwen)
+
+            try await page.click(ASREngineMode.localQwenHTTP.shortTitle)
+            XCTAssertEqual(vm.settings.asrMode, .aliyunQwen)
+            try await page.click(uiText("切换到本机千问"))
+            XCTAssertEqual(vm.settings.asrMode, .localQwenHTTP)
+        }
+    }
+
+    @MainActor
+    func testPolishPageSeparatesSwitchingFromBrowsing() async throws {
+        let secrets = InMemorySecretStore()
+        try secrets.saveLLM("test-key", presetID: "googleGemini", storage: .keychain)
+        try secrets.saveLLM("test-key", presetID: "deepseek", storage: .keychain)
+        try await withPage(.engines, secrets: secrets, prepare: { $0.settings.rewritePresetID = "googleGemini" }) { page in
+            let vm = page.vm
+            let deepSeek = RewritePresetCatalog.shared.preset(id: "deepseek").localizedShortTitle
+            try await page.click(EnginesPage.polish.title)
+            XCTAssertEqual(vm.enginesUI.page, .polish)
+            let showsModel = try await page.isShown(uiText("更换"), expecting: false)
+            XCTAssertFalse(showsModel, "The model is hidden while AI polish is off")
+
+            try await page.click(uiText("开关 AI 润色"))
+            XCTAssertTrue(vm.settings.aiPolishEnabled)
+            XCTAssertFalse(vm.enginesUI.modelPickerOpen)
+
+            try await page.click(uiText("更换"))
+            try await page.click(deepSeek)
+            XCTAssertEqual(vm.enginesUI.viewedPresetID, "deepseek")
+            XCTAssertEqual(vm.settings.rewritePresetID, "googleGemini")
+            try await page.click(uiText("切换到\(deepSeek)"))
+            XCTAssertEqual(vm.settings.rewritePresetID, "deepseek")
+            XCTAssertEqual(saved(page).rewritePresetID, "deepseek")
+
+            for tier in RewriteIntensity.allCases {
+                try await page.click(tier.title)
+                XCTAssertEqual(vm.settings.rewriteIntensity, tier)
+            }
+            try await page.click(uiText("展开"))
+            XCTAssertTrue(vm.enginesUI.moreOpen)
+            let guarded = vm.settings.rewriteStrictGuard
+            try await page.click(uiText("防跑偏拦截"))
+            XCTAssertEqual(vm.settings.rewriteStrictGuard, !guarded)
+
+            try await page.click(uiText("开关 AI 润色"))
+            XCTAssertFalse(vm.settings.aiPolishEnabled)
+            XCTAssertEqual(saved(page).rewritePresetID, "deepseek", "Turning it off keeps the setup")
+        }
+    }
+
+    @MainActor
+    func testTurningOnPolishWithoutAKeyOpensTheModelSetup() async throws {
+        try await withPage(.engines, prepare: { $0.settings.rewritePresetID = "deepseek" }) { page in
+            try await page.click(EnginesPage.polish.title)
+            try await page.click(uiText("开关 AI 润色"))
+            XCTAssertFalse(page.vm.settings.aiPolishEnabled)
+            XCTAssertTrue(page.vm.enginesUI.modelPickerOpen)
+        }
+    }
+
+    @MainActor
+    func testModesPageSavesEveryControl() async throws {
+        try await withPage(.modes) { page in
+            let vm = page.vm
+            for scene in SceneMode.allCases.reversed() {
+                try await page.click(scene.shortTitle)
+                XCTAssertEqual(vm.settings.defaultScene, scene)
+            }
+            let chatOnly = uiText("只在聊天时用这种标点")
+            for style in PunctuationStyle.allCases.reversed() {
+                try await page.click(style.title)
+                XCTAssertEqual(vm.settings.punctuationStyle, style)
+                let shown = try await page.isShown(chatOnly, expecting: style != .standard)
+                XCTAssertEqual(shown, style != .standard)
+            }
+            let switches: [(String, KeyPath<AppSettings, Bool>)] = [
+                (uiText("中英文之间加空格"), \.autoSpaceCJK), (uiText("统一成中文标点"), \.normalizePunctuation),
+                (uiText("去掉口水词"), \.removeFillers), (uiText("自动分点"), \.autoBulletedList),
+            ]
+            for (title, key) in switches {
+                let before = vm.settings[keyPath: key]
+                try await page.click(title)
+                XCTAssertEqual(vm.settings[keyPath: key], !before, title)
+                XCTAssertEqual(saved(page)[keyPath: key], !before, title)
+            }
+            for (title, detects, applies) in [
+                (uiText("自动改"), true, true), (uiText("只提示"), true, false), (uiText("关"), false, false),
+            ] {
+                try await page.click(title)
+                XCTAssertEqual(vm.settings.applySelfCorrection, detects, title)
+                XCTAssertEqual(vm.settings.autoApplyHighRiskEdits, applies, title)
+            }
+        }
+    }
+
+    @MainActor
+    func testClearingHistoryAsksFirst() async throws {
+        try await withPage(.history, prepare: { vm in
+            vm.store.appendHistory(HistoryRecord(
+                activeAppName: "Notes", scene: .general, rawText: "测试", finalText: "测试。",
+                selectedStyle: .polished, asrEngineLabel: "Test", asrLatencyMs: 1))
+            vm.history = vm.store.history
+        }) { page in
+            let vm = page.vm
+            let count = vm.history.count
+            XCTAssertGreaterThan(count, 0)
+            for (choice, remaining) in [(uiText("取消"), count), (uiText("清空历史"), 0)] {
+                try await page.click(uiText("清空历史"))
+                XCTAssertEqual(vm.history.count, count, "Nothing is deleted before confirming")
+                let deadline = ContinuousClock.now + .seconds(5)
+                while page.window.attachedSheet == nil, ContinuousClock.now < deadline { try await page.settle() }
+                let sheet = try XCTUnwrap(page.window.attachedSheet, "Expected a confirmation")
+                func buttons(in view: NSView) -> [NSButton] {
+                    (view as? NSButton).map { [$0] } ?? view.subviews.flatMap(buttons)
+                }
+                let button = try XCTUnwrap(sheet.contentView.map(buttons)?.first { $0.title == choice })
+                button.performClick(nil)
+                while page.window.attachedSheet != nil, ContinuousClock.now < deadline { try await page.settle() }
+                XCTAssertNil(page.window.attachedSheet)
+                XCTAssertEqual(vm.history.count, remaining)
+            }
+            XCTAssertTrue(LexiconStore(dataDirectory: page.directory).history.isEmpty)
+        }
+    }
+
+    @MainActor
+    func testQuickEnginePanelLandsOnTheSpeechPage() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let vm = AppViewModel(dataDirectory: directory, enableSystemHooks: false, secretStore: InMemorySecretStore())
+        defer { vm.shutDown() }
+        vm.enginesUI.page = .polish
+        vm.enginesUI.viewedASR = .groq
+        var opened = false
+        vm.selectQuickEngine(.aliyunQwen) { opened = true }
+        XCTAssertTrue(opened)
+        XCTAssertEqual(vm.enginesUI.page, .speech)
+        XCTAssertNil(vm.enginesUI.viewedASR)
+
+        vm.openRewriteSettings()
+        XCTAssertEqual(vm.enginesUI.page, .polish)
+        XCTAssertTrue(vm.enginesUI.modelPickerOpen)
+    }
+}
