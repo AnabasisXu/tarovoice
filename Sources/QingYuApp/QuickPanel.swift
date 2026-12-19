@@ -196,6 +196,12 @@ struct QuickPanel: View {
                     )) { Label(uiText("桌面浮标"), systemImage: "macwindow") }
                     .toggleStyle(PanelSwitch())
                 }
+
+                Toggle(isOn: Binding(
+                    get: { viewModel.settings.aiPolishEnabled },
+                    set: { viewModel.toggleAIPolish($0) }
+                )) { Label(uiText("AI 润色"), systemImage: "sparkles") }
+                .toggleStyle(PanelSwitch())
             }
             .font(.qingYu(.body, weight: .medium))
             Divider()

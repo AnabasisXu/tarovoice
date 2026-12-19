@@ -523,9 +523,11 @@ pub fn apply_hud_actions(state: &mut AppState, actions: Vec<HudAction>, ctx: Opt
                 }
             }
             HudAction::Commit => state.commit_current_result(),
+            HudAction::ManualPolish => state.trigger_manual_polish(),
             HudAction::ResolveFocusMismatch(r) => state.resolve_focus_mismatch(r),
             HudAction::UndoCommit => state.undo_last_commit(),
             HudAction::RevertCommitToRaw => state.revert_last_commit_to_raw(),
+            HudAction::ApplyLatePolish => state.apply_late_polished_commit(),
             HudAction::RetryAudio => state.retry_preserved_audio(),
             HudAction::RetryRecording => state.start_recording(state.preserved_audio_sandbox),
             HudAction::OpenMicSettings => state.open_mic_settings(),

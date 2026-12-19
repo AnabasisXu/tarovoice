@@ -3,17 +3,17 @@ use egui::{
     Sense, Stroke, StrokeKind, Ui,
 };
 use qingyu_core::{
-    ui_text, ui_text_fmt, AppPalette, ChineseFormatter, CommitStyle, RewriteEngineMode, SceneMode,
+    ui_text, ui_text_fmt, AppPalette, ChineseFormatter, CommitStyle, SceneMode,
 };
 
 use crate::icons::{draw_icon, icon_for_scene};
 use crate::state::AppState;
 use crate::theme::{with_alpha, Theme, TypeScale};
-use crate::views::engines::{render_private_apps_editor, rewrite_mode_cards};
+use crate::views::engines::render_private_apps_editor;
 use crate::widgets::{
-    centered_row, checkbox_row, choice_card, combo_chevron, compact_switch, hairline_divider,
+    centered_row, checkbox_row, choice_card, combo_chevron, compact_switch,
     matched_card, option_cards, page_header, pill_size, pill_tag, radio_mark, section_card,
-    styled_text_edit, text_width, title_row, wrapped_height,
+    text_width, title_row, wrapped_height,
 };
 
 const SAMPLE_RAW: &str = "嗯，那个，我们今天把电脑上的原型跑通,不对,是先用Qwen 3 ASR测一下延迟!第一，响应够快。第二，支持中文排版。";
@@ -241,24 +241,9 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                     }
                 });
 
-                // 5. Rewrite mode & Private apps quick card
+                // 5. Private apps card (AI polish settings live solely in Engines)
                 section_card(ui, theme, 18, |ui| {
-                    let iw = ui.available_width();
                     ui.spacing_mut().item_spacing.y = 10.0;
-                    ui.label(RichText::new(ui_text("口语润色（后处理）")).font(theme.font_bold(TypeScale::Section)).color(theme.ink));
-                    rewrite_mode_cards(ui, theme, state);
-                    if state.settings.rewrite_mode == RewriteEngineMode::OpenAICompatibleLLM {
-                        if checkbox_row(ui, theme, &mut state.settings.allow_external_text_polish, &ui_text("明确允许向非本机 LLM 接口发送转写文本（仅文本，不含音频）"), false).changed() {
-                            state.persist_settings();
-                        }
-                        let mut ep = state.settings.remote_llm_endpoint.clone();
-                        if styled_text_edit(ui, theme, &mut ep, "https://...", false, iw, None).changed() {
-                            if state.settings.set_remote_llm_endpoint(ep).is_ok() {
-                                state.persist_settings();
-                            }
-                        }
-                    }
-                    hairline_divider(ui, theme.border);
                     render_private_apps_editor(ui, theme, state);
                 });
             });

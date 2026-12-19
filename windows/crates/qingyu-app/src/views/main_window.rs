@@ -10,8 +10,8 @@ use crate::state::{AppState, AppTab, LauncherState};
 use crate::theme::{with_alpha, Theme, TypeScale};
 use crate::views::{associations, engines, history, lexicon, modes, permissions, sandbox};
 use crate::widgets::{
-    hairline_divider, icon_button, language_menu_ui, logo_mark, modal_card, primary_button,
-    reading_size_control, secondary_button, styled_button, ButtonStyle,
+    compact_switch, hairline_divider, icon_button, language_menu_ui, logo_mark, modal_card,
+    primary_button, reading_size_control, secondary_button, styled_button, ButtonStyle,
 };
 
 pub fn render_main_window(ctx: &egui::Context, theme: &Theme, state: &mut AppState) {
@@ -331,6 +331,71 @@ fn render_sidebar_footer(ui: &mut Ui, theme: &Theme, state: &mut AppState, width
             }
         });
     });
+
+    // 3.5. AI polish quick mini card
+    let mut ai_on = state.settings.ai_polish_enabled;
+    let ai_summary = state.ai_polish_status_summary();
+    let ai_dot = if !ai_on {
+        with_alpha(theme.ink_tertiary, 0.45)
+    } else if state.last_polish_failed {
+        theme.warning
+    } else {
+        theme.success
+    };
+    let mut open_ai_settings = false;
+    let mut ai_toggled_to: Option<bool> = None;
+    Frame::new()
+        .fill(theme.surface)
+        .corner_radius(CornerRadius::same(13))
+        .inner_margin(Margin::symmetric(12, 9))
+        .show(ui, |ui| {
+            ui.set_width(width - 24.0);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                let (dr, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
+                ui.painter().circle_filled(dr.center(), 4.0, ai_dot);
+                let text_w = (width - 24.0 - 8.0 - 38.0 - 20.0).max(60.0);
+                let lbl_resp = ui
+                    .vertical(|ui| {
+                        ui.set_width(text_w);
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(ui_text("AI 润色"))
+                                    .font(theme.font_bold(TypeScale::Action))
+                                    .color(theme.ink),
+                            )
+                            .truncate()
+                            .selectable(false),
+                        );
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(&ai_summary)
+                                    .font(theme.font(TypeScale::Caption))
+                                    .color(theme.ink_secondary),
+                            )
+                            .truncate()
+                            .selectable(false),
+                        );
+                    })
+                    .response
+                    .interact(Sense::click())
+                    .on_hover_cursor(CursorIcon::PointingHand);
+                if lbl_resp.clicked() {
+                    open_ai_settings = true;
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if compact_switch(ui, theme, "sidebar_ai_polish_sw", &mut ai_on).changed() {
+                        ai_toggled_to = Some(ai_on);
+                    }
+                });
+            });
+        });
+    if let Some(next) = ai_toggled_to {
+        state.toggle_ai_polish(next);
+    } else if open_ai_settings {
+        state.open_rewrite_settings();
+    }
 
     // 4. Engine health mini card
     let healthy = state.engine_health.is_healthy;

@@ -5,8 +5,10 @@ struct EnginesView: View {
     @ObservedObject var viewModel: AppViewModel
     @State private var primaryDraft = ""
     @State private var secondaryDraft = ""
+    @State private var llmKeyDraft = ""
     @State private var showAdvanced = false
     @State private var showLocalAdvanced = false
+    @State private var showRewriteAdvanced = false
 
     private var cloudColumns: [GridItem] {
         [GridItem(.adaptive(minimum: QingYuTheme.largeText ? 238 : 202), spacing: 12)]
@@ -15,6 +17,7 @@ struct EnginesView: View {
     private var activeMode: ASREngineMode { viewModel.settings.asrMode }
 
     var body: some View {
+        ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 header
@@ -83,6 +86,7 @@ struct EnginesView: View {
 
                 // 2. Rewrite Section (Optional text-only polish)
                 rewriteSection
+                    .id("rewrite-section")
             }
             .padding(24)
         }
@@ -90,6 +94,15 @@ struct EnginesView: View {
             if activeMode.isCloud {
                 viewModel.refreshSecretPresence(for: activeMode)
             }
+            viewModel.refreshAllLLMSecretPresence()
+            if viewModel.scrollToRewriteTrigger > 0 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                    withAnimation { proxy.scrollTo("rewrite-section", anchor: .top) }
+                }
+            }
+        }
+        .onChange(of: viewModel.scrollToRewriteTrigger) { _, _ in
+            withAnimation { proxy.scrollTo("rewrite-section", anchor: .top) }
         }
         .onChange(of: viewModel.cloudConfig(for: activeMode).credentialMode) { _, _ in
             primaryDraft = ""
@@ -110,6 +123,7 @@ struct EnginesView: View {
             if newMode.isCloud {
                 viewModel.refreshSecretPresence(for: newMode)
             }
+        }
         }
     }
 
@@ -546,6 +560,14 @@ struct EnginesView: View {
                         }
                     }
 
+                    if mode == .volcengineDoubao {
+                        Toggle(uiText("启用豆包语义顺滑（enable_ddc，会直接去除原文中的停顿词与重复）"), isOn: Binding(
+                            get: { cfg.enableDDC },
+                            set: { val in viewModel.updateCloudConfig(for: mode) { $0.enableDDC = val } }
+                        ))
+                        .font(.qingYu(.action))
+                    }
+
                     HStack {
                         if (mode == .aliyunQwen && !AliyunQwenASRClient.usesNativeAPI(cfg.model)) || mode == .volcengineDoubao || mode == .deepgram {
                             Toggle(mode == .deepgram ? uiText("启用智能格式与标点（smart_format）") : uiText("启用云端数字与标点规整（ITN）"), isOn: Binding(
@@ -627,68 +649,114 @@ struct EnginesView: View {
     }
 
     private var rewriteSection: some View {
-        SectionCard(padding: 18) {
+        let catalog = RewritePresetCatalog.shared
+        let activePreset = viewModel.settings.activeRewritePreset
+        let cfg = viewModel.rewriteConfig(for: activePreset.id)
+        let isConfigured = viewModel.pipeline.isRewriteConfigured(for: activePreset.id, config: cfg)
+
+        return SectionCard(padding: 18) {
             VStack(alignment: .leading, spacing: 14) {
-                Label(uiText("口语润色（后处理）"), systemImage: "text.badge.star")
-                    .font(.qingYu(.editor, weight: .semibold))
-                    .foregroundStyle(QingYuTheme.ink)
+                HStack(alignment: .center, spacing: 10) {
+                    Label(uiText("AI 后端润色（后处理）"), systemImage: "sparkles")
+                        .font(.qingYu(.editor, weight: .semibold))
+                        .foregroundStyle(QingYuTheme.ink)
+                    PillTag(
+                        text: viewModel.settings.aiPolishEnabled
+                            ? (isConfigured ? uiText("已开启") : uiText("待配置"))
+                            : uiText("默认关闭"),
+                        foreground: viewModel.settings.aiPolishEnabled
+                            ? (isConfigured ? QingYuTheme.success : QingYuTheme.warning)
+                            : QingYuTheme.inkSecondary,
+                        background: viewModel.settings.aiPolishEnabled
+                            ? (isConfigured ? QingYuTheme.successSoft : QingYuTheme.warningSoft)
+                            : QingYuTheme.surfaceSubtle
+                    )
+                    Spacer()
+                    Toggle(uiText("启用 AI 后端润色"), isOn: Binding(
+                        get: { viewModel.settings.aiPolishEnabled },
+                        set: { viewModel.toggleAIPolish($0) }
+                    ))
+                    .toggleStyle(.switch)
+                    .font(.qingYu(.body, weight: .semibold))
+                }
 
-                HStack(spacing: 12) {
-                    ForEach(RewriteEngineMode.allCases) { mode in
-                        let active = viewModel.settings.rewriteMode == mode
-                        Button {
-                            viewModel.settings.rewriteMode = mode
-                            viewModel.persistSettings()
-                        } label: {
-                            VStack(alignment: .leading, spacing: 5) {
-                                HStack {
-                                    Image(systemName: active ? "checkmark.circle.fill" : "circle")
-                                        .foregroundStyle(active ? QingYuTheme.accent : QingYuTheme.inkTertiary)
-                                    Text(mode.title)
-                                        .font(.qingYu(.body, weight: .semibold))
-                                        .foregroundStyle(QingYuTheme.ink)
-                                }
-                                Text(mode.subtitle)
-                                    .font(.qingYu(.note))
-                                    .foregroundStyle(QingYuTheme.inkSecondary)
-                                    .multilineTextAlignment(.leading)
+                Text(uiText("关闭时 100% 保持本机规则整理（毫秒级）；开启后仅对达到字数阈值的长语音做一次轻量整理，短句依然秒出。每个预设独立保存配置，切换不会丢失。"))
+                    .font(.qingYu(.note))
+                    .foregroundStyle(QingYuTheme.inkSecondary)
+
+                // Threshold + Direct-mode wait budget
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 10) {
+                        Text(uiText("自动触发字数"))
+                            .font(.qingYu(.action, weight: .medium))
+                            .foregroundStyle(QingYuTheme.inkSecondary)
+                        Picker("", selection: Binding(
+                            get: { RewriteThresholdPreset.nearest(to: viewModel.settings.rewriteMinChars) },
+                            set: { preset in
+                                viewModel.settings.rewriteMinChars = preset.rawValue
+                                viewModel.persistSettings()
                             }
-                            .padding(12)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(RoundedRectangle(cornerRadius: 10).fill(active ? QingYuTheme.accentSoft.opacity(0.55) : QingYuTheme.surfaceSubtle.opacity(0.6)))
-                            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(active ? QingYuTheme.accentBorder : QingYuTheme.border, lineWidth: 1))
+                        )) {
+                            ForEach(RewriteThresholdPreset.allCases) { p in
+                                Text(p.title).tag(p)
+                            }
                         }
-                        .buttonStyle(.plain)
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        Spacer(minLength: 0)
+                    }
+                    HStack(spacing: 10) {
+                        Text(uiText("直出等待上限"))
+                            .font(.qingYu(.action, weight: .medium))
+                            .foregroundStyle(QingYuTheme.inkSecondary)
+                        ForEach([1.5, 2.5, 4.0], id: \.self) { sec in
+                            let selected = abs(viewModel.settings.rewriteDirectTimeoutSeconds - sec) < 0.1
+                            let label = sec == 2.5 ? uiText("2.5 秒（默认）") : uiText("\(String(format: "%.1f", sec)) 秒")
+                            Button(label) {
+                                viewModel.settings.rewriteDirectTimeoutSeconds = sec
+                                viewModel.persistSettings()
+                            }
+                            .font(.qingYu(.caption, weight: selected ? .semibold : .medium))
+                            .foregroundStyle(selected ? QingYuTheme.accentButtonFg : QingYuTheme.ink)
+                            .padding(.horizontal, 9).padding(.vertical, 4)
+                            .background(Capsule().fill(selected ? QingYuTheme.accentButtonBg : QingYuTheme.surfaceSubtle))
+                            .buttonStyle(.plain)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    Text(uiText("60 字大约是三四句微信语音（约 12–15 秒）。代码场景与超过 1500 字不自动触发，可在浮窗随时点「深度整理」；直出超时先上规则版，晚到会提示「换成润色版」。"))
+                        .font(.qingYu(.caption))
+                        .foregroundStyle(QingYuTheme.inkTertiary)
+                }
+
+                Divider().overlay(QingYuTheme.border)
+
+                // Preset picker: Online
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(uiText("在线轻量模型（推荐，已默认关闭深度思考）"))
+                        .font(.qingYu(.note, weight: .semibold))
+                        .foregroundStyle(QingYuTheme.inkTertiary)
+                    LazyVGrid(columns: cloudColumns, spacing: 10) {
+                        ForEach(catalog.onlinePresets) { preset in
+                            rewritePresetCard(preset)
+                        }
                     }
                 }
 
-                if viewModel.settings.rewriteMode == .openAICompatibleLLM {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Toggle(uiText("明确允许向非本机 LLM 接口发送转写文本（仅文本，不含音频）"), isOn: Binding(
-                            get: { viewModel.settings.allowExternalTextPolish },
-                            set: { viewModel.settings.allowExternalTextPolish = $0; viewModel.persistSettings() }
-                        ))
-                        .font(.qingYu(.action, weight: .medium))
-
-                        labeledField(uiText("Chat Completions 地址（支持本机 Ollama 如 http://127.0.0.1:11434/v1/chat/completions）"), text: Binding(
-                            get: { viewModel.settings.remoteLLMEndpoint },
-                            set: { viewModel.settings.remoteLLMEndpoint = $0; viewModel.persistSettings() }
-                        ))
-                        HStack(spacing: 12) {
-                            labeledField(uiText("模型名（如 qwen-turbo）"), text: Binding(
-                                get: { viewModel.settings.remoteLLMModel },
-                                set: { viewModel.settings.remoteLLMModel = $0; viewModel.persistSettings() }
-                            ))
-                            labeledField(uiText("API Key 环境变量名"), text: Binding(
-                                get: { viewModel.settings.remoteLLMKeyEnvVar },
-                                set: { viewModel.settings.remoteLLMKeyEnvVar = $0; viewModel.persistSettings() }
-                            ))
+                // Preset picker: Local + Custom
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(uiText("本机小模型（免 Key 离线 · 推荐 4B–9B）与自定义"))
+                        .font(.qingYu(.note, weight: .semibold))
+                        .foregroundStyle(QingYuTheme.inkTertiary)
+                    LazyVGrid(columns: cloudColumns, spacing: 10) {
+                        ForEach(catalog.localPresets + [catalog.customPreset]) { preset in
+                            rewritePresetCard(preset)
                         }
-                        Text(uiText("更换外部地址后，请重新填写环境变量名并授权。未授权、超时或在隐私应用中听写时，使用本地规则。"))
-                            .font(.qingYu(.note))
-                            .foregroundStyle(QingYuTheme.inkTertiary)
                     }
                 }
+
+                // Active preset config panel
+                rewriteConfigPanel(for: activePreset, config: cfg, isConfigured: isConfigured)
 
                 Divider().overlay(QingYuTheme.border)
                 VStack(alignment: .leading, spacing: 6) {
@@ -703,6 +771,271 @@ struct EnginesView: View {
                 }
             }
         }
+    }
+
+    private func rewritePresetCard(_ preset: RewritePreset) -> some View {
+        let active = viewModel.settings.rewritePresetID == preset.id
+        let ready = viewModel.pipeline.isRewriteConfigured(for: preset.id)
+        return Button {
+            llmKeyDraft = ""
+            viewModel.selectRewritePreset(preset.id)
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Image(systemName: active ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(active ? QingYuTheme.accent : QingYuTheme.inkTertiary)
+                    Text(preset.localizedTitle)
+                        .font(.qingYu(.action, weight: .semibold))
+                        .foregroundStyle(QingYuTheme.ink)
+                        .lineLimit(1)
+                    Spacer(minLength: 2)
+                    if ready {
+                        Circle().fill(QingYuTheme.success).frame(width: 6, height: 6)
+                    }
+                }
+                Text(preset.localizedSubtitle)
+                    .font(.qingYu(.caption))
+                    .foregroundStyle(QingYuTheme.inkSecondary)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, minHeight: 68, alignment: .topLeading)
+            .background(RoundedRectangle(cornerRadius: 10).fill(active ? QingYuTheme.accentSoft.opacity(0.55) : QingYuTheme.surfaceSubtle.opacity(0.6)))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(active ? QingYuTheme.accentBorder : QingYuTheme.border, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private func rewriteConfigPanel(for preset: RewritePreset, config cfg: RewriteProviderConfig, isConfigured: Bool) -> some View {
+        let isLocal = preset.isLocal || cfg.isLoopbackEndpoint
+        let hasOwnKey = viewModel.hasConfiguredLLMSecret(for: preset.id)
+        VStack(alignment: .leading, spacing: 11) {
+            HStack(spacing: 8) {
+                Text(preset.localizedTitle)
+                    .font(.qingYu(.section, weight: .semibold))
+                    .foregroundStyle(QingYuTheme.ink)
+                PillTag(
+                    text: isConfigured ? uiText("已就绪") : uiText("待配置"),
+                    foreground: isConfigured ? QingYuTheme.success : QingYuTheme.warning,
+                    background: isConfigured ? QingYuTheme.successSoft : QingYuTheme.warningSoft
+                )
+                Spacer()
+                if let urlStr = preset.consoleURL, let url = URL(string: urlStr), let lbl = preset.localizedConsoleLabel {
+                    Link(destination: url) {
+                        Label(lbl, systemImage: "arrow.up.right.square")
+                            .font(.qingYu(.caption, weight: .medium))
+                            .foregroundStyle(QingYuTheme.accent)
+                    }
+                }
+            }
+
+            // Local probe
+            if preset.probe != nil {
+                HStack(spacing: 10) {
+                    Button {
+                        Task { await viewModel.probeLocalLLMModels(for: preset.id) }
+                    } label: {
+                        Label(
+                            viewModel.isProbingLocalLLM ? uiText("探测中…") : uiText("探测本机服务"),
+                            systemImage: "magnifyingglass"
+                        )
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(viewModel.isProbingLocalLLM)
+
+                    if let probe = viewModel.localLLMProbeResult {
+                        Text(probe.detail)
+                            .font(.qingYu(.caption))
+                            .foregroundStyle(probe.reachable ? QingYuTheme.success : QingYuTheme.warning)
+                    }
+                }
+                if let probe = viewModel.localLLMProbeResult, !probe.models.isEmpty {
+                    FlowLayout(spacing: 6, lineSpacing: 6) {
+                        Text(uiText("已安装模型："))
+                            .font(.qingYu(.caption))
+                            .foregroundStyle(QingYuTheme.inkTertiary)
+                        ForEach(probe.models, id: \.self) { m in
+                            quickChip(m) {
+                                viewModel.updateRewriteConfig(for: preset.id) { $0.model = m }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Model field + suggested chips
+            labeledField(uiText("模型名"), text: Binding(
+                get: { cfg.model },
+                set: { val in viewModel.updateRewriteConfig(for: preset.id) { $0.model = val } }
+            ))
+            if !preset.suggestedModels.isEmpty {
+                FlowLayout(spacing: 6, lineSpacing: 6) {
+                    Text(uiText("常用模型："))
+                        .font(.qingYu(.caption))
+                        .foregroundStyle(QingYuTheme.inkTertiary)
+                    ForEach(preset.suggestedModels, id: \.self) { m in
+                        quickChip(m) {
+                            viewModel.updateRewriteConfig(for: preset.id) { $0.model = m }
+                        }
+                    }
+                }
+            }
+
+            // Credentials for online / non-loopback custom
+            if !isLocal {
+                if let asrMode = preset.reusableASR {
+                    let asrHasKey = viewModel.pipeline.resolveCredentials(for: asrMode, metadataOnly: true).hasPrimary
+                    Toggle(
+                        asrHasKey
+                            ? uiText("复用已保存的 \(asrMode.shortTitle) 语音识别 Key（已检测到）")
+                            : uiText("复用已保存的 \(asrMode.shortTitle) 语音识别 Key（暂未配置）"),
+                        isOn: Binding(
+                            get: { cfg.reuseASRKey },
+                            set: { val in viewModel.updateRewriteConfig(for: preset.id) { $0.reuseASRKey = val } }
+                        )
+                    )
+                    .font(.qingYu(.action, weight: .medium))
+                }
+
+                if !(cfg.reuseASRKey && preset.reusableASR != nil) {
+                    HStack(spacing: 10) {
+                        Text(uiText("密钥存放方式"))
+                            .font(.qingYu(.action, weight: .medium))
+                            .foregroundStyle(QingYuTheme.inkSecondary)
+                        Picker("", selection: Binding(
+                            get: { cfg.credentialMode },
+                            set: { newMode in
+                                llmKeyDraft = ""
+                                viewModel.updateRewriteConfig(for: preset.id) { $0.credentialMode = newMode }
+                                viewModel.refreshLLMSecretPresence(for: preset.id)
+                            }
+                        )) {
+                            ForEach(CredentialStorageMode.allCases) { m in
+                                Text(m.title).tag(m)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .frame(maxWidth: 344)
+                        Spacer()
+                    }
+
+                    if cfg.credentialMode == .environment {
+                        labeledField(uiText("API Key 环境变量名"), text: Binding(
+                            get: { cfg.apiKeyEnvVar },
+                            set: { val in viewModel.updateRewriteConfig(for: preset.id) { $0.apiKeyEnvVar = val } }
+                        ))
+                    } else {
+                        secretRow(
+                            label: "API Key",
+                            placeholder: hasOwnKey ? uiText("已保存（输入新密钥可覆盖）") : uiText("粘贴 \(preset.localizedShortTitle) API Key"),
+                            isSaved: hasOwnKey,
+                            draft: $llmKeyDraft,
+                            onSave: {
+                                if viewModel.saveLLMSecret(llmKeyDraft, for: preset.id) {
+                                    llmKeyDraft = ""
+                                }
+                            },
+                            onClear: {
+                                llmKeyDraft = ""
+                                viewModel.clearLLMSecret(for: preset.id)
+                            }
+                        )
+                    }
+                }
+            }
+
+            // Endpoint + advanced
+            if preset.id == "custom" {
+                labeledField(uiText("Chat Completions 接口地址"), text: Binding(
+                    get: { cfg.endpoint },
+                    set: { val in viewModel.updateRewriteConfig(for: preset.id) { $0.endpoint = val } }
+                ))
+            }
+
+            Toggle(uiText("关闭深度思考（推荐，响应更快）"), isOn: Binding(
+                get: { cfg.disableThinking },
+                set: { val in viewModel.updateRewriteConfig(for: preset.id) { $0.disableThinking = val } }
+            ))
+            .font(.qingYu(.action))
+
+            DisclosureGroup(uiText("高级参数（接口地址 / extraBody JSON）"), isExpanded: $showRewriteAdvanced) {
+                VStack(alignment: .leading, spacing: 8) {
+                    if preset.id != "custom" {
+                        labeledField(uiText("Chat Completions 接口地址"), text: Binding(
+                            get: { cfg.endpoint },
+                            set: { val in viewModel.updateRewriteConfig(for: preset.id) { $0.endpoint = val } }
+                        ))
+                    }
+                    labeledField(uiText("额外请求体 JSON（可选，例如 {\"top_p\": 0.9}）"), text: Binding(
+                        get: { cfg.extraBodyJSON },
+                        set: { val in viewModel.updateRewriteConfig(for: preset.id) { $0.extraBodyJSON = val } }
+                    ))
+                    Button(uiText("恢复当前预设默认")) {
+                        viewModel.updateRewriteConfig(for: preset.id) { $0 = preset.defaultConfig }
+                    }
+                    .font(.qingYu(.caption, weight: .medium))
+                    .buttonStyle(.bordered)
+                }
+                .padding(.top, 6)
+            }
+            .font(.qingYu(.action, weight: .medium))
+            .foregroundStyle(QingYuTheme.inkSecondary)
+
+            // Test connection with real ~100-char spoken sample
+            HStack(spacing: 10) {
+                Button {
+                    Task { await viewModel.testRewriteConnection() }
+                } label: {
+                    Label(
+                        viewModel.isTestingRewrite ? uiText("试跑中…") : uiText("测试连接（真实口语试跑）"),
+                        systemImage: "play.fill"
+                    )
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(viewModel.isTestingRewrite || !isConfigured)
+
+                if let outcome = viewModel.rewriteTestOutcome {
+                    Text(outcome.ok
+                         ? uiText("成功 · \(outcome.latencyMs) ms")
+                         : (outcome.errorMessage ?? uiText("测试失败")))
+                        .font(.qingYu(.caption, weight: .semibold))
+                        .foregroundStyle(outcome.ok ? QingYuTheme.success : QingYuTheme.danger)
+                        .lineLimit(2)
+                }
+            }
+
+            if let outcome = viewModel.rewriteTestOutcome, outcome.ok {
+                VStack(alignment: .leading, spacing: 6) {
+                    if outcome.thinkingDetected {
+                        Text(uiText("提示：检测到模型仍返回了思考内容，建议在高级参数中核对关思考字段。"))
+                            .font(.qingYu(.caption))
+                            .foregroundStyle(QingYuTheme.warning)
+                    }
+                    if outcome.thinkingPatchDropped {
+                        Text(uiText("提示：该接口拒绝了默认关思考参数，已自动去掉并记住。"))
+                            .font(.qingYu(.caption))
+                            .foregroundStyle(QingYuTheme.inkSecondary)
+                    }
+                    Text(uiText("示例原文：\(outcome.sampleInput)"))
+                        .font(.qingYu(.caption))
+                        .foregroundStyle(QingYuTheme.inkTertiary)
+                    Text(uiText("润色结果：\(outcome.sampleOutput)"))
+                        .font(.qingYu(.note))
+                        .foregroundStyle(QingYuTheme.ink)
+                        .textSelection(.enabled)
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 8).fill(QingYuTheme.surface))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(QingYuTheme.border, lineWidth: 1))
+            }
+        }
+        .padding(14)
+        .background(RoundedRectangle(cornerRadius: 12).fill(QingYuTheme.surfaceSubtle.opacity(0.45)))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(QingYuTheme.border, lineWidth: 1))
     }
 
     private func labeledField(_ label: String, text: Binding<String>) -> some View {

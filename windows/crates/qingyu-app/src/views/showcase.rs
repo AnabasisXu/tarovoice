@@ -130,6 +130,9 @@ pub fn render_hud_showcase(ctx: &egui::Context, theme: &Theme, state: &AppState)
                             outcome_note: ui_text("已向微信发送粘贴"),
                             is_clipboard_fallback: false,
                             can_undo: true,
+                            polish_pending: false,
+                            late_polished_text: None,
+                            late_polish_label: None,
                             committed_at: Instant::now(),
                         };
                         render_committed_toast(ui, theme, &toast, false, &mut dummy);

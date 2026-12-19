@@ -244,6 +244,7 @@ public final class VolcengineDoubaoASRClient: ASRTranscribing {
     public let resourceID: String
     public let authMode: VolcengineAuthMode
     public let enableITN: Bool
+    public let enableDDC: Bool
     public let allowExternalUpload: Bool
     public let timeoutSeconds: Double
     public let defaultLanguage: String
@@ -258,6 +259,7 @@ public final class VolcengineDoubaoASRClient: ASRTranscribing {
         resourceID: String = "volc.bigasr.auc_turbo",
         authMode: VolcengineAuthMode = .apiKey,
         enableITN: Bool = true,
+        enableDDC: Bool = false,
         language: String = "",
         credentials: ResolvedCloudCredentials,
         allowExternalUpload: Bool,
@@ -269,6 +271,7 @@ public final class VolcengineDoubaoASRClient: ASRTranscribing {
         self.resourceID = rid.isEmpty ? "volc.bigasr.auc_turbo" : rid
         self.authMode = authMode
         self.enableITN = enableITN
+        self.enableDDC = enableDDC
         self.defaultLanguage = language.trimmingCharacters(in: .whitespacesAndNewlines)
         self.credentials = credentials
         self.allowExternalUpload = allowExternalUpload
@@ -315,14 +318,18 @@ public final class VolcengineDoubaoASRClient: ASRTranscribing {
                          "fr": "fr-FR", "de": "de-DE", "es": "es-MX", "pt": "pt-BR"]
             audio["language"] = codes[lang.lowercased()] ?? lang
         }
+        var requestObj: [String: Any] = [
+            "model_name": "bigmodel",
+            "enable_itn": enableITN,
+            "enable_punc": true
+        ]
+        if enableDDC {
+            requestObj["enable_ddc"] = true
+        }
         let bodyObj: [String: Any] = [
             "user": ["uid": "qingyu-user"],
             "audio": audio,
-            "request": [
-                "model_name": "bigmodel",
-                "enable_itn": enableITN,
-                "enable_punc": true
-            ]
+            "request": requestObj
         ]
 
         var req = URLRequest(url: url)

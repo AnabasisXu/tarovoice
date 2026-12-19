@@ -565,6 +565,32 @@ impl eframe::App for QingYuEframeApp {
             }
         }
 
+        // Uncloak / raise if tray, quick panel, or HUD requested opening rewrite settings.
+        if self.state.open_main_for_rewrite_requested {
+            self.state.open_main_for_rewrite_requested = false;
+            self.state.selected_tab = crate::state::AppTab::Engines;
+            self.state.scroll_to_rewrite_pending = true;
+            if self.state.launcher == LauncherState::Expanded {
+                self.state.launcher = LauncherState::Compact;
+            }
+            self.state.close_tray_popover();
+            self.state.main_window_visible = true;
+            if self.state.hud_last_editable == Some(true) {
+                self.suppress_hud_focus_restore_until =
+                    Some(std::time::Instant::now() + std::time::Duration::from_secs(1));
+            }
+            if cfg!(windows) {
+                if let Some(hwnd) = self.main_hwnd {
+                    request_show_main_window(hwnd);
+                }
+                self.main_was_cloaked = false;
+            } else {
+                ctx.send_viewport_cmd(ViewportCommand::Visible(true));
+            }
+            ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd(ViewportCommand::Focus);
+        }
+
         // Uncloak if tray / quick panel requested showing the main window.
         if self.state.main_window_visible && self.main_was_cloaked {
             if let Some(hwnd) = self.main_hwnd {
@@ -981,6 +1007,13 @@ impl QingYuEframeApp {
                         CommitStyle::CandidateBar
                     };
                     self.state.persist_settings();
+                }
+                QuickPanelAction::SetAIPolish(on) => {
+                    let open_settings = self.state.toggle_ai_polish(on);
+                    if open_settings {
+                        self.state.open_main_for_rewrite_requested = true;
+                        self.state.close_tray_popover();
+                    }
                 }
                 QuickPanelAction::SetLargeText(large) => {
                     self.state.settings.prefers_large_text = large;

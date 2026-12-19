@@ -154,6 +154,34 @@ struct MainWindowView: View {
                     }
                 }
                 HStack(spacing: 7) {
+                    Circle().fill(viewModel.settings.aiPolishEnabled
+                                  ? (viewModel.lastPolishFailed ? QingYuTheme.warning : QingYuTheme.success)
+                                  : QingYuTheme.inkTertiary.opacity(0.45))
+                        .frame(width: 8, height: 8)
+                    Button { viewModel.openRewriteSettings() } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(uiText("AI 润色")).font(.qingYu(.action, weight: .semibold))
+                                .foregroundStyle(QingYuTheme.ink).lineLimit(1)
+                            Text(viewModel.aiPolishStatusSummary).lineLimit(1)
+                                .font(.qingYu(.caption)).foregroundStyle(QingYuTheme.inkSecondary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    Toggle("", isOn: Binding(
+                        get: { viewModel.settings.aiPolishEnabled },
+                        set: { viewModel.toggleAIPolish($0) }
+                    ))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                    .accessibilityLabel(uiText("开关 AI 润色"))
+                }
+                .padding(.horizontal, 12).padding(.vertical, 9)
+                .background(QingYuTheme.surface, in: RoundedRectangle(cornerRadius: 13))
+
+                HStack(spacing: 7) {
                     Circle().fill(viewModel.engineHealth.isHealthy ? QingYuTheme.success : QingYuTheme.warning)
                         .frame(width: 8, height: 8)
                     VStack(alignment: .leading, spacing: 3) {

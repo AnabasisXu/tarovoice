@@ -5,17 +5,18 @@ use egui::{
 use qingyu_core::{
     default_private_apps, is_bundle_identifier, normalize_private_app_entry,
     private_app_display_order, ui_text, ui_text_fmt, ASREngineMode, AliyunQwenASRClient,
-    CredentialStorageMode, EngineLocation, LocalQwenASRClient, RewriteEngineMode, SecretSlot,
-    VolcengineAuthMode,
+    CredentialStorageMode, EngineLocation, LocalQwenASRClient, RewritePreset, RewritePresetCatalog,
+    RewriteThresholdPreset, SecretSlot, VolcengineAuthMode,
 };
+use qingyu_platform::open_url;
 
 use crate::icons::{draw_icon, icon_for_provider, paint_icon, Icon};
 use crate::local_setup::render_local_setup;
 use crate::state::AppState;
 use crate::theme::{with_alpha, Theme, TypeScale};
 use crate::widgets::{
-    centered_row, checkbox_row, disclosure_header, extract_host, hairline_divider, is_loopback_host,
-    option_cards, page_header, pill_size, pill_tag, primary_button_enabled, removable_chip,
+    centered_row, checkbox_row, compact_switch, disclosure_header, extract_host, hairline_divider,
+    is_loopback_host, page_header, pill_size, pill_tag, primary_button_enabled, removable_chip,
     secondary_button, section_card, segmented_control, split_row, styled_button, styled_text_edit,
     text_width, wrapped_height, ButtonStyle,
 };
@@ -765,6 +766,21 @@ fn render_cloud_config_panel(
                         });
                     }
 
+                    if mode == ASREngineMode::VolcengineDoubao {
+                        let mut ddc = cfg.enable_ddc;
+                        if checkbox_row(
+                            ui,
+                            theme,
+                            &mut ddc,
+                            &ui_text("启用豆包语义顺滑（enable_ddc，会直接去除原文中的停顿词与重复）"),
+                            false,
+                        )
+                        .changed()
+                        {
+                            state.update_cloud_config(mode, |c| c.enable_ddc = ddc);
+                        }
+                    }
+
                     ui.horizontal(|ui| {
                         let show_itn = (mode == ASREngineMode::AliyunQwen && !AliyunQwenASRClient::uses_native_api(&cfg.model))
                             || mode == ASREngineMode::VolcengineDoubao
@@ -852,89 +868,591 @@ fn quick_chip(ui: &mut Ui, theme: &Theme, title: &str) -> bool {
 }
 
 fn render_rewrite_section(ui: &mut Ui, theme: &Theme, state: &mut AppState, _width: f32) {
+    let catalog = RewritePresetCatalog::shared();
+    let active_preset = state.settings.active_rewrite_preset();
+    let active_id = active_preset.id.clone();
+    let cfg = state.settings.rewrite_config(Some(&active_id));
+    let is_configured = state
+        .pipeline
+        .is_rewrite_configured(Some(&active_id), Some(&cfg));
+
     section_card(ui, theme, 18, |ui| {
         let iw = ui.available_width();
         ui.spacing_mut().item_spacing.y = 14.0;
 
-        ui.horizontal(|ui| {
-            draw_icon(ui, Icon::Sparkles, 17.0, theme.ink);
-            ui.label(
-                RichText::new(ui_text("口语润色（后处理）"))
-                    .font(theme.font_bold(TypeScale::Editor))
-                    .color(theme.ink),
-            );
-        });
+        let hdr_resp = ui
+            .horizontal(|ui| {
+                draw_icon(ui, Icon::Sparkles, 17.0, theme.ink);
+                ui.label(
+                    RichText::new(ui_text("AI 后端润色（后处理）"))
+                        .font(theme.font_bold(TypeScale::Editor))
+                        .color(theme.ink),
+                );
+                let (badge_txt, badge_fg, badge_bg) = if state.settings.ai_polish_enabled {
+                    if is_configured {
+                        (ui_text("已开启"), theme.success, theme.success_soft)
+                    } else {
+                        (ui_text("待配置"), theme.warning, theme.warning_soft)
+                    }
+                } else {
+                    (ui_text("默认关闭"), theme.ink_secondary, theme.surface_subtle)
+                };
+                pill_tag(ui, theme, &badge_txt, badge_fg, badge_bg, Color32::TRANSPARENT, None);
 
-        let half = (iw - 12.0) * 0.5;
-        rewrite_mode_cards(ui, theme, state);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let mut enabled = state.settings.ai_polish_enabled;
+                    if compact_switch(ui, theme, "engines_ai_polish_sw", &mut enabled).changed() {
+                        state.toggle_ai_polish(enabled);
+                    }
+                    ui.label(
+                        RichText::new(ui_text("启用 AI 后端润色"))
+                            .font(theme.font_bold(TypeScale::Body))
+                            .color(theme.ink),
+                    );
+                });
+            })
+            .response;
+        if state.scroll_to_rewrite_pending {
+            state.scroll_to_rewrite_pending = false;
+            hdr_resp.scroll_to_me(Some(Align::TOP));
+        }
 
-        if state.settings.rewrite_mode == RewriteEngineMode::OpenAICompatibleLLM {
-            let mut allow = state.settings.allow_external_text_polish;
-            if checkbox_row(
-                ui,
-                theme,
-                &mut allow,
-                &ui_text("明确允许向非本机 LLM 接口发送转写文本（仅文本，不含音频）"),
-                false,
-            )
-            .changed()
-            {
-                state.settings.allow_external_text_polish = allow;
-                state.persist_settings();
-            }
-
-            ui.label(
+        ui.add(
+            egui::Label::new(
                 RichText::new(ui_text(
-                    "Chat Completions 地址（支持本机 Ollama 如 http://127.0.0.1:11434/v1/chat/completions）",
+                    "关闭时 100% 保持本机规则整理（毫秒级）；开启后仅对达到字数阈值的长语音做一次轻量整理，短句依然秒出。每个预设独立保存配置，切换不会丢失。",
                 ))
                 .font(theme.font(TypeScale::Note))
                 .color(theme.ink_secondary),
+            )
+            .wrap(),
+        );
+
+        // Threshold + direct timeout budget
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 10.0;
+            ui.label(
+                RichText::new(ui_text("自动触发字数"))
+                    .font(theme.font(TypeScale::Action))
+                    .color(theme.ink_secondary),
             );
-            let mut ep = state.settings.remote_llm_endpoint.clone();
-            if styled_text_edit(ui, theme, &mut ep, "https://...", false, iw, None).changed() {
-                if state.settings.set_remote_llm_endpoint(ep).is_ok() {
+            let mut tier = RewriteThresholdPreset::nearest(state.settings.rewrite_min_chars);
+            let items: Vec<(RewriteThresholdPreset, String)> = RewriteThresholdPreset::ALL
+                .into_iter()
+                .map(|p| (p, p.title()))
+                .collect();
+            if segmented_control(ui, theme, &mut tier, &items, 460.0, 32.0) {
+                state.settings.rewrite_min_chars = tier.chars();
+                state.persist_settings();
+            }
+        });
+
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            ui.label(
+                RichText::new(ui_text("直出等待上限"))
+                    .font(theme.font(TypeScale::Action))
+                    .color(theme.ink_secondary),
+            );
+            for sec in [1.5_f64, 2.5, 4.0] {
+                let selected = (state.settings.rewrite_direct_timeout_seconds - sec).abs() < 0.1;
+                let lbl = if (sec - 2.5).abs() < 0.1 {
+                    ui_text("2.5 秒（默认）")
+                } else {
+                    ui_text_fmt("{0} 秒", &[&format!("{sec:.1}")])
+                };
+                let mut st = if selected {
+                    ButtonStyle::primary(theme)
+                } else {
+                    ButtonStyle::subtle(theme)
+                };
+                st.radius = 255;
+                st.scale = TypeScale::Caption;
+                st.min_height = 26.0;
+                st.pad_x = 10.0;
+                st.border = Color32::TRANSPARENT;
+                if styled_button(ui, theme, &lbl, None, None, st, true).clicked() {
+                    state.settings.rewrite_direct_timeout_seconds = sec;
                     state.persist_settings();
                 }
             }
+        });
 
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 12.0;
-                ui.vertical(|ui| {
-                    ui.label(RichText::new(ui_text("模型名（如 qwen-turbo）")).font(theme.font(TypeScale::Note)).color(theme.ink_secondary));
-                    if styled_text_edit(ui, theme, &mut state.settings.remote_llm_model, "qwen-turbo", false, half, None).changed() {
-                        state.persist_settings();
-                    }
-                });
-                ui.vertical(|ui| {
-                    ui.label(RichText::new(ui_text("API Key 环境变量名")).font(theme.font(TypeScale::Note)).color(theme.ink_secondary));
-                    if styled_text_edit(ui, theme, &mut state.settings.remote_llm_key_env_var, "DASHSCOPE_API_KEY", false, half, None).changed() {
-                        state.persist_settings();
-                    }
-                });
-            });
-            ui.add(
-                egui::Label::new(
-                    RichText::new(ui_text(
-                        "更换外部地址后，请重新填写环境变量名并授权。未授权、超时或在隐私应用中听写时，使用本地规则。",
-                    ))
-                    .font(theme.font(TypeScale::Note))
-                    .color(theme.ink_tertiary),
-                )
-                .wrap(),
-            );
-        }
+        ui.add(
+            egui::Label::new(
+                RichText::new(ui_text(
+                    "60 字大约是三四句微信语音（约 12–15 秒）。代码场景与超过 1500 字不自动触发，可在浮窗随时点「深度整理」；直出超时先上规则版，晚到会提示「换成润色版」。",
+                ))
+                .font(theme.font(TypeScale::Caption))
+                .color(theme.ink_tertiary),
+            )
+            .wrap(),
+        );
+
+        hairline_divider(ui, theme.border);
+
+        // Online presets
+        ui.label(
+            RichText::new(ui_text("在线轻量模型（推荐，已默认关闭深度思考）"))
+                .font(theme.font_bold(TypeScale::Note))
+                .color(theme.ink_tertiary),
+        );
+        let online = catalog.online_presets();
+        render_rewrite_preset_grid(ui, theme, state, &online, iw, "rw_online");
+
+        // Local + Custom presets
+        ui.label(
+            RichText::new(ui_text("本机小模型（免 Key 离线 · 推荐 4B–9B）与自定义"))
+                .font(theme.font_bold(TypeScale::Note))
+                .color(theme.ink_tertiary),
+        );
+        let mut local_and_custom = catalog.local_presets();
+        local_and_custom.push(catalog.custom_preset());
+        render_rewrite_preset_grid(ui, theme, state, &local_and_custom, iw, "rw_local");
+
+        // Active preset configuration panel
+        let refreshed_cfg = state.settings.rewrite_config(Some(&state.settings.rewrite_preset_id));
+        let refreshed_preset = state.settings.active_rewrite_preset();
+        let refreshed_ready = state
+            .pipeline
+            .is_rewrite_configured(Some(&refreshed_preset.id), Some(&refreshed_cfg));
+        render_rewrite_config_panel(ui, theme, state, refreshed_preset, &refreshed_cfg, refreshed_ready, iw);
 
         hairline_divider(ui, theme.border);
         render_private_apps_editor(ui, theme, state);
     });
 }
 
-pub fn rewrite_mode_cards(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
-    let items = RewriteEngineMode::ALL.map(|m| (m.title(), m.subtitle(), state.settings.rewrite_mode == m));
-    if let Some(i) = option_cards(ui, theme, "rewrite_mode", 12.0, &items) {
-        state.settings.rewrite_mode = RewriteEngineMode::ALL[i];
-        state.persist_settings();
+fn render_rewrite_preset_grid(
+    ui: &mut Ui,
+    theme: &Theme,
+    state: &mut AppState,
+    presets: &[&RewritePreset],
+    width: f32,
+    id_salt: &str,
+) {
+    let min_card = if theme.large_text { 232.0 } else { 196.0 };
+    let gap = 10.0;
+    let cols = (((width + gap) / (min_card + gap)).floor() as usize).clamp(1, 4);
+    let card_w = (width - gap * (cols as f32 - 1.0)) / cols as f32;
+    let card_h = if theme.large_text { 78.0 } else { 70.0 };
+    let mut picked: Option<String> = None;
+
+    egui::Grid::new(id_salt)
+        .num_columns(cols)
+        .spacing(vec2(gap, gap))
+        .show(ui, |ui| {
+            for (idx, preset) in presets.iter().enumerate() {
+                let active = state.settings.rewrite_preset_id == preset.id;
+                let ready = state.pipeline.is_rewrite_configured(Some(&preset.id), None);
+                let (rect, resp) = ui.allocate_exact_size(vec2(card_w, card_h), Sense::click());
+                let resp = resp.on_hover_cursor(CursorIcon::PointingHand);
+                if ui.is_rect_visible(rect) {
+                    let p = ui.painter();
+                    let bg = if active {
+                        with_alpha(theme.accent_soft, 0.55)
+                    } else if resp.hovered() {
+                        with_alpha(theme.surface_subtle, 0.9)
+                    } else {
+                        with_alpha(theme.surface_subtle, 0.6)
+                    };
+                    let stroke = if active { theme.accent_border } else { theme.border };
+                    p.rect(
+                        rect,
+                        CornerRadius::same(10),
+                        bg,
+                        Stroke::new(1.0_f32, stroke),
+                        StrokeKind::Inside,
+                    );
+                    let inner = rect.shrink2(vec2(10.0, 9.0));
+                    paint_icon(
+                        p,
+                        Rect::from_min_size(inner.min, vec2(14.0, 14.0)),
+                        if active { Icon::CheckCircle } else { Icon::CircleOutline },
+                        if active { theme.accent } else { theme.ink_tertiary },
+                    );
+                    if ready {
+                        p.circle_filled(
+                            egui::pos2(inner.right() - 4.0, inner.top() + 7.0),
+                            3.0,
+                            theme.success,
+                        );
+                    }
+                    let title_w = (inner.width() - 30.0).max(40.0);
+                    let tg = p.layout_no_wrap(
+                        preset.localized_title(),
+                        theme.font_bold(TypeScale::Action),
+                        theme.ink,
+                    );
+                    p.with_clip_rect(Rect::from_min_size(
+                        egui::pos2(inner.left() + 20.0, inner.top() - 2.0),
+                        vec2(title_w, 22.0),
+                    ))
+                    .galley(egui::pos2(inner.left() + 20.0, inner.top() - 1.0), tg, theme.ink);
+                    let sg = p.layout(
+                        preset.localized_subtitle(),
+                        theme.font(TypeScale::Caption),
+                        theme.ink_secondary,
+                        inner.width(),
+                    );
+                    p.with_clip_rect(Rect::from_min_max(
+                        egui::pos2(inner.left(), inner.top() + 20.0),
+                        inner.max,
+                    ))
+                    .galley(egui::pos2(inner.left(), inner.top() + 20.0), sg, theme.ink_secondary);
+                }
+                if resp.clicked() {
+                    picked = Some(preset.id.clone());
+                }
+                if (idx + 1) % cols == 0 {
+                    ui.end_row();
+                }
+            }
+        });
+    if let Some(pid) = picked {
+        state.select_rewrite_preset(&pid);
     }
+}
+
+fn render_rewrite_config_panel(
+    ui: &mut Ui,
+    theme: &Theme,
+    state: &mut AppState,
+    preset: &RewritePreset,
+    cfg: &qingyu_core::RewriteProviderConfig,
+    is_configured: bool,
+    outer_w: f32,
+) {
+    let pid = preset.id.clone();
+    let is_local = preset.is_local || cfg.is_loopback_endpoint();
+    let has_own_key = state.has_configured_llm_secret(&pid);
+
+    Frame::new()
+        .fill(with_alpha(theme.surface_subtle, 0.45))
+        .stroke(Stroke::new(1.0_f32, theme.border))
+        .corner_radius(CornerRadius::same(12))
+        .inner_margin(Margin::same(14))
+        .show(ui, |ui| {
+            let iw = (outer_w - 28.0).max(200.0);
+            ui.set_width(iw);
+            ui.spacing_mut().item_spacing.y = 10.0;
+
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(preset.localized_title())
+                        .font(theme.font_bold(TypeScale::Section))
+                        .color(theme.ink),
+                );
+                pill_tag(
+                    ui,
+                    theme,
+                    &ui_text(if is_configured { "已就绪" } else { "待配置" }),
+                    if is_configured { theme.success } else { theme.warning },
+                    if is_configured { theme.success_soft } else { theme.warning_soft },
+                    Color32::TRANSPARENT,
+                    None,
+                );
+                if let (Some(url), Some(lbl)) = (&preset.console_url, preset.localized_console_label()) {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let mut ls = ButtonStyle::ghost(theme);
+                        ls.fg = theme.accent;
+                        ls.scale = TypeScale::Caption;
+                        ls.min_height = 24.0;
+                        if styled_button(ui, theme, &lbl, Some(Icon::ExternalLink), None, ls, true).clicked() {
+                            let _ = open_url(url);
+                        }
+                    });
+                }
+            });
+
+            // Local port probe
+            if preset.probe.is_some() {
+                ui.horizontal_wrapped(|ui| {
+                    let lbl = ui_text(if state.is_probing_local_llm {
+                        "探测中…"
+                    } else {
+                        "探测本机服务"
+                    });
+                    if secondary_button(ui, theme, &lbl, Some(Icon::Search)).clicked()
+                        && !state.is_probing_local_llm
+                    {
+                        state.probe_local_llm_models(&pid);
+                    }
+                    if let Some(ref probe) = state.local_llm_probe_result {
+                        ui.label(
+                            RichText::new(&probe.detail)
+                                .font(theme.font(TypeScale::Caption))
+                                .color(if probe.reachable { theme.success } else { theme.warning }),
+                        );
+                    }
+                });
+                if let Some(models) = state.local_llm_probe_result.as_ref().map(|p| p.models.clone()) {
+                    if !models.is_empty() {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(
+                                RichText::new(ui_text("已安装模型："))
+                                    .font(theme.font(TypeScale::Caption))
+                                    .color(theme.ink_tertiary),
+                            );
+                            for m in models {
+                                if quick_chip(ui, theme, &m) {
+                                    state.update_rewrite_config(&pid, |c| c.model = m.clone());
+                                }
+                            }
+                        });
+                    }
+                }
+            }
+
+            // Model field + suggested chips
+            ui.label(
+                RichText::new(ui_text("模型名"))
+                    .font(theme.font(TypeScale::Note))
+                    .color(theme.ink_secondary),
+            );
+            let mut model_val = cfg.model.clone();
+            if styled_text_edit(ui, theme, &mut model_val, &preset.default_model, false, iw, None).changed() {
+                state.update_rewrite_config(&pid, |c| c.model = model_val);
+            }
+            if !preset.suggested_models.is_empty() {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(
+                        RichText::new(ui_text("常用模型："))
+                            .font(theme.font(TypeScale::Caption))
+                            .color(theme.ink_tertiary),
+                    );
+                    for m in &preset.suggested_models {
+                        if quick_chip(ui, theme, m) {
+                            state.update_rewrite_config(&pid, |c| c.model = m.clone());
+                        }
+                    }
+                });
+            }
+
+            // Online credentials
+            if !is_local {
+                if let Some(asr_mode) = preset.reusable_asr() {
+                    let asr_has = state
+                        .pipeline
+                        .resolve_credentials(asr_mode, None, true)
+                        .has_primary;
+                    let mut reuse = cfg.reuse_asr_key;
+                    let short = asr_mode.short_title();
+                    let lbl = if asr_has {
+                        ui_text_fmt("复用已保存的 {0} 语音识别 Key（已检测到）", &[&short])
+                    } else {
+                        ui_text_fmt("复用已保存的 {0} 语音识别 Key（暂未配置）", &[&short])
+                    };
+                    if checkbox_row(ui, theme, &mut reuse, &lbl, false).changed() {
+                        state.update_rewrite_config(&pid, |c| c.reuse_asr_key = reuse);
+                    }
+                }
+
+                if !(cfg.reuse_asr_key && preset.reusable_asr().is_some()) {
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new(ui_text("密钥存放方式"))
+                                .font(theme.font(TypeScale::Action))
+                                .color(theme.ink_secondary),
+                        );
+                        let mut storage = cfg.credential_mode;
+                        let items: Vec<(CredentialStorageMode, String)> = CredentialStorageMode::ALL
+                            .into_iter()
+                            .map(|m| (m, m.title()))
+                            .collect();
+                        if segmented_control(ui, theme, &mut storage, &items, 344.0, 32.0) {
+                            state.llm_key_draft.clear();
+                            state.update_rewrite_config(&pid, |c| c.credential_mode = storage);
+                            state.refresh_llm_secret_presence(&pid);
+                        }
+                    });
+
+                    if cfg.credential_mode == CredentialStorageMode::Environment {
+                        ui.label(
+                            RichText::new(ui_text("API Key 环境变量名"))
+                                .font(theme.font(TypeScale::Note))
+                                .color(theme.ink_secondary),
+                        );
+                        let mut env_name = cfg.api_key_env_var.clone();
+                        if styled_text_edit(ui, theme, &mut env_name, &preset.env_var, false, iw, None).changed() {
+                            state.update_rewrite_config(&pid, |c| c.api_key_env_var = env_name);
+                        }
+                    } else {
+                        let placeholder = if has_own_key {
+                            ui_text("已保存（输入新密钥可覆盖）")
+                        } else {
+                            ui_text_fmt("粘贴 {0} API Key", &[&preset.localized_short_title()])
+                        };
+                        let mut do_save = false;
+                        let mut do_clear = false;
+                        secret_input_row(
+                            ui,
+                            theme,
+                            "API Key",
+                            &placeholder,
+                            has_own_key,
+                            &mut state.llm_key_draft,
+                            iw,
+                            &mut do_save,
+                            &mut do_clear,
+                        );
+                        if do_save {
+                            let val = state.llm_key_draft.clone();
+                            if state.save_llm_secret(&val, &pid) {
+                                state.llm_key_draft.clear();
+                            }
+                        } else if do_clear {
+                            state.llm_key_draft.clear();
+                            state.clear_llm_secret(&pid);
+                        }
+                    }
+                }
+            }
+
+            if pid == "custom" {
+                ui.label(
+                    RichText::new(ui_text("Chat Completions 接口地址"))
+                        .font(theme.font(TypeScale::Note))
+                        .color(theme.ink_secondary),
+                );
+                let mut ep = cfg.endpoint.clone();
+                if styled_text_edit(ui, theme, &mut ep, "https://...", false, iw, None).changed() {
+                    state.update_rewrite_config(&pid, |c| c.endpoint = ep);
+                }
+            }
+
+            let mut disable_think = cfg.disable_thinking;
+            if checkbox_row(
+                ui,
+                theme,
+                &mut disable_think,
+                &ui_text("关闭深度思考（推荐，响应更快）"),
+                false,
+            )
+            .changed()
+            {
+                state.update_rewrite_config(&pid, |c| c.disable_thinking = disable_think);
+            }
+
+            disclosure_header(
+                ui,
+                theme,
+                &mut state.rewrite_show_advanced,
+                &ui_text("高级参数（接口地址 / extraBody JSON）"),
+            );
+            if state.rewrite_show_advanced {
+                if pid != "custom" {
+                    ui.label(
+                        RichText::new(ui_text("Chat Completions 接口地址"))
+                            .font(theme.font(TypeScale::Note))
+                            .color(theme.ink_secondary),
+                    );
+                    let mut ep = cfg.endpoint.clone();
+                    if styled_text_edit(ui, theme, &mut ep, &preset.endpoint, false, iw, None).changed() {
+                        state.update_rewrite_config(&pid, |c| c.endpoint = ep);
+                    }
+                }
+                ui.label(
+                    RichText::new(ui_text("额外请求体 JSON（可选，例如 {\"top_p\": 0.9}）"))
+                        .font(theme.font(TypeScale::Note))
+                        .color(theme.ink_secondary),
+                );
+                let mut extra = cfg.extra_body_json.clone();
+                if styled_text_edit(ui, theme, &mut extra, "{\"top_p\": 0.9}", false, iw, None).changed() {
+                    state.update_rewrite_config(&pid, |c| c.extra_body_json = extra);
+                }
+                if secondary_button(ui, theme, &ui_text("恢复当前预设默认"), None).clicked() {
+                    let def = preset.default_config();
+                    state.update_rewrite_config(&pid, |c| *c = def);
+                }
+            }
+
+            // Test connection
+            ui.horizontal_wrapped(|ui| {
+                let lbl = ui_text(if state.is_testing_rewrite {
+                    "试跑中…"
+                } else {
+                    "测试连接（真实口语试跑）"
+                });
+                if primary_button_enabled(
+                    ui,
+                    theme,
+                    &lbl,
+                    Some(Icon::Sparkles),
+                    !state.is_testing_rewrite && is_configured,
+                )
+                .clicked()
+                {
+                    state.test_rewrite_connection();
+                }
+                if let Some(ref outcome) = state.rewrite_test_outcome {
+                    let txt = if outcome.ok {
+                        ui_text_fmt("成功 · {0} ms", &[&outcome.latency_ms.to_string()])
+                    } else {
+                        outcome.error_message.clone().unwrap_or_else(|| ui_text("测试失败"))
+                    };
+                    ui.label(
+                        RichText::new(txt)
+                            .font(theme.font_bold(TypeScale::Caption))
+                            .color(if outcome.ok { theme.success } else { theme.danger }),
+                    );
+                }
+            });
+
+            if let Some(ref outcome) = state.rewrite_test_outcome {
+                if outcome.ok {
+                    Frame::new()
+                        .fill(theme.surface)
+                        .stroke(Stroke::new(1.0_f32, theme.border))
+                        .corner_radius(CornerRadius::same(8))
+                        .inner_margin(Margin::same(10))
+                        .show(ui, |ui| {
+                            ui.set_width((iw - 20.0).max(160.0));
+                            ui.spacing_mut().item_spacing.y = 6.0;
+                            if outcome.thinking_detected {
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(ui_text(
+                                            "提示：检测到模型仍返回了思考内容，建议在高级参数中核对关思考字段。",
+                                        ))
+                                        .font(theme.font(TypeScale::Caption))
+                                        .color(theme.warning),
+                                    )
+                                    .wrap(),
+                                );
+                            }
+                            if outcome.thinking_patch_dropped {
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(ui_text(
+                                            "提示：该接口拒绝了默认关思考参数，已自动去掉并记住。",
+                                        ))
+                                        .font(theme.font(TypeScale::Caption))
+                                        .color(theme.ink_secondary),
+                                    )
+                                    .wrap(),
+                                );
+                            }
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(ui_text_fmt("示例原文：{0}", &[&outcome.sample_input]))
+                                        .font(theme.font(TypeScale::Caption))
+                                        .color(theme.ink_tertiary),
+                                )
+                                .wrap(),
+                            );
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(ui_text_fmt("润色结果：{0}", &[&outcome.sample_output]))
+                                        .font(theme.font(TypeScale::Note))
+                                        .color(theme.ink),
+                                )
+                                .wrap(),
+                            );
+                        });
+                }
+            }
+        });
 }
 
 pub fn render_private_apps_editor(ui: &mut Ui, theme: &Theme, state: &mut AppState) {

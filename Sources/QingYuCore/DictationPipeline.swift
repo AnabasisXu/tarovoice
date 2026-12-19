@@ -5,6 +5,8 @@ public final class DictationPipeline {
     public let store: LexiconStore
     private let secretResolver: ASRSecretResolver?
     private let secretPresenceResolver: ASRSecretPresenceResolver?
+    private let llmSecretResolver: LLMSecretResolver?
+    private let llmSecretPresenceResolver: LLMSecretPresenceResolver?
     private let session: URLSession
     /// Runtime registration in this login session. Never rewrite the user's chosen endpoint.
     public var localAgentEnabled = false
@@ -13,11 +15,15 @@ public final class DictationPipeline {
         store: LexiconStore,
         secretResolver: ASRSecretResolver? = nil,
         secretPresenceResolver: ASRSecretPresenceResolver? = nil,
+        llmSecretResolver: LLMSecretResolver? = nil,
+        llmSecretPresenceResolver: LLMSecretPresenceResolver? = nil,
         session: URLSession = .shared
     ) {
         self.store = store
         self.secretResolver = secretResolver
         self.secretPresenceResolver = secretPresenceResolver
+        self.llmSecretResolver = llmSecretResolver
+        self.llmSecretPresenceResolver = llmSecretPresenceResolver
         self.session = session
     }
 
@@ -113,6 +119,7 @@ public final class DictationPipeline {
                 resourceID: cfg.resourceID,
                 authMode: cfg.volcAuthMode,
                 enableITN: cfg.enableITN,
+                enableDDC: cfg.enableDDC,
                 language: cfg.language,
                 credentials: creds,
                 allowExternalUpload: allowed,
@@ -180,27 +187,140 @@ public final class DictationPipeline {
         }
     }
 
-    public func makeRewriter() -> TextRewriting {
-        switch store.settings.rewriteMode {
-        case .localRules:
-            return LocalRuleRewriter()
-        case .openAICompatibleLLM:
-            return OpenAICompatibleRewriter(settings: store.settings)
+    public func resolveLLMCredentials(
+        for presetID: String? = nil,
+        config: RewriteProviderConfig? = nil,
+        metadataOnly: Bool = false
+    ) -> ResolvedLLMCredentials {
+        let s = store.settings
+        let id = presetID ?? s.rewritePresetID
+        let preset = RewritePresetCatalog.shared.preset(id: id)
+        let cfg = config ?? s.rewriteConfig(for: id)
+
+        if cfg.reuseASRKey, let asrMode = preset.reusableASR {
+            let asrCreds = resolveCredentials(for: asrMode, metadataOnly: metadataOnly)
+            return ResolvedLLMCredentials(
+                apiKey: metadataOnly ? nil : asrCreds.primary,
+                hasKey: asrCreds.hasPrimary,
+                sourceLabel: uiText("复用 \(asrMode.shortTitle) Key"),
+                missingHint: uiText("尚未保存 \(asrMode.shortTitle) 语音识别 Key，请先配置或取消复用")
+            )
         }
+
+        if cfg.isLoopbackEndpoint || preset.isLocal {
+            return ResolvedLLMCredentials(apiKey: nil, hasKey: true, sourceLabel: uiText("本机免密钥"))
+        }
+
+        switch cfg.credentialMode {
+        case .environment:
+            let envName = cfg.apiKeyEnvVar.trimmingCharacters(in: .whitespacesAndNewlines)
+            let val = envName.isEmpty ? nil : ProcessInfo.processInfo.environment[envName]
+            let has = !(val?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+            return ResolvedLLMCredentials(
+                apiKey: metadataOnly ? nil : val,
+                hasKey: has,
+                sourceLabel: envName.isEmpty ? uiText("环境变量") : uiText("环境变量 \(envName)"),
+                missingHint: envName.isEmpty ? uiText("请填写环境变量名") : uiText("未检测到环境变量 \(envName)")
+            )
+        case .keychain, .sessionOnly:
+            if metadataOnly {
+                let has = llmSecretPresenceResolver?(id, cfg.credentialMode) ?? false
+                return ResolvedLLMCredentials(
+                    apiKey: nil,
+                    hasKey: has,
+                    sourceLabel: cfg.credentialMode.title,
+                    missingHint: uiText("请在「识别与润色」粘贴并保存 \(preset.localizedShortTitle) API Key")
+                )
+            }
+            let val = llmSecretResolver?(id, cfg.credentialMode)
+            return ResolvedLLMCredentials(
+                apiKey: val,
+                sourceLabel: cfg.credentialMode.title,
+                missingHint: uiText("请在「识别与润色」粘贴并保存 \(preset.localizedShortTitle) API Key")
+            )
+        }
+    }
+
+    public func isRewriteConfigured(for presetID: String? = nil, config: RewriteProviderConfig? = nil) -> Bool {
+        let s = store.settings
+        let id = presetID ?? s.rewritePresetID
+        let cfg = config ?? s.rewriteConfig(for: id)
+        let ep = cfg.endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+        let model = cfg.model.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !ep.isEmpty, !model.isEmpty,
+              let url = URL(string: ep), EngineEndpoint.allowed(url) else {
+            return false
+        }
+        if EngineEndpoint.loopback(url) { return true }
+        return resolveLLMCredentials(for: id, config: cfg, metadataOnly: true).hasKey
+    }
+
+    public func makeOpenAIRewriter(
+        presetID: String? = nil,
+        config: RewriteProviderConfig? = nil,
+        timeoutSeconds: Double = 12
+    ) -> OpenAICompatibleRewriter {
+        let s = store.settings
+        let id = presetID ?? s.rewritePresetID
+        let preset = RewritePresetCatalog.shared.preset(id: id)
+        let cfg = config ?? s.rewriteConfig(for: id)
+        let creds = resolveLLMCredentials(for: id, config: cfg, metadataOnly: false)
+        return OpenAICompatibleRewriter(
+            preset: preset,
+            config: cfg,
+            apiKey: creds.apiKey,
+            allowExternal: true,
+            privateAppBundleIDs: s.privateAppBundleIDs,
+            timeoutSeconds: timeoutSeconds
+        )
+    }
+
+    public func makeRewriter() -> TextRewriting {
+        guard store.settings.aiPolishEnabled || store.settings.rewriteMode == .openAICompatibleLLM else {
+            return LocalRuleRewriter()
+        }
+        return makeOpenAIRewriter()
     }
 
     public func isPrivateApp(bundleID: String) -> Bool {
         store.settings.privateAppBundleIDs.contains { $0.caseInsensitiveCompare(bundleID) == .orderedSame }
     }
 
-    public func processAudioFile(
+    public func effectiveScene(requested: SceneMode?, activeAppName: String, activeBundleID: String) -> SceneMode {
+        let req = requested ?? store.settings.defaultScene
+        return req == .auto ? AppSceneDetector.detect(bundleID: activeBundleID, appName: activeAppName) : req
+    }
+
+    public static let maxAutoPolishChars = 1500
+
+    public func shouldAutoPolish(
+        rawText: String,
+        scene: SceneMode,
+        activeBundleID: String
+    ) -> Bool {
+        let s = store.settings
+        guard s.aiPolishEnabled || s.rewriteMode == .openAICompatibleLLM else { return false }
+        guard !isPrivateApp(bundleID: activeBundleID) else { return false }
+        guard scene != .coding else { return false }
+        let count = ChineseFormatter.effectiveCharCount(rawText)
+        guard count >= s.rewriteMinChars && count <= Self.maxAutoPolishChars else { return false }
+        return isRewriteConfigured()
+    }
+
+    private static func asrDestinationChanged(from old: AppSettings, to new: AppSettings) -> Bool {
+        old.asrMode != new.asrMode
+            || old.localQwenURL != new.localQwenURL
+            || old.allowExternalAudioUpload != new.allowExternalAudioUpload
+            || old.consentedCloudProviders != new.consentedCloudProviders
+            || old.cloudProviderConfigs != new.cloudProviderConfigs
+    }
+
+    /// Runs ASR only (without waiting for LLM polish) so callers can show rules immediately or bound LLM wait.
+    public func transcribeAudioFile(
         url: URL,
-        audioDurationMs: Int = 0,
-        activeAppName: String = uiText("沙盒试写区"),
         activeBundleID: String = "local.qingyu.sandbox",
-        target: FocusTarget? = nil,
-        sceneOverride: SceneMode? = nil
-    ) async throws -> CandidateSession {
+        target: FocusTarget? = nil
+    ) async throws -> (asr: ASRResult, asrSettingsChanged: Bool) {
         try Task.checkCancellation()
         let effectiveBundleID = target?.bundleID ?? activeBundleID
         let client = makeASRClient(for: effectiveBundleID)
@@ -213,6 +333,19 @@ public final class DictationPipeline {
             language: client is LocalQwenASRClient ? "zh" : nil
         )
         try Task.checkCancellation()
+        return (asr, Self.asrDestinationChanged(from: initialSettings, to: store.settings))
+    }
+
+    public func processAudioFile(
+        url: URL,
+        audioDurationMs: Int = 0,
+        activeAppName: String = uiText("沙盒试写区"),
+        activeBundleID: String = "local.qingyu.sandbox",
+        target: FocusTarget? = nil,
+        sceneOverride: SceneMode? = nil
+    ) async throws -> CandidateSession {
+        let effectiveBundleID = target?.bundleID ?? activeBundleID
+        let (asr, asrChanged) = try await transcribeAudioFile(url: url, activeBundleID: effectiveBundleID, target: target)
         return await buildSession(
             rawText: asr.text,
             audioDurationMs: audioDurationMs,
@@ -223,7 +356,113 @@ public final class DictationPipeline {
             activeBundleID: effectiveBundleID,
             target: target,
             sceneOverride: sceneOverride,
-            localRulesOnly: initialSettings != store.settings
+            localRulesOnly: asrChanged
+        )
+    }
+
+    /// Runs alias-only prep + matched lexicon term extraction + LLM rewrite request.
+    public func runLLMPolish(
+        rawText: String,
+        scene: SceneMode,
+        activeBundleID: String,
+        timeoutSeconds: Double = 12
+    ) async throws -> RewriteResult? {
+        guard !isPrivateApp(bundleID: activeBundleID) else { return nil }
+        let settings = store.settings
+        let entries = store.entries
+        let (prepared, matchedTerms) = await Task.detached(priority: .userInitiated) {
+            ChineseFormatter.prepareForLLM(rawText: rawText, entries: entries, settings: settings, maxTerms: 10)
+        }.value
+        try Task.checkCancellation()
+        guard !prepared.isEmpty else { return nil }
+        let rewriter = makeOpenAIRewriter(timeoutSeconds: timeoutSeconds)
+        return try await rewriter.rewrite(
+            preparedText: prepared,
+            scene: scene,
+            matchedTerms: matchedTerms,
+            activeBundleID: activeBundleID,
+            timeoutOverride: timeoutSeconds
+        )
+    }
+
+    /// Builds a formatted session using only local rules (plus an optional precomputed LLM text).
+    public func buildRuleSession(
+        rawText: String,
+        audioDurationMs: Int = 0,
+        asrLatencyMs: Int = 0,
+        asrEngineLabel: String = uiText("本地模拟"),
+        engineLocation: EngineLocation = .simulated,
+        activeAppName: String = uiText("沙盒试写区"),
+        activeBundleID: String = "local.qingyu.sandbox",
+        target: FocusTarget? = nil,
+        sceneOverride: SceneMode? = nil,
+        externalPolishedText: String? = nil,
+        rewriteEngineLabel: String? = nil,
+        llmLatencyMs: Int? = nil,
+        isPolishing: Bool = false,
+        llmStatusNote: String? = nil,
+        sessionID: UUID = UUID()
+    ) async -> CandidateSession {
+        let activeBundleID = target?.bundleID ?? activeBundleID
+        let settings = store.settings
+        let effectiveScene = self.effectiveScene(requested: sceneOverride, activeAppName: activeAppName, activeBundleID: activeBundleID)
+        let privateApp = isPrivateApp(bundleID: activeBundleID)
+        let cleanExternal = privateApp ? nil : externalPolishedText?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let effectiveExternal = (cleanExternal?.isEmpty == false) ? cleanExternal : nil
+
+        let start = Date()
+        let entries = store.entries
+        let rules = store.associations
+        let history = privateApp ? [] : store.history
+        let (formatted, associations) = await Task.detached(priority: .userInitiated) { [effectiveExternal] in
+            let formatted = ChineseFormatter.format(
+                rawText: rawText,
+                scene: effectiveScene,
+                settings: settings,
+                entries: entries,
+                externalPolishedText: effectiveExternal
+            )
+            let associations = settings.enableAssociations
+                ? ChineseFormatter.predictAssociations(
+                    for: formatted.primaryText,
+                    rules: rules,
+                    entries: entries,
+                    history: history,
+                    limit: settings.maxAssociations
+                )
+                : []
+            return (formatted, associations)
+        }.value
+        let ruleMs = max(1, Int(Date().timeIntervalSince(start) * 1000))
+
+        return CandidateSession(
+            id: sessionID,
+            rawText: rawText,
+            editedText: formatted.primaryText,
+            primaryStyle: formatted.primaryStyle,
+            hasManualEdits: false,
+            audioDurationMs: audioDurationMs,
+            asrLatencyMs: asrLatencyMs,
+            polishLatencyMs: ruleMs,
+            scene: effectiveScene,
+            activeAppName: activeAppName,
+            activeBundleID: activeBundleID,
+            target: target,
+            isPrivateApp: privateApp,
+            candidates: formatted.candidates,
+            edits: formatted.edits,
+            diffSegments: formatted.diffSegments,
+            appliedReplacements: formatted.appliedReplacements,
+            corrections: formatted.corrections,
+            associations: associations,
+            selectedIndex: formatted.recommendedIndex,
+            asrEngineLabel: asrEngineLabel,
+            engineLocation: engineLocation,
+            rewriteEngineLabel: rewriteEngineLabel ?? (effectiveExternal != nil ? settings.activeRewritePreset.localizedShortTitle : uiText("本地安全规则")),
+            llmLatencyMs: llmLatencyMs,
+            isPolishing: isPolishing,
+            cachedLLMPolish: effectiveExternal,
+            llmStatusNote: llmStatusNote
         )
     }
 
@@ -240,93 +479,52 @@ public final class DictationPipeline {
         localRulesOnly: Bool = false
     ) async -> CandidateSession {
         let activeBundleID = target?.bundleID ?? activeBundleID
-        let settings = store.settings
-        let requestedScene = sceneOverride ?? settings.defaultScene
-        let effectiveScene: SceneMode = (requestedScene == .auto)
-            ? AppSceneDetector.detect(bundleID: activeBundleID, appName: activeAppName)
-            : requestedScene
-        let privateApp = isPrivateApp(bundleID: activeBundleID)
-
-        let start = Date()
+        let effectiveScene = self.effectiveScene(requested: sceneOverride, activeAppName: activeAppName, activeBundleID: activeBundleID)
         var externalText: String?
         var rewriteLabel = uiText("本地安全规则")
+        var llmMs: Int?
+        var statusNote: String?
 
-        if !Task.isCancelled && !localRulesOnly && !privateApp && settings.rewriteMode == .openAICompatibleLLM {
-            let rewriter = makeRewriter()
+        if !Task.isCancelled && !localRulesOnly && shouldAutoPolish(rawText: rawText, scene: effectiveScene, activeBundleID: activeBundleID) {
             do {
-                if let res = try await rewriter.rewrite(
-                    rawText: rawText,
-                    scene: effectiveScene,
-                    contextHints: [],
-                    activeBundleID: activeBundleID
-                ) {
+                if let res = try await runLLMPolish(rawText: rawText, scene: effectiveScene, activeBundleID: activeBundleID, timeoutSeconds: 12) {
                     if res.bypassedForPrivacy {
                         rewriteLabel = res.engineLabel
                     } else if !res.text.isEmpty {
                         externalText = res.text
                         rewriteLabel = res.engineLabel
+                        llmMs = res.latencyMs
                     }
                 }
+            } catch let err as RewriteError {
+                rewriteLabel = uiText("本地规则（\(err.shortLabel)）")
+                statusNote = err.shortLabel
             } catch {
-                rewriteLabel = uiText("本地规则（外置润色降级）")
+                rewriteLabel = uiText("本地规则（润色失败）")
+                statusNote = uiText("润色失败")
             }
         }
 
-        // Snapshot the mutable store on its owning actor. CPU work runs off the UI thread.
-        let entries = store.entries
-        let rules = store.associations
-        let history = privateApp ? [] : store.history
-        let (formatted, associations) = await Task.detached(priority: .userInitiated) { [externalText] in
-            let formatted = ChineseFormatter.format(
-                rawText: rawText,
-                scene: effectiveScene,
-                settings: settings,
-                entries: entries,
-                externalPolishedText: externalText
-            )
-
-            let associations = settings.enableAssociations
-                ? ChineseFormatter.predictAssociations(
-                    for: formatted.primaryText,
-                    rules: rules,
-                    entries: entries,
-                    history: history,
-                    limit: settings.maxAssociations
-                )
-                : []
-
-            return (formatted, associations)
-        }.value
-        let polishMs = max(1, Int(Date().timeIntervalSince(start) * 1000))
-
-        return CandidateSession(
+        return await buildRuleSession(
             rawText: rawText,
-            editedText: formatted.primaryText,
-            primaryStyle: formatted.primaryStyle,
-            hasManualEdits: false,
             audioDurationMs: audioDurationMs,
             asrLatencyMs: asrLatencyMs,
-            polishLatencyMs: polishMs,
-            scene: effectiveScene,
+            asrEngineLabel: asrEngineLabel,
+            engineLocation: engineLocation,
             activeAppName: activeAppName,
             activeBundleID: activeBundleID,
             target: target,
-            isPrivateApp: privateApp,
-            candidates: formatted.candidates,
-            edits: formatted.edits,
-            diffSegments: formatted.diffSegments,
-            appliedReplacements: formatted.appliedReplacements,
-            corrections: formatted.corrections,
-            associations: associations,
-            selectedIndex: formatted.recommendedIndex,
-            asrEngineLabel: asrEngineLabel,
-            engineLocation: engineLocation,
-            rewriteEngineLabel: rewriteLabel
+            sceneOverride: effectiveScene,
+            externalPolishedText: externalText,
+            rewriteEngineLabel: rewriteLabel,
+            llmLatencyMs: llmMs,
+            llmStatusNote: statusNote
         )
     }
 
+    /// Rebuilds a session for a new scene WITHOUT re-invoking the LLM (reuses cached polish text if present).
     public func rebuildSession(_ session: CandidateSession, forScene newScene: SceneMode) async -> CandidateSession {
-        await buildSession(
+        await buildRuleSession(
             rawText: session.rawText,
             audioDurationMs: session.audioDurationMs,
             asrLatencyMs: session.asrLatencyMs,
@@ -335,7 +533,13 @@ public final class DictationPipeline {
             activeAppName: session.activeAppName,
             activeBundleID: session.activeBundleID,
             target: session.target,
-            sceneOverride: newScene
+            sceneOverride: newScene,
+            externalPolishedText: session.cachedLLMPolish,
+            rewriteEngineLabel: session.rewriteEngineLabel,
+            llmLatencyMs: session.llmLatencyMs,
+            isPolishing: session.isPolishing,
+            llmStatusNote: session.llmStatusNote,
+            sessionID: session.id
         )
     }
 }

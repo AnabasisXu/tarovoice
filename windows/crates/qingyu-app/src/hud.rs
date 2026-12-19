@@ -32,9 +32,11 @@ pub enum HudAction {
     ApplyAssociation(AssociationItem),
     CopyCurrent,
     Commit,
+    ManualPolish,
     ResolveFocusMismatch(FocusMismatchResolution),
     UndoCommit,
     RevertCommitToRaw,
+    ApplyLatePolish,
     RetryAudio,
     RetryRecording,
     OpenMicSettings,
@@ -470,12 +472,20 @@ pub fn render_candidate_hud(
     let applied = session.applied_edits();
     let suggested = session.suggested_edits();
     let alternatives = session.alternative_candidates();
-    let latency_ms = if session.asr_latency_ms > 0 {
-        session.asr_latency_ms
-    } else {
-        session.polish_latency_ms
+    let latency_text = match session.llm_latency_ms {
+        Some(llm_ms) if session.asr_latency_ms > 0 => {
+            format!("{}+{} ms", session.asr_latency_ms, llm_ms)
+        }
+        Some(llm_ms) => format!("{llm_ms} ms"),
+        None => {
+            let ms = if session.asr_latency_ms > 0 {
+                session.asr_latency_ms
+            } else {
+                session.polish_latency_ms
+            };
+            format!("{ms} ms")
+        }
     };
-    let latency_text = format!("{latency_ms} ms");
 
     let mut available_drawers: Vec<HUDDrawer> = Vec::new();
     if !applied.is_empty() || session.has_changes_from_raw() {
@@ -628,6 +638,30 @@ pub fn render_candidate_hud(
                         .hint(&tip);
                         draw_icon(ui, icon_for_location(session.engine_location), 13.0, loc_col)
                             .hint(&tip);
+
+                        if session.is_polishing {
+                            ui.add_space(4.0);
+                            pill_tag(
+                                ui,
+                                theme,
+                                &ui_text("AI 润色中…"),
+                                theme.accent,
+                                theme.accent_soft,
+                                Color32::TRANSPARENT,
+                                Some(Icon::Sparkles),
+                            );
+                        } else if session.primary_style == qingyu_core::CandidateStyle::AiPolished {
+                            ui.add_space(4.0);
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(&session.rewrite_engine_label)
+                                        .font(theme.font(TypeScale::Caption))
+                                        .color(theme.accent),
+                                )
+                                .selectable(false),
+                            );
+                            draw_icon(ui, Icon::Sparkles, 11.5, theme.accent);
+                        }
                     });
                 });
             })
@@ -877,6 +911,48 @@ pub fn render_candidate_hud(
                         if cpresp.clicked() && interactive {
                             actions.push(HudAction::CopyCurrent);
                         }
+
+                        if !session.is_private_app {
+                            let mut ps = if session.is_polishing {
+                                ButtonStyle {
+                                    bg: theme.warning_soft,
+                                    bg_hover: lerp_color(theme.warning_soft, theme.warning, 0.08),
+                                    bg_active: theme.warning_soft,
+                                    fg: theme.warning,
+                                    border: Color32::TRANSPARENT,
+                                    radius: 255,
+                                    pad_x: 8.0,
+                                    min_height: 28.0,
+                                    min_width: 0.0,
+                                    scale: TypeScale::Caption,
+                                    bold: false,
+                                }
+                            } else {
+                                let mut s = ButtonStyle::accent_soft(theme);
+                                s.border = Color32::TRANSPARENT;
+                                s.radius = 255;
+                                s.pad_x = 8.0;
+                                s.min_height = 28.0;
+                                s.scale = TypeScale::Caption;
+                                s
+                            };
+                            ps.bold = false;
+                            let plbl = ui_text(if session.is_polishing {
+                                "取消润色"
+                            } else if session.cached_llm_polish.is_some() {
+                                "重新润色"
+                            } else {
+                                "深度整理"
+                            });
+                            let pic = if session.is_polishing { Icon::X } else { Icon::Sparkles };
+                            if styled_button(ui, theme, &plbl, Some(pic), None, ps, true)
+                                .hint(ui_text("使用 AI 后端润色当前听写（不限字数）"))
+                                .clicked()
+                                && interactive
+                            {
+                                actions.push(HudAction::ManualPolish);
+                            }
+                        }
                     });
                 });
             });
@@ -1032,7 +1108,16 @@ fn render_drawer_content(
                 });
 
             let applied = session.applied_edits();
-            for edit in applied {
+            let visible_applied: Vec<_> = if let Some(llm) = applied
+                .iter()
+                .copied()
+                .find(|e| e.kind == qingyu_core::EditKind::LlmRewrite)
+            {
+                vec![llm]
+            } else {
+                applied
+            };
+            for edit in visible_applied {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
                     let ic = match edit.risk {
@@ -1376,6 +1461,24 @@ pub fn render_committed_toast(
                     attach_hud_drag(ui, drag.rect, Id::new("hud_toast_drag"), true, actions);
                 }
 
+                if toast.polish_pending {
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(ui_text("润色中…"))
+                                .font(theme.font(TypeScale::Caption))
+                                .color(theme.ink_secondary),
+                        )
+                        .selectable(false),
+                    );
+                } else if toast.late_polished_text.is_some() {
+                    let mut st = ButtonStyle::primary(theme);
+                    st.scale = TypeScale::Note;
+                    st.min_height = 28.0;
+                    st.pad_x = 10.0;
+                    if styled_button(ui, theme, &ui_text("换成润色版"), None, None, st, true).clicked() {
+                        actions.push(HudAction::ApplyLatePolish);
+                    }
+                }
                 if toast.can_undo && !toast.is_clipboard_fallback {
                     let mut st = ButtonStyle::subtle(theme);
                     st.border = Color32::TRANSPARENT;

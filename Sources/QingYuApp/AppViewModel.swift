@@ -108,6 +108,9 @@ struct CommittedToast: Equatable {
     var committedSandboxText: String? = nil
     let previousSandboxText: String?
     let location: EngineLocation
+    var polishPending: Bool = false
+    var latePolishedText: String? = nil
+    var latePolishLabel: String? = nil
 }
 
 enum HUDMode: Equatable {
@@ -195,6 +198,14 @@ final class AppViewModel: ObservableObject {
     @Published var checkingForUpdates = false
     @Published var recorder = AudioRecorder()
     @Published private var secretPresenceCache: [SecretCacheKey: Bool] = [:]
+    @Published private var llmSecretPresenceCache: [LLMSecretCacheKey: Bool] = [:]
+    @Published var lastPolishStatus: String?
+    @Published var lastPolishFailed = false
+    @Published var isTestingRewrite = false
+    @Published var rewriteTestOutcome: RewriteTestOutcome?
+    @Published var isProbingLocalLLM = false
+    @Published var localLLMProbeResult: LocalLLMProbeResult?
+    @Published var scrollToRewriteTrigger = 0
 
     let store: LexiconStore
     let pipeline: DictationPipeline
@@ -212,6 +223,7 @@ final class AppViewModel: ObservableObject {
     private var recordingCommitStyle: CommitStyle?
     private var sandboxInputAtCapture: String?
     private var transcriptionTask: Task<Void, Never>?
+    private var polishTask: Task<Void, Never>?
     private var trackingHUD = false
     private var toastDismissTask: Task<Void, Never>?
     private var bannerDismissTask: Task<Void, Never>?
@@ -267,6 +279,12 @@ final class AppViewModel: ObservableObject {
             },
             secretPresenceResolver: { [resolvedSecrets] mode, slot, storage in
                 resolvedSecrets.hasSecret(mode: mode, slot: slot, storage: storage)
+            },
+            llmSecretResolver: { [resolvedSecrets] presetID, storage in
+                resolvedSecrets.readLLM(presetID: presetID, storage: storage)
+            },
+            llmSecretPresenceResolver: { [resolvedSecrets] presetID, storage in
+                resolvedSecrets.hasLLMSecret(presetID: presetID, storage: storage)
             }
         )
         syncFromStore()
@@ -465,6 +483,179 @@ final class AppViewModel: ObservableObject {
         }
     }
 
+    // MARK: - AI Polish Presets, Secrets & Controls (Issue #11)
+
+    func rewriteConfig(for presetID: String? = nil) -> RewriteProviderConfig {
+        settings.rewriteConfig(for: presetID)
+    }
+
+    func hasConfiguredLLMSecret(for presetID: String) -> Bool {
+        let cfg = settings.rewriteConfig(for: presetID)
+        switch cfg.credentialMode {
+        case .environment:
+            let envName = cfg.apiKeyEnvVar.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !envName.isEmpty else { return false }
+            return !(ProcessInfo.processInfo.environment[envName]?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        case .sessionOnly:
+            return secretStore.hasLLMSecret(presetID: presetID, storage: .sessionOnly)
+        case .keychain:
+            let key = LLMSecretCacheKey(presetID: presetID, storage: .keychain)
+            return llmSecretPresenceCache[key] ?? false
+        }
+    }
+
+    func refreshLLMSecretPresence(for presetID: String) {
+        let cfg = settings.rewriteConfig(for: presetID)
+        guard cfg.credentialMode == .keychain else { return }
+        let key = LLMSecretCacheKey(presetID: presetID, storage: .keychain)
+        llmSecretPresenceCache[key] = secretStore.hasLLMSecret(presetID: presetID, storage: .keychain)
+    }
+
+    func refreshAllLLMSecretPresence() {
+        refreshAllCloudSecretPresence()
+        for preset in RewritePresetCatalog.shared.presets where !preset.isLocal {
+            let key = LLMSecretCacheKey(presetID: preset.id, storage: .keychain)
+            llmSecretPresenceCache[key] = secretStore.hasLLMSecret(presetID: preset.id, storage: .keychain)
+        }
+    }
+
+    @discardableResult
+    func saveLLMSecret(_ value: String, for presetID: String) -> Bool {
+        let cfg = settings.rewriteConfig(for: presetID)
+        let preset = RewritePresetCatalog.shared.preset(id: presetID)
+        guard cfg.credentialMode != .environment else {
+            showBanner(uiText("当前为环境变量模式，请在终端中设置 \(cfg.apiKeyEnvVar)"))
+            return false
+        }
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            showBanner(uiText("请先粘贴有效的密钥"))
+            return false
+        }
+        do {
+            try secretStore.saveLLM(trimmed, presetID: presetID, storage: cfg.credentialMode)
+            llmSecretPresenceCache[LLMSecretCacheKey(presetID: presetID, storage: cfg.credentialMode)] = true
+            let whereText = cfg.credentialMode == .keychain ? uiText("macOS 钥匙串") : uiText("本次会话内存")
+            showBanner(uiText("已将「\(preset.localizedShortTitle)」润色密钥存入\(whereText)"))
+            return true
+        } catch {
+            showBanner(error.localizedDescription)
+            return false
+        }
+    }
+
+    func clearLLMSecret(for presetID: String) {
+        let cfg = settings.rewriteConfig(for: presetID)
+        let preset = RewritePresetCatalog.shared.preset(id: presetID)
+        do {
+            try secretStore.deleteLLM(presetID: presetID, storage: cfg.credentialMode)
+            llmSecretPresenceCache[LLMSecretCacheKey(presetID: presetID, storage: cfg.credentialMode)] = false
+            showBanner(uiText("已清除「\(preset.localizedShortTitle)」润色密钥"))
+        } catch {
+            showBanner(error.localizedDescription)
+        }
+    }
+
+    func selectRewritePreset(_ presetID: String) {
+        settings.selectRewritePreset(presetID)
+        rewriteTestOutcome = nil
+        localLLMProbeResult = nil
+        refreshLLMSecretPresence(for: presetID)
+        persistSettings()
+    }
+
+    func updateRewriteConfig(for presetID: String, mutate: (inout RewriteProviderConfig) -> Void) {
+        var cfg = settings.rewriteConfig(for: presetID)
+        mutate(&cfg)
+        settings.setRewriteConfig(cfg, for: presetID)
+        persistSettings()
+    }
+
+    var aiPolishStatusSummary: String {
+        guard settings.aiPolishEnabled else { return uiText("关") }
+        if let status = lastPolishStatus, !status.isEmpty { return status }
+        let preset = settings.activeRewritePreset
+        return pipeline.isRewriteConfigured()
+            ? uiText("\(preset.localizedShortTitle) · 就绪")
+            : uiText("\(preset.localizedShortTitle) · 待配置")
+    }
+
+    func openRewriteSettings() {
+        selectedSection = .engines
+        scrollToRewriteTrigger += 1
+        refreshAllLLMSecretPresence()
+        reopenMainWindow?()
+        if systemHooksEnabled {
+            NSApp.activate(ignoringOtherApps: true)
+        }
+    }
+
+    func toggleAIPolish(_ enabled: Bool) {
+        if enabled {
+            refreshAllLLMSecretPresence()
+            if !pipeline.isRewriteConfigured() {
+                settings.aiPolishEnabled = false
+                settings.syncLegacyRewriteFields()
+                persistSettings()
+                openRewriteSettings()
+                let preset = settings.activeRewritePreset
+                showBanner(preset.isLocal
+                    ? uiText("请先在下方选择或填写 \(preset.localizedShortTitle) 模型")
+                    : uiText("请先在下方填写 \(preset.localizedShortTitle) API Key 或复用已有 ASR Key"))
+                return
+            }
+            settings.aiPolishEnabled = true
+            lastPolishFailed = false
+            settings.syncLegacyRewriteFields()
+            persistSettings()
+            let preset = settings.activeRewritePreset
+            showBanner(uiText("已开启 AI 润色（\(preset.localizedShortTitle) · ≥\(settings.rewriteMinChars) 字自动触发）"))
+        } else {
+            settings.aiPolishEnabled = false
+            lastPolishStatus = nil
+            lastPolishFailed = false
+            settings.syncLegacyRewriteFields()
+            persistSettings()
+            showBanner(uiText("已关闭 AI 润色（仅使用本地规则）"))
+        }
+    }
+
+    func testRewriteConnection() async {
+        guard !isTestingRewrite else { return }
+        isTestingRewrite = true
+        rewriteTestOutcome = nil
+        defer { isTestingRewrite = false }
+        let rewriter = pipeline.makeOpenAIRewriter(timeoutSeconds: 12)
+        let outcome = await rewriter.testConnection()
+        rewriteTestOutcome = outcome
+        let name = settings.activeRewritePreset.localizedShortTitle
+        if outcome.ok {
+            lastPolishFailed = false
+            lastPolishStatus = String(format: "%@ · %.1fs", name, Double(outcome.latencyMs) / 1000.0)
+        } else {
+            lastPolishFailed = true
+            lastPolishStatus = uiText("测试失败")
+        }
+    }
+
+    func probeLocalLLMModels(for presetID: String) async {
+        guard !isProbingLocalLLM else { return }
+        isProbingLocalLLM = true
+        defer { isProbingLocalLLM = false }
+        let preset = RewritePresetCatalog.shared.preset(id: presetID)
+        let cfg = settings.rewriteConfig(for: presetID)
+        let res = await OpenAICompatibleRewriter.probeLocalModels(for: preset, customEndpoint: cfg.endpoint)
+        localLLMProbeResult = res
+        if res.reachable {
+            updateRewriteConfig(for: presetID) { c in
+                if let ep = res.endpoint { c.endpoint = ep }
+                if c.model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let first = res.models.first {
+                    c.model = first
+                }
+            }
+        }
+    }
+
     @discardableResult
     func saveSecret(_ value: String, for mode: ASREngineMode, slot: SecretSlot = .primary) -> Bool {
         guard mode.isCloud else { return false }
@@ -552,7 +743,9 @@ final class AppViewModel: ObservableObject {
             showBanner(uiText("请勿在接口地址中填写查询参数、账号或密钥"))
             return
         }
-        if settings.remoteLLMEndpoint != store.settings.remoteLLMEndpoint {
+        let managedRewriteChange = settings.rewritePresetID != store.settings.rewritePresetID
+            || settings.rewriteProviderConfigs != store.settings.rewriteProviderConfigs
+        if !managedRewriteChange && settings.remoteLLMEndpoint != store.settings.remoteLLMEndpoint {
             settings.allowExternalTextPolish = false
             if settings.remoteLLMKeyEnvVar == store.settings.remoteLLMKeyEnvVar {
                 settings.remoteLLMKeyEnvVar = ""
@@ -736,6 +929,8 @@ final class AppViewModel: ObservableObject {
         startTask = nil
         transcriptionTask?.cancel()
         transcriptionTask = nil
+        polishTask?.cancel()
+        polishTask = nil
         if recorder.isRecording {
             recorder.cancel()
         }
@@ -813,6 +1008,15 @@ final class AppViewModel: ObservableObject {
                 guard !Task.isCancelled else { return }
                 refreshPermissions()
                 setHUDMode(.recording(appName: appName, scene: scene, location: loc), openPanel: true)
+                if settings.aiPolishEnabled && !pipeline.isPrivateApp(bundleID: bundleID) {
+                    let preset = settings.activeRewritePreset
+                    let cfg = settings.rewriteConfig(for: preset.id)
+                    if preset.isLocal {
+                        Task.detached(priority: .utility) {
+                            await OpenAICompatibleRewriter.warmupLocal(preset: preset, config: cfg)
+                        }
+                    }
+                }
             } catch {
                 guard !Task.isCancelled else { return }
                 refreshPermissions()
@@ -916,6 +1120,8 @@ final class AppViewModel: ObservableObject {
         setHUDMode(.transcribing(engineLabel: client.displayName, location: client.engineLocation), openPanel: !inSandbox || isFloatingPanelVisible)
 
         transcriptionTask?.cancel()
+        polishTask?.cancel()
+        polishTask = nil
         transcriptionTask = Task {
             do {
                 try Task.checkCancellation()
@@ -924,9 +1130,18 @@ final class AppViewModel: ObservableObject {
                 guard original?.permits(current) == true, selected.permits(current) else {
                     throw ASRError.serviceUnavailable(uiText("识别目标已改变，未上传音频。请切回原接口或改用本机识别"))
                 }
-                let session = try await pipeline.processAudioFile(
+                let (asr, asrChanged) = try await pipeline.transcribeAudioFile(
                     url: url,
+                    activeBundleID: bundleID,
+                    target: target
+                )
+                guard !Task.isCancelled else { return }
+                let ruleSession = await pipeline.buildRuleSession(
+                    rawText: asr.text,
                     audioDurationMs: durationMs,
+                    asrLatencyMs: asr.latencyMs,
+                    asrEngineLabel: asr.engineLabel,
+                    engineLocation: asr.location,
                     activeAppName: appName,
                     activeBundleID: bundleID,
                     target: target,
@@ -934,9 +1149,20 @@ final class AppViewModel: ObservableObject {
                 )
                 guard !Task.isCancelled else { return }
                 if deleteOnSuccess { clearPreservedAudio() }
-                finishAudioSession(session, inSandbox: inSandbox, rawInputAtStart: rawInputAtStart)
+                if inSandbox && sandboxRawInput == rawInputAtStart { sandboxRawInput = ruleSession.rawText }
+                let openPanel = !inSandbox || isFloatingPanelVisible
+                let willPolish = !asrChanged && pipeline.shouldAutoPolish(
+                    rawText: ruleSession.rawText,
+                    scene: ruleSession.scene,
+                    activeBundleID: ruleSession.activeBundleID
+                )
+                if willPolish {
+                    deliverSessionWithPolish(ruleSession, inSandbox: inSandbox, openPanel: openPanel)
+                } else {
+                    handleSessionReady(ruleSession, inSandbox: inSandbox, openPanel: openPanel)
+                }
                 if !deleteOnSuccess {
-                    showBanner(uiText("已完成识别（\(session.asrLatencyMs) ms）"))
+                    showBanner(uiText("已完成识别（\(ruleSession.asrLatencyMs) ms）"))
                 }
             } catch is CancellationError {
                 return
@@ -1083,6 +1309,262 @@ final class AppViewModel: ObservableObject {
                        inSandbox: inSandbox, showToast: true, automatic: true)
         } else {
             setHUDMode(.candidates(session), openPanel: openPanel, resetDrawer: true)
+        }
+    }
+
+    private func deliverSessionWithPolish(_ ruleSession: CandidateSession, inSandbox: Bool, openPanel: Bool) {
+        let isDirect = Self.allowsDirectInsert(
+            current: settings.commitStyle,
+            atStart: recordingCommitStyle,
+            privateApp: ruleSession.isPrivateApp,
+            secureField: recordingFocus?.secure == true
+        )
+        if !isDirect {
+            var pending = ruleSession
+            pending.isPolishing = true
+            setHUDMode(.candidates(pending), openPanel: openPanel, resetDrawer: true)
+            launchCandidatePolish(for: pending, timeoutSeconds: 12)
+            return
+        }
+
+        // Direct-insert mode: wait up to `rewriteDirectTimeoutSeconds` (default 2.5 s).
+        // If it finishes in time, commit polished text; otherwise commit rule text and offer "换成润色版" if it arrives later.
+        let budget = max(0.5, min(10.0, settings.rewriteDirectTimeoutSeconds))
+        setHUDMode(.transcribing(engineLabel: uiText("AI 润色中…"), location: ruleSession.engineLocation), openPanel: openPanel)
+        polishTask?.cancel()
+        polishTask = Task {
+            let llmRequest = Task<RewriteResult?, Error> { [pipeline] in
+                try await pipeline.runLLMPolish(
+                    rawText: ruleSession.rawText,
+                    scene: ruleSession.scene,
+                    activeBundleID: ruleSession.activeBundleID,
+                    timeoutSeconds: 12
+                )
+            }
+            let deadlineNs = UInt64(budget * 1_000_000_000)
+            enum RaceOutcome {
+                case finished(Result<RewriteResult?, Error>)
+                case timedOut
+            }
+            let outcome: RaceOutcome = await withTaskGroup(of: RaceOutcome.self) { group in
+                group.addTask {
+                    do { return .finished(.success(try await llmRequest.value)) }
+                    catch { return .finished(.failure(error)) }
+                }
+                group.addTask {
+                    try? await Task.sleep(nanoseconds: deadlineNs)
+                    return .timedOut
+                }
+                let first = await group.next() ?? .timedOut
+                group.cancelAll()
+                return first
+            }
+            if Task.isCancelled {
+                llmRequest.cancel()
+                return
+            }
+            switch outcome {
+            case .finished(.success(let res?)) where !res.text.isEmpty && !res.bypassedForPrivacy:
+                self.recordPolishSuccess(res)
+                let polishedSession = await self.pipeline.buildRuleSession(
+                    rawText: ruleSession.rawText,
+                    audioDurationMs: ruleSession.audioDurationMs,
+                    asrLatencyMs: ruleSession.asrLatencyMs,
+                    asrEngineLabel: ruleSession.asrEngineLabel,
+                    engineLocation: ruleSession.engineLocation,
+                    activeAppName: ruleSession.activeAppName,
+                    activeBundleID: ruleSession.activeBundleID,
+                    target: ruleSession.target,
+                    sceneOverride: ruleSession.scene,
+                    externalPolishedText: res.text,
+                    rewriteEngineLabel: res.engineLabel,
+                    llmLatencyMs: res.latencyMs,
+                    sessionID: ruleSession.id
+                )
+                guard !Task.isCancelled else { return }
+                self.commitText(polishedSession.editedText, from: polishedSession, style: polishedSession.primaryStyle,
+                                inSandbox: inSandbox, showToast: true, automatic: true)
+            case .finished(.failure(let err)):
+                self.recordPolishFailure(err)
+                self.commitText(ruleSession.editedText, from: ruleSession, style: ruleSession.primaryStyle,
+                                inSandbox: inSandbox, showToast: true, automatic: true)
+            case .finished:
+                self.commitText(ruleSession.editedText, from: ruleSession, style: ruleSession.primaryStyle,
+                                inSandbox: inSandbox, showToast: true, automatic: true)
+            case .timedOut:
+                self.lastPolishFailed = true
+                self.lastPolishStatus = uiText("上次超时")
+                self.commitText(ruleSession.editedText, from: ruleSession, style: ruleSession.primaryStyle,
+                                inSandbox: inSandbox, showToast: true, automatic: true)
+                if case .committed(var toast) = self.hudMode {
+                    toast.polishPending = true
+                    self.hudMode = .committed(toast)
+                    self.scheduleToastDismissal()
+                } else {
+                    llmRequest.cancel()
+                    return
+                }
+                do {
+                    let lateRes = try await llmRequest.value
+                    guard !Task.isCancelled else { return }
+                    if let res = lateRes, !res.text.isEmpty && !res.bypassedForPrivacy {
+                        self.recordPolishSuccess(res)
+                        let formatted = ChineseFormatter.format(
+                            rawText: ruleSession.rawText,
+                            scene: ruleSession.scene,
+                            settings: self.settings,
+                            entries: self.store.entries,
+                            externalPolishedText: res.text
+                        )
+                        if case .committed(var toast) = self.hudMode {
+                            toast.polishPending = false
+                            if formatted.primaryText != toast.text {
+                                toast.latePolishedText = formatted.primaryText
+                                toast.latePolishLabel = res.engineLabel
+                            }
+                            self.hudMode = .committed(toast)
+                            self.refreshFloatingPanelSizeIfVisible(editable: false)
+                            self.scheduleToastDismissal()
+                        }
+                    } else if case .committed(var toast) = self.hudMode {
+                        toast.polishPending = false
+                        self.hudMode = .committed(toast)
+                        self.scheduleToastDismissal()
+                    }
+                } catch {
+                    if !Task.isCancelled {
+                        self.recordPolishFailure(error)
+                        if case .committed(var toast) = self.hudMode {
+                            toast.polishPending = false
+                            self.hudMode = .committed(toast)
+                            self.scheduleToastDismissal()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func recordPolishSuccess(_ res: RewriteResult) {
+        lastPolishFailed = false
+        lastPolishStatus = String(format: "%@ · %.1fs", res.engineLabel, Double(res.latencyMs) / 1000.0)
+    }
+
+    private func recordPolishFailure(_ error: Error) {
+        lastPolishFailed = true
+        if let re = error as? RewriteError {
+            lastPolishStatus = uiText("上次\(re.shortLabel)")
+        } else {
+            lastPolishStatus = uiText("上次失败")
+        }
+    }
+
+    func cancelPolish() {
+        polishTask?.cancel()
+        polishTask = nil
+        if case .candidates(var cur) = hudMode, cur.isPolishing {
+            cur.isPolishing = false
+            hudMode = .candidates(cur)
+        }
+    }
+
+    func triggerManualPolish() {
+        guard case .candidates(var session) = hudMode, !session.isPrivateApp else { return }
+        if session.isPolishing {
+            cancelPolish()
+            return
+        }
+        refreshAllLLMSecretPresence()
+        guard pipeline.isRewriteConfigured() else {
+            openRewriteSettings()
+            let preset = settings.activeRewritePreset
+            showBanner(preset.isLocal
+                ? uiText("请先在下方选择或填写 \(preset.localizedShortTitle) 模型")
+                : uiText("请先在下方配置 \(preset.localizedShortTitle) API Key"))
+            return
+        }
+        session.isPolishing = true
+        session.llmStatusNote = nil
+        hudMode = .candidates(session)
+        launchCandidatePolish(for: session, timeoutSeconds: 12)
+    }
+
+    private func launchCandidatePolish(for baseSession: CandidateSession, timeoutSeconds: Double) {
+        polishTask?.cancel()
+        let sessionID = baseSession.id
+        polishTask = Task {
+            do {
+                let res = try await pipeline.runLLMPolish(
+                    rawText: baseSession.rawText,
+                    scene: baseSession.scene,
+                    activeBundleID: baseSession.activeBundleID,
+                    timeoutSeconds: timeoutSeconds
+                )
+                guard !Task.isCancelled else { return }
+                guard case .candidates(var current) = self.hudMode, current.id == sessionID else { return }
+                guard let res, !res.text.isEmpty && !res.bypassedForPrivacy else {
+                    current.isPolishing = false
+                    self.hudMode = .candidates(current)
+                    return
+                }
+                self.recordPolishSuccess(res)
+                if current.hasManualEdits {
+                    // Never overwrite the user's manual edits; expose the polished text as an alternative candidate.
+                    current.isPolishing = false
+                    current.cachedLLMPolish = res.text
+                    current.llmLatencyMs = res.latencyMs
+                    current.rewriteEngineLabel = res.engineLabel
+                    let clean = ChineseFormatter.format(
+                        rawText: current.rawText,
+                        scene: current.scene,
+                        settings: self.settings,
+                        entries: self.store.entries,
+                        externalPolishedText: res.text
+                    ).candidates.first { $0.style == .aiPolished }?.text ?? res.text
+                    current.candidates.removeAll { $0.style == .aiPolished }
+                    current.candidates.insert(
+                        CandidateItem(rank: current.candidates.count + 1, style: .aiPolished, text: clean, isRecommended: false, isHighRisk: false, note: uiText("AI 润色")),
+                        at: min(1, current.candidates.count)
+                    )
+                    self.hudMode = .candidates(current)
+                    self.showBanner(uiText("AI 润色已完成，可在「其他候选」中切换"))
+                    return
+                }
+                let rebuilt = await self.pipeline.buildRuleSession(
+                    rawText: current.rawText,
+                    audioDurationMs: current.audioDurationMs,
+                    asrLatencyMs: current.asrLatencyMs,
+                    asrEngineLabel: current.asrEngineLabel,
+                    engineLocation: current.engineLocation,
+                    activeAppName: current.activeAppName,
+                    activeBundleID: current.activeBundleID,
+                    target: current.target,
+                    sceneOverride: current.scene,
+                    externalPolishedText: res.text,
+                    rewriteEngineLabel: res.engineLabel,
+                    llmLatencyMs: res.latencyMs,
+                    isPolishing: false,
+                    sessionID: sessionID
+                )
+                guard !Task.isCancelled else { return }
+                guard case .candidates(let latest) = self.hudMode, latest.id == sessionID, !latest.hasManualEdits else { return }
+                self.hudMode = .candidates(rebuilt)
+                if rebuilt.primaryStyle != .aiPolished {
+                    self.showCandidateWarning(uiText("AI 润色改动较大，已保留在「其他候选」供核对"))
+                }
+                self.refreshFloatingPanelSizeIfVisible(editable: true)
+            } catch is CancellationError {
+                return
+            } catch {
+                guard !Task.isCancelled else { return }
+                self.recordPolishFailure(error)
+                guard case .candidates(var current) = self.hudMode, current.id == sessionID else { return }
+                current.isPolishing = false
+                let short = (error as? RewriteError)?.shortLabel ?? uiText("润色失败")
+                current.llmStatusNote = short
+                self.hudMode = .candidates(current)
+                self.showCandidateWarning(uiText("AI 润色失败（\(short)），已保留规则版"))
+            }
         }
     }
 
@@ -1581,9 +2063,23 @@ final class AppViewModel: ObservableObject {
     private func scheduleToastDismissal() {
         toastDismissTask?.cancel()
         guard !trackingHUD else { return }
+        let seconds: UInt64
+        if case .committed(let toast) = hudMode {
+            if toast.polishPending {
+                seconds = 13
+            } else if toast.latePolishedText != nil {
+                seconds = 6
+            } else {
+                seconds = 4
+            }
+        } else {
+            seconds = 4
+        }
         toastDismissTask = Task {
-            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            try? await Task.sleep(nanoseconds: seconds * 1_000_000_000)
             if !Task.isCancelled, case .committed = hudMode {
+                polishTask?.cancel()
+                polishTask = nil
                 setHUDMode(.hidden, openPanel: false)
             }
         }
@@ -1616,15 +2112,49 @@ final class AppViewModel: ObservableObject {
     }
 
     func revertLastCommitToRaw() {
-        guard case .committed(let toast) = hudMode, pasteTask == nil else { return }
+        guard case .committed(let toast) = hudMode else { return }
+        replaceLastCommit(toast: toast, replacement: toast.rawText,
+                          sandboxBanner: uiText("已切回原始识别文本"),
+                          pasteBanner: uiText("已发送原文粘贴请求"),
+                          fallbackBanner: uiText("已复制原文到剪贴板"),
+                          copyOnFailure: false)
+    }
+
+    func applyLatePolishedCommit() {
+        guard case .committed(let toast) = hudMode, let polished = toast.latePolishedText else { return }
+        replaceLastCommit(toast: toast, replacement: polished,
+                          sandboxBanner: uiText("已替换为 AI 润色版"),
+                          pasteBanner: uiText("已替换为 AI 润色版"),
+                          fallbackBanner: uiText("原窗口已变化，已复制润色版到剪贴板"),
+                          copyOnFailure: true)
+    }
+
+    private func replaceLastCommit(
+        toast: CommittedToast,
+        replacement: String,
+        sandboxBanner: String,
+        pasteBanner: String,
+        fallbackBanner: String,
+        copyOnFailure: Bool
+    ) {
+        guard pasteTask == nil else { return }
+        func handleFailure() {
+            if copyOnFailure {
+                copyText(replacement)
+                showBanner(fallbackBanner)
+                setHUDMode(.hidden, openPanel: false)
+            } else {
+                preserveForManualEdit(replacement, location: toast.location)
+            }
+        }
         if toast.insertedIntoSandbox, let prev = toast.previousSandboxText {
             guard sandboxText == toast.committedSandboxText else {
                 showBanner(uiText("试写区已修改，未覆盖后续输入"))
                 return
             }
-            sandboxText = appendingSandboxText(toast.rawText, to: prev)
+            sandboxText = appendingSandboxText(replacement, to: prev)
             updateSandboxLiveAssociations()
-            showBanner(uiText("已切回原始识别文本"))
+            showBanner(sandboxBanner)
         } else if let target = toast.target, injector.sendUndo(to: target) {
             toastDismissTask?.cancel()
             pasteTask = Task {
@@ -1632,24 +2162,24 @@ final class AppViewModel: ObservableObject {
                 try? await Task.sleep(nanoseconds: 80_000_000)
                 guard !Task.isCancelled, hudMode == .committed(toast) else { return }
                 guard let focus = injector.focusAfterUndo(of: target) else {
-                    preserveForManualEdit(toast.rawText, location: toast.location)
+                    handleFailure()
                     return
                 }
-                let outcome = injector.insertIntoActiveApp(toast.rawText, target: target,
+                let outcome = injector.insertIntoActiveApp(replacement, target: target,
                                                            restoreClipboard: settings.restoreClipboard, expectedFocus: focus)
                 if case .pastedToApp = outcome {
-                    showBanner(uiText("已发送原文粘贴请求"))
+                    showBanner(pasteBanner)
                 } else {
-                    preserveForManualEdit(toast.rawText, location: toast.location)
+                    handleFailure()
                     return
                 }
                 setHUDMode(.hidden, openPanel: false)
             }
             return
         } else if toast.isClipboardFallback {
-            copyText(toast.rawText)
+            copyText(replacement)
         } else {
-            preserveForManualEdit(toast.rawText, location: toast.location)
+            handleFailure()
             return
         }
         setHUDMode(.hidden, openPanel: false)

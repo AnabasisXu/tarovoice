@@ -11,6 +11,8 @@ pub mod models;
 pub mod pinyin;
 pub mod pipeline;
 pub mod rewrite;
+pub mod rewrite_presets;
+pub mod rewrite_quality;
 pub mod scene;
 pub mod store;
 pub mod update_check;
@@ -51,10 +53,20 @@ pub use models::{
     SecretStore, TextEditItem, UiPreferences, VolcengineAuthMode,
 };
 pub use pinyin::{MatchQuality, PinyinAnalysis, PinyinHelper};
-pub use pipeline::{DictationPipeline, ProcessTextRequest, TranscribeRequest};
+pub use pipeline::{
+    DictationPipeline, ProcessTextRequest, RuleSessionOptions, TranscribeRequest,
+    MAX_AUTO_POLISH_CHARS,
+};
 pub use rewrite::{
-    LocalRuleRewriteProvider, OpenAICompatibleLLMRewriteProvider, RewriteError, RewriteProvider,
-    RewriteResult,
+    build_rewrite_messages, clean_model_output, mark_drop_thinking_patch, parse_extra_body,
+    reset_thinking_patch_cache, should_drop_thinking_patch, LocalRuleRewriteProvider,
+    OpenAICompatibleLLMRewriteProvider, RewriteError, RewriteProvider, RewriteResult,
+    REWRITE_SYSTEM_PROMPT,
+};
+pub use rewrite_presets::{
+    LocalLLMProbeResult, ResolvedLLMCredentials, RewritePreset, RewritePresetCatalog,
+    RewritePresetGroup, RewriteProbeSpec, RewriteProviderConfig, RewriteTestOutcome,
+    RewriteTestSample, RewriteThresholdPreset,
 };
 pub use scene::AppSceneDetector;
 pub use store::{

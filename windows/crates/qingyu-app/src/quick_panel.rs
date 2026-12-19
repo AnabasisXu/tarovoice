@@ -19,6 +19,7 @@ pub enum QuickPanelAction {
     CancelTranscribing,
     SetLauncher(LauncherState),
     SetCommitDirect(bool),
+    SetAIPolish(bool),
     SetLargeText(bool),
     SelectEngine(ASREngineMode),
     OpenMain(Option<AppTab>),
@@ -306,10 +307,13 @@ pub fn render_quick_panel(
                 ui.allocate_ui_with_layout(vec2(inner_w, 34.0), Layout::left_to_right(Align::Center), |ui| {
                     draw_icon(ui, Icon::Panel, 16.0, theme.ink);
                     ui.add_space(4.0);
-                    ui.label(
-                        RichText::new(ui_text("桌面浮标"))
-                            .font(theme.font_bold(TypeScale::Body))
-                            .color(theme.ink),
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(ui_text("桌面浮标"))
+                                .font(theme.font_bold(TypeScale::Body))
+                                .color(theme.ink),
+                        )
+                        .selectable(false),
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if panel_switch(ui, theme, (id_prefix, "launcher_sw"), &mut launcher_on).changed() && interactive {
@@ -322,6 +326,25 @@ pub fn render_quick_panel(
                     });
                 });
             }
+
+            let mut ai_on = state.settings.ai_polish_enabled;
+            ui.allocate_ui_with_layout(vec2(inner_w, 34.0), Layout::left_to_right(Align::Center), |ui| {
+                draw_icon(ui, Icon::Sparkles, 16.0, theme.ink);
+                ui.add_space(4.0);
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(ui_text("AI 润色"))
+                            .font(theme.font_bold(TypeScale::Body))
+                            .color(theme.ink),
+                    )
+                    .selectable(false),
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if panel_switch(ui, theme, (id_prefix, "ai_polish_sw"), &mut ai_on).changed() && interactive {
+                        actions.push(QuickPanelAction::SetAIPolish(ai_on));
+                    }
+                });
+            });
         });
 
         hairline_divider(ui, theme.border);

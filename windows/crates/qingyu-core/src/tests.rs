@@ -198,8 +198,8 @@ async fn unused_loopback_url() -> String {
 
 #[test]
 fn test_i18n_counts_and_lookups() {
-    assert_eq!(translation_count(InterfaceLanguage::En), 838);
-    assert_eq!(translation_count(InterfaceLanguage::Ja), 838);
+    assert_eq!(translation_count(InterfaceLanguage::En), 981);
+    assert_eq!(translation_count(InterfaceLanguage::Ja), 981);
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::ZhHans, false), "AI 润色");
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::En, false), "AI edit");
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::Ja, false), "AI 整形");
@@ -1669,4 +1669,254 @@ async fn localhost_reaches_ipv4_only_mock_server() {
     let client = LocalQwenASRClient::new(format!("http://localhost:{port}"), 3.0, false);
     let health = client.check_health().await;
     assert_eq!(health.local_state, Some(LocalServiceState::Shared));
+}
+
+#[test]
+fn ai_polish_presets_migration_and_eval_cases() {
+    let catalog = RewritePresetCatalog::shared();
+    assert_eq!(catalog.presets.len(), 11);
+    assert_eq!(catalog.online_presets().len(), 6);
+    assert_eq!(catalog.local_presets().len(), 4);
+    assert_eq!(catalog.custom_preset().id, "custom");
+
+    let gemini = catalog.preset("googleGemini");
+    assert_eq!(gemini.reusable_asr(), Some(ASREngineMode::GoogleGemini));
+    assert_eq!(
+        gemini.resolved_body_patch("gemini-3.5-flash-lite").get("reasoning_effort"),
+        Some(&json!("minimal"))
+    );
+    assert_eq!(
+        gemini.resolved_body_patch("gemini-3.8-flash-001").get("reasoning_effort"),
+        Some(&json!("low"))
+    );
+    assert_eq!(
+        gemini.resolved_body_patch("gemini-2.5-flash").get("reasoning_effort"),
+        Some(&json!("none"))
+    );
+    assert_eq!(catalog.preset("volcengineDoubao").reusable_asr(), None);
+    assert_eq!(
+        catalog.preset("llamaCpp").probe.as_ref().unwrap().ports,
+        vec![8080, 9931]
+    );
+
+    // Legacy migration & per-preset isolation.
+    let legacy: AppSettings = serde_json::from_str(
+        r#"{
+            "rewriteMode": "openAICompatibleLLM",
+            "allowExternalTextPolish": true,
+            "remoteLLMEndpoint": "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
+            "remoteLLMModel": "qwen-turbo",
+            "remoteLLMKeyEnvVar": "MY_QWEN_KEY"
+        }"#,
+    )
+    .unwrap();
+    assert!(legacy.ai_polish_enabled);
+    assert_eq!(legacy.rewrite_preset_id, "aliyunQwen");
+    let qwen_cfg = legacy.rewrite_config(Some("aliyunQwen"));
+    assert_eq!(qwen_cfg.model, "qwen-turbo");
+    assert_eq!(qwen_cfg.credential_mode, CredentialStorageMode::Environment);
+    assert_eq!(qwen_cfg.api_key_env_var, "MY_QWEN_KEY");
+
+    let mut s = AppSettings::default();
+    let mut ds = s.rewrite_config(Some("deepseek"));
+    ds.model = "deepseek-v4-pro".to_string();
+    ds.extra_body_json = r#"{"top_p": 0.8}"#.to_string();
+    s.set_rewrite_config(ds, Some("deepseek"));
+    s.select_rewrite_preset("googleGemini");
+    let mut gm = s.rewrite_config(Some("googleGemini"));
+    gm.reuse_asr_key = true;
+    s.set_rewrite_config(gm, Some("googleGemini"));
+    s.select_rewrite_preset("deepseek");
+    assert_eq!(s.rewrite_config(Some("deepseek")).model, "deepseek-v4-pro");
+    assert!(s.rewrite_config(Some("googleGemini")).reuse_asr_key);
+
+    // Shared eval dataset for relaxed LLM accuracy guard.
+    let eval_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../eval/llm_polish_quality_cases.json");
+    let raw_eval: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&eval_path).unwrap()).unwrap();
+    let cases = raw_eval["cases"].as_array().unwrap();
+    assert!(cases.len() >= 35);
+    for item in cases {
+        let id = item["id"].as_str().unwrap();
+        let orig = item["original"].as_str().unwrap();
+        let rep = item["replacement"].as_str().unwrap();
+        let expect_pass = item["expectPass"].as_bool().unwrap();
+        let note = ChineseFormatter::llm_rewrite_quality_note(orig, rep);
+        if expect_pass {
+            assert!(note.is_none(), "expected PASS for {id}, got: {note:?}");
+        } else {
+            assert!(note.is_some(), "expected REJECT for {id}, but passed");
+        }
+    }
+
+    // Decoupled LLM adoption & candidate styling.
+    let def = AppSettings::default();
+    assert!(!def.auto_apply_high_risk_edits);
+    let raw = "那个，预算大概十五万左右，不然的话到时候讨论不完。";
+    let good = "预算约 15 万元，否则届时讨论不完。";
+    let out = ChineseFormatter::format(raw, SceneMode::General, &def, &[], Some(good));
+    assert_eq!(out.primary_style, CandidateStyle::AiPolished);
+    assert_eq!(out.primary_text, good);
+    assert!(out.candidates.iter().any(|c| c.style == CandidateStyle::Polished && c.text != good));
+
+    let bad = "预算约 50 万元，否则届时讨论不完。";
+    let rejected = ChineseFormatter::format(raw, SceneMode::General, &def, &[], Some(bad));
+    assert_ne!(rejected.primary_style, CandidateStyle::AiPolished);
+    assert!(rejected.candidates.iter().any(|c| c.style == CandidateStyle::AiPolished && c.text == bad));
+}
+
+#[tokio::test]
+async fn ai_polish_mock_server_retry_errors_probe_and_ddc() {
+    let _read_guard = I18N_LOCK.read().unwrap();
+    reset_thinking_patch_cache();
+
+    // 1. HTTP 400 with thinking patch triggers automatic retry without patch and caches the drop.
+    let (url, reqs) = spawn_mock_server(|req| {
+        let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap_or(serde_json::Value::Null);
+        if body.get("thinking").is_some() {
+            MockResponse::json(400, json!({"error": "unknown field thinking"}))
+        } else {
+            MockResponse::json(
+                200,
+                json!({"choices": [{"finish_reason": "stop", "message": {"content": "<think>hmm</think>\n整理完成", "reasoning_content": "hmm"}}]}),
+            )
+        }
+    })
+    .await;
+    let endpoint = format!("{url}/v1/chat/completions");
+    let preset = RewritePresetCatalog::shared().preset("deepseek").clone();
+    let mut cfg = preset.default_config();
+    cfg.endpoint = endpoint.clone();
+    cfg.model = "deepseek-flash".to_string();
+    let rewriter = OpenAICompatibleLLMRewriteProvider::from_resolved(
+        preset,
+        cfg,
+        Some("sk-local-test".to_string()),
+        true,
+        vec![],
+        std::time::Duration::from_secs(5),
+    );
+    let r1 = rewriter
+        .rewrite("嗯你好", SceneMode::General, &["GitHub".to_string()], "notepad.exe")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(r1.text, "整理完成");
+    assert!(r1.thinking_detected);
+    assert!(r1.thinking_patch_dropped);
+    assert_eq!(reqs.lock().unwrap().len(), 2);
+
+    // Second call skips the thinking patch immediately (only 1 request).
+    let r2 = rewriter
+        .rewrite("嗯你好", SceneMode::General, &[], "notepad.exe")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(r2.text, "整理完成");
+    assert!(r2.thinking_patch_dropped);
+    assert_eq!(reqs.lock().unwrap().len(), 3);
+
+    // 2. Truncated (finish_reason = length), 401, 404.
+    let (err_url, _) = spawn_mock_server(|req| match req.target.as_str() {
+        "/trunc" => MockResponse::json(200, json!({"choices": [{"finish_reason": "length", "message": {"content": "半截"}}]})),
+        "/401" => MockResponse::json(401, json!({"error": "bad key"})),
+        "/404" => MockResponse::json(404, json!({"error": "missing model"})),
+        "/api/tags" => MockResponse::json(200, json!({"models": [{"name": "qwen3:8b"}, {"name": "qwen3:4b"}]})),
+        _ => MockResponse::text(404, "nope"),
+    })
+    .await;
+    let custom = RewritePresetCatalog::shared().custom_preset().clone();
+    for (path, expected) in [
+        ("/trunc", RewriteError::Truncated),
+        ("/401", RewriteError::Unauthorized),
+        ("/404", RewriteError::ModelNotFound("m".to_string())),
+    ] {
+        let mut c = custom.default_config();
+        c.endpoint = format!("{err_url}{path}");
+        c.model = "m".to_string();
+        let rw = OpenAICompatibleLLMRewriteProvider::from_resolved(
+            custom.clone(),
+            c,
+            Some("k".to_string()),
+            true,
+            vec![],
+            std::time::Duration::from_secs(3),
+        );
+        assert_eq!(rw.rewrite("a", SceneMode::General, &[], "app").await.unwrap_err(), expected);
+    }
+
+    // 3. Ollama local probe lists sorted installed models.
+    let ollama = RewritePresetCatalog::shared().preset("ollama");
+    let probe = OpenAICompatibleLLMRewriteProvider::probe_local_models(
+        ollama,
+        Some(&format!("{err_url}/v1/chat/completions")),
+    )
+    .await;
+    assert!(probe.reachable);
+    assert_eq!(probe.models, vec!["qwen3:4b", "qwen3:8b"]);
+
+    // 4. Pipeline threshold, ASR key reuse, cached rebuild.
+    let dir = TempDir::new("ai-polish-pipe");
+    let store = Arc::new(Mutex::new(LexiconStore::open(Some(dir.path().to_path_buf()), true)));
+    {
+        let mut g = store.lock().unwrap();
+        g.settings.select_rewrite_preset("aliyunQwen");
+        let mut qcfg = g.settings.rewrite_config(Some("aliyunQwen"));
+        qcfg.reuse_asr_key = true;
+        g.settings.set_rewrite_config(qcfg, Some("aliyunQwen"));
+        g.settings.ai_polish_enabled = true;
+        g.settings.rewrite_min_chars = 60;
+    }
+    let keychain = Arc::new(InMemorySecretStore::new());
+    keychain.set(ASREngineMode::AliyunQwen, false, "sk-qwen-asr").unwrap();
+    let pipeline = DictationPipeline::new(Arc::clone(&store), Some(keychain));
+    let creds = pipeline.resolve_llm_credentials(Some("aliyunQwen"), None, false);
+    assert_eq!(creds.api_key.as_deref(), Some("sk-qwen-asr"));
+    assert!(pipeline.is_rewrite_configured(Some("aliyunQwen"), None));
+    assert!(!pipeline.should_auto_polish(&"你".repeat(30), SceneMode::General, "wechat.exe"));
+    assert!(pipeline.should_auto_polish(&"你".repeat(65), SceneMode::General, "wechat.exe"));
+    assert!(!pipeline.should_auto_polish(&"你".repeat(1600), SceneMode::General, "wechat.exe"));
+    assert!(!pipeline.should_auto_polish(&"你".repeat(65), SceneMode::Coding, "code.exe"));
+    assert!(!pipeline.should_auto_polish(&"你".repeat(65), SceneMode::General, "1password.exe"));
+
+    let base = pipeline
+        .build_rule_session(
+            ProcessTextRequest::new("嗯，我们明天下午三点开会讨论一下。"),
+            RuleSessionOptions {
+                external_polished_text: Some("我们明天下午 3 点开会讨论。".to_string()),
+                rewrite_engine_label: Some("通义千问".to_string()),
+                llm_latency_ms: Some(420),
+                ..Default::default()
+            },
+        )
+        .await;
+    let rebuilt = pipeline.rebuild_session(&base, SceneMode::Chat).await;
+    assert_eq!(rebuilt.id, base.id);
+    assert_eq!(rebuilt.cached_llm_polish.as_deref(), Some("我们明天下午 3 点开会讨论。"));
+    assert_eq!(rebuilt.llm_latency_ms, Some(420));
+
+    // 5. Doubao enable_ddc serialized when opted in.
+    let (ddc_url, ddc_reqs) = spawn_mock_server(|_| {
+        MockResponse::json(200, json!({"result": {"text": "你好"}}))
+            .with_header("X-Api-Status-Code", "20000000")
+    })
+    .await;
+    let wav = dir.path().join("ddc.wav");
+    fs::write(&wav, make_pcm16_wav(16_000, 1, &[0u8; 64])).unwrap();
+    let ddc_client = VolcengineDoubaoASRClient::new(
+        "https://openspeech.bytedance.com/api/v3/auc/bigmodel/recognize/flash",
+        "volc.bigasr.auc_turbo",
+        VolcengineAuthMode::ApiKey,
+        true,
+        "zh",
+        ResolvedCloudCredentials::new(Some("tok".to_string()), None, None, None, "test", ""),
+        true,
+        10.0,
+    )
+    .with_enable_ddc(true)
+    .with_test_origin(&ddc_url);
+    let _ = ddc_client.transcribe(&wav, &[], None).await.unwrap();
+    let sent: serde_json::Value = serde_json::from_slice(&ddc_reqs.lock().unwrap()[0].body).unwrap();
+    assert_eq!(sent["request"]["enable_ddc"], json!(true));
 }

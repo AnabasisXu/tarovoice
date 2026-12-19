@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use chrono::Utc;
 use uuid::Uuid;
@@ -11,13 +11,29 @@ use crate::focus_guard::FocusTarget;
 use crate::formatter::ChineseFormatter;
 use crate::i18n::{ui_text, ui_text_fmt};
 use crate::models::{
-    ASREngineMode, ASRError, AssociationItem, CandidateSession, CandidateStyle, CloudASRConfig,
-    CredentialStorageMode, EngineEndpoint, EngineLocation, InMemorySecretStore,
-    ResolvedCloudCredentials, RewriteEngineMode, SceneMode, SecretStore, VolcengineAuthMode,
+    ASREngineMode, ASRError, ASRResult, AppSettings, AssociationItem, CandidateSession,
+    CandidateStyle, CloudASRConfig, CredentialStorageMode, EngineEndpoint, EngineLocation,
+    InMemorySecretStore, ResolvedCloudCredentials, RewriteEngineMode, SceneMode, SecretStore,
+    VolcengineAuthMode,
 };
-use crate::rewrite::OpenAICompatibleLLMRewriteProvider;
+use crate::rewrite::{OpenAICompatibleLLMRewriteProvider, RewriteError, RewriteResult};
+use crate::rewrite_presets::{
+    ResolvedLLMCredentials, RewritePresetCatalog, RewriteProviderConfig,
+};
 use crate::scene::AppSceneDetector;
 use crate::store::LexiconStore;
+
+pub const MAX_AUTO_POLISH_CHARS: usize = 1500;
+
+#[derive(Clone, Debug, Default)]
+pub struct RuleSessionOptions {
+    pub external_polished_text: Option<String>,
+    pub rewrite_engine_label: Option<String>,
+    pub llm_latency_ms: Option<i64>,
+    pub is_polishing: bool,
+    pub llm_status_note: Option<String>,
+    pub session_id: Option<Uuid>,
+}
 
 #[derive(Clone, Debug)]
 pub struct ProcessTextRequest {
@@ -279,17 +295,238 @@ impl DictationPipeline {
         ASRClientFactory::build(&settings, mode, creds, agent)
     }
 
-    /// Transcribes `req.audio_file` with the resolved ASR engine, enforcing privacy-app
-    /// local fallback and restricting `context_hints` strictly to `LocalQwenHTTP`.
-    pub async fn transcribe_and_process(
+    pub fn resolve_llm_credentials(
         &self,
-        req: TranscribeRequest<'_>,
-    ) -> Result<CandidateSession, ASRError> {
-        let effective_bundle_id = req
-            .target
-            .as_ref()
+        preset_id: Option<&str>,
+        config_override: Option<&RewriteProviderConfig>,
+        metadata_only: bool,
+    ) -> ResolvedLLMCredentials {
+        let (id, cfg) = {
+            let guard = self.store.lock().expect("store lock");
+            let id = preset_id
+                .unwrap_or(&guard.settings.rewrite_preset_id)
+                .to_string();
+            let cfg = config_override
+                .cloned()
+                .unwrap_or_else(|| guard.settings.rewrite_config(Some(&id)));
+            (id, cfg)
+        };
+        let preset = RewritePresetCatalog::shared().preset(&id);
+        if cfg.reuse_asr_key {
+            if let Some(asr_mode) = preset.reusable_asr() {
+                let asr_creds = self.resolve_credentials(asr_mode, None, metadata_only);
+                return ResolvedLLMCredentials {
+                    api_key: if metadata_only { None } else { asr_creds.primary },
+                    has_key: asr_creds.has_primary,
+                    source_label: ui_text_fmt("复用 {0} Key", &[&asr_mode.short_title()]),
+                    missing_hint: ui_text_fmt(
+                        "尚未保存 {0} 语音识别 Key，请先配置或取消复用",
+                        &[&asr_mode.short_title()],
+                    ),
+                };
+            }
+        }
+        if cfg.is_loopback_endpoint() || preset.is_local {
+            return ResolvedLLMCredentials {
+                api_key: None,
+                has_key: true,
+                source_label: ui_text("本机免密钥"),
+                missing_hint: String::new(),
+            };
+        }
+        let short = preset.localized_short_title();
+        match cfg.credential_mode {
+            CredentialStorageMode::Environment => {
+                let env_name = cfg.api_key_env_var.trim();
+                let val = if env_name.is_empty() {
+                    None
+                } else {
+                    std::env::var(env_name)
+                        .ok()
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty())
+                };
+                let has = val.is_some();
+                ResolvedLLMCredentials {
+                    api_key: if metadata_only { None } else { val },
+                    has_key: has,
+                    source_label: if env_name.is_empty() {
+                        ui_text("环境变量")
+                    } else {
+                        ui_text_fmt("环境变量 {0}", &[env_name])
+                    },
+                    missing_hint: if env_name.is_empty() {
+                        ui_text("请填写环境变量名")
+                    } else {
+                        ui_text_fmt("未检测到环境变量 {0}", &[env_name])
+                    },
+                }
+            }
+            CredentialStorageMode::SessionOnly => {
+                let has = self.session_store.has_llm(&id);
+                let val = if metadata_only {
+                    None
+                } else {
+                    self.session_store.get_llm(&id)
+                };
+                ResolvedLLMCredentials {
+                    api_key: val,
+                    has_key: has,
+                    source_label: cfg.credential_mode.title(),
+                    missing_hint: ui_text_fmt(
+                        "请在「识别与润色」粘贴并保存 {0} API Key",
+                        &[&short],
+                    ),
+                }
+            }
+            CredentialStorageMode::Keychain => {
+                let Some(ref backend) = self.keychain_store else {
+                    return ResolvedLLMCredentials {
+                        api_key: None,
+                        has_key: false,
+                        source_label: cfg.credential_mode.title(),
+                        missing_hint: ui_text_fmt(
+                            "请在「识别与润色」粘贴并保存 {0} API Key",
+                            &[&short],
+                        ),
+                    };
+                };
+                let has = backend.has_llm(&id);
+                let val = if metadata_only {
+                    None
+                } else {
+                    backend.get_llm(&id)
+                };
+                ResolvedLLMCredentials {
+                    api_key: val,
+                    has_key: has,
+                    source_label: cfg.credential_mode.title(),
+                    missing_hint: ui_text_fmt(
+                        "请在「识别与润色」粘贴并保存 {0} API Key",
+                        &[&short],
+                    ),
+                }
+            }
+        }
+    }
+
+    pub fn is_rewrite_configured(
+        &self,
+        preset_id: Option<&str>,
+        config_override: Option<&RewriteProviderConfig>,
+    ) -> bool {
+        let (id, cfg) = {
+            let guard = self.store.lock().expect("store lock");
+            let id = preset_id
+                .unwrap_or(&guard.settings.rewrite_preset_id)
+                .to_string();
+            let cfg = config_override
+                .cloned()
+                .unwrap_or_else(|| guard.settings.rewrite_config(Some(&id)));
+            (id, cfg)
+        };
+        let ep = cfg.endpoint.trim();
+        let model = cfg.model.trim();
+        if ep.is_empty() || model.is_empty() {
+            return false;
+        }
+        let Some(url) = EngineEndpoint::parse_allowed(ep) else {
+            return false;
+        };
+        if EngineEndpoint::loopback(&url) {
+            return true;
+        }
+        self.resolve_llm_credentials(Some(&id), Some(&cfg), true)
+            .has_key
+    }
+
+    pub fn make_openai_rewriter(
+        &self,
+        preset_id: Option<&str>,
+        config_override: Option<&RewriteProviderConfig>,
+        timeout: Duration,
+    ) -> OpenAICompatibleLLMRewriteProvider {
+        let (id, cfg, private_apps) = {
+            let guard = self.store.lock().expect("store lock");
+            let id = preset_id
+                .unwrap_or(&guard.settings.rewrite_preset_id)
+                .to_string();
+            let cfg = config_override
+                .cloned()
+                .unwrap_or_else(|| guard.settings.rewrite_config(Some(&id)));
+            (id, cfg, guard.settings.private_app_bundle_ids.clone())
+        };
+        let preset = RewritePresetCatalog::shared().preset(&id).clone();
+        let creds = self.resolve_llm_credentials(Some(&id), Some(&cfg), false);
+        OpenAICompatibleLLMRewriteProvider::from_resolved(
+            preset,
+            cfg,
+            creds.api_key,
+            true,
+            private_apps,
+            timeout,
+        )
+    }
+
+    pub fn effective_scene(
+        &self,
+        requested: Option<SceneMode>,
+        active_app_name: &str,
+        active_bundle_id: &str,
+    ) -> SceneMode {
+        let default_scene = self.store.lock().expect("store lock").settings.default_scene;
+        let req = requested.unwrap_or(default_scene);
+        if req == SceneMode::Auto {
+            AppSceneDetector::detect(active_bundle_id, active_app_name)
+        } else {
+            req
+        }
+    }
+
+    pub fn should_auto_polish(
+        &self,
+        raw_text: &str,
+        scene: SceneMode,
+        active_bundle_id: &str,
+    ) -> bool {
+        let (enabled, min_chars, is_private) = {
+            let guard = self.store.lock().expect("store lock");
+            let s = &guard.settings;
+            (
+                s.ai_polish_enabled || s.rewrite_mode == RewriteEngineMode::OpenAICompatibleLLM,
+                s.rewrite_min_chars,
+                s.is_private_app(active_bundle_id),
+            )
+        };
+        if !enabled || is_private || scene == SceneMode::Coding {
+            return false;
+        }
+        let count = ChineseFormatter::effective_char_count(raw_text);
+        if count < min_chars || count > MAX_AUTO_POLISH_CHARS {
+            return false;
+        }
+        self.is_rewrite_configured(None, None)
+    }
+
+    fn asr_destination_changed(old: &AppSettings, new: &AppSettings) -> bool {
+        old.asr_mode != new.asr_mode
+            || old.local_qwen_url != new.local_qwen_url
+            || old.allow_external_audio_upload != new.allow_external_audio_upload
+            || old.consented_cloud_providers != new.consented_cloud_providers
+            || old.cloud_provider_configs != new.cloud_provider_configs
+    }
+
+    /// Runs ASR only (without waiting for LLM polish) so callers can build rule sessions immediately
+    /// and apply bounded or background LLM polishing.
+    pub async fn transcribe_audio_only(
+        &self,
+        audio_file: &Path,
+        active_bundle_id: &str,
+        target: Option<&FocusTarget>,
+    ) -> Result<(ASRResult, bool), ASRError> {
+        let effective_bundle_id = target
             .map(|t| t.bundle_id.as_str())
-            .unwrap_or(&req.active_bundle_id)
+            .unwrap_or(active_bundle_id)
             .to_string();
         let client = self.make_asr_client(Some(&effective_bundle_id), None, false);
         let (initial_settings, hints) = {
@@ -306,11 +543,28 @@ impl DictationPipeline {
         } else {
             None
         };
-        let asr = client.transcribe(req.audio_file, &hints, lang).await?;
-        let settings_changed = {
+        let asr = client.transcribe(audio_file, &hints, lang).await?;
+        let asr_changed = {
             let guard = self.store.lock().expect("store lock");
-            guard.settings != initial_settings
+            Self::asr_destination_changed(&initial_settings, &guard.settings)
         };
+        Ok((asr, asr_changed))
+    }
+
+    /// Transcribes `req.audio_file` with the resolved ASR engine, enforcing privacy-app
+    /// local fallback and restricting `context_hints` strictly to `LocalQwenHTTP`.
+    pub async fn transcribe_and_process(
+        &self,
+        req: TranscribeRequest<'_>,
+    ) -> Result<CandidateSession, ASRError> {
+        let (asr, asr_changed) = self
+            .transcribe_audio_only(req.audio_file, &req.active_bundle_id, req.target.as_ref())
+            .await?;
+        let effective_bundle_id = req
+            .target
+            .as_ref()
+            .map(|t| t.bundle_id.clone())
+            .unwrap_or(req.active_bundle_id);
         Ok(self
             .process_text(ProcessTextRequest {
                 raw_text: asr.text,
@@ -322,70 +576,79 @@ impl DictationPipeline {
                 active_bundle_id: effective_bundle_id,
                 target: req.target,
                 scene_override: req.scene_override,
-                local_rules_only: settings_changed,
+                local_rules_only: asr_changed,
             })
             .await)
     }
 
-    pub async fn process_text(&self, req: ProcessTextRequest) -> CandidateSession {
+    pub async fn run_llm_polish(
+        &self,
+        raw_text: &str,
+        scene: SceneMode,
+        active_bundle_id: &str,
+        timeout: Duration,
+    ) -> Result<Option<RewriteResult>, RewriteError> {
+        if self.is_private_app(active_bundle_id) {
+            return Ok(None);
+        }
+        let (settings, entries) = {
+            let guard = self.store.lock().expect("store lock");
+            (guard.settings.clone(), guard.entries.clone())
+        };
+        let raw_owned = raw_text.to_string();
+        let (prepared, matched_terms) = tokio::task::spawn_blocking(move || {
+            ChineseFormatter::prepare_for_llm(&raw_owned, &entries, &settings, 10)
+        })
+        .await
+        .expect("prepare_for_llm task");
+        if prepared.is_empty() {
+            return Ok(None);
+        }
+        let rewriter = self.make_openai_rewriter(None, None, timeout);
+        rewriter
+            .rewrite_with_timeout(&prepared, scene, &matched_terms, active_bundle_id, Some(timeout))
+            .await
+    }
+
+    pub async fn build_rule_session(
+        &self,
+        req: ProcessTextRequest,
+        opts: RuleSessionOptions,
+    ) -> CandidateSession {
         let active_bundle_id = req
             .target
             .as_ref()
             .map(|t| t.bundle_id.clone())
             .unwrap_or(req.active_bundle_id);
-        let settings = self.store.lock().expect("store lock").settings.clone();
-        let requested_scene = req.scene_override.unwrap_or(settings.default_scene);
-        let effective_scene = if requested_scene == SceneMode::Auto {
-            AppSceneDetector::detect(&active_bundle_id, &req.active_app_name)
-        } else {
-            requested_scene
-        };
-        let private_app = settings.is_private_app(&active_bundle_id);
-
-        let start = Instant::now();
-        let mut external_text: Option<String> = None;
-        let mut rewrite_label = ui_text("本地安全规则");
-
-        if !req.local_rules_only
-            && !private_app
-            && settings.rewrite_mode == RewriteEngineMode::OpenAICompatibleLLM
-        {
-            let rewriter = OpenAICompatibleLLMRewriteProvider::new(settings.clone());
-            match rewriter
-                .rewrite(&req.raw_text, effective_scene, &[], &active_bundle_id)
-                .await
-            {
-                Ok(Some(res)) => {
-                    if res.bypassed_for_privacy {
-                        rewrite_label = res.engine_label;
-                    } else if !res.text.is_empty() {
-                        external_text = Some(res.text);
-                        rewrite_label = res.engine_label;
-                    }
-                }
-                Ok(None) => {}
-                Err(_) => {
-                    rewrite_label = ui_text("本地规则（外置润色降级）");
-                }
-            }
-        }
-
-        let (entries, rules, history) = {
+        let (settings, entries, rules, history) = {
             let guard = self.store.lock().expect("store lock");
+            let private = guard.settings.is_private_app(&active_bundle_id);
             (
+                guard.settings.clone(),
                 guard.entries.clone(),
                 guard.associations.clone(),
-                if private_app {
+                if private {
                     Vec::new()
                 } else {
                     guard.history.clone()
                 },
             )
         };
+        let effective_scene =
+            self.effective_scene(req.scene_override, &req.active_app_name, &active_bundle_id);
+        let private_app = settings.is_private_app(&active_bundle_id);
+        let effective_external = if private_app {
+            None
+        } else {
+            opts.external_polished_text
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+        };
 
+        let start = Instant::now();
         let raw_clone = req.raw_text.clone();
         let settings_clone = settings.clone();
-        let ext_clone = external_text.clone();
+        let ext_clone = effective_external.clone();
         let (formatted, associations) = tokio::task::spawn_blocking(move || {
             let formatted = ChineseFormatter::format(
                 &raw_clone,
@@ -410,7 +673,7 @@ impl DictationPipeline {
         .await
         .expect("formatter task");
 
-        let polish_ms = (start.elapsed().as_millis() as i64).max(1);
+        let rule_ms = (start.elapsed().as_millis() as i64).max(1);
         let selected_index = formatted
             .recommended_index
             .min(formatted.candidates.len().saturating_sub(1));
@@ -423,16 +686,23 @@ impl DictationPipeline {
             } else {
                 formatted.primary_style
             });
+        let rewrite_label = opts.rewrite_engine_label.unwrap_or_else(|| {
+            if effective_external.is_some() {
+                settings.active_rewrite_preset().localized_short_title()
+            } else {
+                ui_text("本地安全规则")
+            }
+        });
 
         CandidateSession {
-            id: Uuid::new_v4(),
+            id: opts.session_id.unwrap_or_else(Uuid::new_v4),
             raw_text: req.raw_text,
             edited_text: formatted.primary_text,
             primary_style,
             has_manual_edits: false,
             audio_duration_ms: req.audio_duration_ms,
             asr_latency_ms: req.asr_latency_ms,
-            polish_latency_ms: polish_ms,
+            polish_latency_ms: rule_ms,
             scene: effective_scene,
             active_app_name: req.active_app_name,
             active_bundle_id,
@@ -448,27 +718,84 @@ impl DictationPipeline {
             asr_engine_label: req.asr_engine_label,
             engine_location: req.engine_location,
             rewrite_engine_label: rewrite_label,
+            llm_latency_ms: opts.llm_latency_ms,
+            is_polishing: opts.is_polishing,
+            cached_llm_polish: effective_external,
+            llm_status_note: opts.llm_status_note,
             created_at: Utc::now(),
         }
     }
 
+    pub async fn process_text(&self, req: ProcessTextRequest) -> CandidateSession {
+        let active_bundle_id = req
+            .target
+            .as_ref()
+            .map(|t| t.bundle_id.clone())
+            .unwrap_or_else(|| req.active_bundle_id.clone());
+        let effective_scene =
+            self.effective_scene(req.scene_override, &req.active_app_name, &active_bundle_id);
+        let mut opts = RuleSessionOptions::default();
+
+        if !req.local_rules_only
+            && self.should_auto_polish(&req.raw_text, effective_scene, &active_bundle_id)
+        {
+            match self
+                .run_llm_polish(
+                    &req.raw_text,
+                    effective_scene,
+                    &active_bundle_id,
+                    Duration::from_secs(12),
+                )
+                .await
+            {
+                Ok(Some(res)) => {
+                    if res.bypassed_for_privacy {
+                        opts.rewrite_engine_label = Some(res.engine_label);
+                    } else if !res.text.is_empty() {
+                        opts.external_polished_text = Some(res.text);
+                        opts.rewrite_engine_label = Some(res.engine_label);
+                        opts.llm_latency_ms = Some(res.latency_ms);
+                    }
+                }
+                Ok(None) => {}
+                Err(err) => {
+                    let short = err.short_label();
+                    opts.rewrite_engine_label = Some(ui_text_fmt("本地规则（{0}）", &[&short]));
+                    opts.llm_status_note = Some(short);
+                }
+            }
+        }
+        self.build_rule_session(req, opts).await
+    }
+
+    /// Rebuilds a session for a new scene WITHOUT re-invoking the LLM (reuses cached polish text).
     pub async fn rebuild_session(
         &self,
         session: &CandidateSession,
         new_scene: SceneMode,
     ) -> CandidateSession {
-        self.process_text(ProcessTextRequest {
-            raw_text: session.raw_text.clone(),
-            audio_duration_ms: session.audio_duration_ms,
-            asr_latency_ms: session.asr_latency_ms,
-            asr_engine_label: session.asr_engine_label.clone(),
-            engine_location: session.engine_location,
-            active_app_name: session.active_app_name.clone(),
-            active_bundle_id: session.active_bundle_id.clone(),
-            target: session.target.clone(),
-            scene_override: Some(new_scene),
-            local_rules_only: false,
-        })
+        self.build_rule_session(
+            ProcessTextRequest {
+                raw_text: session.raw_text.clone(),
+                audio_duration_ms: session.audio_duration_ms,
+                asr_latency_ms: session.asr_latency_ms,
+                asr_engine_label: session.asr_engine_label.clone(),
+                engine_location: session.engine_location,
+                active_app_name: session.active_app_name.clone(),
+                active_bundle_id: session.active_bundle_id.clone(),
+                target: session.target.clone(),
+                scene_override: Some(new_scene),
+                local_rules_only: true,
+            },
+            RuleSessionOptions {
+                external_polished_text: session.cached_llm_polish.clone(),
+                rewrite_engine_label: Some(session.rewrite_engine_label.clone()),
+                llm_latency_ms: session.llm_latency_ms,
+                is_polishing: session.is_polishing,
+                llm_status_note: session.llm_status_note.clone(),
+                session_id: Some(session.id),
+            },
+        )
         .await
     }
 

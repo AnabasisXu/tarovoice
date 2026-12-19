@@ -316,22 +316,32 @@ public enum ChineseFormatter {
             }
         }
 
-        // Step 7: External LLM rewrite (always recorded as high-risk unless opted in, and never alters numbers/negation silently)
-        let externalClean = externalPolishedText?.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let ext = externalClean, !ext.isEmpty, ext != working {
-            let safetyNote = numberOrNegationRisk(from: working, to: ext)
-            let isSafe = (safetyNote == nil)
+        // Step 7: External LLM rewrite — decouple adoption from `autoApplyHighRiskEdits` because
+        // `externalPolishedText` is only supplied when the user explicitly enabled AI polish or clicked "深度整理".
+        let ruleWorking = working
+        let externalClean = externalPolishedText?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .isEmpty == false
+            ? finalizeTypography(externalPolishedText!.trimmingCharacters(in: .whitespacesAndNewlines), settings: settings, codingMode: codingMode)
+            : nil
+        var llmApplied = false
+        if let ext = externalClean, !ext.isEmpty, ext != ruleWorking {
+            let qualityNote = llmRewriteQualityNote(from: afterSafeAliases, to: ext)
+            let isAcceptable = (qualityNote == nil)
             edits.append(TextEditItem(
                 id: nextID("llm"),
                 kind: .llmRewrite,
                 risk: .high,
-                original: working,
+                original: ruleWorking,
                 replacement: ext,
-                reason: isSafe ? uiText("LLM 语义润色建议") : uiText("LLM 润色（\(safetyNote!)）"),
-                applied: isSafe && settings.autoApplyHighRiskEdits,
-                protectionNote: safetyNote
+                reason: isAcceptable ? uiText("AI 语义润色") : uiText("AI 润色（\(qualityNote!)）"),
+                applied: isAcceptable,
+                protectionNote: qualityNote
             ))
-            if isSafe && settings.autoApplyHighRiskEdits { working = ext }
+            if isAcceptable {
+                working = ext
+                llmApplied = true
+            }
         }
 
         // Step 8: Homophone & near-homophone suggestions (NEVER silently applied)
@@ -366,22 +376,26 @@ public enum ChineseFormatter {
 
         // Build clean, non-redundant candidate list
         let primaryText = working.isEmpty ? trimmedRaw : working
-        let primaryStyle: CandidateStyle = (bulletedText != nil && primaryText == bulletedText)
+        let ruleStyle: CandidateStyle = (bulletedText != nil && ruleWorking == bulletedText)
             ? .bulleted
             : (effectiveScene == .chat ? .concise : (effectiveScene == .coding ? .corrected : .polished))
+        let primaryStyle: CandidateStyle = llmApplied ? .aiPolished : ruleStyle
 
         let correctedOnly = finalizeTypography(afterSafeAliases, settings: settings, codingMode: codingMode)
         let concise = makeConcise(afterTypo, isChat: effectiveScene == .chat)
         let formal = makeFormal(afterTypo)
 
         var rawCandidates: [(CandidateStyle, String, Bool, String?)] = [
-            (primaryStyle, primaryText, false, buildPrimaryNote(edits: edits))
+            (primaryStyle, primaryText, false, llmApplied ? uiText("AI 润色") : buildPrimaryNote(edits: edits))
         ]
+        if llmApplied && ruleWorking != primaryText {
+            rawCandidates.append((.polished, ruleWorking, false, uiText("本地规则整理")))
+        }
         if let sc = selfCorrectedPreview {
             rawCandidates.append((.selfCorrected, sc, true, uiText("已删除改口前句 · 请核对原意")))
         }
-        if let ext = externalClean, !ext.isEmpty {
-            rawCandidates.append((.polished, ext, true, uiText("LLM 润色 · 请核对")))
+        if let ext = externalClean, !ext.isEmpty, !llmApplied {
+            rawCandidates.append((.aiPolished, ext, true, uiText("AI 润色 · 请核对")))
         }
         if let b = bulletedText, b != primaryText {
             rawCandidates.append((.bulleted, b, false, uiText("分点列表")))
@@ -406,7 +420,7 @@ public enum ChineseFormatter {
             if items.contains(where: { $0.text == clean }) { continue }
             // Suppress near-duplicate long alternatives (e.g. only differing by one comma or whitespace),
             // always keeping `raw`, `selfCorrected`, and `bulleted` when explicitly distinct.
-            let bypassSim = (style == .raw || style == .selfCorrected || style == .bulleted || style == .formal)
+            let bypassSim = (style == .raw || style == .selfCorrected || style == .bulleted || style == .formal || style == .aiPolished || (llmApplied && style == .polished))
             if !bypassSim && clean.count > 22 {
                 let tooClose = items.contains { existing in
                     existing.text.count > 22 && TextDiff.normalizedSimilarity(existing.text, clean) >= 0.94
@@ -638,7 +652,7 @@ public enum ChineseFormatter {
 
     // MARK: - 1. Lexicon Alias Replacement
 
-    private static func collectAliasEdits(in text: String, entries: [LexiconEntry]) -> [TextEditItem] {
+    static func collectAliasEdits(in text: String, entries: [LexiconEntry]) -> [TextEditItem] {
         var pairs: [(alias: String, entry: LexiconEntry)] = []
         for entry in entries where entry.enabled {
             for alias in entry.aliases where !alias.isEmpty {
@@ -703,7 +717,7 @@ public enum ChineseFormatter {
         return out
     }
 
-    private static func applyingAliases(_ edits: [TextEditItem], to text: String) -> String {
+    static func applyingAliases(_ edits: [TextEditItem], to text: String) -> String {
         let aliases = edits.filter { $0.applied && $0.kind == .aliasCorrection }
         let planned = aliases.flatMap { edit in
             (edit.aliasRanges ?? []).map { ($0, edit.replacement) }

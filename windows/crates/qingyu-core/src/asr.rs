@@ -756,8 +756,8 @@ impl ASRClientFactory {
                 allowed,
                 timeout,
             )),
-            ASREngineMode::VolcengineDoubao => {
-                ASRClient::VolcengineDoubao(VolcengineDoubaoASRClient::new(
+            ASREngineMode::VolcengineDoubao => ASRClient::VolcengineDoubao(
+                VolcengineDoubaoASRClient::new(
                     cfg.endpoint,
                     cfg.resource_id,
                     cfg.volc_auth_mode,
@@ -766,8 +766,9 @@ impl ASRClientFactory {
                     credentials,
                     allowed,
                     timeout,
-                ))
-            }
+                )
+                .with_enable_ddc(cfg.enable_ddc),
+            ),
             ASREngineMode::GoogleGemini => ASRClient::GoogleGemini(GoogleGeminiASRClient::new(
                 cfg.endpoint,
                 cfg.model,
