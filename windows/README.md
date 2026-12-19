@@ -1,18 +1,18 @@
 # 清语 · QingYu for Windows（TaroBird Voice）
 
-> **100% 纯 Rust + `egui` / `eframe`（`wgpu`）** 实现的 Windows 桌面版，对齐主仓库 `v0.6.2`（macOS 版）的全部核心功能、安全护栏与界面设计——**零 Node.js、零 Electron、零 WebView2**。
+> **100% 纯 Rust + `egui` / `eframe`（`wgpu`）** 实现的 Windows 桌面版，对齐主仓库 `v0.7.0`（macOS 版）的全部核心功能、安全护栏与界面设计——**零 Node.js、零 Electron、零 WebView2**。
 
 ## 为什么选纯 Rust + `egui`
 
 - **单一原生可执行文件**：无需打包 Chromium / WebView2 运行时，启动快、常驻内存占用低。
-- **跨平台数据互通**：与 macOS 版共用 `v0.6.2` JSON 配置格式（`settings.json`、`lexicon.json`、`associations.json`、`history.json`），以及同一份 B2 图标与 838 条 `en` / `ja` 本地化词条。
+- **跨平台数据互通**：与 macOS 版共用 `v0.7.0` JSON 配置格式（`settings.json`、`lexicon.json`、`associations.json`、`history.json`），以及同一份 B2 图标与 1053 条 `en` / `ja` 本地化词条。
 - **默认离线与安全护栏**：默认本机优先、所有云端引擎逐项显式授权、隐私应用强制退回本机、密钥不落配置文件、高风险改写默认仅作建议。
 
-## 功能对齐清单（对照 macOS `v0.6.2`）
+## 功能对齐清单（对照 macOS `v0.7.0`）
 
 | 能力模块 | Windows 实现 |
 | --- | --- |
-| 桌面 UI 与浮窗 | `egui` / `eframe 0.31.1`（`wgpu`），4 套配色（黑白浅暖灰 / 白瓷橙 / 白瓷紫 / 白瓷蓝）× 浅/深色、标准/大字号、3 步首次引导、7 个主窗口页面、6 状态浮窗与 4 抽屉、桌面浮标与托盘速控面板 |
+| 桌面 UI 与浮窗 | `egui` / `eframe 0.31.1`（`wgpu`），独立「主题」页（4 套配色 × 浅/深色/跟随系统、标准/大字号与静态浮窗预览）、3 步首次引导、8 个主窗口页面、6 状态浮窗与 4 抽屉、桌面浮标与托盘速控面板 |
 | 系统托盘与单实例 | 原生 Win32 `Shell_NotifyIconW`（支持 Explorer 重启 `TaskbarCreated` 自动恢复）、左键弹出速控面板、右键快捷菜单、`CreateMutexW` 单实例唤醒 |
 | 非抢焦点浮窗 | `WS_EX_NOACTIVATE \| WS_EX_TOOLWINDOW \| WS_EX_TOPMOST` + `WM_MOUSEACTIVATE` 子类化；进入候选编辑态时自动允许聚焦 |
 | 全局快捷键 | `WH_KEYBOARD_LL`（忽略 `LLKHF_INJECTED` 与自身注入标记），支持 `右 Alt（长按）`、`Alt + Space`、`Ctrl + Shift + Space` |
@@ -21,7 +21,7 @@
 | 密钥安全 | Windows 凭据管理器（`CredReadW` / `CredWriteW` / `CredDeleteW`，目标名 `QingYuIME:{provider}:{primary\|secondary}`）、仅本次生效（内存）或环境变量三种模式；绝不写入 JSON |
 | 语音识别引擎 | 本机千问 `Qwen3-ASR 0.6B`（`8412` 共用 / `18412` 常驻）+ 8 个在线/兼容引擎（阿里千问、火山豆包、Google Gemini、Google Cloud STT、OpenAI、Groq、Deepgram、自定义 OpenAI 兼容） |
 | 整理与词库 | 52 条内置词库 + 29 条联想短语、保护盾（引号/代码/URL/邮箱/POSIX 与 Windows 路径/IP/`snake_case`/人名/数字/否定词）、原文 Diff 逐项撤销与一键恢复、JSON/CSV/TSV/文本导入预览 |
-| 多语言与更新 | 自动从 `Sources/QingYuApp/Resources/{en,ja}.lproj/Localizable.strings` 同步简体中文 / English / 日本語，并叠加 Windows 术语；GitHub Releases 自动检查更新 |
+| 多语言与更新 | 自动从 `Sources/QingYuApp/Resources/{en,ja}.lproj/Localizable.strings` 同步简体中文 / English / 日本語，并叠加 Windows 术语；GitHub Releases 自动检查更新，安装版支持应用内 SHA-256 校验与一键静默升级 |
 
 ## 目录结构
 
@@ -59,13 +59,13 @@ windows/
 python windows/scripts/sync-assets.py --check
 
 # 2. 运行全部测试并打 Release 包（生成 ZIP、setup.exe 与 SHA256SUMS.txt）
-./windows/scripts/build-windows.ps1 -Version "0.6.2"
+./windows/scripts/build-windows.ps1 -Version "0.7.0"
 ```
 
 产物输出到 `windows/dist/`：
 
-- `QingYu-v0.6.2-win-x64.zip`（免安装便携版）
-- `QingYu-v0.6.2-win-x64-setup.exe`（每用户 NSIS 安装包，不要求管理员权限）
+- `QingYu-v0.7.0-win-x64.zip`（免安装便携版）
+- `QingYu-v0.7.0-win-x64-setup.exe`（每用户 NSIS 安装包，不要求管理员权限）
 - `SHA256SUMS.txt`
 
 ### 从源码直接运行

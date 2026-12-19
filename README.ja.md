@@ -7,10 +7,10 @@
 Mac と Windows で多言語の音声入力。ローカルの Qwen か、お手持ちの API キーで利用できます。
 
 <p>
-  <a href="https://github.com/cloveric/tarobird-voice/releases/tag/v0.6.2"><img src="docs/assets/badges/tag.svg" height="22" alt="清語 v0.6.2" /></a>
+  <a href="https://github.com/cloveric/tarobird-voice/releases/tag/v0.7.0"><img src="docs/assets/badges/tag.svg" height="22" alt="清語 v0.7.0" /></a>
   <a href="https://github.com/cloveric/tarobird-voice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14 以降" /></a>
   <a href="docs/PROVIDERS.md"><img src="docs/assets/badges/asr-ja.svg" height="22" alt="端末内での認識と 8 種類の API" /></a>
-  <a href="https://github.com/cloveric/tarobird-voice/releases/tag/v0.6.2"><img src="docs/assets/badges/verified-ja.svg" height="22" alt="Apple 公証済み" /></a>
+  <a href="https://github.com/cloveric/tarobird-voice/releases/tag/v0.7.0"><img src="docs/assets/badges/verified-ja.svg" height="22" alt="Apple 公証済み" /></a>
   <br />
   <a href="Package.swift"><img src="docs/assets/badges/swift.svg" height="22" alt="Swift 5 と 6" /></a>
   <a href="Package.swift"><img src="docs/assets/badges/deps-ja.svg" height="22" alt="外部の Swift パッケージに依存しません" /></a>
@@ -20,13 +20,13 @@ Mac と Windows で多言語の音声入力。ローカルの Qwen か、お手�
 
 <a href="https://github.com/cloveric/tarobird-voice/releases/latest"><img src="docs/assets/hero-banner-ja.png" width="100%" alt="清語で録音を始め、話した内容を入力するまで" /></a>
 
-<a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.6.2/QingYu-v0.6.2-arm64.dmg"><img src="docs/assets/badges/download-ja.svg" width="244" height="56" alt="清語 Mac 版をダウンロード · Apple シリコン · 4.3 MB DMG" /></a>&nbsp;&nbsp;<a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.6.2/QingYu-v0.6.2-win-x64-setup.exe"><img src="docs/assets/badges/download-win-ja.svg" width="244" height="56" alt="清語 Windows 版をダウンロード · Windows x64 · 5.4 MB EXE" /></a>
+<a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.7.0/QingYu-v0.7.0-arm64.dmg"><img src="docs/assets/badges/download-ja.svg" width="244" height="56" alt="清語 Mac 版をダウンロード · Apple シリコン · 4.7 MB DMG" /></a>&nbsp;&nbsp;<a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.7.0/QingYu-v0.7.0-win-x64-setup.exe"><img src="docs/assets/badges/download-win-ja.svg" width="244" height="56" alt="清語 Windows 版をダウンロード · Windows x64 · 5.7 MB EXE" /></a>
 
-[使い方](#使い方) &nbsp; &nbsp; [Windows](windows/README.md) &nbsp; &nbsp; [画面紹介](#画面紹介) &nbsp; &nbsp; [ローカル設定](docs/LOCAL_ASR.md) &nbsp; &nbsp; [クラウド&nbsp;API](docs/PROVIDERS.md) &nbsp; &nbsp; [チェックサム](https://github.com/cloveric/tarobird-voice/releases/tag/v0.6.2) &nbsp; &nbsp; [更新履歴](CHANGELOG.md)
+[使い方](#使い方) &nbsp; &nbsp; [Windows](windows/README.md) &nbsp; &nbsp; [画面紹介](#画面紹介) &nbsp; &nbsp; [ローカル設定](docs/LOCAL_ASR.md) &nbsp; &nbsp; [クラウド&nbsp;API](docs/PROVIDERS.md) &nbsp; &nbsp; [チェックサム](https://github.com/cloveric/tarobird-voice/releases/tag/v0.7.0) &nbsp; &nbsp; [更新履歴](CHANGELOG.md)
 
 </div>
 
-> **v0.6.2 の新機能** · Windows でメインウィンドウ最小化中に HUD を展開したり候補／フォーカス確認カードを開いたりした際の `wgpu` クラッシュ（`Surface is not configured for presentation`）を修正しました。未確定の非プライベート下書きの自動復元と異常終了時の再起動ダイアログを追加し、ローカルループバックのオフライン検出を高速化（IP `300 ms` / `localhost` `1 s`）、HTTP/TLS 接続再利用と長時間音声向けタイムアウト延長、`max_new_tokens=4096` に対応しました。また、Windows 11 トレイオーバーフロー（`^`）の左クリックフォーカス競合（#12）を修正し、Windows アイコンの余白をトリミングしてネイティブサイズに揃えました。macOS 版も `v0.6.2`（build 11）に更新しました（機能は `v0.6.0` と同じです）。
+> **v0.7.0 の新機能** · Mac・Windows 両対応で、長い音声入力向けの軽量 AI 整形（#11・デフォルトオフ、DeepSeek / Qwen / Gemini Flash-Lite / OpenAI / Groq / Ollama など 11 プリセット、しきい値設定と項目別取り消し対応）を追加しました。配色・文字サイズ・外観モード（システムに合わせる／ライト／ダーク）と静的フロートプレビューをサイドバーの「テーマ」画面に集約し、お試し入力画面を整理（#16）。サイドバー下部と権限画面から SHA-256 検証付きでアプリ内更新できるようになり（#14）、Windows のクリック判定・初回フォーカス・録音復元バー・高 DPI 端揃えも修正しています（#13）。
 
 ## 使い方
 
@@ -105,7 +105,7 @@ swift test
 ./scripts/run.sh
 ```
 
-v0.6.2 では Swift 83 件、Python 11 件、Windows Rust 78 件のテストに合格しました。クラウド API のテストにはオフラインのモックを使用しています。合成音声 16 件は回帰テスト用です。実際の認識結果は話し方や録音環境によって異なります。
+v0.7.0 では Swift 92 件、Python 11 件、Windows Rust 90 件のテストに合格しました。クラウド API のテストにはオフラインのモックを使用しています。合成音声 16 件は回帰テスト用です。実際の認識結果は話し方や録音環境によって異なります。
 
 [開発ガイドと CLI](docs/DEVELOPMENT.md) · [設計](docs/DESIGN.md) · [評価](eval/README.md) · [更新履歴](CHANGELOG.md) · [開発への参加](CONTRIBUTING.md)
 

@@ -7,10 +7,10 @@
 Multilingual dictation for Mac and Windows. Run Qwen locally or use your own API key.
 
 <p>
-  <a href="https://github.com/cloveric/tarobird-voice/releases/tag/v0.6.2"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.6.2" /></a>
+  <a href="https://github.com/cloveric/tarobird-voice/releases/tag/v0.7.0"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.7.0" /></a>
   <a href="https://github.com/cloveric/tarobird-voice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14 or later" /></a>
   <a href="docs/PROVIDERS.md"><img src="docs/assets/badges/asr-en.svg" height="22" alt="Local ASR and 8 API options" /></a>
-  <a href="https://github.com/cloveric/tarobird-voice/releases/tag/v0.6.2"><img src="docs/assets/badges/verified-en.svg" height="22" alt="Notarized by Apple" /></a>
+  <a href="https://github.com/cloveric/tarobird-voice/releases/tag/v0.7.0"><img src="docs/assets/badges/verified-en.svg" height="22" alt="Notarized by Apple" /></a>
   <br />
   <a href="Package.swift"><img src="docs/assets/badges/swift.svg" height="22" alt="Swift 5 and 6" /></a>
   <a href="Package.swift"><img src="docs/assets/badges/deps-en.svg" height="22" alt="No third-party Swift packages" /></a>
@@ -20,13 +20,13 @@ Multilingual dictation for Mac and Windows. Run Qwen locally or use your own API
 
 <a href="https://github.com/cloveric/tarobird-voice/releases/latest"><img src="docs/assets/hero-banner-en.png" width="100%" alt="QingYu dictation on Mac, from recording to inserted text" /></a>
 
-<a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.6.2/QingYu-v0.6.2-arm64.dmg"><img src="docs/assets/badges/download-en.svg" width="244" height="56" alt="Download QingYu for Mac · Apple silicon · 4.3 MB DMG" /></a>&nbsp;&nbsp;<a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.6.2/QingYu-v0.6.2-win-x64-setup.exe"><img src="docs/assets/badges/download-win-en.svg" width="244" height="56" alt="Download QingYu for Windows · Windows x64 · 5.4 MB EXE" /></a>
+<a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.7.0/QingYu-v0.7.0-arm64.dmg"><img src="docs/assets/badges/download-en.svg" width="244" height="56" alt="Download QingYu for Mac · Apple silicon · 4.7 MB DMG" /></a>&nbsp;&nbsp;<a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.7.0/QingYu-v0.7.0-win-x64-setup.exe"><img src="docs/assets/badges/download-win-en.svg" width="244" height="56" alt="Download QingYu for Windows · Windows x64 · 5.7 MB EXE" /></a>
 
-[Quick&nbsp;start](#quick-start) &nbsp; &nbsp; [Windows](windows/README.md) &nbsp; &nbsp; [Screenshots](#qingyu-in-action) &nbsp; &nbsp; [Local&nbsp;setup](docs/LOCAL_ASR.md) &nbsp; &nbsp; [Cloud&nbsp;APIs](docs/PROVIDERS.md) &nbsp; &nbsp; [Checksums](https://github.com/cloveric/tarobird-voice/releases/tag/v0.6.2) &nbsp; &nbsp; [Changelog](CHANGELOG.md)
+[Quick&nbsp;start](#quick-start) &nbsp; &nbsp; [Windows](windows/README.md) &nbsp; &nbsp; [Screenshots](#qingyu-in-action) &nbsp; &nbsp; [Local&nbsp;setup](docs/LOCAL_ASR.md) &nbsp; &nbsp; [Cloud&nbsp;APIs](docs/PROVIDERS.md) &nbsp; &nbsp; [Checksums](https://github.com/cloveric/tarobird-voice/releases/tag/v0.7.0) &nbsp; &nbsp; [Changelog](CHANGELOG.md)
 
 </div>
 
-> **New in v0.6.2** · Fixes the Windows `wgpu` crash (`Surface is not configured for presentation`) when expanding the HUD or opening candidate/focus-mismatch cards while the main window is minimized, adds crash recovery for uncommitted non-private drafts plus a runtime restart prompt, speeds up offline loopback fallback (`300 ms` IP / `1 s` `localhost`) with shared HTTP/TLS clients and `max_new_tokens=4096`, fixes the Windows 11 tray overflow left-click focus race (#12), and crops the Windows icon padding so taskbar/desktop icons match native size. macOS is bumped to `v0.6.2` (build 11) with the same features as `v0.6.0`.
+> **New in v0.7.0** · Adds optional lightweight AI post-editing for longer dictations on both Mac and Windows (#11, off by default, with 11 low-latency presets including DeepSeek, Qwen, Gemini Flash-Lite, OpenAI, Groq, Ollama/LM Studio, threshold triggers, late-polish apply, and per-edit undo); moves palettes, reading size, appearance mode (System / Light / Dark) and a live static HUD preview into a dedicated Theme page while streamlining the Sandbox (#16); adds a prominent sidebar version/update badge plus SHA-256 verified in-app updates (#14); and ships Windows interaction & high-DPI polish (#13).
 
 ## Quick start
 
@@ -105,7 +105,7 @@ swift test
 ./scripts/run.sh
 ```
 
-Version 0.6.2 passed 83 Swift tests, 11 Python tests and 78 Windows Rust tests. Cloud protocol tests use offline mocks. The 16 synthetic audio samples are regression fixtures. Results with live speech and third-party editors may vary.
+Version 0.7.0 passed 92 Swift tests, 11 Python tests and 90 Windows Rust tests. Cloud protocol tests use offline mocks. The 16 synthetic audio samples are regression fixtures. Results with live speech and third-party editors may vary.
 
 [Build notes and CLI](docs/DEVELOPMENT.md) · [Architecture](docs/DESIGN.md) · [Evaluation](eval/README.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
