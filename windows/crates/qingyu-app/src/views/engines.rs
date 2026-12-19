@@ -5,8 +5,8 @@ use egui::{
 use qingyu_core::{
     default_private_apps, is_bundle_identifier, normalize_private_app_entry,
     private_app_display_order, ui_text, ui_text_fmt, ASREngineMode, AliyunQwenASRClient,
-    CredentialStorageMode, EngineLocation, LocalQwenASRClient, RewritePreset, RewritePresetCatalog,
-    RewriteTriggerMode, SecretSlot, VolcengineAuthMode,
+    CredentialStorageMode, EngineLocation, LocalQwenASRClient, RewriteIntensity, RewritePreset,
+    RewritePresetCatalog, RewriteToneStyle, RewriteTriggerMode, SecretSlot, VolcengineAuthMode,
 };
 use qingyu_platform::open_url;
 
@@ -15,10 +15,10 @@ use crate::local_setup::render_local_setup;
 use crate::state::AppState;
 use crate::theme::{with_alpha, Theme, TypeScale};
 use crate::widgets::{
-    centered_row, checkbox_row, compact_switch, disclosure_header, extract_host, hairline_divider,
-    is_loopback_host, page_header, pill_size, pill_tag, primary_button_enabled, removable_chip,
-    secondary_button, section_card, segmented_control, split_row, styled_button, styled_text_edit,
-    text_width, wrapped_height, ButtonStyle,
+    centered_row, checkbox_row, combo_chevron, compact_switch, disclosure_header, extract_host,
+    hairline_divider, is_loopback_host, page_header, pill_size, pill_tag, primary_button_enabled,
+    removable_chip, secondary_button, section_card, segmented_control, split_row, styled_button,
+    styled_text_edit, text_width, wrapped_height, ButtonStyle,
 };
 
 pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
@@ -950,125 +950,72 @@ fn render_rewrite_section(ui: &mut Ui, theme: &Theme, state: &mut AppState, _wid
             hdr_resp.scroll_to_me(Some(Align::TOP));
         }
 
-        ui.add(
-            egui::Label::new(
-                RichText::new(ui_text(
-                    "关闭时 100% 保持本机规则整理（毫秒级）；开启后按下方条件自动触发轻量整理（默认仅长语音，也可选「全部」对每句润色）。每个预设独立保存配置，切换不会丢失。",
-                ))
-                .font(theme.font(TypeScale::Note))
-                .color(theme.ink_secondary),
-            )
-            .wrap(),
-        );
-
-        // Threshold + direct timeout budget
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
-            ui.spacing_mut().item_spacing.y = 6.0;
-            ui.label(
-                RichText::new(ui_text("自动触发条件"))
-                    .font(theme.font(TypeScale::Action))
-                    .color(theme.ink_secondary),
-            );
-            {
-                let selected = state.settings.rewrite_trigger_mode == RewriteTriggerMode::Always;
-                let lbl = ui_text("全部（每句）");
-                let mut st = if selected {
-                    ButtonStyle::primary(theme)
-                } else {
-                    ButtonStyle::subtle(theme)
-                };
-                st.radius = 255;
-                st.scale = TypeScale::Caption;
-                st.min_height = 26.0;
-                st.pad_x = 10.0;
-                st.border = Color32::TRANSPARENT;
-                if styled_button(ui, theme, &lbl, None, None, st, true).clicked() {
-                    state.settings.rewrite_trigger_mode = RewriteTriggerMode::Always;
-                    state.persist_settings();
-                }
-            }
-            for chars in [40_usize, 60, 100] {
-                let selected = state.settings.rewrite_trigger_mode == RewriteTriggerMode::Chars
-                    && state.settings.rewrite_min_chars == chars;
-                let lbl = if chars == 60 {
-                    ui_text("≥ 60 字（默认）")
-                } else {
-                    ui_text_fmt("≥ {0} 字", &[&chars.to_string()])
-                };
-                let mut st = if selected {
-                    ButtonStyle::primary(theme)
-                } else {
-                    ButtonStyle::subtle(theme)
-                };
-                st.radius = 255;
-                st.scale = TypeScale::Caption;
-                st.min_height = 26.0;
-                st.pad_x = 10.0;
-                st.border = Color32::TRANSPARENT;
-                if styled_button(ui, theme, &lbl, None, None, st, true).clicked() {
-                    state.settings.rewrite_trigger_mode = RewriteTriggerMode::Chars;
-                    state.settings.rewrite_min_chars = chars;
-                    state.persist_settings();
-                }
-            }
-            for secs in [10_u32, 15] {
-                let selected = state.settings.rewrite_trigger_mode == RewriteTriggerMode::Duration
-                    && state.settings.rewrite_min_duration_seconds == secs;
-                let lbl = ui_text_fmt("≥ {0} 秒语音", &[&secs.to_string()]);
-                let mut st = if selected {
-                    ButtonStyle::primary(theme)
-                } else {
-                    ButtonStyle::subtle(theme)
-                };
-                st.radius = 255;
-                st.scale = TypeScale::Caption;
-                st.min_height = 26.0;
-                st.pad_x = 10.0;
-                st.border = Color32::TRANSPARENT;
-                if styled_button(ui, theme, &lbl, None, None, st, true).clicked() {
-                    state.settings.rewrite_trigger_mode = RewriteTriggerMode::Duration;
-                    state.settings.rewrite_min_duration_seconds = secs;
-                    state.persist_settings();
-                }
-            }
-        });
+        // 3-Card Polish Intensity Picker + Optional Tone Style & Custom Instruction
+        let has_custom = !state.settings.rewrite_custom_instruction.trim().is_empty();
+        let active_tone = state.settings.rewrite_tone_style;
 
         ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
+            ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
             ui.label(
-                RichText::new(ui_text("直出等待上限"))
-                    .font(theme.font(TypeScale::Action))
+                RichText::new(ui_text("整理程度"))
+                    .font(theme.font_bold(TypeScale::Action))
                     .color(theme.ink_secondary),
             );
-            for sec in [1.5_f64, 2.5, 4.0] {
-                let selected = (state.settings.rewrite_direct_timeout_seconds - sec).abs() < 0.1;
-                let lbl = if (sec - 2.5).abs() < 0.1 {
-                    ui_text("2.5 秒（默认）")
-                } else {
-                    ui_text_fmt("{0} 秒", &[&format!("{sec:.1}")])
-                };
-                let mut st = if selected {
-                    ButtonStyle::primary(theme)
-                } else {
-                    ButtonStyle::subtle(theme)
-                };
-                st.radius = 255;
-                st.scale = TypeScale::Caption;
-                st.min_height = 26.0;
-                st.pad_x = 10.0;
-                st.border = Color32::TRANSPARENT;
-                if styled_button(ui, theme, &lbl, None, None, st, true).clicked() {
-                    state.settings.rewrite_direct_timeout_seconds = sec;
-                    state.persist_settings();
-                }
+
+            let tone_lbl = if active_tone == RewriteToneStyle::None {
+                ui_text("语气风格：默认")
+            } else {
+                ui_text_fmt("语气：{0}", &[&active_tone.short_title()])
+            };
+            let prev_tone = state.settings.rewrite_tone_style;
+            egui::ComboBox::from_id_salt("engines_rewrite_tone_style")
+                .icon(combo_chevron)
+                .width((if theme.large_text { 164.0 } else { 144.0_f32 }).min((iw - 24.0).max(110.0)))
+                .selected_text(
+                    RichText::new(tone_lbl)
+                        .font(theme.font(TypeScale::Caption))
+                        .color(if active_tone == RewriteToneStyle::None {
+                            theme.accent
+                        } else {
+                            theme.ink
+                        }),
+                )
+                .show_ui(ui, |ui| {
+                    for style in RewriteToneStyle::ALL {
+                        ui.selectable_value(
+                            &mut state.settings.rewrite_tone_style,
+                            style,
+                            style.title(),
+                        );
+                    }
+                });
+            if state.settings.rewrite_tone_style != prev_tone {
+                state.persist_settings();
+            }
+
+            let custom_lbl = if has_custom {
+                ui_text("已设补充要求")
+            } else {
+                ui_text("补充要求")
+            };
+            let mut st = if has_custom {
+                ButtonStyle::primary(theme)
+            } else {
+                ButtonStyle::subtle(theme)
+            };
+            st.radius = 255;
+            st.scale = TypeScale::Caption;
+            st.min_height = 24.0;
+            st.pad_x = 10.0;
+            if styled_button(ui, theme, &custom_lbl, None, None, st, true).clicked() {
+                state.rewrite_show_custom_instruction = !state.rewrite_show_custom_instruction;
             }
         });
 
         ui.add(
             egui::Label::new(
                 RichText::new(ui_text(
-                    "可选「全部（每句）」、按字数（默认 60 字，约 12–15 秒口语）或按录音时长（10 / 15 秒以上）自动触发；按时长模式至少需 12 字以避开长时间静音，试写区无录音时长时自动按约 4 字/秒换算。代码场景与超过 1500 字不自动触发，直出超时先上规则版，晚到会提示「换成润色版」。",
+                    "明确改口（如「不是这样 / 改到」）和英文专有名词拼写在全部档位均生效",
                 ))
                 .font(theme.font(TypeScale::Caption))
                 .color(theme.ink_tertiary),
@@ -1076,115 +1023,387 @@ fn render_rewrite_section(ui: &mut Ui, theme: &Theme, state: &mut AppState, _wid
             .wrap(),
         );
 
-        hairline_divider(ui, theme.border);
+        render_rewrite_intensity_cards(ui, theme, state, iw);
 
-        // Online presets
-        ui.label(
-            RichText::new(ui_text("在线轻量模型（推荐，已默认关闭深度思考）"))
-                .font(theme.font_bold(TypeScale::Note))
+        if state.rewrite_show_custom_instruction {
+            Frame::new()
+                .fill(theme.surface_subtle)
+                .stroke(Stroke::new(1.0_f32, theme.border))
+                .corner_radius(CornerRadius::same(9))
+                .inner_margin(Margin::symmetric(10, 7))
+                .show(ui, |ui| {
+                    let row_w = (iw - 20.0).max(200.0);
+                    ui.set_width(row_w);
+                    ui.horizontal(|ui| {
+                        let lbl = ui_text("补充要求");
+                        ui.label(
+                            RichText::new(&lbl)
+                                .font(theme.font_bold(TypeScale::Caption))
+                                .color(theme.ink_secondary),
+                        );
+                        let lbl_w = text_width(ui, &lbl, theme.font_bold(TypeScale::Caption)) + 16.0;
+                        let clear_w = if has_custom { 64.0 } else { 0.0 };
+                        let edit_w = (row_w - lbl_w - clear_w).max(120.0);
+                        let mut draft = state.settings.rewrite_custom_instruction.clone();
+                        let hint = ui_text("可选，例如：偏要点列表、保留英文原词（用于中文整理，不用于整段翻译）");
+                        if styled_text_edit(ui, theme, &mut draft, &hint, false, edit_w, None)
+                            .changed()
+                        {
+                            state.settings.rewrite_custom_instruction =
+                                draft.chars().take(200).collect();
+                            state.persist_settings();
+                        }
+                        if has_custom
+                            && secondary_button(ui, theme, &ui_text("清空"), None).clicked()
+                        {
+                            state.settings.rewrite_custom_instruction.clear();
+                            state.persist_settings();
+                        }
+                    });
+                });
+        }
+
+        // Compact Trigger + Wait Budget Strip
+        Frame::new()
+            .fill(theme.surface_subtle)
+            .stroke(Stroke::new(1.0_f32, theme.border))
+            .corner_radius(CornerRadius::same(10))
+            .inner_margin(Margin::symmetric(11, 8))
+            .show(ui, |ui| {
+                ui.set_width((iw - 22.0).max(200.0));
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                    ui.label(
+                        RichText::new(ui_text("自动触发"))
+                            .font(theme.font_bold(TypeScale::Caption))
+                            .color(theme.ink_secondary),
+                    );
+                    if rewrite_pill(
+                        ui,
+                        theme,
+                        &ui_text("全部"),
+                        state.settings.rewrite_trigger_mode == RewriteTriggerMode::Always,
+                    ) {
+                        state.settings.rewrite_trigger_mode = RewriteTriggerMode::Always;
+                        state.persist_settings();
+                    }
+                    for chars in [40_usize, 60, 100] {
+                        let selected = state.settings.rewrite_trigger_mode
+                            == RewriteTriggerMode::Chars
+                            && state.settings.rewrite_min_chars == chars;
+                        let lbl = ui_text_fmt("≥{0}字", &[&chars.to_string()]);
+                        if rewrite_pill(ui, theme, &lbl, selected) {
+                            state.settings.rewrite_trigger_mode = RewriteTriggerMode::Chars;
+                            state.settings.rewrite_min_chars = chars;
+                            state.persist_settings();
+                        }
+                    }
+                    for secs in [10_u32, 15] {
+                        let selected = state.settings.rewrite_trigger_mode
+                            == RewriteTriggerMode::Duration
+                            && state.settings.rewrite_min_duration_seconds == secs;
+                        let lbl = ui_text_fmt("≥{0}秒", &[&secs.to_string()]);
+                        if rewrite_pill(ui, theme, &lbl, selected) {
+                            state.settings.rewrite_trigger_mode = RewriteTriggerMode::Duration;
+                            state.settings.rewrite_min_duration_seconds = secs;
+                            state.persist_settings();
+                        }
+                    }
+
+                    ui.add_space(6.0);
+                    ui.label(
+                        RichText::new(ui_text("等待上限"))
+                            .font(theme.font_bold(TypeScale::Caption))
+                            .color(theme.ink_secondary),
+                    );
+                    for sec in [1.5_f64, 2.5, 4.0] {
+                        let selected =
+                            (state.settings.rewrite_direct_timeout_seconds - sec).abs() < 0.1;
+                        let lbl = format!("{sec:.1}s");
+                        if rewrite_pill(ui, theme, &lbl, selected) {
+                            state.settings.rewrite_direct_timeout_seconds = sec;
+                            state.persist_settings();
+                        }
+                    }
+                });
+            });
+
+        ui.add(
+            egui::Label::new(
+                RichText::new(ui_text(
+                    "关闭时 100% 保持本机规则整理；代码场景与超过 1500 字不自动触发，直出超时先上规则版，晚到提示「换成润色版」。",
+                ))
+                .font(theme.font(TypeScale::Caption))
                 .color(theme.ink_tertiary),
+            )
+            .wrap(),
         );
+
+        // Proposal C: Master-Detail Split Workbench (Left Engine Rail + Right Config Pane)
+        let rail_w = if theme.large_text { 212.0 } else { 194.0 };
+        let split_horizontal = iw >= 640.0;
         let online = catalog.online_presets();
-        render_rewrite_preset_grid(ui, theme, state, &online, iw, "rw_online");
+        let local = catalog.local_presets();
+        let custom = catalog.custom_preset();
 
-        // Local + Custom presets
-        ui.label(
-            RichText::new(ui_text("本机小模型（免 Key 离线 · 推荐 4B–9B）与自定义"))
-                .font(theme.font_bold(TypeScale::Note))
-                .color(theme.ink_tertiary),
-        );
-        let mut local_and_custom = catalog.local_presets();
-        local_and_custom.push(catalog.custom_preset());
-        render_rewrite_preset_grid(ui, theme, state, &local_and_custom, iw, "rw_local");
+        Frame::new()
+            .fill(theme.surface)
+            .stroke(Stroke::new(1.0_f32, theme.border))
+            .corner_radius(CornerRadius::same(12))
+            .inner_margin(Margin::same(0))
+            .show(ui, |ui| {
+                let box_w = (iw - 2.0).max(240.0);
+                ui.set_width(box_w);
+                if split_horizontal {
+                    let detail_w = (box_w - rail_w - 1.0).max(260.0);
+                    // Backfill left rail fill and vertical separator to exact max(left, right) height
+                    // with rounded left corners so the outer 12px border is never overwritten.
+                    let rail_bg_idx = ui.painter().add(egui::Shape::Noop);
+                    let sep_line_idx = ui.painter().add(egui::Shape::Noop);
+                    let top_left = ui.cursor().min;
 
-        // Active preset configuration panel
-        let refreshed_cfg = state.settings.rewrite_config(Some(&state.settings.rewrite_preset_id));
-        let refreshed_preset = state.settings.active_rewrite_preset();
-        let refreshed_ready = state
-            .is_rewrite_configured_cached(Some(&refreshed_preset.id), Some(&refreshed_cfg));
-        render_rewrite_config_panel(ui, theme, state, refreshed_preset, &refreshed_cfg, refreshed_ready, iw);
+                    let horiz = ui.horizontal_top(|ui| {
+                        ui.spacing_mut().item_spacing.x = 0.0;
+                        let left_resp = Frame::new()
+                            .inner_margin(Margin::same(10))
+                            .show(ui, |ui| {
+                                ui.set_width(rail_w - 20.0);
+                                render_rewrite_rail(
+                                    ui,
+                                    theme,
+                                    state,
+                                    &online,
+                                    &local,
+                                    custom,
+                                    rail_w - 20.0,
+                                );
+                            })
+                            .response;
+
+                        let refreshed_cfg = state
+                            .settings
+                            .rewrite_config(Some(&state.settings.rewrite_preset_id));
+                        let refreshed_preset = state.settings.active_rewrite_preset();
+                        let refreshed_ready = state.is_rewrite_configured_cached(
+                            Some(&refreshed_preset.id),
+                            Some(&refreshed_cfg),
+                        );
+                        let right_resp = Frame::new()
+                            .inner_margin(Margin::same(16))
+                            .show(ui, |ui| {
+                                ui.set_width((detail_w - 32.0).max(200.0));
+                                render_rewrite_config_panel(
+                                    ui,
+                                    theme,
+                                    state,
+                                    refreshed_preset,
+                                    &refreshed_cfg,
+                                    refreshed_ready,
+                                    (detail_w - 32.0).max(200.0),
+                                );
+                            })
+                            .response;
+
+                        (left_resp.rect, right_resp.rect)
+                    });
+                    let (left_rect, right_rect) = horiz.inner;
+                    let top_y = top_left.y.min(left_rect.top()).min(right_rect.top());
+                    let bottom_y = left_rect.bottom().max(right_rect.bottom());
+                    let sep_x = top_left.x + rail_w;
+                    let rail_rect = Rect::from_min_max(
+                        egui::pos2(top_left.x + 1.0, top_y + 1.0),
+                        egui::pos2(sep_x, (bottom_y - 1.0).max(top_y + 1.0)),
+                    );
+                    ui.painter().set(
+                        rail_bg_idx,
+                        egui::Shape::rect_filled(
+                            rail_rect,
+                            CornerRadius {
+                                nw: 11,
+                                sw: 11,
+                                ne: 0,
+                                se: 0,
+                            },
+                            with_alpha(theme.surface_subtle, 0.78),
+                        ),
+                    );
+                    ui.painter().set(
+                        sep_line_idx,
+                        egui::Shape::line_segment(
+                            [egui::pos2(sep_x, top_y), egui::pos2(sep_x, bottom_y)],
+                            Stroke::new(1.0_f32, theme.border),
+                        ),
+                    );
+                } else {
+                    Frame::new()
+                        .fill(with_alpha(theme.surface_subtle, 0.78))
+                        .inner_margin(Margin::same(10))
+                        .show(ui, |ui| {
+                            ui.set_width((box_w - 20.0).max(200.0));
+                            render_rewrite_rail(
+                                ui,
+                                theme,
+                                state,
+                                &online,
+                                &local,
+                                custom,
+                                (box_w - 20.0).max(200.0),
+                            );
+                        });
+                    hairline_divider(ui, theme.border);
+                    let refreshed_cfg = state
+                        .settings
+                        .rewrite_config(Some(&state.settings.rewrite_preset_id));
+                    let refreshed_preset = state.settings.active_rewrite_preset();
+                    let refreshed_ready = state.is_rewrite_configured_cached(
+                        Some(&refreshed_preset.id),
+                        Some(&refreshed_cfg),
+                    );
+                    Frame::new()
+                        .fill(theme.surface)
+                        .inner_margin(Margin::same(14))
+                        .show(ui, |ui| {
+                            let cw = (box_w - 28.0).max(200.0);
+                            ui.set_width(cw);
+                            render_rewrite_config_panel(
+                                ui,
+                                theme,
+                                state,
+                                refreshed_preset,
+                                &refreshed_cfg,
+                                refreshed_ready,
+                                cw,
+                            );
+                        });
+                }
+            });
 
         hairline_divider(ui, theme.border);
         render_private_apps_editor(ui, theme, state);
     });
 }
 
-fn render_rewrite_preset_grid(
-    ui: &mut Ui,
-    theme: &Theme,
-    state: &mut AppState,
-    presets: &[&RewritePreset],
-    width: f32,
-    id_salt: &str,
-) {
-    let min_card = if theme.large_text { 232.0 } else { 196.0 };
-    let gap = 10.0;
-    let cols = (((width + gap) / (min_card + gap)).floor() as usize).clamp(1, 4);
-    let card_w = (width - gap * (cols as f32 - 1.0)) / cols as f32;
-    let inner_w = (card_w - 20.0).max(60.0);
-    let base_h = if theme.large_text { 78.0 } else { 70.0 };
-    let row_heights: Vec<f32> = presets
-        .chunks(cols)
-        .map(|row| {
-            row.iter()
-                .map(|preset| {
-                    let sub_h = wrapped_height(
-                        ui,
-                        &preset.localized_subtitle(),
-                        theme.font(TypeScale::Caption),
-                        inner_w,
-                    );
-                    (18.0 + 20.0 + sub_h + 6.0).ceil().max(base_h)
-                })
-                .fold(base_h, f32::max)
-        })
-        .collect();
-    let mut picked: Option<String> = None;
+fn rewrite_pill(ui: &mut Ui, theme: &Theme, label: &str, selected: bool) -> bool {
+    let mut st = if selected {
+        ButtonStyle::primary(theme)
+    } else {
+        ButtonStyle::secondary(theme)
+    };
+    st.radius = 255;
+    st.scale = TypeScale::Caption;
+    st.min_height = 25.0;
+    st.pad_x = 9.0;
+    if selected {
+        st.border = Color32::TRANSPARENT;
+    }
+    styled_button(ui, theme, label, None, None, st, true).clicked()
+}
 
-    egui::Grid::new(id_salt)
+fn render_rewrite_intensity_cards(ui: &mut Ui, theme: &Theme, state: &mut AppState, width: f32) {
+    let gap = 10.0;
+    let cols = if width >= 540.0 { 3usize } else { 1usize };
+    let card_w = (width - gap * (cols as f32 - 1.0)) / cols as f32;
+    let inner_w = (card_w - 22.0).max(80.0);
+    // Stack badge on second line if title + badge won't fit comfortably in EN/JA/large_text.
+    let stack_badge = RewriteIntensity::ALL.iter().any(|t| {
+        let tw = text_width(ui, &t.title(), theme.font_bold(TypeScale::Action));
+        let bw = text_width(ui, &t.badge(), theme.font_bold(TypeScale::Caption)) + 14.0;
+        20.0 + tw + 8.0 + bw > inner_w
+    });
+    let header_h = if stack_badge { 44.0 } else { 22.0 };
+    let max_desc_h = RewriteIntensity::ALL
+        .iter()
+        .map(|t| wrapped_height(ui, &t.summary(), theme.font(TypeScale::Caption), inner_w))
+        .fold(0.0_f32, f32::max);
+    let card_h = (22.0 + header_h + max_desc_h + 8.0).ceil().max(72.0);
+    let mut picked: Option<RewriteIntensity> = None;
+
+    egui::Grid::new("rw_intensity_cards")
         .num_columns(cols)
         .spacing(vec2(gap, gap))
         .show(ui, |ui| {
-            for (idx, preset) in presets.iter().enumerate() {
-                let card_h = row_heights[idx / cols];
-                let active = state.settings.rewrite_preset_id == preset.id;
-                let ready = state.is_rewrite_configured_cached(Some(&preset.id), None);
+            for (idx, tier) in RewriteIntensity::ALL.into_iter().enumerate() {
+                let selected = state.settings.rewrite_intensity == tier;
                 let (rect, resp) = ui.allocate_exact_size(vec2(card_w, card_h), Sense::click());
                 let resp = resp.on_hover_cursor(CursorIcon::PointingHand);
                 if ui.is_rect_visible(rect) {
                     let p = ui.painter();
-                    let bg = if active {
-                        with_alpha(theme.accent_soft, 0.55)
+                    let bg = if selected {
+                        with_alpha(theme.accent_soft, 0.82)
                     } else if resp.hovered() {
                         with_alpha(theme.surface_subtle, 0.9)
                     } else {
-                        with_alpha(theme.surface_subtle, 0.6)
+                        with_alpha(theme.surface_subtle, 0.62)
                     };
-                    let stroke = if active { theme.accent_border } else { theme.border };
+                    let stroke = if selected {
+                        theme.accent_border
+                    } else {
+                        theme.border
+                    };
                     p.rect(
                         rect,
-                        CornerRadius::same(10),
+                        CornerRadius::same(11),
                         bg,
-                        Stroke::new(1.0_f32, stroke),
+                        Stroke::new(if selected { 1.25_f32 } else { 1.0_f32 }, stroke),
                         StrokeKind::Inside,
                     );
-                    let inner = rect.shrink2(vec2(10.0, 9.0));
+                    let inner = rect.shrink2(vec2(11.0, 10.0));
                     paint_icon(
                         p,
                         Rect::from_min_size(inner.min, vec2(14.0, 14.0)),
-                        if active { Icon::CheckCircle } else { Icon::CircleOutline },
-                        if active { theme.accent } else { theme.ink_tertiary },
+                        if selected {
+                            Icon::CheckCircle
+                        } else {
+                            Icon::CircleOutline
+                        },
+                        if selected {
+                            theme.accent
+                        } else {
+                            theme.ink_tertiary
+                        },
                     );
-                    if ready {
-                        p.circle_filled(
-                            egui::pos2(inner.right() - 4.0, inner.top() + 7.0),
-                            3.0,
-                            theme.success,
-                        );
-                    }
-                    let title_w = (inner.width() - 30.0).max(40.0);
+                    let badge = tier.badge();
+                    let badge_fg = if selected {
+                        theme.accent_button_fg
+                    } else {
+                        theme.ink_tertiary
+                    };
+                    let badge_bg = if selected {
+                        theme.accent_button_bg
+                    } else {
+                        theme.surface
+                    };
+                    let bg_g = p.layout_no_wrap(badge, theme.font_bold(TypeScale::Caption), badge_fg);
+                    let badge_w = bg_g.size().x + 14.0;
+                    let badge_h = (bg_g.size().y + 4.0).max(18.0);
+                    let badge_rect = if stack_badge {
+                        Rect::from_min_size(
+                            egui::pos2(inner.left() + 20.0, inner.top() + 21.0),
+                            vec2(badge_w, badge_h),
+                        )
+                    } else {
+                        Rect::from_min_size(
+                            egui::pos2(inner.right() - badge_w, inner.top() - 2.0),
+                            vec2(badge_w, badge_h),
+                        )
+                    };
+                    p.rect_filled(badge_rect, CornerRadius::same(255), badge_bg);
+                    p.galley(
+                        egui::pos2(
+                            badge_rect.left() + 7.0,
+                            badge_rect.center().y - bg_g.size().y * 0.5,
+                        ),
+                        bg_g,
+                        badge_fg,
+                    );
+
+                    let title_w = if stack_badge {
+                        (inner.width() - 22.0).max(40.0)
+                    } else {
+                        (inner.width() - badge_w - 26.0).max(40.0)
+                    };
                     let tg = p.layout_no_wrap(
-                        preset.localized_title(),
+                        tier.title(),
                         theme.font_bold(TypeScale::Action),
                         theme.ink,
                     );
@@ -1193,29 +1412,144 @@ fn render_rewrite_preset_grid(
                         vec2(title_w, 22.0),
                     ))
                     .galley(egui::pos2(inner.left() + 20.0, inner.top() - 1.0), tg, theme.ink);
-                    let sg = p.layout(
-                        preset.localized_subtitle(),
+
+                    let dg = p.layout(
+                        tier.summary(),
                         theme.font(TypeScale::Caption),
                         theme.ink_secondary,
                         inner.width(),
                     );
                     p.with_clip_rect(Rect::from_min_max(
-                        egui::pos2(inner.left(), inner.top() + 20.0),
+                        egui::pos2(inner.left(), inner.top() + header_h),
                         inner.max,
                     ))
-                    .galley(egui::pos2(inner.left(), inner.top() + 20.0), sg, theme.ink_secondary);
+                    .galley(
+                        egui::pos2(inner.left(), inner.top() + header_h),
+                        dg,
+                        theme.ink_secondary,
+                    );
                 }
                 if resp.clicked() {
-                    picked = Some(preset.id.clone());
+                    picked = Some(tier);
                 }
                 if (idx + 1) % cols == 0 {
                     ui.end_row();
                 }
             }
         });
+    if let Some(tier) = picked {
+        state.settings.rewrite_intensity = tier;
+        state.persist_settings();
+    }
+}
+
+fn render_rewrite_rail(
+    ui: &mut Ui,
+    theme: &Theme,
+    state: &mut AppState,
+    online: &[&RewritePreset],
+    local: &[&RewritePreset],
+    custom: &RewritePreset,
+    row_w: f32,
+) {
+    let mut picked: Option<String> = None;
+    ui.spacing_mut().item_spacing.y = 3.0;
+
+    ui.label(
+        RichText::new(ui_text("在线模型"))
+            .font(theme.font_bold(TypeScale::Caption))
+            .color(theme.ink_tertiary),
+    );
+    for preset in online {
+        if render_rewrite_rail_row(ui, theme, state, preset, row_w) {
+            picked = Some(preset.id.clone());
+        }
+    }
+
+    ui.add_space(6.0);
+    ui.label(
+        RichText::new(ui_text("本机离线"))
+            .font(theme.font_bold(TypeScale::Caption))
+            .color(theme.ink_tertiary),
+    );
+    for preset in local {
+        if render_rewrite_rail_row(ui, theme, state, preset, row_w) {
+            picked = Some(preset.id.clone());
+        }
+    }
+
+    ui.add_space(4.0);
+    hairline_divider(ui, theme.border);
+    ui.add_space(4.0);
+    if render_rewrite_rail_row(ui, theme, state, custom, row_w) {
+        picked = Some(custom.id.clone());
+    }
+
     if let Some(pid) = picked {
         state.select_rewrite_preset(&pid);
     }
+}
+
+fn render_rewrite_rail_row(
+    ui: &mut Ui,
+    theme: &Theme,
+    state: &AppState,
+    preset: &RewritePreset,
+    row_w: f32,
+) -> bool {
+    let active = state.settings.rewrite_preset_id == preset.id;
+    let ready = state.is_rewrite_configured_cached(Some(&preset.id), None);
+    let label = if preset.id == "custom" {
+        preset.localized_title()
+    } else {
+        preset.localized_short_title()
+    };
+    let h = if theme.large_text { 34.0 } else { 30.0 };
+    let (rect, resp) = ui.allocate_exact_size(vec2(row_w, h), Sense::click());
+    let resp = resp.on_hover_cursor(CursorIcon::PointingHand);
+    if ui.is_rect_visible(rect) {
+        let p = ui.painter();
+        if active {
+            p.rect(
+                rect,
+                CornerRadius::same(7),
+                theme.surface,
+                Stroke::new(1.0_f32, theme.accent_border),
+                StrokeKind::Inside,
+            );
+        } else if resp.hovered() {
+            p.rect_filled(rect, CornerRadius::same(7), with_alpha(theme.surface, 0.55));
+        }
+        let fg = if active {
+            theme.ink
+        } else {
+            theme.ink_secondary
+        };
+        let font = if active {
+            theme.font_bold(TypeScale::Action)
+        } else {
+            theme.font(TypeScale::Action)
+        };
+        let g = p.layout_no_wrap(label, font, fg);
+        let text_w = (rect.width() - if ready { 26.0 } else { 18.0 }).max(40.0);
+        p.with_clip_rect(Rect::from_min_size(
+            egui::pos2(rect.left() + 9.0, rect.top()),
+            vec2(text_w, rect.height()),
+        ))
+        .galley(
+            egui::pos2(rect.left() + 9.0, rect.center().y - g.size().y * 0.5),
+            g,
+            fg,
+        );
+        if ready {
+            p.circle_filled(
+                egui::pos2(rect.right() - 10.0, rect.center().y),
+                3.25,
+                theme.success,
+            );
+        }
+    }
+    resp.clicked()
 }
 
 fn render_rewrite_config_panel(
@@ -1234,43 +1568,47 @@ fn render_rewrite_config_panel(
         .unwrap_or_else(|| preset.is_local && cfg.endpoint.trim().is_empty());
     let has_own_key = state.has_configured_llm_secret(&pid);
 
-    Frame::new()
-        .fill(with_alpha(theme.surface_subtle, 0.45))
-        .stroke(Stroke::new(1.0_f32, theme.border))
-        .corner_radius(CornerRadius::same(12))
-        .inner_margin(Margin::same(14))
-        .show(ui, |ui| {
-            let iw = (outer_w - 28.0).max(200.0);
-            ui.set_width(iw);
-            ui.spacing_mut().item_spacing.y = 10.0;
+    ui.vertical(|ui| {
+        let iw = outer_w.max(200.0);
+        ui.set_width(iw);
+        ui.spacing_mut().item_spacing.y = 10.0;
 
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new(preset.localized_title())
-                        .font(theme.font_bold(TypeScale::Section))
-                        .color(theme.ink),
-                );
-                pill_tag(
-                    ui,
-                    theme,
-                    &ui_text(if is_configured { "已就绪" } else { "待配置" }),
-                    if is_configured { theme.success } else { theme.warning },
-                    if is_configured { theme.success_soft } else { theme.warning_soft },
-                    Color32::TRANSPARENT,
-                    None,
-                );
-                if let (Some(url), Some(lbl)) = (&preset.console_url, preset.localized_console_label()) {
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let mut ls = ButtonStyle::ghost(theme);
-                        ls.fg = theme.accent;
-                        ls.scale = TypeScale::Caption;
-                        ls.min_height = 24.0;
-                        if styled_button(ui, theme, &lbl, Some(Icon::ExternalLink), None, ls, true).clicked() {
-                            let _ = open_url(url);
-                        }
-                    });
-                }
-            });
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new(preset.localized_title())
+                    .font(theme.font_bold(TypeScale::Section))
+                    .color(theme.ink),
+            );
+            pill_tag(
+                ui,
+                theme,
+                &ui_text(if is_configured { "已就绪" } else { "待配置" }),
+                if is_configured { theme.success } else { theme.warning },
+                if is_configured { theme.success_soft } else { theme.warning_soft },
+                Color32::TRANSPARENT,
+                None,
+            );
+            if let (Some(url), Some(lbl)) = (&preset.console_url, preset.localized_console_label()) {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let mut ls = ButtonStyle::ghost(theme);
+                    ls.fg = theme.accent;
+                    ls.scale = TypeScale::Caption;
+                    ls.min_height = 24.0;
+                    if styled_button(ui, theme, &lbl, Some(Icon::ExternalLink), None, ls, true).clicked() {
+                        let _ = open_url(url);
+                    }
+                });
+            }
+        });
+
+        ui.add(
+            egui::Label::new(
+                RichText::new(preset.localized_subtitle())
+                    .font(theme.font(TypeScale::Caption))
+                    .color(theme.ink_secondary),
+            )
+            .wrap(),
+        );
 
             // Local port probe
             if preset.probe.is_some() {
@@ -1382,23 +1720,39 @@ fn render_rewrite_config_panel(
                 }
 
                 if !(cfg.reuse_asr_key && preset.reusable_asr().is_some()) {
-                    ui.horizontal(|ui| {
+                    let store_lbl = ui_text("密钥存放方式");
+                    let lbl_w = text_width(ui, &store_lbl, theme.font(TypeScale::Action));
+                    let seg_w = 344.0_f32.min(iw);
+                    let items: Vec<(CredentialStorageMode, String)> = CredentialStorageMode::ALL
+                        .into_iter()
+                        .map(|m| (m, m.title()))
+                        .collect();
+                    let mut storage = cfg.credential_mode;
+                    let mut storage_changed = false;
+                    if lbl_w + 16.0 + seg_w <= iw {
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new(&store_lbl)
+                                    .font(theme.font(TypeScale::Action))
+                                    .color(theme.ink_secondary),
+                            );
+                            storage_changed =
+                                segmented_control(ui, theme, &mut storage, &items, seg_w, 32.0);
+                        });
+                    } else {
                         ui.label(
-                            RichText::new(ui_text("密钥存放方式"))
+                            RichText::new(&store_lbl)
                                 .font(theme.font(TypeScale::Action))
                                 .color(theme.ink_secondary),
                         );
-                        let mut storage = cfg.credential_mode;
-                        let items: Vec<(CredentialStorageMode, String)> = CredentialStorageMode::ALL
-                            .into_iter()
-                            .map(|m| (m, m.title()))
-                            .collect();
-                        if segmented_control(ui, theme, &mut storage, &items, 344.0, 32.0) {
-                            state.llm_key_draft.clear();
-                            state.update_rewrite_config(&pid, |c| c.credential_mode = storage);
-                            state.refresh_llm_secret_presence(&pid);
-                        }
-                    });
+                        storage_changed =
+                            segmented_control(ui, theme, &mut storage, &items, seg_w, 32.0);
+                    }
+                    if storage_changed {
+                        state.llm_key_draft.clear();
+                        state.update_rewrite_config(&pid, |c| c.credential_mode = storage);
+                        state.refresh_llm_secret_presence(&pid);
+                    }
 
                     if cfg.credential_mode == CredentialStorageMode::Environment {
                         ui.label(
@@ -1548,27 +1902,69 @@ fn render_rewrite_config_panel(
 
             if let Some(ref outcome) = state.rewrite_test_outcome {
                 if outcome.ok {
+                    let clean_pass = outcome.quality_note.is_none();
                     Frame::new()
-                        .fill(theme.surface)
-                        .stroke(Stroke::new(1.0_f32, theme.border))
+                        .fill(if clean_pass {
+                            with_alpha(theme.success_soft, 0.65)
+                        } else {
+                            theme.surface
+                        })
+                        .stroke(Stroke::new(
+                            1.0_f32,
+                            if clean_pass {
+                                theme.success_border
+                            } else {
+                                theme.border
+                            },
+                        ))
                         .corner_radius(CornerRadius::same(8))
                         .inner_margin(Margin::same(10))
                         .show(ui, |ui| {
                             ui.set_width((iw - 20.0).max(160.0));
                             ui.spacing_mut().item_spacing.y = 6.0;
-                            if let Some(ref note) = outcome.quality_note {
-                                ui.add(
-                                    egui::Label::new(
+                            let meta_txt = if outcome.tone_style == RewriteToneStyle::None {
+                                outcome.intensity.title()
+                            } else {
+                                format!(
+                                    "{} · {}",
+                                    outcome.intensity.title(),
+                                    outcome.tone_style.short_title()
+                                )
+                            };
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing = vec2(8.0, 4.0);
+                                if clean_pass {
+                                    ui.label(
                                         RichText::new(ui_text_fmt(
-                                            "提示：连接成功，但结果会被退回规则版（{0}）。",
-                                            &[note],
+                                            "最近试跑通过 · {0} ms",
+                                            &[&outcome.latency_ms.to_string()],
                                         ))
                                         .font(theme.font_bold(TypeScale::Caption))
-                                        .color(theme.warning),
-                                    )
-                                    .wrap(),
+                                        .color(theme.success),
+                                    );
+                                } else if let Some(ref note) = outcome.quality_note {
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(ui_text_fmt(
+                                                "连接成功，但结果会被退回规则版（{0}）",
+                                                &[note],
+                                            ))
+                                            .font(theme.font_bold(TypeScale::Caption))
+                                            .color(theme.warning),
+                                        )
+                                        .wrap(),
+                                    );
+                                }
+                                pill_tag(
+                                    ui,
+                                    theme,
+                                    &meta_txt,
+                                    theme.ink_tertiary,
+                                    theme.surface,
+                                    theme.border,
+                                    None,
                                 );
-                            }
+                            });
                             if outcome.thinking_detected {
                                 ui.add(
                                     egui::Label::new(
@@ -1612,7 +2008,7 @@ fn render_rewrite_config_panel(
                         });
                 }
             }
-        });
+    });
 }
 
 pub fn render_private_apps_editor(ui: &mut Ui, theme: &Theme, state: &mut AppState) {

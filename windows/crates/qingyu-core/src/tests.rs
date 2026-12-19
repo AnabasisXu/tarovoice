@@ -198,8 +198,8 @@ async fn unused_loopback_url() -> String {
 
 #[test]
 fn test_i18n_counts_and_lookups() {
-    assert_eq!(translation_count(InterfaceLanguage::En), 1055);
-    assert_eq!(translation_count(InterfaceLanguage::Ja), 1055);
+    assert_eq!(translation_count(InterfaceLanguage::En), 1106);
+    assert_eq!(translation_count(InterfaceLanguage::Ja), 1106);
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::ZhHans, false), "AI 润色");
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::En, false), "AI edit");
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::Ja, false), "AI 整形");
@@ -802,16 +802,16 @@ fn test_formatter_self_correction_and_associations() {
 fn test_store_defaults_persistence_corrupt_refusal_and_history_cap() {
     let dir = TempDir::new("store");
     let mut store = LexiconStore::open(Some(dir.path().to_path_buf()), true);
-    assert_eq!(store.entries.len(), 52);
+    assert_eq!(store.entries.len(), 59);
     assert_eq!(store.associations.len(), 29);
 
     // Undo snapshot round-trip.
     let snap = store.snapshot_entries("before delete");
     let first_id = store.entries[0].id;
     store.delete_entry(first_id);
-    assert_eq!(store.entries.len(), 51);
+    assert_eq!(store.entries.len(), 58);
     assert!(store.restore_snapshot(snap));
-    assert_eq!(store.entries.len(), 52);
+    assert_eq!(store.entries.len(), 59);
 
     // History cap 300.
     for i in 0..315 {
@@ -835,7 +835,7 @@ fn test_store_defaults_persistence_corrupt_refusal_and_history_cap() {
 
     // Reload preserves everything.
     let reloaded = LexiconStore::open(Some(dir.path().to_path_buf()), false);
-    assert_eq!(reloaded.entries.len(), 52);
+    assert_eq!(reloaded.entries.len(), 59);
     assert_eq!(reloaded.history.len(), 300);
 
     // Corrupt JSON must not be overwritten.
@@ -1882,7 +1882,15 @@ fn ai_polish_presets_migration_and_eval_cases() {
         let orig = item["original"].as_str().unwrap();
         let rep = item["replacement"].as_str().unwrap();
         let expect_pass = item["expectPass"].as_bool().unwrap();
-        let note = ChineseFormatter::llm_rewrite_quality_note(orig, rep);
+        let intensity: RewriteIntensity = item
+            .get("intensity")
+            .and_then(|v| serde_json::from_value(v.clone()).ok())
+            .unwrap_or(RewriteIntensity::Natural);
+        let tone: RewriteToneStyle = item
+            .get("toneStyle")
+            .and_then(|v| serde_json::from_value(v.clone()).ok())
+            .unwrap_or(RewriteToneStyle::None);
+        let note = ChineseFormatter::llm_rewrite_quality_note_with_options(orig, rep, intensity, tone);
         if expect_pass {
             assert!(note.is_none(), "expected PASS for {id}, got: {note:?}");
         } else {
@@ -2245,4 +2253,193 @@ async fn ai_polish_mock_server_retry_errors_probe_and_ddc() {
     let _ = ddc_client.transcribe(&wav, &[], None).await.unwrap();
     let sent: serde_json::Value = serde_json::from_slice(&ddc_reqs.lock().unwrap()[0].body).unwrap();
     assert_eq!(sent["request"]["enable_ddc"], json!(true));
+}
+
+#[test]
+fn test_v071_intensity_custom_instruction_punctuation_and_split_english() {
+    // 1. Prompt tiers + split-English rule + custom instruction
+    let light_msgs = build_rewrite_messages_with_options("测试", SceneMode::General, &[], RewriteIntensity::Light, "");
+    let natural_msgs = build_rewrite_messages_with_options("测试", SceneMode::General, &[], RewriteIntensity::Natural, "语气随和");
+    let concise_msgs = build_rewrite_messages_with_options("测试", SceneMode::General, &[], RewriteIntensity::Concise, "");
+    assert!(light_msgs[0]["content"].as_str().unwrap().contains("轻度保真模式"));
+    assert!(light_msgs[0]["content"].as_str().unwrap().contains("anti gravity → Antigravity"));
+    assert!(natural_msgs[0]["content"].as_str().unwrap().contains("自然润色模式"));
+    assert!(natural_msgs.as_array().unwrap().last().unwrap()["content"].as_str().unwrap().contains("用户补充整理要求：语气随和"));
+    assert!(concise_msgs[0]["content"].as_str().unwrap().contains("精炼总结模式"));
+    assert!(concise_msgs.as_array().unwrap().len() > natural_msgs.as_array().unwrap().len());
+
+    // 2. Concise quality tier allows heavy distillation while still blocking hallucinated negations/numbers
+    let rambling = "那个我刚才想了半天啊，昨天试了两次，前天又试了三次，感觉上面那排按钮太多了显得有点挤，总之我觉得还是左右分栏看着最顺眼，顺便把标点留空也加上吧。";
+    let distilled = "改为左右分栏，顺便加上标点留空。";
+    assert!(ChineseFormatter::llm_rewrite_quality_note_with_intensity(rambling, distilled, RewriteIntensity::Light).is_some());
+    assert!(ChineseFormatter::llm_rewrite_quality_note_with_intensity(rambling, distilled, RewriteIntensity::Concise).is_none());
+    assert!(ChineseFormatter::llm_rewrite_quality_note_with_intensity(rambling, "不要改为左右分栏。", RewriteIntensity::Concise).is_some());
+    assert!(ChineseFormatter::llm_rewrite_quality_note_with_intensity(rambling, "改为左右分栏，预算 50 万。", RewriteIntensity::Concise).is_some());
+
+    // 3. Default lexicon merges anti gravity / deep seek while protecting model names, domains & coding packages (P1-5)
+    let entries = LexiconStore::default_entries();
+    let formatted = ChineseFormatter::format(
+        "我在用 anti gravity 和 deep seek 写代码。",
+        SceneMode::General,
+        &AppSettings::default(),
+        &entries,
+        None,
+    );
+    assert!(formatted.primary_text.contains("Antigravity"));
+    assert!(formatted.primary_text.contains("DeepSeek"));
+
+    let safe_boundary = ChineseFormatter::format(
+        "deepseek-chat 和 openai.com 以及性能 vs code 质量。",
+        SceneMode::General,
+        &AppSettings::default(),
+        &entries,
+        None,
+    );
+    assert!(safe_boundary.primary_text.contains("deepseek-chat"));
+    assert!(safe_boundary.primary_text.contains("openai.com"));
+    assert!(safe_boundary.primary_text.contains("vs code"));
+
+    let safe_coding = ChineseFormatter::format(
+        "pip install openai",
+        SceneMode::Coding,
+        &AppSettings::default(),
+        &entries,
+        None,
+    );
+    assert_eq!(safe_coding.primary_text, "pip install openai");
+
+    // Round-2 P1-3: Sentence-ending period still allows ASCII alias replacement while protecting domains
+    let sentence_period = ChineseFormatter::format(
+        "I love type less. I am using deep seek.",
+        SceneMode::General,
+        &AppSettings::default(),
+        &entries,
+        None,
+    );
+    assert_eq!(sentence_period.primary_text, "I love Typeless. I am using DeepSeek.");
+
+    // Round-2 P2-4: prepare_for_llm_for_scene in coding mode keeps ASCII case-only aliases untouched
+    let (prep_coding, _) = ChineseFormatter::prepare_for_llm_for_scene(
+        "pip install openai",
+        &entries,
+        &AppSettings::default(),
+        SceneMode::Coding,
+        10,
+    );
+    assert_eq!(prep_coding, "pip install openai");
+
+    // 4. Punctuation styles protect decimals, versions, clock/score ratios, URLs, quotes, lists, titles, fn args & indent (P1-4)
+    let sample = "v0.7.1 测完了，4:30 开会，预算 1,000 元，延迟 0.78 秒！详见 https://example.com/a,b，你方便吗？";
+    assert_eq!(
+        ChineseFormatter::apply_punctuation_style(sample, PunctuationStyle::Spaced),
+        "v0.7.1 测完了 4:30 开会 预算 1,000 元 延迟 0.78 秒！详见 https://example.com/a,b 你方便吗？"
+    );
+    assert_eq!(
+        ChineseFormatter::apply_punctuation_style(sample, PunctuationStyle::Minimal),
+        "v0.7.1 测完了 4:30 开会 预算 1,000 元 延迟 0.78 秒 详见 https://example.com/a,b 你方便吗"
+    );
+    assert_eq!(
+        ChineseFormatter::apply_punctuation_style("他说“我到了。”然后走了", PunctuationStyle::Spaced),
+        "他说“我到了”然后走了"
+    );
+    assert_eq!(
+        ChineseFormatter::apply_punctuation_style("1、核心功能；\n2、上线时间。", PunctuationStyle::Spaced),
+        "1、核心功能\n2、上线时间"
+    );
+    assert_eq!(
+        ChineseFormatter::apply_punctuation_style("一、核心功能；\n  - 子项。", PunctuationStyle::Spaced),
+        "一、核心功能\n  - 子项"
+    );
+    assert_eq!(
+        ChineseFormatter::apply_punctuation_style(
+            "我看了《你好，李焕英》，调用 foo(a, b)，比分是 3：1，时间 14：30。",
+            PunctuationStyle::Minimal
+        ),
+        "我看了《你好，李焕英》 调用 foo(a, b) 比分是 3：1 时间 14：30"
+    );
+    assert_eq!(
+        ChineseFormatter::apply_punctuation_style("1. 核心功能；\n2. 上线时间。", PunctuationStyle::Spaced),
+        "1. 核心功能\n2. 上线时间"
+    );
+
+    // 5. Tone style prompt guidance, chat-only scope, coding protection, independent undo & JSON round-trip
+    let poetic_msgs = build_rewrite_messages_full("今晚月色不错", SceneMode::Chat, &[], RewriteIntensity::Natural, RewriteToneStyle::Poetic, "");
+    assert!(poetic_msgs.as_array().unwrap().last().unwrap()["content"].as_str().unwrap().contains("诗情画意"));
+
+    let mut s = AppSettings::default();
+    s.rewrite_intensity = RewriteIntensity::Concise;
+    s.rewrite_tone_style = RewriteToneStyle::Poetic;
+    s.rewrite_custom_instruction = "偏要点列表".to_string();
+    s.punctuation_style = PunctuationStyle::Spaced;
+    s.punctuation_chat_only = true;
+    assert_eq!(s.effective_punctuation_style(SceneMode::Chat), PunctuationStyle::Spaced);
+    assert_eq!(s.effective_punctuation_style(SceneMode::General), PunctuationStyle::Standard);
+    assert_eq!(s.effective_punctuation_style(SceneMode::Coding), PunctuationStyle::Standard);
+
+    let json_text = serde_json::to_string(&s).unwrap();
+    let decoded: AppSettings = serde_json::from_str(&json_text).unwrap();
+    assert_eq!(decoded.rewrite_intensity, RewriteIntensity::Concise);
+    assert_eq!(decoded.rewrite_tone_style, RewriteToneStyle::Poetic);
+    assert_eq!(decoded.rewrite_custom_instruction, "偏要点列表");
+    assert_eq!(decoded.punctuation_style, PunctuationStyle::Spaced);
+    assert!(decoded.punctuation_chat_only);
+
+    s.punctuation_chat_only = false;
+    let enum_out = ChineseFormatter::format("第一，看功能。第二，看时间。", SceneMode::General, &s, &[], None);
+    assert_eq!(enum_out.primary_style, CandidateStyle::Bulleted);
+    assert_eq!(enum_out.primary_text, "1. 看功能\n2. 看时间");
+
+    let ai_out = ChineseFormatter::format(
+        "那个，我刚看了一下，好像没问题，你方便直接发吗？",
+        SceneMode::General,
+        &s,
+        &[],
+        Some("我刚看了一下，没问题，你方便直接发吗？"),
+    );
+    assert_eq!(ai_out.primary_style, CandidateStyle::AiPolished);
+    assert_eq!(ai_out.primary_text, "我刚看了一下 没问题 你方便直接发吗？");
+    assert_eq!(
+        ChineseFormatter::recompute_text(
+            "那个，我刚看了一下，好像没问题，你方便直接发吗？",
+            &ai_out.edits,
+            &s,
+            SceneMode::General
+        ),
+        ai_out.primary_text
+    );
+    let mut undone_punct = ai_out.edits.clone();
+    for e in &mut undone_punct {
+        if e.kind == EditKind::TonePolish {
+            e.applied = false;
+        }
+    }
+    assert_eq!(
+        ChineseFormatter::recompute_text(
+            "那个，我刚看了一下，好像没问题，你方便直接发吗？",
+            &undone_punct,
+            &s,
+            SceneMode::General
+        ),
+        "我刚看了一下，没问题，你方便直接发吗？"
+    );
+
+    // Round-2 P2-5: Manual opt-in of a downgraded LLM candidate when rule text had no punctuation still applies punctuation style
+    let manual_out = ChineseFormatter::format(
+        "下午三点开会",
+        SceneMode::General,
+        &s,
+        &[],
+        Some("下午四点开会，记得准时参加。"),
+    );
+    assert_ne!(manual_out.primary_style, CandidateStyle::AiPolished);
+    let mut manual_enabled = manual_out.edits.clone();
+    for e in &mut manual_enabled {
+        if e.kind == EditKind::LlmRewrite {
+            e.applied = true;
+        }
+    }
+    assert_eq!(
+        ChineseFormatter::recompute_text("下午三点开会", &manual_enabled, &s, SceneMode::General),
+        "下午四点开会 记得准时参加"
+    );
 }

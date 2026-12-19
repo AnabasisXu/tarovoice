@@ -264,6 +264,99 @@ pub enum RewriteTriggerMode {
     Duration,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RewriteIntensity {
+    Light,
+    #[default]
+    Natural,
+    Concise,
+}
+
+impl RewriteIntensity {
+    pub const ALL: [Self; 3] = [Self::Light, Self::Natural, Self::Concise];
+
+    pub fn title(self) -> String {
+        match self {
+            Self::Light => ui_text("轻度保真"),
+            Self::Natural => ui_text("自然润色"),
+            Self::Concise => ui_text("精炼总结"),
+        }
+    }
+
+    pub fn badge(self) -> String {
+        match self {
+            Self::Light => ui_text("原汁原味"),
+            Self::Natural => ui_text("推荐默认"),
+            Self::Concise => ui_text("大幅压短"),
+        }
+    }
+
+    pub fn summary(self) -> String {
+        match self {
+            Self::Light => ui_text("仅去口水词、修改口与英文拼写，几乎不删减原句。"),
+            Self::Natural => ui_text("去掉绕弯和重复，顺成利落书面语，有层次时自动分段。"),
+            Self::Concise => ui_text("合并啰嗦铺垫与发散表述，直接提炼核心结论和分点待办。"),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RewriteToneStyle {
+    #[default]
+    None,
+    Warm,
+    Poetic,
+    Cold,
+    Strict,
+    Romantic,
+    Humorous,
+}
+
+impl RewriteToneStyle {
+    pub const ALL: [Self; 7] = [
+        Self::None,
+        Self::Warm,
+        Self::Poetic,
+        Self::Cold,
+        Self::Strict,
+        Self::Romantic,
+        Self::Humorous,
+    ];
+
+    pub fn title(self) -> String {
+        match self {
+            Self::None => ui_text("默认（无风格）"),
+            Self::Warm => ui_text("温暖亲和"),
+            Self::Poetic => ui_text("诗情画意"),
+            Self::Cold => ui_text("高冷克制"),
+            Self::Strict => ui_text("严谨专业"),
+            Self::Romantic => ui_text("浪漫情话"),
+            Self::Humorous => ui_text("幽默风趣"),
+        }
+    }
+
+    pub fn short_title(self) -> String {
+        match self {
+            Self::None => ui_text("默认"),
+            _ => self.title(),
+        }
+    }
+
+    pub fn prompt_guidance(self) -> Option<&'static str> {
+        match self {
+            Self::None => None,
+            Self::Warm => Some("语气风格要求：温暖亲和——措辞可按温和体贴、真诚带人情味的口吻调整，核心事实、数字、时间与否定含义保持不变。"),
+            Self::Poetic => Some("语气风格要求：诗情画意——措辞可按雅致凝练、富有画面感与诗意的中文润色，核心事实、数字、时间与否定含义保持不变。"),
+            Self::Cold => Some("语气风格要求：高冷克制——措辞可按简短利落、冷静克制、不带客套的口吻调整，核心事实、数字、时间与否定含义保持不变。"),
+            Self::Strict => Some("语气风格要求：严谨专业——措辞可按正式严谨、条理清晰的职场或商务口吻调整，核心事实、数字、时间与否定含义保持不变。"),
+            Self::Romantic => Some("语气风格要求：浪漫情话——措辞可按深情温柔、细腻浪漫而不油腻的情话口吻润色，核心事实、数字、时间与否定含义保持不变。"),
+            Self::Humorous => Some("语气风格要求：幽默风趣——措辞可按轻松俏皮、自然带一点机灵幽默感的口吻润色，核心事实、数字、时间与否定含义保持不变。"),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RewriteThresholdPreset {
     Short,
@@ -320,6 +413,8 @@ pub struct RewriteTestOutcome {
     pub thinking_patch_dropped: bool,
     pub quality_note: Option<String>,
     pub error_message: Option<String>,
+    pub intensity: RewriteIntensity,
+    pub tone_style: RewriteToneStyle,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

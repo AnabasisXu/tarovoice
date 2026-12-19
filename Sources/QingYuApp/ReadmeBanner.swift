@@ -13,7 +13,7 @@ struct ReadmeBanner: View {
                     QingYuLogoMark(size: 56)
                     VStack(alignment: .leading, spacing: 0) {
                         Text(uiText("清语输入法")).font(.system(size: 25, weight: .bold))
-                        Text("TaroBird Voice").font(.system(size: 15, weight: .medium))
+                        Text("TaroVoice").font(.system(size: 15, weight: .medium))
                             .foregroundStyle(.secondary)
                     }
                 }

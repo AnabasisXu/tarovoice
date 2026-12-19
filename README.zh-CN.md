@@ -2,15 +2,15 @@
 
 [English](README.md) &nbsp;·&nbsp; **简体中文** &nbsp;·&nbsp; [日本語](README.ja.md)
 
-# 清语 · QingYu
+# 清语 · QingYu（TaroVoice）
 
-Mac 和 Windows 上的多语言听写。用本机千问离线识别，也可用自己的 API 密钥接入在线服务。
+Mac 和 Windows 上的多语言语音输入法。支持本机千问离线识别或自备密钥在线识别，内置毫秒级本机排版规则与可选低延迟 AI 后端润色。
 
 <p>
-  <a href="https://github.com/cloveric/tarobird-voice/releases/tag/v0.7.0"><img src="docs/assets/badges/tag.svg" height="22" alt="清语 v0.7.0" /></a>
+  <a href="https://github.com/cloveric/tarobird-voice/releases/tag/v0.7.1"><img src="docs/assets/badges/tag.svg" height="22" alt="清语 v0.7.1" /></a>
   <a href="https://github.com/cloveric/tarobird-voice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14 及以上" /></a>
   <a href="docs/PROVIDERS.md"><img src="docs/assets/badges/asr-zh.svg" height="22" alt="本机识别和 8 种 API 接入方式" /></a>
-  <a href="https://github.com/cloveric/tarobird-voice/releases/tag/v0.7.0"><img src="docs/assets/badges/verified-zh.svg" height="22" alt="Apple 已公证" /></a>
+  <a href="https://github.com/cloveric/tarobird-voice/releases/tag/v0.7.1"><img src="docs/assets/badges/verified-zh.svg" height="22" alt="Apple 已公证" /></a>
   <br />
   <a href="Package.swift"><img src="docs/assets/badges/swift.svg" height="22" alt="Swift 5 和 6" /></a>
   <a href="Package.swift"><img src="docs/assets/badges/deps-zh.svg" height="22" alt="无第三方 Swift 包依赖" /></a>
@@ -20,13 +20,13 @@ Mac 和 Windows 上的多语言听写。用本机千问离线识别，也可用�
 
 <a href="https://github.com/cloveric/tarobird-voice/releases/latest"><img src="docs/assets/hero-banner.png" width="100%" alt="清语输入法，按快捷键听写，识别完成后直接上屏" /></a>
 
-<a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.7.0/QingYu-v0.7.0-arm64.dmg"><img src="docs/assets/badges/download-zh.svg" width="244" height="56" alt="下载清语 Mac 版 · Apple 芯片 · 4.7 MB DMG" /></a>&nbsp;&nbsp;<a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.7.0/QingYu-v0.7.0-win-x64-setup.exe"><img src="docs/assets/badges/download-win-zh.svg" width="244" height="56" alt="下载清语 Windows 版 · Windows x64 · 5.7 MB EXE" /></a>
+<a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.7.1/QingYu-v0.7.1-arm64.dmg"><img src="docs/assets/badges/download-zh.svg" width="244" height="56" alt="下载清语 Mac 版 · Apple 芯片 · 4.7 MB DMG" /></a>&nbsp;&nbsp;<a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.7.1/QingYu-v0.7.1-win-x64-setup.exe"><img src="docs/assets/badges/download-win-zh.svg" width="244" height="56" alt="下载清语 Windows 版 · Windows x64 · 5.7 MB EXE" /></a>
 
-[快速上手](#快速上手) &nbsp; &nbsp; [Windows&nbsp;版](windows/README.md) &nbsp; &nbsp; [界面一览](#界面一览) &nbsp; &nbsp; [本机配置](docs/LOCAL_ASR.md) &nbsp; &nbsp; [在线接口](docs/PROVIDERS.md) &nbsp; &nbsp; [校验文件](https://github.com/cloveric/tarobird-voice/releases/tag/v0.7.0) &nbsp; &nbsp; [更新日志](CHANGELOG.md)
+[快速上手](#快速上手) &nbsp; &nbsp; [AI&nbsp;后端润色](#ai-后端润色可选) &nbsp; &nbsp; [Windows&nbsp;版](windows/README.md) &nbsp; &nbsp; [界面一览](#界面一览) &nbsp; &nbsp; [本机配置](docs/LOCAL_ASR.md) &nbsp; &nbsp; [在线接口](docs/PROVIDERS.md) &nbsp; &nbsp; [校验文件](https://github.com/cloveric/tarobird-voice/releases/tag/v0.7.1) &nbsp; &nbsp; [更新日志](CHANGELOG.md)
 
 </div>
 
-> **v0.7.0 更新** · Mac 与 Windows 双端同步上线：新增「AI 润色」显眼一键开关与轻量 AI 润色（#11，默认关闭，内置 DeepSeek / 千问 / Gemini Flash-Lite / OpenAI / Groq / Ollama 等 11 个低延迟预设，支持「全部（每句）」、字数或时长触发、迟到润色应用与逐项撤销）；侧边栏新增「主题」页统一管理配色、字号与深浅外观并提供静态浮窗预览，同时精简试写区空闲态（#16）；侧栏底部与权限页新增显眼升级入口，支持应用内 SHA-256 校验并一键下载安装重启（#14）；并修复 Windows 可点击文字热区、候选窗首帧聚焦、崩溃录音恢复提示条与 1.5× DPI 边缘夹紧等体验细节（#13）。
+> **v0.7.1 更新** · 双端升级「AI 后端润色」为左右分栏工作台，新增 **3 档整理程度**（轻度保真 / 自然润色 / 精炼总结）、**6 种可选语气风格**（温暖亲和 / 诗情画意 / 高冷克制 / 严谨专业 / 浪漫情话 / 幽默风趣）、**整段改口与英文专词合并**，以及 **3 档标点风格**（标准 / 空格断句聊天风 / 极简留空，本机与 AI 润色均生效）；「场景与排版」明确区分通用排版与本机离线规则；英文展示名精简为 **TaroVoice**。
 
 ## 快速上手
 
@@ -43,6 +43,14 @@ Mac 和 Windows 上的多语言听写。用本机千问离线识别，也可用�
 | 第一，检查文档。第二，更新词库。第三，发布新版。 | 1. 检查文档。<br>2. 更新词库。<br>3. 发布新版。 |
 
 这三组示例来自清语本地规则的实际输出。语音识别结果会随模型、口音和录音环境变化。
+
+## AI 后端润色（可选）
+
+默认关闭，零等待保持毫秒级本机规则整理；在侧边栏或桌面浮标一键开启后，把口语长句交给低延迟轻量模型做语义润色：
+
+- **11 个在线与本机预设**：内置 **DeepSeek**、**通义千问**、**豆包 · 火山方舟**、**Google Gemini Flash-Lite**、**OpenAI**、**Groq**（默认关闭深度思考，追求秒级直出，支持一键复用对应 ASR Key），以及 **Ollama**、**LM Studio**、**llama.cpp**、**MLX** 与**自定义 OpenAI 兼容接口**。
+- **3 档整理程度 + 6 种可选语气风格**：可在「轻度保真 / 自然润色（默认）/ 精炼总结」之间切换，按需开启「温暖亲和 / 诗情画意 / 高冷克制 / 严谨专业 / 浪漫情话 / 幽默风趣」语气或填写补充要求；全部档位均支持「不是这样 / 前面不算 / 改到」整段改口与 `anti gravity → Antigravity` 等英文专词拼写合并。
+- **可控触发、质量护栏与聊天标点**：支持「全部（每句）」、按字数（40 / 60 / 100 字）或按时长（10 / 15 秒）触发；直出超时先上本机规则版，晚到给出非侵入式「换成润色版」提示；数字、时间、否定词被改动时自动降级供确认；支持「标准标点 / 空格断句（聊天风）/ 极简留空」3 档标点风格（本机规则与 AI 润色统一生效，可独立撤销）。
 
 ## 界面一览
 
@@ -116,7 +124,7 @@ swift test
 ./scripts/run.sh
 ```
 
-v0.7.0 通过 92 项 Swift 测试、11 项 Python 测试和 90 项 Windows Rust 测试。云端协议使用离线模拟，16 条合成语音用于回归对比。第三方编辑器对自动粘贴的支持会有差异。
+v0.7.1 通过 94 项 Swift 测试、11 项 Python 测试和 91 项 Windows Rust 测试（含 158 条双端共用 AI 润色质量评测用例）。云端协议使用离线模拟，16 条合成语音用于回归对比。第三方编辑器对自动粘贴的支持会有差异。
 
 [构建、CLI 与实测记录](docs/DEVELOPMENT.md) · [架构设计](docs/DESIGN.md) · [复现评测](eval/README.md) · [更新日志](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md)
 

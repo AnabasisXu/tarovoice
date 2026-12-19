@@ -1,14 +1,14 @@
 use egui::{vec2, Align, Color32, CornerRadius, Frame, Layout, Margin, RichText, ScrollArea, Stroke, Ui};
-use qingyu_core::{ui_text, ui_text_fmt, ChineseFormatter, CommitStyle, SceneMode};
+use qingyu_core::{ui_text, ui_text_fmt, ChineseFormatter, CommitStyle, PunctuationStyle, SceneMode};
 
 use crate::icons::{draw_icon, icon_for_scene};
 use crate::state::AppState;
 use crate::theme::{with_alpha, Theme, TypeScale};
 use crate::views::engines::render_private_apps_editor;
 use crate::widgets::{
-    centered_row, checkbox_row, choice_card, combo_chevron, compact_switch, matched_card,
-    option_cards, page_header, pill_size, pill_tag, section_card, text_width, title_row,
-    wrapped_height,
+    centered_row, checkbox_row, choice_card, combo_chevron, compact_switch, hairline_divider,
+    matched_card, option_cards, page_header, pill_size, pill_tag, section_card, styled_button,
+    text_width, title_row, wrapped_height, ButtonStyle,
 };
 
 const SAMPLE_RAW: &str = "嗯，那个，我们今天把电脑上的原型跑通,不对,是先用Qwen 3 ASR测一下延迟!第一，响应够快。第二，支持中文排版。";
@@ -27,8 +27,18 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                     ui,
                     theme,
                     &ui_text("场景与排版"),
-                    &ui_text("按当前前台应用自动切换中文语气与标点，并精细控制混排空格、口水词与分点规则。"),
-                    |_| {},
+                    &ui_text("按当前前台应用自动切换中文语气与标点；下方已区分「本机与 AI 均生效」的通用排版与「仅本机离线」的整理规则。"),
+                    |ui| {
+                        pill_tag(
+                            ui,
+                            theme,
+                            &ui_text("默认纯本机离线 < 5 ms"),
+                            theme.success,
+                            theme.success_soft,
+                            Color32::TRANSPARENT,
+                            None,
+                        );
+                    },
                 );
 
                 // 1. Scene cards (all 6)
@@ -105,13 +115,119 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                         ui.set_max_width(half);
                         matched_card(ui, theme, 16, ("modes_rules", 0), false, |ui, _| {
                             ui.spacing_mut().item_spacing.y = 11.0;
-                            ui.label(RichText::new(ui_text("中文整理规则")).font(theme.font_bold(TypeScale::Section)).color(theme.ink));
                             let mut changed = false;
+
+                            // Group 1: Shared typography & punctuation (both local + AI)
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(
+                                    RichText::new(ui_text("通用排版与标点"))
+                                        .font(theme.font_bold(TypeScale::Section))
+                                        .color(theme.ink),
+                                );
+                                pill_tag(
+                                    ui,
+                                    theme,
+                                    &ui_text("本机与 AI 润色均生效"),
+                                    theme.accent,
+                                    theme.accent_soft,
+                                    Color32::TRANSPARENT,
+                                    None,
+                                );
+                            });
+
+                            Frame::new()
+                                .fill(theme.surface_subtle)
+                                .stroke(Stroke::new(1.0_f32, theme.border))
+                                .corner_radius(CornerRadius::same(10))
+                                .inner_margin(Margin::same(10))
+                                .show(ui, |ui| {
+                                    ui.set_width((ui.available_width() - 2.0).max(160.0));
+                                    ui.spacing_mut().item_spacing.y = 7.0;
+                                    ui.label(
+                                        RichText::new(ui_text("标点风格"))
+                                            .font(theme.font_bold(TypeScale::Body))
+                                            .color(theme.ink),
+                                    );
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                                        for style in PunctuationStyle::ALL {
+                                            let selected = state.settings.punctuation_style == style;
+                                            let lbl = format!("{} · {}", style.title(), style.badge());
+                                            let mut st = if selected {
+                                                ButtonStyle::primary(theme)
+                                            } else {
+                                                ButtonStyle::secondary(theme)
+                                            };
+                                            st.radius = 255;
+                                            st.scale = TypeScale::Caption;
+                                            st.min_height = 26.0;
+                                            st.pad_x = 10.0;
+                                            if selected {
+                                                st.border = Color32::TRANSPARENT;
+                                            }
+                                            if styled_button(ui, theme, &lbl, None, None, st, true).clicked() {
+                                                state.settings.punctuation_style = style;
+                                                changed = true;
+                                            }
+                                        }
+                                    });
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(state.settings.punctuation_style.summary())
+                                                .font(theme.font(TypeScale::Caption))
+                                                .color(theme.ink_secondary),
+                                        )
+                                        .wrap(),
+                                    );
+                                    if state.settings.punctuation_style != PunctuationStyle::Standard {
+                                        if checkbox_row(
+                                            ui,
+                                            theme,
+                                            &mut state.settings.punctuation_chat_only,
+                                            &ui_text("仅聊天场景生效（写文档 / 邮件 / 代码自动保持标准标点）"),
+                                            false,
+                                        )
+                                        .changed()
+                                        {
+                                            changed = true;
+                                        }
+                                    }
+                                });
+
+                            changed |= rule_toggle(ui, theme, "cjk_sp", &ui_text("中英文之间自动加空格"), &ui_text("在 Mac 上用 Swift 开发（盘古之白）"), &mut state.settings.auto_space_cjk);
+                            changed |= rule_toggle(ui, theme, "norm_p", &ui_text("规范中文全角标点"), &ui_text("紧邻中文的 , ? ! : 转为中文标点，保护 URL 与数字"), &mut state.settings.normalize_punctuation);
+
+                            hairline_divider(ui, theme.border);
+
+                            // Group 2: Local offline rule-only settings (never calls AI)
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(
+                                    RichText::new(ui_text("本机离线整理规则"))
+                                        .font(theme.font_bold(TypeScale::Section))
+                                        .color(theme.ink),
+                                );
+                                pill_tag(
+                                    ui,
+                                    theme,
+                                    &ui_text("仅本机规则 · 不调用 AI"),
+                                    theme.success,
+                                    theme.success_soft,
+                                    Color32::TRANSPARENT,
+                                    None,
+                                );
+                            });
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(ui_text("关闭 AI 润色或未触发 AI 时生效；触发 AI 后口水词、改口与分点由 AI 接管。"))
+                                        .font(theme.font(TypeScale::Caption))
+                                        .color(theme.ink_tertiary),
+                                )
+                                .wrap(),
+                            );
+
                             changed |= rule_toggle(ui, theme, "rm_fill", &ui_text("去除句首/独立口水词"), &ui_text("清理「嗯、啊、那个、就是说」，保留「那个文件」等正常用语"), &mut state.settings.remove_fillers);
                             changed |= rule_toggle(ui, theme, "self_c", &ui_text("检测中途改口（默认仅作建议）"), &ui_text("如「……不对，是……」，默认放入「建议」抽屉供确认，不静默覆盖"), &mut state.settings.apply_self_correction);
                             changed |= rule_toggle(ui, theme, "auto_hr", &ui_text("允许自动应用高风险改写（不推荐）"), &ui_text("开启后会自动应用改口删句与高风险别名；默认关闭以保护原意、数字与否定词"), &mut state.settings.auto_apply_high_risk_edits);
-                            changed |= rule_toggle(ui, theme, "cjk_sp", &ui_text("中英文之间自动加空格"), &ui_text("在 Mac 上用 Swift 开发（盘古之白）"), &mut state.settings.auto_space_cjk);
-                            changed |= rule_toggle(ui, theme, "norm_p", &ui_text("规范中文全角标点"), &ui_text("紧邻中文的 , ? ! : 转为中文标点，保护 URL 与数字"), &mut state.settings.normalize_punctuation);
                             changed |= rule_toggle(ui, theme, "bullet", &ui_text("自动分点排版"), &ui_text("识别「第一/第二/第三」「首先/其次/最后」并生成列表"), &mut state.settings.auto_bulleted_list);
                             if changed {
                                 state.persist_settings();

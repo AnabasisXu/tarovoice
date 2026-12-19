@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity version="0.7.0.0" processorArchitecture="*" name="com.tarobird.qingyu" type="win32"/>
-  <description>QingYu (TaroBird Voice) for Windows</description>
+  <assemblyIdentity version="0.7.1.0" processorArchitecture="*" name="com.tarobird.qingyu" type="win32"/>
+  <description>QingYu (TaroVoice) for Windows</description>
   <dependency>
     <dependentAssembly>
       <assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0" processorArchitecture="*" publicKeyToken="6595b64144ccf1df" language="*"/>

@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-VERSION="${1:-0.7.0}"
+VERSION="${1:-0.7.1}"
 ARCH="$(uname -m)"
 APP_PATH="dist/QingYu.app"
 SIGN_IDENTITY="${SIGN_IDENTITY:--}"
@@ -67,7 +67,7 @@ fi
 ln -s /Applications "$STAGE_DIR/Applications"
 
 cat > "$STAGE_DIR/安装说明.txt" <<'TXT'
-清语输入法 (QingYu · TaroBird Voice) 安装说明
+清语输入法 (QingYu · TaroVoice) 安装说明
 ========================================
 
 1. 将「QingYu.app」拖入右侧的「Applications（应用程序）」文件夹。

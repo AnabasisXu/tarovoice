@@ -48,7 +48,7 @@ pub use models::{
     CredentialStorageMode, EditKind, EditRisk, EditSuggestion, EngineEndpoint, EngineHealth,
     EngineLocation, HistoryRecord, HotkeyPreset, HotkeyTriggerMode, ImportPreviewResult,
     ImportPreviewRow, ImportRowStatus, InMemorySecretStore, LexiconCategory, LexiconConflict,
-    LexiconConflictKind, LexiconEntry, LexiconExportBundle, LocalServiceState,
+    LexiconConflictKind, LexiconEntry, LexiconExportBundle, LocalServiceState, PunctuationStyle,
     ResolvedCloudCredentials, RewriteEngineMode, SceneMode, SecretResolution, SecretSlot,
     SecretStore, TextEditItem, UiPreferences, VolcengineAuthMode,
 };
@@ -58,15 +58,17 @@ pub use pipeline::{
     MAX_AUTO_POLISH_CHARS,
 };
 pub use rewrite::{
-    build_rewrite_messages, clean_model_output, mark_drop_temperature, mark_drop_thinking_patch,
-    parse_extra_body, reset_thinking_patch_cache, should_drop_temperature,
+    build_rewrite_messages, build_rewrite_messages_full, build_rewrite_messages_with_options,
+    clean_model_output, mark_drop_temperature, mark_drop_thinking_patch, parse_extra_body,
+    reset_thinking_patch_cache, rewrite_system_prompt, should_drop_temperature,
     should_drop_thinking_patch, LocalRuleRewriteProvider, OpenAICompatibleLLMRewriteProvider,
     RewriteError, RewriteProvider, RewriteResult, REWRITE_SYSTEM_PROMPT,
 };
 pub use rewrite_presets::{
-    LocalLLMProbeResult, ResolvedLLMCredentials, RewritePreset, RewritePresetCatalog,
-    RewritePresetGroup, RewriteProbeSpec, RewriteProviderConfig, RewriteTestOutcome,
-    RewriteTestSample, RewriteThresholdPreset, RewriteTriggerMode,
+    LocalLLMProbeResult, ResolvedLLMCredentials, RewriteIntensity, RewritePreset,
+    RewritePresetCatalog, RewritePresetGroup, RewriteProbeSpec, RewriteProviderConfig,
+    RewriteTestOutcome, RewriteTestSample, RewriteThresholdPreset, RewriteToneStyle,
+    RewriteTriggerMode,
 };
 pub use scene::AppSceneDetector;
 pub use store::{

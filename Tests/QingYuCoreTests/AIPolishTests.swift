@@ -8,6 +8,8 @@ private struct QualityCaseFile: Decodable {
         let original: String
         let replacement: String
         let expectPass: Bool
+        let intensity: RewriteIntensity?
+        let toneStyle: RewriteToneStyle?
     }
     let cases: [CaseItem]
 }
@@ -136,7 +138,12 @@ final class AIPolishTests: XCTestCase {
         let file = try JSONDecoder().decode(QualityCaseFile.self, from: Data(contentsOf: url))
         XCTAssertGreaterThanOrEqual(file.cases.count, 35)
         for item in file.cases {
-            let note = ChineseFormatter.llmRewriteQualityNote(from: item.original, to: item.replacement)
+            let note = ChineseFormatter.llmRewriteQualityNote(
+                from: item.original,
+                to: item.replacement,
+                intensity: item.intensity ?? .natural,
+                toneStyle: item.toneStyle ?? .none
+            )
             if item.expectPass {
                 XCTAssertNil(note, "Expected PASS for \(item.id), got: \(note ?? "")")
             } else {
@@ -407,6 +414,215 @@ final class AIPolishTests: XCTestCase {
             XCTAssertEqual(err, .timeout)
             XCTAssertLessThan(Date().timeIntervalSince(t0), 1.6)
         }
+    }
+
+    func testRewriteIntensityCustomInstructionAndQualityTiers() throws {
+        // Prompt differentiation across all 3 intensity tiers + custom instruction injection
+        let lightMsgs = RewritePromptBuilder.buildMessages(
+            preparedText: "测试文本", scene: .general, matchedTerms: [], intensity: .light, customInstruction: ""
+        )
+        let naturalMsgs = RewritePromptBuilder.buildMessages(
+            preparedText: "测试文本", scene: .general, matchedTerms: [], intensity: .natural, customInstruction: "语气随和"
+        )
+        let conciseMsgs = RewritePromptBuilder.buildMessages(
+            preparedText: "测试文本", scene: .general, matchedTerms: [], intensity: .concise, customInstruction: ""
+        )
+        XCTAssertTrue(lightMsgs[0]["content"]?.contains("轻度保真模式") == true)
+        XCTAssertTrue(lightMsgs[0]["content"]?.contains("anti gravity → Antigravity") == true)
+        XCTAssertTrue(naturalMsgs[0]["content"]?.contains("自然润色模式") == true)
+        XCTAssertTrue(naturalMsgs.last?["content"]?.contains("用户补充整理要求：语气随和") == true)
+        XCTAssertTrue(conciseMsgs[0]["content"]?.contains("精炼总结模式") == true)
+        XCTAssertGreaterThan(conciseMsgs.count, naturalMsgs.count) // includes extra concise distillation example
+
+        // Concise intensity permits heavy distillation while STILL rejecting hallucinated numbers/negations
+        let rambling = "那个我刚才想了半天啊，昨天试了两次，前天又试了三次，感觉上面那排按钮太多了显得有点挤，总之我觉得还是左右分栏看着最顺眼，顺便把标点留空也加上吧。"
+        let distilled = "改为左右分栏，顺便加上标点留空。"
+        XCTAssertNotNil(ChineseFormatter.llmRewriteQualityNote(from: rambling, to: distilled, intensity: .light))
+        XCTAssertNil(ChineseFormatter.llmRewriteQualityNote(from: rambling, to: distilled, intensity: .concise))
+        XCTAssertNotNil(ChineseFormatter.llmRewriteQualityNote(from: rambling, to: "不要改为左右分栏。", intensity: .concise))
+        XCTAssertNotNil(ChineseFormatter.llmRewriteQualityNote(from: rambling, to: "改为左右分栏，预算 50 万。", intensity: .concise))
+
+        // Settings JSON round-trip for new v0.7.1 fields + backwards compatibility
+        var settings = AppSettings()
+        settings.rewriteIntensity = .concise
+        settings.rewriteToneStyle = .poetic
+        settings.rewriteCustomInstruction = "偏要点列表"
+        settings.punctuationStyle = .spaced
+        settings.punctuationChatOnly = true
+        let encoded = try JSONEncoder().encode(settings)
+        let decoded = try JSONDecoder().decode(AppSettings.self, from: encoded)
+        XCTAssertEqual(decoded.rewriteIntensity, .concise)
+        XCTAssertEqual(decoded.rewriteToneStyle, .poetic)
+        XCTAssertEqual(decoded.rewriteCustomInstruction, "偏要点列表")
+        XCTAssertEqual(decoded.punctuationStyle, .spaced)
+        XCTAssertTrue(decoded.punctuationChatOnly)
+
+        // Tone style injects guidance only when non-default
+        let poeticMsgs = RewritePromptBuilder.buildMessages(
+            preparedText: "今晚月色不错", scene: .chat, matchedTerms: [], intensity: .natural, toneStyle: .poetic, customInstruction: ""
+        )
+        XCTAssertTrue(poeticMsgs.last?["content"]?.contains("诗情画意") == true)
+        XCTAssertFalse(naturalMsgs.last?["content"]?.contains("语气风格要求") == true)
+
+        // Default lexicon includes split-English fixes without corrupting model names, domains, or coding packages (P1-5)
+        let entries = LexiconStore.defaultEntries()
+        let formatted = ChineseFormatter.format(
+            rawText: "我在用 anti gravity 和 deep seek 写代码。",
+            scene: .general,
+            settings: AppSettings(),
+            entries: entries
+        )
+        XCTAssertTrue(formatted.primaryText.contains("Antigravity"))
+        XCTAssertTrue(formatted.primaryText.contains("DeepSeek"))
+
+        let safeBoundary = ChineseFormatter.format(
+            rawText: "deepseek-chat 和 openai.com 以及性能 vs code 质量。",
+            scene: .general,
+            settings: AppSettings(),
+            entries: entries
+        )
+        XCTAssertTrue(safeBoundary.primaryText.contains("deepseek-chat"))
+        XCTAssertTrue(safeBoundary.primaryText.contains("openai.com"))
+        XCTAssertTrue(safeBoundary.primaryText.contains("vs code"))
+
+        let safeCoding = ChineseFormatter.format(
+            rawText: "pip install openai",
+            scene: .coding,
+            settings: AppSettings(),
+            entries: entries
+        )
+        XCTAssertEqual(safeCoding.primaryText, "pip install openai")
+
+        // Round-2 P1-3: Sentence-ending period still allows ASCII alias replacement while protecting domains
+        let sentencePeriod = ChineseFormatter.format(
+            rawText: "I love type less. I am using deep seek.",
+            scene: .general,
+            settings: AppSettings(),
+            entries: entries
+        )
+        XCTAssertEqual(sentencePeriod.primaryText, "I love Typeless. I am using DeepSeek.")
+
+        // Round-2 P2-4: prepareForLLM in coding mode keeps ASCII case-only aliases untouched
+        let (prepCoding, _) = ChineseFormatter.prepareForLLM(
+            rawText: "pip install openai",
+            entries: entries,
+            settings: AppSettings(),
+            scene: .coding,
+            maxTerms: 10
+        )
+        XCTAssertEqual(prepCoding, "pip install openai")
+    }
+
+    func testPunctuationStylesScopeAndLLMPassThrough() {
+        let sample = "v0.7.1 测完了，4:30 开会，预算 1,000 元，延迟 0.78 秒！详见 https://example.com/a,b，你方便吗？"
+        let spaced = ChineseFormatter.applyPunctuationStyle(sample, style: .spaced)
+        XCTAssertEqual(spaced, "v0.7.1 测完了 4:30 开会 预算 1,000 元 延迟 0.78 秒！详见 https://example.com/a,b 你方便吗？")
+
+        let minimal = ChineseFormatter.applyPunctuationStyle(sample, style: .minimal)
+        XCTAssertEqual(minimal, "v0.7.1 测完了 4:30 开会 预算 1,000 元 延迟 0.78 秒 详见 https://example.com/a,b 你方便吗")
+
+        // P1-4: Protects quotes, numbered/Chinese lists, book titles, function args, score/clock fullwidth colons, and indentation
+        XCTAssertEqual(
+            ChineseFormatter.applyPunctuationStyle("他说“我到了。”然后走了", style: .spaced),
+            "他说“我到了”然后走了"
+        )
+        XCTAssertEqual(
+            ChineseFormatter.applyPunctuationStyle("1、核心功能；\n2、上线时间。", style: .spaced),
+            "1、核心功能\n2、上线时间"
+        )
+        XCTAssertEqual(
+            ChineseFormatter.applyPunctuationStyle("一、核心功能；\n  - 子项。", style: .spaced),
+            "一、核心功能\n  - 子项"
+        )
+        XCTAssertEqual(
+            ChineseFormatter.applyPunctuationStyle("我看了《你好，李焕英》，调用 foo(a, b)，比分是 3：1，时间 14：30。", style: .minimal),
+            "我看了《你好，李焕英》 调用 foo(a, b) 比分是 3：1 时间 14：30"
+        )
+
+        // Preserves numbered list markers across lines
+        let list = "1. 核心功能；\n2. 上线时间。"
+        XCTAssertEqual(ChineseFormatter.applyPunctuationStyle(list, style: .spaced), "1. 核心功能\n2. 上线时间")
+
+        // Chat-only scope & coding protection
+        var s = AppSettings()
+        s.punctuationStyle = .spaced
+        s.punctuationChatOnly = true
+        XCTAssertEqual(s.effectivePunctuationStyle(for: .chat), .spaced)
+        XCTAssertEqual(s.effectivePunctuationStyle(for: .general), .standard)
+        XCTAssertEqual(s.effectivePunctuationStyle(for: .coding), .standard)
+
+        s.punctuationChatOnly = false
+        XCTAssertEqual(s.effectivePunctuationStyle(for: .general), .spaced)
+        XCTAssertEqual(s.effectivePunctuationStyle(for: .coding), .standard)
+
+        // P2-1: Bulleted style preserved + alternatives follow punctuation style
+        let enumOut = ChineseFormatter.format(
+            rawText: "第一，看功能。第二，看时间。",
+            scene: .general,
+            settings: s,
+            entries: []
+        )
+        XCTAssertEqual(enumOut.primaryStyle, .bulleted)
+        XCTAssertEqual(enumOut.primaryText, "1. 看功能\n2. 看时间")
+
+        // Applies deterministically to BOTH local rules and AI polish output + supports independent undo of punctuation edit (P2-2)
+        let localOut = ChineseFormatter.format(
+            rawText: "我刚看了一下，好像没问题，你方便直接发吗？",
+            scene: .general,
+            settings: s,
+            entries: []
+        )
+        XCTAssertEqual(localOut.primaryText, "我刚看了一下 好像没问题 你方便直接发吗？")
+        XCTAssertEqual(
+            ChineseFormatter.recomputeText(rawText: "我刚看了一下，好像没问题，你方便直接发吗？", edits: localOut.edits, settings: s, scene: .general),
+            localOut.primaryText
+        )
+
+        let aiOut = ChineseFormatter.format(
+            rawText: "那个，我刚看了一下，好像没问题，你方便直接发吗？",
+            scene: .general,
+            settings: s,
+            entries: [],
+            externalPolishedText: "我刚看了一下，没问题，你方便直接发吗？"
+        )
+        XCTAssertEqual(aiOut.primaryStyle, .aiPolished)
+        XCTAssertEqual(aiOut.primaryText, "我刚看了一下 没问题 你方便直接发吗？")
+        var undonePunctEdits = aiOut.edits
+        for idx in undonePunctEdits.indices where undonePunctEdits[idx].kind == .tonePolish {
+            undonePunctEdits[idx].applied = false
+        }
+        XCTAssertEqual(
+            ChineseFormatter.recomputeText(
+                rawText: "那个，我刚看了一下，好像没问题，你方便直接发吗？",
+                edits: undonePunctEdits,
+                settings: s,
+                scene: .general
+            ),
+            "我刚看了一下，没问题，你方便直接发吗？"
+        )
+
+        // Round-2 P2-5: Manual opt-in of a downgraded LLM candidate when rule text had no punctuation still applies punctuation style
+        let manualOut = ChineseFormatter.format(
+            rawText: "下午三点开会",
+            scene: .general,
+            settings: s,
+            entries: [],
+            externalPolishedText: "下午四点开会，记得准时参加。"
+        )
+        XCTAssertNotEqual(manualOut.primaryStyle, .aiPolished)
+        var manualEnabledEdits = manualOut.edits
+        for idx in manualEnabledEdits.indices where manualEnabledEdits[idx].kind == .llmRewrite {
+            manualEnabledEdits[idx].applied = true
+        }
+        XCTAssertEqual(
+            ChineseFormatter.recomputeText(
+                rawText: "下午三点开会",
+                edits: manualEnabledEdits,
+                settings: s,
+                scene: .general
+            ),
+            "下午四点开会 记得准时参加"
+        )
     }
 }
 

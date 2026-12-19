@@ -19,15 +19,20 @@ extension ChineseFormatter {
         rawText: String,
         entries: [LexiconEntry],
         settings: AppSettings,
+        scene: SceneMode = .general,
         maxTerms: Int = 10
     ) -> (text: String, matchedTerms: [String]) {
         let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return ("", []) }
 
+        let codingMode = (scene == .coding)
         let aliasPlan = collectAliasEdits(in: trimmed, entries: entries)
         let appliedAliases = aliasPlan.map { item -> TextEditItem in
             var copy = item
-            copy.applied = !(item.risk == .high && !settings.autoApplyHighRiskEdits)
+            let isCaseOnlyASCII = item.original.unicodeScalars.allSatisfy(\.isASCII)
+                && item.replacement.unicodeScalars.allSatisfy(\.isASCII)
+                && item.original.caseInsensitiveCompare(item.replacement) == .orderedSame
+            copy.applied = !((item.risk == .high && !settings.autoApplyHighRiskEdits) || (codingMode && isCaseOnlyASCII))
             return copy
         }
         let prepared = applyingAliases(appliedAliases, to: trimmed)
@@ -134,7 +139,12 @@ extension ChineseFormatter {
 
     /// Relaxed accuracy guard strictly for LLM rewrite outputs.
     /// Returns `nil` when acceptable to apply directly, or a short reason string when downgraded to a candidate.
-    public static func llmRewriteQualityNote(from original: String, to replacement: String) -> String? {
+    public static func llmRewriteQualityNote(
+        from original: String,
+        to replacement: String,
+        intensity: RewriteIntensity = .natural,
+        toneStyle: RewriteToneStyle = .none
+    ) -> String? {
         let origTrim = original.trimmingCharacters(in: .whitespacesAndNewlines)
         let repTrim = replacement.trimmingCharacters(in: .whitespacesAndNewlines)
         if repTrim.isEmpty {
@@ -147,8 +157,9 @@ extension ChineseFormatter {
             return uiText("润色结果为空")
         }
 
+        let isExpressiveTone = (toneStyle == .warm || toneStyle == .poetic || toneStyle == .romantic || toneStyle == .humorous)
         let analysis = analyzeOriginal(origTrim)
-        let out = extractClauseFeatures(repTrim)
+        let out = extractClauseFeatures(repTrim, stripLiteraryYi: isExpressiveTone)
         let repHasMarker = containsSelfCorrectionMarker(repTrim)
         let allowed = repHasMarker ? analysis.allowedWithMarkers : analysis.allowedWithoutMarkers
         let required = analysis.required
@@ -156,23 +167,63 @@ extension ChineseFormatter {
         let lowerBase = (analysis.hasSelfCorrection && analysis.requiredEffectiveLen > 0)
             ? min(origLen, analysis.requiredEffectiveLen)
             : origLen
+        var minRatio: Double
+        switch intensity {
+        case .light: minRatio = 0.55
+        case .natural: minRatio = 0.28
+        case .concise: minRatio = 0.10
+        }
+        if toneStyle == .cold {
+            minRatio = min(minRatio, 0.20)
+        }
         if lowerBase >= 10 {
-            if Double(repLen) / Double(lowerBase) < 0.35 {
+            if Double(repLen) / Double(lowerBase) < minRatio || (intensity == .concise && lowerBase >= 20 && repLen < 3) {
                 return uiText("字数变化过大，请核对是否遗漏或扩写")
             }
         } else if lowerBase > 0 {
-            if Double(repLen) / Double(lowerBase) < 0.2 {
+            if Double(repLen) / Double(lowerBase) < (intensity == .concise || toneStyle == .cold ? 0.12 : 0.2) {
                 return uiText("字数变化过大，请核对是否遗漏或扩写")
             }
         }
+
+        let maxRatio: Double = (toneStyle == .none) ? 1.25 : 2.20
+        let maxShortExtra: Int = (toneStyle == .none) ? 8 : 24
         if origLen >= 10 {
-            if Double(repLen) / Double(origLen) > 1.25 {
+            if Double(repLen) / Double(origLen) > maxRatio {
                 return uiText("字数变化过大，请核对是否遗漏或扩写")
             }
         } else if origLen > 0 {
-            if repLen > origLen + 8 {
+            if repLen > origLen + maxShortExtra {
                 return uiText("字数变化过大，请核对是否遗漏或扩写")
             }
+        }
+
+        // In concise summary mode:
+        // 1) Numbers, ordinals, and temporals may ONLY come from still-active (non-retracted) clauses (+ inherited temporals).
+        // 2) Never hallucinate negations (`out.negations ⊆ allowed.negations`).
+        // 3) If an active negated clause's topic is retained in the summary, its negation polarity must be preserved.
+        if intensity == .concise {
+            let activeAllowed = repHasMarker ? analysis.allowedWithMarkers : analysis.activeAllowed
+            if !out.negations.isSubset(of: allowed.negations) {
+                return uiText("涉及否定含义变化，请核对原意")
+            }
+            for negatedClause in analysis.activeNegatedClauses {
+                if sharesContentTopic(clause: negatedClause.text, output: repTrim)
+                    && !negatedClause.negations.isSubset(of: out.negations) {
+                    return uiText("涉及否定含义变化，请核对原意")
+                }
+            }
+            if !out.allNumbers.isSubset(of: activeAllowed.allNumbers) {
+                return uiText("涉及数字或时间变化，请核对原意")
+            }
+            let allowOrd = activeAllowed.ordinals.union(activeAllowed.listNumbers)
+            if !out.ordinals.isSubset(of: allowOrd) {
+                return uiText("涉及数字或时间变化，请核对原意")
+            }
+            if !out.temporals.allTagged.isSubset(of: activeAllowed.temporals.allTagged) {
+                return uiText("涉及数字或时间变化，请核对原意")
+            }
+            return nil
         }
 
         if !required.negations.isSubset(of: out.negations) || !out.negations.isSubset(of: allowed.negations) {
@@ -208,47 +259,104 @@ extension ChineseFormatter {
 
     private struct OriginalAnalysis {
         let required: ClauseFeatures
+        let activeAllowed: ClauseFeatures
+        let activeNegatedClauses: [(text: String, negations: Set<String>)]
         let allowedWithoutMarkers: ClauseFeatures
         let allowedWithMarkers: ClauseFeatures
         let hasSelfCorrection: Bool
         let requiredEffectiveLen: Int
     }
 
-    private enum CorrectionKind {
-        case strong
-        case filler
-        case weak
-        case bareGuide
+    private enum CorrectionKind: Int, Comparable {
+        case bareGuide = 0
+        case weak = 1
+        case filler = 2
+        case strong = 3
+        case sentenceReset = 4
+        case fullReset = 5
+
+        static func < (lhs: CorrectionKind, rhs: CorrectionKind) -> Bool {
+            lhs.rawValue < rhs.rawValue
+        }
+    }
+
+    private struct ClausePart {
+        let text: String
+        let precededBySentenceBreak: Bool
     }
 
     private static let clauseSplitPattern = #"[。！？!?；;，,\n]+"#
-    private static let strongMarkerPattern = #"^(?:不对不对|口误|重说(?:一下|一遍)?(?=$|[\s，,。！？!?：:])|说错了(?=$|[\s，,。！？!?：:]))[\s，,。！？!?：:]*"#
+    private static let resetLookahead = #"(?=$|[\s，,。！？!?：:]|其实|应该|我是说|我的意思是|改到|改成|改为|换成|(?:[今明后上下本这][天周月年]|周[一二三四五六日天]|星期|\d|[一二两三四五六七八九十]+点))"#
+    private static let fullResetPattern = #"^(?:[哦嗯啊呃哎诶噢唉呀]+)?(?:(?:不对|不是)[，,、\s]*)?(?:(?:前面|刚才)(?:的|那段|那些|说的)?都?不算了?|算了[，,、\s]*我?(?:重说|重新说)(?:一下|一遍)?|我?(?:重说|重新说)(?:一下|一遍)?)"# + resetLookahead + #"[\s，,。！？!?：:]*"#
+    private static let sentenceResetPattern = #"^(?:[哦嗯啊呃哎诶噢唉呀]+)?(?:(?:不对|不是)[，,、\s]*)?(?:不是这样(?:子|的啦|的|啊|呀|吧)?)"# + resetLookahead + #"[\s，,。！？!?：:]*"#
+    private static let strongMarkerPattern = #"^(?:不对不对|口误|说错了(?=$|[\s，,。！？!?：:]))[\s，,。！？!?：:]*"#
     private static let fillerMarkerPattern = #"^[哦嗯啊呃哎诶噢唉呀]+(?:不是|不对|不)(?=$|[\s，,。！？!?：:]|改到|改成|改为|换成|是)[\s，,。！？!?：:]*"#
     private static let weakMarkerPattern = #"^(?:不对|不是|算了)(?=$|[\s，,。！？!?：:]|改到|改成|改为|换成|应该|其实|我|是)[\s，,。！？!?：:]*"#
     private static let bareGuidePattern = #"^(?:改到|改成|改为|换成)"#
     private static let replacementGuidePattern = #"^(?:改到|改成|改为|换成|应该是|其实是|我是说|我的意思是|是说|是(?=[这那明后今上下周月年\d一二两三四五六七八九十]))"#
     private static let leadingPrefixTrimPattern = #"^(?:我们|大家|麻烦|帮我|请先|请|先|把|再|也|都|就|直接|还是|那|然后)+"#
 
-    private static func splitClauses(_ text: String) -> [String] {
+    private static func splitClausesWithBreaks(_ text: String) -> [ClausePart] {
         guard let regex = try? NSRegularExpression(pattern: clauseSplitPattern) else {
             let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            return t.isEmpty ? [] : [t]
+            return t.isEmpty ? [] : [ClausePart(text: t, precededBySentenceBreak: false)]
         }
         let ns = text as NSString
-        var out: [String] = []
+        var out: [ClausePart] = []
         var last = 0
+        var nextBreak = false
         for m in regex.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
             let part = ns.substring(with: NSRange(location: last, length: m.range.location - last))
                 .trimmingCharacters(in: .whitespacesAndNewlines)
-            if !part.isEmpty { out.append(part) }
+            if !part.isEmpty {
+                out.append(ClausePart(text: part, precededBySentenceBreak: nextBreak))
+                nextBreak = false
+            }
+            let sep = ns.substring(with: m.range)
+            if sep.contains(where: { "。！？!?\n".contains($0) }) {
+                nextBreak = true
+            }
             last = m.range.location + m.range.length
         }
         if last < ns.length {
             let tail = ns.substring(with: NSRange(location: last, length: ns.length - last))
                 .trimmingCharacters(in: .whitespacesAndNewlines)
-            if !tail.isEmpty { out.append(tail) }
+            if !tail.isEmpty {
+                out.append(ClausePart(text: tail, precededBySentenceBreak: nextBreak))
+            }
         }
         return out
+    }
+
+    private static func sharesContentTopic(clause: String, output: String) -> Bool {
+        // Strip negation tokens and filler words, then check if any 2-char CJK content bigram appears in output.
+        let stripped = replacingRegex(
+            #"千万别|不可以|不需要|切勿|请勿|不要|尚未|从未|没有|不能|不可|无法|禁止|不用|不必|无需|无须|并非|不是|不会|别|勿|没|未|无|不|非|这个|那个|这些|那些|我们|你们|他们|大家|一下|一点|这里|那里"#,
+            in: clause,
+            with: " "
+        )
+        let runs = stripped.split { ch in
+            !ch.unicodeScalars.allSatisfy { (0x4E00...0x9FFF).contains($0.value) }
+        }
+        var foundBigram = false
+        for run in runs {
+            let chars = Array(run)
+            guard chars.count >= 2 else { continue }
+            foundBigram = true
+            for idx in 0..<(chars.count - 1) {
+                let bg = String(chars[idx...(idx + 1)])
+                if output.contains(bg) { return true }
+            }
+        }
+        if !foundBigram {
+            // Very short negated clause (e.g. "不要删" -> "删"): check single CJK verb/noun char.
+            for run in runs {
+                for ch in run {
+                    if output.contains(ch) { return true }
+                }
+            }
+        }
+        return false
     }
 
     private static func firstMatchLength(_ pattern: String, in text: String) -> Int? {
@@ -260,6 +368,8 @@ extension ChineseFormatter {
     }
 
     private static func detectClauseMarker(_ clause: String) -> (CorrectionKind, Int)? {
+        if let len = firstMatchLength(fullResetPattern, in: clause) { return (.fullReset, len) }
+        if let len = firstMatchLength(sentenceResetPattern, in: clause) { return (.sentenceReset, len) }
         if let len = firstMatchLength(strongMarkerPattern, in: clause) { return (.strong, len) }
         if let len = firstMatchLength(fillerMarkerPattern, in: clause) { return (.filler, len) }
         if let len = firstMatchLength(weakMarkerPattern, in: clause) { return (.weak, len) }
@@ -295,20 +405,24 @@ extension ChineseFormatter {
     }
 
     private static func containsSelfCorrectionMarker(_ text: String) -> Bool {
-        let clauses = splitClauses(text)
-        for (i, clause) in clauses.enumerated() {
-            guard i > 0, let (kind, _) = detectClauseMarker(clause) else { continue }
-            if kind == .strong || kind == .filler || kind == .weak { return true }
+        let clauses = splitClausesWithBreaks(text)
+        for (i, part) in clauses.enumerated() {
+            guard i > 0, let (kind, _) = detectClauseMarker(part.text) else { continue }
+            if kind >= .weak { return true }
         }
         return false
     }
 
     private static func analyzeOriginal(_ text: String) -> OriginalAnalysis {
-        let clauses = splitClauses(text)
+        let parts = splitClausesWithBreaks(text)
+        let clauses = parts.map(\.text)
         let allowedWith = extractClauseFeatures(text)
         if clauses.count <= 1 {
+            let negList = allowedWith.negations.isEmpty ? [] : [(text: text, negations: allowedWith.negations)]
             return OriginalAnalysis(
                 required: allowedWith,
+                activeAllowed: allowedWith,
+                activeNegatedClauses: negList,
                 allowedWithoutMarkers: allowedWith,
                 allowedWithMarkers: allowedWith,
                 hasSelfCorrection: false,
@@ -323,28 +437,83 @@ extension ChineseFormatter {
         var consumedAsRepl = Array(repeating: false, count: clauses.count)
         var hasCorrection = false
         var inheritedTemporals = TemporalFeatures()
+        var resetAllowedTemporals = TemporalFeatures()
+
+        func inheritUnchangedTemporals(from prior: TemporalFeatures, replacement repl: TemporalFeatures, into target: inout TemporalFeatures) {
+            let replHasFullDay = !repl.dayRels.isEmpty
+            let replHasWeekday = !repl.weekdays.isEmpty
+            if !replHasFullDay && !replHasWeekday {
+                target.dayRels.formUnion(prior.dayRels)
+                target.weekdays.formUnion(prior.weekdays)
+            }
+            if !replHasFullDay && repl.weekRels.isEmpty {
+                target.weekRels.formUnion(prior.weekRels)
+            }
+            if repl.monthRels.isEmpty {
+                target.monthRels.formUnion(prior.monthRels)
+            }
+            if repl.yearRels.isEmpty {
+                target.yearRels.formUnion(prior.yearRels)
+            }
+            if repl.periods.isEmpty {
+                target.periods.formUnion(prior.periods)
+            }
+        }
 
         for i in 1..<clauses.count {
             if consumedAsRepl[i] { continue }
-            guard let (kind, markerLen) = detectClauseMarker(clauses[i]) else { continue }
-            let ns = clauses[i] as NSString
-            let rem = markerLen > 0
-                ? ns.substring(from: markerLen).trimmingCharacters(in: .whitespacesAndNewlines)
-                : clauses[i]
-            let usesNext = markerLen > 0 && rem.isEmpty
-            let replText: String
-            let replIdx: Int?
-            if usesNext {
-                if i + 1 < clauses.count {
-                    replText = clauses[i + 1]
-                    replIdx = i + 1
+            guard let (initialKind, initialLen) = detectClauseMarker(clauses[i]) else { continue }
+
+            // Resolve chained consecutive marker clauses (e.g. "不对不对，不是这样，改到四点半")
+            var effectiveKind = initialKind
+            var chainIndices: [Int] = []
+            var replText: String = ""
+            var replIdx: Int? = nil
+            var finalMarkerIdx: Int = i
+            var finalMarkerLen: Int = initialLen
+            var finalRem: String = ""
+            var usesNext = false
+
+            var curIdx = i
+            var curLen = initialLen
+            while true {
+                let ns = clauses[curIdx] as NSString
+                let rem = curLen > 0
+                    ? ns.substring(from: curLen).trimmingCharacters(in: .whitespacesAndNewlines)
+                    : clauses[curIdx]
+                if curLen > 0 && rem.isEmpty {
+                    chainIndices.append(curIdx)
+                    let nextIdx = curIdx + 1
+                    if nextIdx < clauses.count, let (nextKind, nextLen) = detectClauseMarker(clauses[nextIdx]), nextLen > 0 {
+                        if nextKind > effectiveKind { effectiveKind = nextKind }
+                        curIdx = nextIdx
+                        curLen = nextLen
+                        continue
+                    } else if nextIdx < clauses.count {
+                        usesNext = true
+                        replText = clauses[nextIdx]
+                        replIdx = nextIdx
+                        finalMarkerIdx = curIdx
+                        finalMarkerLen = curLen
+                        finalRem = ""
+                        break
+                    } else {
+                        usesNext = true
+                        replText = ""
+                        replIdx = nil
+                        finalMarkerIdx = curIdx
+                        finalMarkerLen = curLen
+                        finalRem = ""
+                        break
+                    }
                 } else {
-                    replText = ""
-                    replIdx = nil
+                    finalMarkerIdx = curIdx
+                    finalMarkerLen = curLen
+                    finalRem = rem
+                    replText = rem
+                    replIdx = curIdx
+                    break
                 }
-            } else {
-                replText = rem
-                replIdx = i
             }
 
             // Collect up to 3 nearest active prior clause indices (nearest first).
@@ -380,7 +549,9 @@ extension ChineseFormatter {
             }
 
             let shouldTrigger: Bool
-            switch kind {
+            switch effectiveKind {
+            case .fullReset, .sentenceReset:
+                shouldTrigger = !replText.isEmpty
             case .strong, .filler:
                 shouldTrigger = true
             case .weak:
@@ -389,48 +560,70 @@ extension ChineseFormatter {
                 shouldTrigger = bestOverlapIdx != nil
             }
             if !shouldTrigger {
-                if kind == .weak, usesNext, replIdx != nil {
+                if effectiveKind == .weak, usesNext, replIdx != nil {
                     hasCorrection = true
-                    strippedForAllowed[i] = ""
-                    clauseTexts[i] = ""
-                    active[i] = false
+                    for m in chainIndices {
+                        strippedForAllowed[m] = ""
+                        clauseTexts[m] = ""
+                        active[m] = false
+                        if m != i { consumedAsRepl[m] = true }
+                    }
                 }
                 continue
             }
 
             hasCorrection = true
-            if markerLen > 0 {
-                strippedForAllowed[i] = rem
-                clauseTexts[i] = rem
-                clauseFeats[i] = extractClauseFeatures(rem)
-                if rem.isEmpty { active[i] = false }
+            for m in chainIndices {
+                strippedForAllowed[m] = ""
+                clauseTexts[m] = ""
+                clauseFeats[m] = ClauseFeatures()
+                active[m] = false
+                if m != i { consumedAsRepl[m] = true }
+            }
+            if finalMarkerLen > 0 && !finalRem.isEmpty {
+                strippedForAllowed[finalMarkerIdx] = finalRem
+                clauseTexts[finalMarkerIdx] = finalRem
+                clauseFeats[finalMarkerIdx] = extractClauseFeatures(finalRem)
+                if finalMarkerIdx != i { consumedAsRepl[finalMarkerIdx] = true }
             }
             if let rIdx = replIdx, rIdx != i {
                 consumedAsRepl[rIdx] = true
+            }
+
+            if effectiveKind == .fullReset {
+                var retractedTemps = inheritedTemporals
+                for k in 0..<i where active[k] {
+                    retractedTemps.formUnion(clauseFeats[k].temporals)
+                    active[k] = false
+                }
+                inheritedTemporals = TemporalFeatures()
+                resetAllowedTemporals = TemporalFeatures()
+                inheritUnchangedTemporals(from: retractedTemps, replacement: replFeat.temporals, into: &resetAllowedTemporals)
+                continue
+            }
+            if effectiveKind == .sentenceReset {
+                // Retract back to the start of the current (or immediately preceding) sentence only.
+                var sentenceStart = i - 1
+                while sentenceStart > 0 && !parts[sentenceStart].precededBySentenceBreak {
+                    sentenceStart -= 1
+                }
+                var retractedTemps = (sentenceStart == 0) ? inheritedTemporals : TemporalFeatures()
+                for k in sentenceStart..<i where active[k] {
+                    retractedTemps.formUnion(clauseFeats[k].temporals)
+                    active[k] = false
+                }
+                if sentenceStart == 0 {
+                    inheritedTemporals = TemporalFeatures()
+                }
+                inheritUnchangedTemporals(from: retractedTemps, replacement: replFeat.temporals, into: &resetAllowedTemporals)
+                continue
             }
 
             let targetIdx = bestOverlapIdx ?? prefixMatchIdx ?? recent[0]
             let priorFeat = clauseFeats[targetIdx]
 
             // Inherit unchanged temporal slots from the superseded clause.
-            let replHasFullDay = !replFeat.temporals.dayRels.isEmpty
-            let replHasWeekday = !replFeat.temporals.weekdays.isEmpty
-            if !replHasFullDay && !replHasWeekday {
-                inheritedTemporals.dayRels.formUnion(priorFeat.temporals.dayRels)
-                inheritedTemporals.weekdays.formUnion(priorFeat.temporals.weekdays)
-            }
-            if !replHasFullDay && replFeat.temporals.weekRels.isEmpty {
-                inheritedTemporals.weekRels.formUnion(priorFeat.temporals.weekRels)
-            }
-            if replFeat.temporals.monthRels.isEmpty {
-                inheritedTemporals.monthRels.formUnion(priorFeat.temporals.monthRels)
-            }
-            if replFeat.temporals.yearRels.isEmpty {
-                inheritedTemporals.yearRels.formUnion(priorFeat.temporals.yearRels)
-            }
-            if replFeat.temporals.periods.isEmpty {
-                inheritedTemporals.periods.formUnion(priorFeat.temporals.periods)
-            }
+            inheritUnchangedTemporals(from: priorFeat.temporals, replacement: replFeat.temporals, into: &inheritedTemporals)
 
             // If replacement only swaps a clock time inside a clause that also carries non-clock numbers
             // (e.g. "下午三点在五楼开会，不对，改到四点半"), keep the non-clock numbers required.
@@ -454,8 +647,14 @@ extension ChineseFormatter {
         }
 
         if !hasCorrection {
+            var negClauses: [(text: String, negations: Set<String>)] = []
+            for idx in 0..<clauses.count where !clauseFeats[idx].negations.isEmpty {
+                negClauses.append((text: clauseTexts[idx], negations: clauseFeats[idx].negations))
+            }
             return OriginalAnalysis(
                 required: allowedWith,
+                activeAllowed: allowedWith,
+                activeNegatedClauses: negClauses,
                 allowedWithoutMarkers: allowedWith,
                 allowedWithMarkers: allowedWith,
                 hasSelfCorrection: false,
@@ -464,18 +663,27 @@ extension ChineseFormatter {
         }
 
         var required = ClauseFeatures()
+        var activeNegClauses: [(text: String, negations: Set<String>)] = []
         var reqLen = 0
         for i in 0..<clauses.count where active[i] {
             required.formUnion(clauseFeats[i])
             reqLen += effectiveCharCount(clauseTexts[i])
+            if !clauseFeats[i].negations.isEmpty && !clauseTexts[i].isEmpty {
+                activeNegClauses.append((text: clauseTexts[i], negations: clauseFeats[i].negations))
+            }
         }
         required.temporals.formUnion(inheritedTemporals)
+        var activeAllowed = required
+        activeAllowed.temporals.formUnion(resetAllowedTemporals)
 
         let allowedWithoutText = strippedForAllowed.filter { !$0.isEmpty }.joined(separator: "，")
         var allowedWithout = extractClauseFeatures(allowedWithoutText)
         allowedWithout.temporals.formUnion(inheritedTemporals)
+        allowedWithout.temporals.formUnion(resetAllowedTemporals)
         return OriginalAnalysis(
             required: required,
+            activeAllowed: activeAllowed,
+            activeNegatedClauses: activeNegClauses,
             allowedWithoutMarkers: allowedWithout,
             allowedWithMarkers: allowedWith,
             hasSelfCorrection: true,
@@ -491,7 +699,7 @@ extension ChineseFormatter {
         return true
     }
 
-    private static func extractClauseFeatures(_ text: String) -> ClauseFeatures {
+    private static func extractClauseFeatures(_ text: String, stripLiteraryYi: Bool = false) -> ClauseFeatures {
         var feat = ClauseFeatures()
         feat.negations = extractNegationCategories(text)
         let (afterTemp, temps) = extractTemporalsAndStrip(text)
@@ -499,7 +707,7 @@ extension ChineseFormatter {
         let (afterOrd, ords, listNums) = extractOrdinalsAndStrip(afterTemp)
         feat.ordinals = ords
         feat.listNumbers = listNums
-        let (clocks, others) = extractNormalizedNumberSets(afterOrd)
+        let (clocks, others) = extractNormalizedNumberSets(afterOrd, stripLiteraryYi: stripLiteraryYi)
         feat.clockNumbers = clocks
         feat.otherNumbers = others
         return feat
@@ -526,9 +734,9 @@ extension ChineseFormatter {
 
         // 1. Compound day + period (e.g. "今晚" == "今天晚上").
         let compounds: [(String, String, String)] = [
-            ("昨天晚上|昨晚", "day:prev", "period:evening"),
-            ("今天晚上|今晚", "day:today", "period:evening"),
-            ("明天晚上|明晚", "day:next", "period:evening"),
+            ("昨天晚上|昨晚|昨夜", "day:prev", "period:evening"),
+            ("今天晚上|今晚|今夜", "day:today", "period:evening"),
+            ("明天晚上|明晚|明夜", "day:next", "period:evening"),
             ("昨天早上|昨早", "day:prev", "period:morning"),
             ("今天早上|今早|今晨", "day:today", "period:morning"),
             ("明天早上|明早|明晨", "day:next", "period:morning"),
@@ -686,10 +894,10 @@ extension ChineseFormatter {
         "不仅如此", "不仅", "不但", "不只", "不光",
         "不管", "不论", "不好意思", "不客气", "不错",
         "差不多吧", "差不多", "不可思议", "不得不", "免不了",
-        "不至于", "一不小心", "不妨", "不禁", "不时",
+        "不至于", "一不小心", "不妨", "不禁", "不时", "不像话",
         "非得", "除非", "非但",
         "特别", "别的", "区别", "分别", "级别", "个别", "告别", "识别", "辨别", "差别", "性别", "类别",
-        "未知", "无论", "无所谓", "无聊", "无缝", "无奈", "无敌"
+        "未知", "无论", "无所谓", "无聊", "无缝", "无奈", "无敌", "无比", "无尽"
     ]
 
     private static func extractNegationCategories(_ text: String) -> Set<String> {
@@ -735,7 +943,7 @@ extension ChineseFormatter {
         }
     }
 
-    private static func extractNormalizedNumberSets(_ text: String) -> (Set<String>, Set<String>) {
+    private static func extractNormalizedNumberSets(_ text: String, stripLiteraryYi: Bool = false) -> (Set<String>, Set<String>) {
         var s = text
         var clocks: Set<String> = []
         // Strip non-quantity "一" idioms (safe after "点", e.g. "八点一起") and classifiers (guarded against "点一版").
@@ -744,6 +952,14 @@ extension ChineseFormatter {
             in: s,
             with: " "
         )
+        if stripLiteraryYi {
+            // Strip strictly figurative literary "一" phrases used by expressive tones (never clock times, money, or countable facts).
+            s = replacingRegex(
+                #"(?<![0-9零〇一二两三四五六七八九十百千万亿月年点第])(?:一(?:抹|缕|丝|盏|弯|袭|纸|腔|隅|瞬|念|叶|卷|泓|汪|庭|窗|帘|枕|阕|脉|川|尘|生|世|如|往|帧|瓯|壶)|一份(?:心意|温暖|温柔|思念|牵挂|欢喜|浪漫|默契|问候|祝福|宁静|从容|惬意|安稳|甜蜜)|一(?:场|段)(?:梦|雨|雪|风|花事|烟火|旅途|时光|岁月|清欢|好梦|温柔|缘分|邂逅)|一日(?:疲惫|忙碌|奔波|喧嚣|清欢|安好|欢喜|温柔|辛劳|风尘)|一夜(?:星河|月色|微风|烟火|相思|良辰|好梦|安眠|清欢))"#,
+                in: s,
+                with: " "
+            )
+        }
         s = replacingRegex(
             #"(?<![0-9零〇一二两三四五六七八九十百千万亿点])一个(?![月年天小时分钟秒块元万亿])"#,
             in: s,
@@ -751,9 +967,9 @@ extension ChineseFormatter {
         )
         // Strip vague "有一点" (e.g., 有一点慢 -> 有点慢) while preserving "有一点五" / "一点半".
         s = replacingRegex(#"有一点(?![0-9零〇一二三四五六七八九十百千万亿半钟分])"#, in: s, with: " ")
-        // Strip common non-numeric numeral idioms ("千万不要", "万一", "十分满意", etc.) with numeric boundaries.
+        // Strip common non-numeric numeral idioms ("千万不要", "万一", "十分满意", "万千", etc.) with numeric boundaries.
         s = replacingRegex(
-            #"(?<![0-9零〇一二两三四五六七八九十百千万亿点])(?:另一方面|千方百计|千万|万一|万分|十足|百忙|一再|再三|一时|一度|一律|一概|一向|一贯|一味|一举|一目|一齐|一并|一早|一连|一通|一番|一阵)|(?<![0-9零〇一二两三四五六七八九十百千万亿点])十分(?!钟|之)"#,
+            #"(?<![0-9零〇一二两三四五六七八九十百千万亿点])(?:另一方面|千方百计|千万|万千|万一|万分|十足|百忙|一再|再三|一时|一度|一律|一概|一向|一贯|一味|一举|一目|一齐|一并|一早|一连|一通|一番|一阵)|(?<![0-9零〇一二两三四五六七八九十百千万亿点])十分(?!钟|之)"#,
             in: s,
             with: " "
         )

@@ -273,7 +273,11 @@ public final class DictationPipeline {
             apiKey: creds.apiKey,
             allowExternal: true,
             privateAppBundleIDs: s.privateAppBundleIDs,
-            timeoutSeconds: timeoutSeconds
+            timeoutSeconds: timeoutSeconds,
+            intensity: s.rewriteIntensity,
+            toneStyle: s.rewriteToneStyle,
+            customInstruction: s.rewriteCustomInstruction,
+            settings: s
         )
     }
 
@@ -392,7 +396,7 @@ public final class DictationPipeline {
         let settings = store.settings
         let entries = store.entries
         let prepTask = Task.detached(priority: .userInitiated) {
-            ChineseFormatter.prepareForLLM(rawText: rawText, entries: entries, settings: settings, maxTerms: 10)
+            ChineseFormatter.prepareForLLM(rawText: rawText, entries: entries, settings: settings, scene: scene, maxTerms: 10)
         }
         let (prepared, matchedTerms) = await withTaskCancellationHandler {
             await prepTask.value

@@ -5,17 +5,17 @@ use fancy_regex::Regex;
 
 use crate::formatter::{applying_aliases, collect_alias_edits, ChineseFormatter};
 use crate::i18n::ui_text;
-use crate::models::{AppSettings, EditRisk, LexiconEntry};
+use crate::models::{AppSettings, EditRisk, LexiconEntry, SceneMode};
 use crate::pinyin::PinyinHelper;
 
 const NEGATION_IDIOMS: &[&str] = &[
     "不然的话", "要不然", "不然", "不过", "可不可以", "要不要", "是不是", "能不能", "会不会",
     "好不好", "对不对", "行不行", "有没有", "不仅如此", "不仅", "不但", "不只", "不光",
     "不管", "不论", "不好意思", "不客气", "不错", "差不多吧", "差不多", "不可思议", "不得不",
-    "免不了", "不至于", "一不小心", "不妨", "不禁", "不时",
+    "免不了", "不至于", "一不小心", "不妨", "不禁", "不时", "不像话",
     "非得", "除非", "非但",
     "特别", "别的", "区别", "分别", "级别", "个别", "告别", "识别", "辨别", "差别", "性别", "类别",
-    "未知", "无论", "无所谓", "无聊", "无缝", "无奈", "无敌",
+    "未知", "无论", "无所谓", "无聊", "无缝", "无奈", "无敌", "无比", "无尽",
 ];
 
 fn compile_once<'a>(slot: &'a OnceLock<Regex>, pattern: &str) -> &'a Regex {
@@ -47,17 +47,34 @@ impl ChineseFormatter {
         settings: &AppSettings,
         max_terms: usize,
     ) -> (String, Vec<String>) {
+        Self::prepare_for_llm_for_scene(raw_text, entries, settings, SceneMode::General, max_terms)
+    }
+
+    /// Scene-aware variant that keeps ASCII case-only aliases unapplied in `Coding` mode.
+    pub fn prepare_for_llm_for_scene(
+        raw_text: &str,
+        entries: &[LexiconEntry],
+        settings: &AppSettings,
+        scene: SceneMode,
+        max_terms: usize,
+    ) -> (String, Vec<String>) {
         let trimmed = raw_text.trim();
         if trimmed.is_empty() {
             return (String::new(), Vec::new());
         }
 
+        let coding_mode = scene == SceneMode::Coding;
         let alias_plan = collect_alias_edits(trimmed, entries);
         let applied_aliases: Vec<_> = alias_plan
             .iter()
             .cloned()
             .map(|mut item| {
-                item.applied = !(item.risk == EditRisk::High && !settings.auto_apply_high_risk_edits);
+                let is_case_only_ascii = item.original.is_ascii()
+                    && item.replacement.is_ascii()
+                    && item.original.eq_ignore_ascii_case(&item.replacement);
+                item.applied = !((item.risk == EditRisk::High
+                    && !settings.auto_apply_high_risk_edits)
+                    || (coding_mode && is_case_only_ascii));
                 item
             })
             .collect();
@@ -133,8 +150,38 @@ impl ChineseFormatter {
         (prepared, terms)
     }
 
-    /// Relaxed accuracy guard strictly for LLM rewrite outputs.
+    /// Relaxed accuracy guard strictly for LLM rewrite outputs (default `Natural` intensity, no tone style).
     pub fn llm_rewrite_quality_note(original: &str, replacement: &str) -> Option<String> {
+        Self::llm_rewrite_quality_note_with_options(
+            original,
+            replacement,
+            crate::rewrite_presets::RewriteIntensity::Natural,
+            crate::rewrite_presets::RewriteToneStyle::None,
+        )
+    }
+
+    /// Relaxed accuracy guard parameterized by polish intensity (`Light` / `Natural` / `Concise`).
+    pub fn llm_rewrite_quality_note_with_intensity(
+        original: &str,
+        replacement: &str,
+        intensity: crate::rewrite_presets::RewriteIntensity,
+    ) -> Option<String> {
+        Self::llm_rewrite_quality_note_with_options(
+            original,
+            replacement,
+            intensity,
+            crate::rewrite_presets::RewriteToneStyle::None,
+        )
+    }
+
+    /// Relaxed accuracy guard parameterized by both polish intensity and tone style.
+    pub fn llm_rewrite_quality_note_with_options(
+        original: &str,
+        replacement: &str,
+        intensity: crate::rewrite_presets::RewriteIntensity,
+        tone_style: crate::rewrite_presets::RewriteToneStyle,
+    ) -> Option<String> {
+        use crate::rewrite_presets::{RewriteIntensity, RewriteToneStyle};
         let orig_trim = original.trim();
         let rep_trim = replacement.trim();
         if rep_trim.is_empty() {
@@ -147,8 +194,15 @@ impl ChineseFormatter {
             return Some(ui_text("润色结果为空"));
         }
 
+        let is_expressive_tone = matches!(
+            tone_style,
+            RewriteToneStyle::Warm
+                | RewriteToneStyle::Poetic
+                | RewriteToneStyle::Romantic
+                | RewriteToneStyle::Humorous
+        );
         let analysis = analyze_original(orig_trim);
-        let out = extract_clause_features(rep_trim);
+        let out = extract_clause_features_with_options(rep_trim, is_expressive_tone);
         let rep_has_marker = contains_self_correction_marker(rep_trim);
         let allowed = if rep_has_marker {
             &analysis.allowed_with_markers
@@ -162,19 +216,83 @@ impl ChineseFormatter {
         } else {
             orig_len
         };
+        let mut min_ratio: f64 = match intensity {
+            RewriteIntensity::Light => 0.55,
+            RewriteIntensity::Natural => 0.28,
+            RewriteIntensity::Concise => 0.10,
+        };
+        if tone_style == RewriteToneStyle::Cold {
+            min_ratio = min_ratio.min(0.20);
+        }
         if lower_base >= 10 {
-            if (rep_len as f64) / (lower_base as f64) < 0.35 {
+            if (rep_len as f64) / (lower_base as f64) < min_ratio
+                || (intensity == RewriteIntensity::Concise && lower_base >= 20 && rep_len < 3)
+            {
                 return Some(ui_text("字数变化过大，请核对是否遗漏或扩写"));
             }
-        } else if lower_base > 0 && (rep_len as f64) / (lower_base as f64) < 0.2 {
+        } else if lower_base > 0
+            && (rep_len as f64) / (lower_base as f64)
+                < (if intensity == RewriteIntensity::Concise || tone_style == RewriteToneStyle::Cold
+                {
+                    0.12
+                } else {
+                    0.2
+                })
+        {
             return Some(ui_text("字数变化过大，请核对是否遗漏或扩写"));
         }
+
+        let max_ratio = if tone_style == RewriteToneStyle::None {
+            1.25
+        } else {
+            2.20
+        };
+        let max_short_extra = if tone_style == RewriteToneStyle::None {
+            8
+        } else {
+            24
+        };
         if orig_len >= 10 {
-            if (rep_len as f64) / (orig_len as f64) > 1.25 {
+            if (rep_len as f64) / (orig_len as f64) > max_ratio {
                 return Some(ui_text("字数变化过大，请核对是否遗漏或扩写"));
             }
-        } else if orig_len > 0 && rep_len > orig_len + 8 {
+        } else if orig_len > 0 && rep_len > orig_len + max_short_extra {
             return Some(ui_text("字数变化过大，请核对是否遗漏或扩写"));
+        }
+
+        if intensity == RewriteIntensity::Concise {
+            let active_allowed = if rep_has_marker {
+                &analysis.allowed_with_markers
+            } else {
+                &analysis.active_allowed
+            };
+            if !out.negations.is_subset(&allowed.negations) {
+                return Some(ui_text("涉及否定含义变化，请核对原意"));
+            }
+            for (clause_text, negs) in &analysis.active_negated_clauses {
+                if shares_content_topic(clause_text, rep_trim) && !negs.is_subset(&out.negations) {
+                    return Some(ui_text("涉及否定含义变化，请核对原意"));
+                }
+            }
+            if !out.all_numbers().is_subset(&active_allowed.all_numbers()) {
+                return Some(ui_text("涉及数字或时间变化，请核对原意"));
+            }
+            let allow_ord: BTreeSet<i64> = active_allowed
+                .ordinals
+                .union(&active_allowed.list_numbers)
+                .copied()
+                .collect();
+            if !out.ordinals.is_subset(&allow_ord) {
+                return Some(ui_text("涉及数字或时间变化，请核对原意"));
+            }
+            if !out
+                .temporals
+                .all_tagged()
+                .is_subset(&active_allowed.temporals.all_tagged())
+            {
+                return Some(ui_text("涉及数字或时间变化，请核对原意"));
+            }
+            return None;
         }
 
         if !required.negations.is_subset(&out.negations)
@@ -278,18 +396,27 @@ impl ClauseFeatures {
 
 struct OriginalAnalysis {
     required: ClauseFeatures,
+    active_allowed: ClauseFeatures,
+    active_negated_clauses: Vec<(String, BTreeSet<&'static str>)>,
     allowed_without_markers: ClauseFeatures,
     allowed_with_markers: ClauseFeatures,
     has_self_correction: bool,
     required_effective_len: usize,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum CorrectionKind {
-    Strong,
-    Filler,
-    Weak,
-    BareGuide,
+    BareGuide = 0,
+    Weak = 1,
+    Filler = 2,
+    Strong = 3,
+    SentenceReset = 4,
+    FullReset = 5,
+}
+
+struct ClausePart {
+    text: String,
+    preceded_by_sentence_break: bool,
 }
 
 fn replace_all(slot: &OnceLock<Regex>, pattern: &str, text: &str, rep: &str) -> String {
@@ -315,23 +442,71 @@ fn replace_matches_with(
     out
 }
 
-fn split_clauses(text: &str) -> Vec<String> {
+fn split_clauses_with_breaks(text: &str) -> Vec<ClausePart> {
     static SPLIT: OnceLock<Regex> = OnceLock::new();
     let re = compile_once(&SPLIT, r"[。！？!?；;，,\n]+");
     let mut out = Vec::new();
     let mut last = 0;
+    let mut next_break = false;
     for m in re.find_iter(text).flatten() {
         let part = text[last..m.start()].trim();
         if !part.is_empty() {
-            out.push(part.to_string());
+            out.push(ClausePart {
+                text: part.to_string(),
+                preceded_by_sentence_break: next_break,
+            });
+            next_break = false;
+        }
+        if m.as_str()
+            .chars()
+            .any(|c| matches!(c, '。' | '！' | '？' | '!' | '?' | '\n'))
+        {
+            next_break = true;
         }
         last = m.end();
     }
     let tail = text[last..].trim();
     if !tail.is_empty() {
-        out.push(tail.to_string());
+        out.push(ClausePart {
+            text: tail.to_string(),
+            preceded_by_sentence_break: next_break,
+        });
     }
     out
+}
+
+fn shares_content_topic(clause: &str, output: &str) -> bool {
+    static STRIP: OnceLock<Regex> = OnceLock::new();
+    let stripped = replace_all(
+        &STRIP,
+        r"千万别|不可以|不需要|切勿|请勿|不要|尚未|从未|没有|不能|不可|无法|禁止|不用|不必|无需|无须|并非|不是|不会|别|勿|没|未|无|不|非|这个|那个|这些|那些|我们|你们|他们|大家|一下|一点|这里|那里",
+        clause,
+        " ",
+    );
+    let mut found_bigram = false;
+    let mut singles = Vec::new();
+    for run in stripped.split(|c: char| !('\u{4E00}'..='\u{9FFF}').contains(&c)) {
+        let chars: Vec<char> = run.chars().collect();
+        if chars.len() >= 2 {
+            found_bigram = true;
+            for w in chars.windows(2) {
+                let bg: String = w.iter().collect();
+                if output.contains(&bg) {
+                    return true;
+                }
+            }
+        } else if chars.len() == 1 {
+            singles.push(chars[0]);
+        }
+    }
+    if !found_bigram {
+        for ch in singles {
+            if output.contains(ch) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 fn first_match_end(slot: &OnceLock<Regex>, pattern: &str, text: &str) -> Option<usize> {
@@ -340,13 +515,29 @@ fn first_match_end(slot: &OnceLock<Regex>, pattern: &str, text: &str) -> Option<
 }
 
 fn detect_clause_marker(clause: &str) -> Option<(CorrectionKind, usize)> {
+    static FULL_RESET: OnceLock<Regex> = OnceLock::new();
+    static SENT_RESET: OnceLock<Regex> = OnceLock::new();
     static STRONG: OnceLock<Regex> = OnceLock::new();
     static FILLER: OnceLock<Regex> = OnceLock::new();
     static WEAK: OnceLock<Regex> = OnceLock::new();
     static BARE: OnceLock<Regex> = OnceLock::new();
     if let Some(end) = first_match_end(
+        &FULL_RESET,
+        r"^(?:[哦嗯啊呃哎诶噢唉呀]+)?(?:(?:不对|不是)[，,、\s]*)?(?:(?:前面|刚才)(?:的|那段|那些|说的)?都?不算了?|算了[，,、\s]*我?(?:重说|重新说)(?:一下|一遍)?|我?(?:重说|重新说)(?:一下|一遍)?)(?=$|[\s，,。！？!?：:]|其实|应该|我是说|我的意思是|改到|改成|改为|换成|(?:[今明后上下本这][天周月年]|周[一二三四五六日天]|星期|\d|[一二两三四五六七八九十]+点))[\s，,。！？!?：:]*",
+        clause,
+    ) {
+        return Some((CorrectionKind::FullReset, end));
+    }
+    if let Some(end) = first_match_end(
+        &SENT_RESET,
+        r"^(?:[哦嗯啊呃哎诶噢唉呀]+)?(?:(?:不对|不是)[，,、\s]*)?(?:不是这样(?:子|的啦|的|啊|呀|吧)?)(?=$|[\s，,。！？!?：:]|其实|应该|我是说|我的意思是|改到|改成|改为|换成|(?:[今明后上下本这][天周月年]|周[一二三四五六日天]|星期|\d|[一二两三四五六七八九十]+点))[\s，,。！？!?：:]*",
+        clause,
+    ) {
+        return Some((CorrectionKind::SentenceReset, end));
+    }
+    if let Some(end) = first_match_end(
         &STRONG,
-        r"^(?:不对不对|口误|重说(?:一下|一遍)?(?=$|[\s，,。！？!?：:])|说错了(?=$|[\s，,。！？!?：:]))[\s，,。！？!?：:]*",
+        r"^(?:不对不对|口误|说错了(?=$|[\s，,。！？!?：:]))[\s，,。！？!?：:]*",
         clause,
     ) {
         return Some((CorrectionKind::Strong, end));
@@ -407,10 +598,10 @@ fn overlap_score(prior: &ClauseFeatures, repl: &ClauseFeatures) -> i32 {
 }
 
 fn contains_self_correction_marker(text: &str) -> bool {
-    let clauses = split_clauses(text);
-    for clause in clauses.iter().skip(1) {
-        if let Some((kind, _)) = detect_clause_marker(clause) {
-            if matches!(kind, CorrectionKind::Strong | CorrectionKind::Filler | CorrectionKind::Weak) {
+    let clauses = split_clauses_with_breaks(text);
+    for part in clauses.iter().skip(1) {
+        if let Some((kind, _)) = detect_clause_marker(&part.text) {
+            if kind >= CorrectionKind::Weak {
                 return true;
             }
         }
@@ -420,11 +611,19 @@ fn contains_self_correction_marker(text: &str) -> bool {
 
 fn analyze_original(text: &str) -> OriginalAnalysis {
     static REPL_GUIDE: OnceLock<Regex> = OnceLock::new();
-    let clauses = split_clauses(text);
+    let parts = split_clauses_with_breaks(text);
+    let clauses: Vec<String> = parts.iter().map(|p| p.text.clone()).collect();
     let allowed_with = extract_clause_features(text);
     if clauses.len() <= 1 {
+        let active_negated_clauses = if allowed_with.negations.is_empty() {
+            Vec::new()
+        } else {
+            vec![(text.to_string(), allowed_with.negations.clone())]
+        };
         return OriginalAnalysis {
             required: allowed_with.clone(),
+            active_allowed: allowed_with.clone(),
+            active_negated_clauses,
             allowed_without_markers: allowed_with.clone(),
             allowed_with_markers: allowed_with,
             has_self_correction: false,
@@ -439,29 +638,96 @@ fn analyze_original(text: &str) -> OriginalAnalysis {
     let mut consumed_as_repl = vec![false; clauses.len()];
     let mut has_correction = false;
     let mut inherited_temporals = TemporalFeatures::default();
+    let mut reset_allowed_temporals = TemporalFeatures::default();
+
+    let inherit_unchanged_temporals =
+        |prior: &TemporalFeatures, repl: &TemporalFeatures, target: &mut TemporalFeatures| {
+            let repl_has_full_day = !repl.day_rels.is_empty();
+            let repl_has_weekday = !repl.weekdays.is_empty();
+            if !repl_has_full_day && !repl_has_weekday {
+                target.day_rels.extend(prior.day_rels.iter().copied());
+                target.weekdays.extend(prior.weekdays.iter().copied());
+            }
+            if !repl_has_full_day && repl.week_rels.is_empty() {
+                target.week_rels.extend(prior.week_rels.iter().copied());
+            }
+            if repl.month_rels.is_empty() {
+                target.month_rels.extend(prior.month_rels.iter().copied());
+            }
+            if repl.year_rels.is_empty() {
+                target.year_rels.extend(prior.year_rels.iter().copied());
+            }
+            if repl.periods.is_empty() {
+                target.periods.extend(prior.periods.iter().copied());
+            }
+        };
 
     for i in 1..clauses.len() {
         if consumed_as_repl[i] {
             continue;
         }
-        let Some((kind, marker_end)) = detect_clause_marker(&clauses[i]) else {
+        let Some((initial_kind, initial_end)) = detect_clause_marker(&clauses[i]) else {
             continue;
         };
-        let rem = if marker_end > 0 {
-            clauses[i][marker_end..].trim().to_string()
-        } else {
-            clauses[i].clone()
-        };
-        let uses_next = marker_end > 0 && rem.is_empty();
-        let (repl_text, repl_idx) = if uses_next {
-            if i + 1 < clauses.len() {
-                (clauses[i + 1].clone(), Some(i + 1))
+
+        // Resolve chained consecutive marker clauses (e.g. "不对不对，不是这样，改到四点半")
+        let mut effective_kind = initial_kind;
+        let mut chain_indices: Vec<usize> = Vec::new();
+        let repl_text: String;
+        let repl_idx: Option<usize>;
+        let final_marker_idx: usize;
+        let final_marker_end: usize;
+        let final_rem: String;
+        let uses_next: bool;
+
+        let mut cur_idx = i;
+        let mut cur_end = initial_end;
+        loop {
+            let rem = if cur_end > 0 {
+                clauses[cur_idx][cur_end..].trim().to_string()
             } else {
-                (String::new(), None)
+                clauses[cur_idx].clone()
+            };
+            if cur_end > 0 && rem.is_empty() {
+                chain_indices.push(cur_idx);
+                let next_idx = cur_idx + 1;
+                if next_idx < clauses.len() {
+                    if let Some((next_kind, next_end)) = detect_clause_marker(&clauses[next_idx]) {
+                        if next_end > 0 {
+                            if next_kind > effective_kind {
+                                effective_kind = next_kind;
+                            }
+                            cur_idx = next_idx;
+                            cur_end = next_end;
+                            continue;
+                        }
+                    }
+                    uses_next = true;
+                    repl_text = clauses[next_idx].clone();
+                    repl_idx = Some(next_idx);
+                    final_marker_idx = cur_idx;
+                    final_marker_end = cur_end;
+                    final_rem = String::new();
+                    break;
+                } else {
+                    uses_next = true;
+                    repl_text = String::new();
+                    repl_idx = None;
+                    final_marker_idx = cur_idx;
+                    final_marker_end = cur_end;
+                    final_rem = String::new();
+                    break;
+                }
+            } else {
+                uses_next = false;
+                final_marker_idx = cur_idx;
+                final_marker_end = cur_end;
+                final_rem = rem.clone();
+                repl_text = rem;
+                repl_idx = Some(cur_idx);
+                break;
             }
-        } else {
-            (rem.clone(), Some(i))
-        };
+        }
 
         let mut recent = Vec::new();
         let mut j = i;
@@ -500,7 +766,8 @@ fn analyze_original(text: &str) -> OriginalAnalysis {
             None
         };
 
-        let should_trigger = match kind {
+        let should_trigger = match effective_kind {
+            CorrectionKind::FullReset | CorrectionKind::SentenceReset => !repl_text.is_empty(),
             CorrectionKind::Strong | CorrectionKind::Filler => true,
             CorrectionKind::Weak => {
                 !repl_text.is_empty() && (has_guide || best_overlap_idx.is_some() || prefix_match_idx.is_some())
@@ -508,22 +775,36 @@ fn analyze_original(text: &str) -> OriginalAnalysis {
             CorrectionKind::BareGuide => best_overlap_idx.is_some(),
         };
         if !should_trigger {
-            if kind == CorrectionKind::Weak && uses_next && repl_idx.is_some() {
+            if effective_kind == CorrectionKind::Weak && uses_next && repl_idx.is_some() {
                 has_correction = true;
-                stripped_for_allowed[i].clear();
-                clause_texts[i].clear();
-                active[i] = false;
+                for &m in &chain_indices {
+                    stripped_for_allowed[m].clear();
+                    clause_texts[m].clear();
+                    active[m] = false;
+                    if m != i {
+                        consumed_as_repl[m] = true;
+                    }
+                }
             }
             continue;
         }
 
         has_correction = true;
-        if marker_end > 0 {
-            stripped_for_allowed[i] = rem.clone();
-            clause_feats[i] = extract_clause_features(&rem);
-            clause_texts[i] = rem.clone();
-            if rem.is_empty() {
-                active[i] = false;
+        for &m in &chain_indices {
+            stripped_for_allowed[m].clear();
+            clause_texts[m].clear();
+            clause_feats[m] = ClauseFeatures::default();
+            active[m] = false;
+            if m != i {
+                consumed_as_repl[m] = true;
+            }
+        }
+        if final_marker_end > 0 && !final_rem.is_empty() {
+            stripped_for_allowed[final_marker_idx] = final_rem.clone();
+            clause_feats[final_marker_idx] = extract_clause_features(&final_rem);
+            clause_texts[final_marker_idx] = final_rem;
+            if final_marker_idx != i {
+                consumed_as_repl[final_marker_idx] = true;
             }
         }
         if let Some(r_idx) = repl_idx {
@@ -532,27 +813,58 @@ fn analyze_original(text: &str) -> OriginalAnalysis {
             }
         }
 
+        if effective_kind == CorrectionKind::FullReset {
+            let mut retracted_temps = inherited_temporals.clone();
+            for k in 0..i {
+                if active[k] {
+                    retracted_temps.extend_from(&clause_feats[k].temporals);
+                    active[k] = false;
+                }
+            }
+            inherited_temporals = TemporalFeatures::default();
+            reset_allowed_temporals = TemporalFeatures::default();
+            inherit_unchanged_temporals(
+                &retracted_temps,
+                &repl_feat.temporals,
+                &mut reset_allowed_temporals,
+            );
+            continue;
+        }
+        if effective_kind == CorrectionKind::SentenceReset {
+            let mut sentence_start = i - 1;
+            while sentence_start > 0 && !parts[sentence_start].preceded_by_sentence_break {
+                sentence_start -= 1;
+            }
+            let mut retracted_temps = if sentence_start == 0 {
+                inherited_temporals.clone()
+            } else {
+                TemporalFeatures::default()
+            };
+            for k in sentence_start..i {
+                if active[k] {
+                    retracted_temps.extend_from(&clause_feats[k].temporals);
+                    active[k] = false;
+                }
+            }
+            if sentence_start == 0 {
+                inherited_temporals = TemporalFeatures::default();
+            }
+            inherit_unchanged_temporals(
+                &retracted_temps,
+                &repl_feat.temporals,
+                &mut reset_allowed_temporals,
+            );
+            continue;
+        }
+
         let target_idx = best_overlap_idx.or(prefix_match_idx).unwrap_or(recent[0]);
         let prior_feat = clause_feats[target_idx].clone();
 
-        let repl_has_full_day = !repl_feat.temporals.day_rels.is_empty();
-        let repl_has_weekday = !repl_feat.temporals.weekdays.is_empty();
-        if !repl_has_full_day && !repl_has_weekday {
-            inherited_temporals.day_rels.extend(prior_feat.temporals.day_rels.iter().copied());
-            inherited_temporals.weekdays.extend(prior_feat.temporals.weekdays.iter().copied());
-        }
-        if !repl_has_full_day && repl_feat.temporals.week_rels.is_empty() {
-            inherited_temporals.week_rels.extend(prior_feat.temporals.week_rels.iter().copied());
-        }
-        if repl_feat.temporals.month_rels.is_empty() {
-            inherited_temporals.month_rels.extend(prior_feat.temporals.month_rels.iter().copied());
-        }
-        if repl_feat.temporals.year_rels.is_empty() {
-            inherited_temporals.year_rels.extend(prior_feat.temporals.year_rels.iter().copied());
-        }
-        if repl_feat.temporals.periods.is_empty() {
-            inherited_temporals.periods.extend(prior_feat.temporals.periods.iter().copied());
-        }
+        inherit_unchanged_temporals(
+            &prior_feat.temporals,
+            &repl_feat.temporals,
+            &mut inherited_temporals,
+        );
 
         let clock_only_swap = !repl_feat.clock_numbers.is_empty()
             && !prior_feat.clock_numbers.is_empty()
@@ -576,8 +888,17 @@ fn analyze_original(text: &str) -> OriginalAnalysis {
     }
 
     if !has_correction {
+        let mut active_negated_clauses = Vec::new();
+        for idx in 0..clauses.len() {
+            if !clause_feats[idx].negations.is_empty() {
+                active_negated_clauses
+                    .push((clause_texts[idx].clone(), clause_feats[idx].negations.clone()));
+            }
+        }
         return OriginalAnalysis {
             required: allowed_with.clone(),
+            active_allowed: allowed_with.clone(),
+            active_negated_clauses,
             allowed_without_markers: allowed_with.clone(),
             allowed_with_markers: allowed_with,
             has_self_correction: false,
@@ -586,14 +907,21 @@ fn analyze_original(text: &str) -> OriginalAnalysis {
     }
 
     let mut required = ClauseFeatures::default();
+    let mut active_negated_clauses = Vec::new();
     let mut req_len = 0;
     for i in 0..clauses.len() {
         if active[i] {
             required.extend_from(&clause_feats[i]);
             req_len += ChineseFormatter::effective_char_count(&clause_texts[i]);
+            if !clause_feats[i].negations.is_empty() && !clause_texts[i].is_empty() {
+                active_negated_clauses
+                    .push((clause_texts[i].clone(), clause_feats[i].negations.clone()));
+            }
         }
     }
     required.temporals.extend_from(&inherited_temporals);
+    let mut active_allowed = required.clone();
+    active_allowed.temporals.extend_from(&reset_allowed_temporals);
 
     let allowed_without_text = stripped_for_allowed
         .iter()
@@ -603,8 +931,13 @@ fn analyze_original(text: &str) -> OriginalAnalysis {
         .join("，");
     let mut allowed_without = extract_clause_features(&allowed_without_text);
     allowed_without.temporals.extend_from(&inherited_temporals);
+    allowed_without
+        .temporals
+        .extend_from(&reset_allowed_temporals);
     OriginalAnalysis {
+        active_allowed,
         required,
+        active_negated_clauses,
         allowed_without_markers: allowed_without,
         allowed_with_markers: allowed_with,
         has_self_correction: true,
@@ -620,10 +953,15 @@ fn is_contiguous_enumeration(ordinals: &BTreeSet<i64>) -> bool {
 }
 
 fn extract_clause_features(text: &str) -> ClauseFeatures {
+    extract_clause_features_with_options(text, false)
+}
+
+fn extract_clause_features_with_options(text: &str, strip_literary_yi: bool) -> ClauseFeatures {
     let negations = extract_negation_categories(text);
     let (after_temp, temporals) = extract_temporals_and_strip(text);
     let (after_ord, ordinals, list_numbers) = extract_ordinals_and_strip(&after_temp);
-    let (clock_numbers, other_numbers) = extract_normalized_number_sets(&after_ord);
+    let (clock_numbers, other_numbers) =
+        extract_normalized_number_sets(&after_ord, strip_literary_yi);
     ClauseFeatures {
         negations,
         clock_numbers,
@@ -692,9 +1030,9 @@ fn extract_temporals_and_strip(text: &str) -> (String, TemporalFeatures) {
     let mut t = TemporalFeatures::default();
 
     let compounds: [(&OnceLock<Regex>, &str, &str, &str); 6] = [
-        (&C1, r"昨天晚上|昨晚", "day:prev", "period:evening"),
-        (&C2, r"今天晚上|今晚", "day:today", "period:evening"),
-        (&C3, r"明天晚上|明晚", "day:next", "period:evening"),
+        (&C1, r"昨天晚上|昨晚|昨夜", "day:prev", "period:evening"),
+        (&C2, r"今天晚上|今晚|今夜", "day:today", "period:evening"),
+        (&C3, r"明天晚上|明晚|明夜", "day:next", "period:evening"),
         (&C4, r"昨天早上|昨早", "day:prev", "period:morning"),
         (&C5, r"今天早上|今早|今晨", "day:today", "period:morning"),
         (&C6, r"明天早上|明早|明晨", "day:next", "period:morning"),
@@ -974,8 +1312,12 @@ fn strip_clock_pattern(
     out
 }
 
-fn extract_normalized_number_sets(text: &str) -> (BTreeSet<String>, BTreeSet<String>) {
+fn extract_normalized_number_sets(
+    text: &str,
+    strip_literary_yi: bool,
+) -> (BTreeSet<String>, BTreeSet<String>) {
     static YI_IDIOMS: OnceLock<Regex> = OnceLock::new();
+    static LITERARY_YI: OnceLock<Regex> = OnceLock::new();
     static YI_GE: OnceLock<Regex> = OnceLock::new();
     static YOU_YIDIAN: OnceLock<Regex> = OnceLock::new();
     static NUM_IDIOMS: OnceLock<Regex> = OnceLock::new();
@@ -999,6 +1341,14 @@ fn extract_normalized_number_sets(text: &str) -> (BTreeSet<String>, BTreeSet<Str
         text,
         " ",
     );
+    if strip_literary_yi {
+        s = replace_all(
+            &LITERARY_YI,
+            r"(?<![0-9零〇一二两三四五六七八九十百千万亿月年点第])(?:一(?:抹|缕|丝|盏|弯|袭|纸|腔|隅|瞬|念|叶|卷|泓|汪|庭|窗|帘|枕|阕|脉|川|尘|生|世|如|往|帧|瓯|壶)|一份(?:心意|温暖|温柔|思念|牵挂|欢喜|浪漫|默契|问候|祝福|宁静|从容|惬意|安稳|甜蜜)|一(?:场|段)(?:梦|雨|雪|风|花事|烟火|旅途|时光|岁月|清欢|好梦|温柔|缘分|邂逅)|一日(?:疲惫|忙碌|奔波|喧嚣|清欢|安好|欢喜|温柔|辛劳|风尘)|一夜(?:星河|月色|微风|烟火|相思|良辰|好梦|安眠|清欢))",
+            &s,
+            " ",
+        );
+    }
     s = replace_all(
         &YI_GE,
         r"(?<![0-9零〇一二两三四五六七八九十百千万亿点])一个(?![月年天小时分钟秒块元万亿])",
@@ -1013,7 +1363,7 @@ fn extract_normalized_number_sets(text: &str) -> (BTreeSet<String>, BTreeSet<Str
     );
     s = replace_all(
         &NUM_IDIOMS,
-        r"(?<![0-9零〇一二两三四五六七八九十百千万亿点])(?:另一方面|千方百计|千万|万一|万分|十足|百忙|一再|再三|一时|一度|一律|一概|一向|一贯|一味|一举|一目|一齐|一并|一早|一连|一通|一番|一阵)|(?<![0-9零〇一二两三四五六七八九十百千万亿点])十分(?!钟|之)",
+        r"(?<![0-9零〇一二两三四五六七八九十百千万亿点])(?:另一方面|千方百计|千万|万千|万一|万分|十足|百忙|一再|再三|一时|一度|一律|一概|一向|一贯|一味|一举|一目|一齐|一并|一早|一连|一通|一番|一阵)|(?<![0-9零〇一二两三四五六七八九十百千万亿点])十分(?!钟|之)",
         &s,
         " ",
     );

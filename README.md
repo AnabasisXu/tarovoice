@@ -2,15 +2,15 @@
 
 **English** &nbsp;·&nbsp; [简体中文](README.zh-CN.md) &nbsp;·&nbsp; [日本語](README.ja.md)
 
-# QingYu · TaroBird Voice
+# QingYu · TaroVoice
 
-Multilingual dictation for Mac and Windows. Run Qwen locally or use your own API key.
+Multilingual dictation for Mac and Windows. Run Qwen locally or use your own API key, with millisecond local formatting and optional low-latency AI polish.
 
 <p>
-  <a href="https://github.com/cloveric/tarobird-voice/releases/tag/v0.7.0"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.7.0" /></a>
+  <a href="https://github.com/cloveric/tarobird-voice/releases/tag/v0.7.1"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.7.1" /></a>
   <a href="https://github.com/cloveric/tarobird-voice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14 or later" /></a>
   <a href="docs/PROVIDERS.md"><img src="docs/assets/badges/asr-en.svg" height="22" alt="Local ASR and 8 API options" /></a>
-  <a href="https://github.com/cloveric/tarobird-voice/releases/tag/v0.7.0"><img src="docs/assets/badges/verified-en.svg" height="22" alt="Notarized by Apple" /></a>
+  <a href="https://github.com/cloveric/tarobird-voice/releases/tag/v0.7.1"><img src="docs/assets/badges/verified-en.svg" height="22" alt="Notarized by Apple" /></a>
   <br />
   <a href="Package.swift"><img src="docs/assets/badges/swift.svg" height="22" alt="Swift 5 and 6" /></a>
   <a href="Package.swift"><img src="docs/assets/badges/deps-en.svg" height="22" alt="No third-party Swift packages" /></a>
@@ -20,13 +20,13 @@ Multilingual dictation for Mac and Windows. Run Qwen locally or use your own API
 
 <a href="https://github.com/cloveric/tarobird-voice/releases/latest"><img src="docs/assets/hero-banner-en.png" width="100%" alt="QingYu dictation on Mac, from recording to inserted text" /></a>
 
-<a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.7.0/QingYu-v0.7.0-arm64.dmg"><img src="docs/assets/badges/download-en.svg" width="244" height="56" alt="Download QingYu for Mac · Apple silicon · 4.7 MB DMG" /></a>&nbsp;&nbsp;<a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.7.0/QingYu-v0.7.0-win-x64-setup.exe"><img src="docs/assets/badges/download-win-en.svg" width="244" height="56" alt="Download QingYu for Windows · Windows x64 · 5.7 MB EXE" /></a>
+<a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.7.1/QingYu-v0.7.1-arm64.dmg"><img src="docs/assets/badges/download-en.svg" width="244" height="56" alt="Download QingYu for Mac · Apple silicon · 4.7 MB DMG" /></a>&nbsp;&nbsp;<a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.7.1/QingYu-v0.7.1-win-x64-setup.exe"><img src="docs/assets/badges/download-win-en.svg" width="244" height="56" alt="Download QingYu for Windows · Windows x64 · 5.7 MB EXE" /></a>
 
-[Quick&nbsp;start](#quick-start) &nbsp; &nbsp; [Windows](windows/README.md) &nbsp; &nbsp; [Screenshots](#qingyu-in-action) &nbsp; &nbsp; [Local&nbsp;setup](docs/LOCAL_ASR.md) &nbsp; &nbsp; [Cloud&nbsp;APIs](docs/PROVIDERS.md) &nbsp; &nbsp; [Checksums](https://github.com/cloveric/tarobird-voice/releases/tag/v0.7.0) &nbsp; &nbsp; [Changelog](CHANGELOG.md)
+[Quick&nbsp;start](#quick-start) &nbsp; &nbsp; [AI&nbsp;Polish](#optional-ai-backend-polish) &nbsp; &nbsp; [Windows](windows/README.md) &nbsp; &nbsp; [Screenshots](#qingyu-in-action) &nbsp; &nbsp; [Local&nbsp;setup](docs/LOCAL_ASR.md) &nbsp; &nbsp; [Cloud&nbsp;APIs](docs/PROVIDERS.md) &nbsp; &nbsp; [Checksums](https://github.com/cloveric/tarobird-voice/releases/tag/v0.7.1) &nbsp; &nbsp; [Changelog](CHANGELOG.md)
 
 </div>
 
-> **New in v0.7.0** · Adds optional lightweight AI post-editing on both Mac and Windows (#11, off by default, with 11 low-latency presets including DeepSeek, Qwen, Gemini Flash-Lite, OpenAI, Groq, Ollama/LM Studio, All-sentence / char / duration triggers, late-polish apply, and per-edit undo); moves palettes, reading size, appearance mode (System / Light / Dark) and a live static HUD preview into a dedicated Theme page while streamlining the Sandbox (#16); adds a prominent sidebar version/update badge plus SHA-256 verified in-app updates (#14); and ships Windows interaction & high-DPI polish (#13).
+> **New in v0.7.1** · Upgrades the AI Backend Polish panel on both Mac and Windows into a split workbench with **3 polish levels** (Light / Natural / Concise), **6 optional tone styles** (Warm / Poetic / Cool / Formal / Romantic / Humorous), **whole-paragraph self-correction & split English proper-noun merging**, and **3 punctuation styles** (Standard / Spaced chat / Minimal, shared across local and AI polish); splits Styles & Rules into clearly badged Shared Formatting vs Local Offline Rules; and shortens the English display name to **TaroVoice**.
 
 ## Quick start
 
@@ -41,6 +41,14 @@ To try the local formatter without a model or a key, choose **Skip to practice**
 | I’ll send you the Git Hub link after lunch. | I’ll send you the **GitHub** link after lunch. |
 | Please share the A P I docs by Friday. | Please share the **API** docs by Friday. |
 | Open the Swift UI project in X code. | Open the **SwiftUI** project in **Xcode**. |
+
+## Optional AI Backend Polish
+
+Off by default so local rule formatting stays instant. Toggle **AI Polish** from the sidebar or floating capsule whenever you want a fast model to clean up spoken transcripts:
+
+- **11 online & local presets.** Built-in presets for **DeepSeek**, **Alibaba Qwen**, **Volcengine Doubao**, **Google Gemini Flash-Lite**, **OpenAI**, **Groq** (with thinking disabled by default for sub-second responses and one-click ASR key reuse), plus **Ollama**, **LM Studio**, **llama.cpp**, **MLX**, and any **OpenAI-compatible endpoint**.
+- **3 polish levels + 6 optional tone styles.** Choose **Light** (fillers, repairs, and proper-noun spelling only), **Natural** (default smooth prose), or **Concise** (distilled takeaways/bullets), optionally pair with **Warm**, **Poetic**, **Cool**, **Formal**, **Romantic**, or **Humorous** tone styles or a custom note. All tiers handle whole-sentence self-corrections and split English terms like `anti gravity → Antigravity` and `deep seek → DeepSeek`.
+- **Predictable triggers, quality checks & chat punctuation.** Trigger on **All sentences**, character count (40 / 60 / 100), or audio duration (10 / 15 s); fall back cleanly to local formatting on timeout with a non-intrusive late-apply pill; guard numbers, dates, and negations automatically; and pick **Standard**, **Spaced (chat style)**, or **Minimal** punctuation across both local rules and AI polish with independent undo.
 
 ## QingYu in action
 
@@ -105,7 +113,7 @@ swift test
 ./scripts/run.sh
 ```
 
-Version 0.7.0 passed 92 Swift tests, 11 Python tests and 90 Windows Rust tests. Cloud protocol tests use offline mocks. The 16 synthetic audio samples are regression fixtures. Results with live speech and third-party editors may vary.
+Version 0.7.1 passed 94 Swift tests, 11 Python tests and 91 Windows Rust tests (including 158 shared AI polish quality cases). Cloud protocol tests use offline mocks. The 16 synthetic audio samples are regression fixtures. Results with live speech and third-party editors may vary.
 
 [Build notes and CLI](docs/DEVELOPMENT.md) · [Architecture](docs/DESIGN.md) · [Evaluation](eval/README.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 

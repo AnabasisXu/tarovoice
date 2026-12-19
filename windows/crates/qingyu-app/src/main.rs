@@ -40,17 +40,20 @@ use crate::views::main_window::render_main_window;
 use crate::views::sandbox::apply_hud_actions;
 use crate::views::showcase::{render_hud_showcase, render_panels_showcase};
 
-const MAIN_WINDOW_TITLE: &str = "清语输入法 — TaroBird Voice";
+const MAIN_WINDOW_TITLE: &str = "清语输入法 — TaroVoice";
 const MAIN_WINDOW_TITLES: &[&str] = &[
     MAIN_WINDOW_TITLE,
+    "QingYu — TaroVoice",
+    "清語 — TaroVoice",
+    "清语输入法 — TaroBird Voice",
     "QingYu — TaroBird Voice",
     "清語 — TaroBird Voice",
 ];
 
 fn localized_main_window_title(lang: InterfaceLanguage) -> &'static str {
     match lang.resolved() {
-        InterfaceLanguage::En => "QingYu — TaroBird Voice",
-        InterfaceLanguage::Ja => "清語 — TaroBird Voice",
+        InterfaceLanguage::En => "QingYu — TaroVoice",
+        InterfaceLanguage::Ja => "清語 — TaroVoice",
         _ => MAIN_WINDOW_TITLE,
     }
 }

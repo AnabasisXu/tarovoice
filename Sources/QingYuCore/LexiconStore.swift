@@ -739,6 +739,13 @@ public final class LexiconStore {
             LexiconEntry(term: "权限", category: .tech, frequency: 14),
 
             // 品牌与人名
+            LexiconEntry(term: "Antigravity", category: .peopleBrand, aliases: ["anti gravity", "Anti Gravity", "antigravity"], frequency: 18, pinned: true),
+            LexiconEntry(term: "DeepSeek", category: .peopleBrand, aliases: ["deep seek", "Deep Seek", "deepseek"], frequency: 18, pinned: true),
+            LexiconEntry(term: "ChatGPT", category: .peopleBrand, aliases: ["chat gpt", "Chat GPT", "chatgpt", "Chat G P T"], frequency: 18, pinned: true),
+            LexiconEntry(term: "OpenAI", category: .peopleBrand, aliases: ["open ai", "Open AI", "openai"], frequency: 16),
+            LexiconEntry(term: "VS Code", category: .tech, aliases: ["V S Code", "vscode"], frequency: 14),
+            LexiconEntry(term: "GitLab", category: .tech, aliases: ["git lab", "Git Lab", "gitlab"], frequency: 12),
+            LexiconEntry(term: "TaroBird", category: .peopleBrand, aliases: ["taro bird", "Taro Bird", "tarobird"], frequency: 14),
             LexiconEntry(term: "Typeless", category: .peopleBrand, aliases: ["type less", "Type Less", "typeless"], frequency: 18, pinned: true),
             LexiconEntry(term: "清语", category: .peopleBrand, frequency: 14, note: "本项目名称"),
             LexiconEntry(term: "阿里云百炼", category: .peopleBrand, aliases: ["阿里百炼"], frequency: 12),

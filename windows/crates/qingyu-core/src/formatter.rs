@@ -10,7 +10,7 @@ use crate::i18n::{ui_text, ui_text_fmt};
 use crate::models::{
     AppSettings, AppliedReplacement, AssociationItem, AssociationRule, AssociationSource,
     CandidateItem, CandidateStyle, CorrectionHint, CorrectionReason, EditKind, EditRisk,
-    HistoryRecord, LexiconCategory, LexiconEntry, SceneMode, TextEditItem,
+    HistoryRecord, LexiconCategory, LexiconEntry, PunctuationStyle, SceneMode, TextEditItem,
 };
 use crate::pinyin::{MatchQuality, PinyinHelper};
 
@@ -428,10 +428,14 @@ impl ChineseFormatter {
             format!("{prefix}-{edit_seq}")
         };
 
-        // Step 1: Collect alias matches
+        // Step 1: Collect alias matches (coding mode keeps ASCII case-only aliases as suggestions)
         for mut e in collect_alias_edits(&working, entries) {
             e.id = next_id("alias");
-            e.applied = !(e.risk == EditRisk::High && !settings.auto_apply_high_risk_edits);
+            let is_case_only_ascii = e.original.is_ascii()
+                && e.replacement.is_ascii()
+                && e.original.eq_ignore_ascii_case(&e.replacement);
+            e.applied = !((e.risk == EditRisk::High && !settings.auto_apply_high_risk_edits)
+                || (coding_mode && is_case_only_ascii));
             edits.push(e);
         }
         working = applying_aliases(&edits, &working);
@@ -522,8 +526,34 @@ impl ChineseFormatter {
             }
         }
 
-        // Step 6: Chat-mode trailing period removal
-        if effective_scene == SceneMode::Chat {
+        let was_bulleted = bulleted_text.as_deref() == Some(working.as_str());
+
+        // Step 6: Punctuation style or chat-mode trailing period removal
+        let effective_punct = settings.effective_punctuation_style(effective_scene);
+        let mut added_punct_style_edit = false;
+        if effective_punct != PunctuationStyle::Standard {
+            let styled = Self::apply_punctuation_style(&working, effective_punct);
+            if styled != working {
+                let reason = if effective_punct == PunctuationStyle::Spaced {
+                    ui_text("空格断句（聊天风）")
+                } else {
+                    ui_text("极简留空（无标点）")
+                };
+                edits.push(TextEditItem::new(
+                    next_id("punct"),
+                    EditKind::TonePolish,
+                    EditRisk::Low,
+                    working,
+                    styled.clone(),
+                    reason,
+                    true,
+                    None,
+                    false,
+                ));
+                working = styled;
+                added_punct_style_edit = true;
+            }
+        } else if effective_scene == SceneMode::Chat {
             let trimmed_period = drop_single_sentence_trailing_period(&working);
             if trimmed_period != working {
                 edits.push(TextEditItem::new(
@@ -541,18 +571,30 @@ impl ChineseFormatter {
             }
         }
 
-        // Step 7: External LLM rewrite — decoupled from `auto_apply_high_risk_edits` because
-        // `external_polished_text` is only provided when the user explicitly enabled AI polish or clicked "深度整理".
+        // Step 7: External LLM rewrite — store normalized pre-punctuation-style AI text on LlmRewrite
+        // so users can independently undo spaced/minimal punctuation in the HUD.
         let rule_working = working.clone();
-        let external_clean_owned = external_polished_text
+        let external_norm_owned = external_polished_text
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .map(|s| finalize_typography(s, settings, coding_mode));
+            .map(|s| Self::finalize_typography(s, settings, coding_mode));
+        let external_clean_owned = external_norm_owned.as_deref().map(|norm| {
+            if effective_punct == PunctuationStyle::Standard {
+                norm.to_string()
+            } else {
+                Self::apply_punctuation_style(norm, effective_punct)
+            }
+        });
         let external_clean = external_clean_owned.as_deref();
         let mut llm_applied = false;
-        if let Some(ext) = external_clean {
-            if ext != rule_working {
-                let quality_note = Self::llm_rewrite_quality_note(&after_safe_aliases, ext);
+        if let (Some(ext_norm), Some(ext)) = (external_norm_owned.as_deref(), external_clean) {
+            if !ext.is_empty() && ext != rule_working {
+                let quality_note = Self::llm_rewrite_quality_note_with_options(
+                    &after_safe_aliases,
+                    ext_norm,
+                    settings.rewrite_intensity,
+                    settings.rewrite_tone_style,
+                );
                 let is_acceptable = quality_note.is_none();
                 let reason = match quality_note.as_deref() {
                     None => ui_text("AI 语义润色"),
@@ -563,13 +605,34 @@ impl ChineseFormatter {
                     EditKind::LlmRewrite,
                     EditRisk::High,
                     rule_working.clone(),
-                    ext,
+                    ext_norm,
                     reason,
                     is_acceptable,
                     quality_note,
                     false,
                 ));
                 if is_acceptable {
+                    if effective_punct != PunctuationStyle::Standard
+                        && !added_punct_style_edit
+                        && ext != ext_norm
+                    {
+                        let p_reason = if effective_punct == PunctuationStyle::Spaced {
+                            ui_text("空格断句（聊天风）")
+                        } else {
+                            ui_text("极简留空（无标点）")
+                        };
+                        edits.push(TextEditItem::new(
+                            next_id("punct"),
+                            EditKind::TonePolish,
+                            EditRisk::Low,
+                            ext_norm,
+                            ext,
+                            p_reason,
+                            true,
+                            None,
+                            false,
+                        ));
+                    }
                     working = ext.to_string();
                     llm_applied = true;
                 }
@@ -620,7 +683,7 @@ impl ChineseFormatter {
         } else {
             working
         };
-        let rule_style = if bulleted_text.as_deref() == Some(rule_working.as_str()) {
+        let rule_style = if was_bulleted {
             CandidateStyle::Bulleted
         } else if effective_scene == SceneMode::Chat {
             CandidateStyle::Concise
@@ -635,9 +698,18 @@ impl ChineseFormatter {
             rule_style
         };
 
-        let corrected_only = finalize_typography(&after_safe_aliases, settings, coding_mode);
-        let concise = make_concise(&after_typo, effective_scene == SceneMode::Chat);
-        let formal = make_formal(&after_typo);
+        let style_alt = |s: String| {
+            if effective_punct == PunctuationStyle::Standard {
+                s
+            } else {
+                Self::apply_punctuation_style(&s, effective_punct)
+            }
+        };
+        let corrected_only = style_alt(Self::finalize_typography(&after_safe_aliases, settings, coding_mode));
+        let concise = style_alt(make_concise(&after_typo, effective_scene == SceneMode::Chat));
+        let formal = style_alt(make_formal(&after_typo));
+        let styled_bulleted = bulleted_text.map(style_alt);
+        let styled_self_corrected = self_corrected_preview.map(style_alt);
 
         let mut raw_candidates: Vec<(CandidateStyle, String, bool, Option<String>)> = vec![(
             primary_style,
@@ -657,7 +729,7 @@ impl ChineseFormatter {
                 Some(ui_text("本地规则整理")),
             ));
         }
-        if let Some(sc) = self_corrected_preview {
+        if let Some(sc) = styled_self_corrected {
             raw_candidates.push((
                 CandidateStyle::SelfCorrected,
                 sc,
@@ -675,7 +747,7 @@ impl ChineseFormatter {
                 ));
             }
         }
-        if let Some(b) = bulleted_text {
+        if let Some(b) = styled_bulleted {
             if b != primary_text {
                 raw_candidates.push((CandidateStyle::Bulleted, b, false, Some(ui_text("分点列表"))));
             }
@@ -791,6 +863,13 @@ impl ChineseFormatter {
             {
                 out = replace_exact_once_or_all(&out, &edit.original, &edit.replacement);
             }
+            let effective_punct = settings.effective_punctuation_style(scene);
+            if effective_punct != PunctuationStyle::Standard {
+                let tone_edit = edits.iter().find(|e| e.kind == EditKind::TonePolish);
+                if tone_edit.is_none_or(|e| e.applied) {
+                    out = Self::apply_punctuation_style(&out, effective_punct);
+                }
+            }
             out
         } else {
             let mut out = applying_aliases(edits, raw_text.trim());
@@ -834,7 +913,12 @@ impl ChineseFormatter {
                 .iter()
                 .any(|e| e.kind == EditKind::TonePolish && e.applied)
             {
-                out = drop_single_sentence_trailing_period(&out);
+                let effective_punct = settings.effective_punctuation_style(scene);
+                if effective_punct == PunctuationStyle::Standard {
+                    out = drop_single_sentence_trailing_period(&out);
+                } else {
+                    out = Self::apply_punctuation_style(&out, effective_punct);
+                }
             }
 
             out
@@ -937,6 +1021,109 @@ impl ChineseFormatter {
             result = re.replace_all(&result, *rep).into_owned();
         }
         mask.restore(&result)
+    }
+
+    pub fn finalize_typography(text: &str, settings: &AppSettings, coding_mode: bool) -> String {
+        finalize_typography(text, settings, coding_mode)
+    }
+
+    pub fn apply_punctuation_style(text: &str, style: PunctuationStyle) -> String {
+        if style == PunctuationStyle::Standard || text.is_empty() {
+            return text.to_string();
+        }
+        static PROTECT: OnceLock<FancyRegex> = OnceLock::new();
+        static SPACED_1: OnceLock<Regex> = OnceLock::new();
+        static SPACED_2: OnceLock<FancyRegex> = OnceLock::new();
+        static SPACED_3: OnceLock<Regex> = OnceLock::new();
+        static MINIMAL_1: OnceLock<Regex> = OnceLock::new();
+        static MINIMAL_2: OnceLock<FancyRegex> = OnceLock::new();
+        static MINIMAL_3: OnceLock<Regex> = OnceLock::new();
+        static HSPACE: OnceLock<Regex> = OnceLock::new();
+
+        let protect_re = PROTECT.get_or_init(|| {
+            FancyRegex::new(concat!(
+                r"(?i)```[\s\S]*?```|`[^`]*`|",
+                r"https?://[^\s，。！？；：、)」”]+|",
+                r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|",
+                r"(?:[~.]?/|[A-Za-z]:\\)[\p{L}0-9._~:/\\-]+|",
+                r"《[^》\n]+》|",
+                r"[A-Za-z_][A-Za-z0-9_]*\([^()\n]*\)|",
+                r"\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?|",
+                r"(?<![0-9A-Za-z])v?\d+(?:\.\d+)+|",
+                r"(?<![0-9])\d{1,2}[:：]\d{1,2}(?:[:：]\d{2})?(?![0-9])|",
+                r"\b\d{1,3}(?:,\d{3})+\b|",
+                r"[A-Za-z0-9]+_[A-Za-z0-9_]+|",
+                r"(?m)^[ \t]*(?:\d{1,2}(?:\.(?=[ \t])|、)|[一二三四五六七八九十]+、)"
+            ))
+            .expect("punctuation protected regex")
+        });
+
+        let mut prefix = "\u{E002}Q".to_string();
+        while text.contains(&prefix) {
+            prefix.push('Q');
+        }
+        let mut ranges: Vec<(usize, usize)> = protect_re
+            .find_iter(text)
+            .flatten()
+            .map(|m| (m.start(), m.end()))
+            .collect();
+        ranges.sort_by_key(|&(s, _)| s);
+        let mut masked = text.to_string();
+        let mut tokens: Vec<(String, String)> = Vec::new();
+        for (start, end) in ranges.into_iter().rev() {
+            let ph = format!("{prefix}{}\u{E003}", tokens.len());
+            tokens.push((ph.clone(), masked[start..end].to_string()));
+            masked.replace_range(start..end, &ph);
+        }
+
+        let s1 = SPACED_1.get_or_init(|| Regex::new(r"[，。；、]+").unwrap());
+        let s2 = SPACED_2.get_or_init(|| {
+            FancyRegex::new(r"(?<=[\p{Han}])[,;]+|[,;]+(?=[\p{Han}\s]|$)").unwrap()
+        });
+        let s3 = SPACED_3.get_or_init(|| Regex::new(r"[ \t]+([？！?!：)）”’」』》】])").unwrap());
+
+        let mut out = s1.replace_all(&masked, " ").into_owned();
+        out = s2.replace_all(&out, " ").into_owned();
+        out = s3.replace_all(&out, "$1").into_owned();
+
+        if style == PunctuationStyle::Minimal {
+            let m1 = MINIMAL_1.get_or_init(|| Regex::new(r"[？！?!：]+").unwrap());
+            let m2 = MINIMAL_2.get_or_init(|| {
+                FancyRegex::new(r"(?<=[\p{Han}]):+|:(?=[\p{Han}\s]|$)").unwrap()
+            });
+            let m3 = MINIMAL_3.get_or_init(|| Regex::new(r"[ \t]+([)）”’」』》】])").unwrap());
+            out = m1.replace_all(&out, " ").into_owned();
+            out = m2.replace_all(&out, " ").into_owned();
+            out = m3.replace_all(&out, "$1").into_owned();
+        }
+
+        let hs = HSPACE.get_or_init(|| Regex::new(r"[ \t]{2,}").unwrap());
+        let lines: Vec<String> = out
+            .split('\n')
+            .map(|line| {
+                let lead_end = line
+                    .find(|c: char| c != ' ' && c != '\t')
+                    .unwrap_or(line.len());
+                let indent = &line[..lead_end];
+                let rest = hs
+                    .replace_all(&line[lead_end..], " ")
+                    .trim_end_matches(|c| c == ' ' || c == '\t')
+                    .to_string();
+                if rest.is_empty() {
+                    String::new()
+                } else {
+                    format!("{indent}{rest}")
+                }
+            })
+            .collect();
+        out = ws_newlines_regex()
+            .replace_all(&lines.join("\n"), "\n\n")
+            .trim_matches('\n')
+            .to_string();
+        for (ph, orig) in tokens {
+            out = out.replace(&ph, &orig);
+        }
+        out
     }
 
     pub fn format_enumeration(text: &str) -> Option<String> {
@@ -1556,10 +1743,20 @@ fn find_alias_matches(text: &str, alias: &str, blocked: &[(usize, usize)]) -> Ve
     raw_matches
         .into_iter()
         .filter(|&(s, e)| {
-            if starts_ascii && s > 0 && is_ascii_word_byte(bytes[s - 1]) {
+            let is_left_blocker = |b: u8| {
+                b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'@' | b'/' | b'-')
+            };
+            let is_right_blocker = |idx: usize| {
+                let b = bytes[idx];
+                if b.is_ascii_alphanumeric() || matches!(b, b'_' | b'@' | b'/' | b'-') {
+                    return true;
+                }
+                b == b'.' && idx + 1 < bytes.len() && bytes[idx + 1].is_ascii_alphanumeric()
+            };
+            if starts_ascii && s > 0 && is_left_blocker(bytes[s - 1]) {
                 return false;
             }
-            if ends_ascii && e < bytes.len() && is_ascii_word_byte(bytes[e]) {
+            if ends_ascii && e < bytes.len() && is_right_blocker(e) {
                 return false;
             }
             !overlaps_any(blocked, (s, e))

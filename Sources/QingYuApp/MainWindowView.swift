@@ -88,7 +88,7 @@ struct MainWindowView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(uiText("清语输入法")).font(.qingYu(.heading, weight: .semibold))
                         .foregroundStyle(QingYuTheme.ink)
-                    Text("TaroBird Voice").font(.qingYu(.caption, weight: .medium, design: .rounded))
+                    Text("TaroVoice").font(.qingYu(.caption, weight: .medium, design: .rounded))
                         .foregroundStyle(QingYuTheme.inkTertiary)
                 }
                 Spacer(minLength: 0)

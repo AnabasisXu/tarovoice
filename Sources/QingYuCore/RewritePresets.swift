@@ -232,6 +232,88 @@ public enum RewriteTriggerMode: String, Codable, CaseIterable, Identifiable, Sen
     public var id: String { rawValue }
 }
 
+public enum RewriteIntensity: String, Codable, CaseIterable, Identifiable, Sendable {
+    case light
+    case natural
+    case concise
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .light: return uiText("轻度保真")
+        case .natural: return uiText("自然润色")
+        case .concise: return uiText("精炼总结")
+        }
+    }
+
+    public var badge: String {
+        switch self {
+        case .light: return uiText("原汁原味")
+        case .natural: return uiText("推荐默认")
+        case .concise: return uiText("大幅压短")
+        }
+    }
+
+    public var summary: String {
+        switch self {
+        case .light: return uiText("仅去口水词、修改口与英文拼写，几乎不删减原句。")
+        case .natural: return uiText("去掉绕弯和重复，顺成利落书面语，有层次时自动分段。")
+        case .concise: return uiText("合并啰嗦铺垫与发散表述，直接提炼核心结论和分点待办。")
+        }
+    }
+}
+
+public enum RewriteToneStyle: String, Codable, CaseIterable, Identifiable, Sendable {
+    case none
+    case warm
+    case poetic
+    case cold
+    case strict
+    case romantic
+    case humorous
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .none: return uiText("默认（无风格）")
+        case .warm: return uiText("温暖亲和")
+        case .poetic: return uiText("诗情画意")
+        case .cold: return uiText("高冷克制")
+        case .strict: return uiText("严谨专业")
+        case .romantic: return uiText("浪漫情话")
+        case .humorous: return uiText("幽默风趣")
+        }
+    }
+
+    public var shortTitle: String {
+        switch self {
+        case .none: return uiText("默认")
+        default: return title
+        }
+    }
+
+    public var promptGuidance: String? {
+        switch self {
+        case .none:
+            return nil
+        case .warm:
+            return "语气风格要求：温暖亲和——措辞可按温和体贴、真诚带人情味的口吻调整，核心事实、数字、时间与否定含义保持不变。"
+        case .poetic:
+            return "语气风格要求：诗情画意——措辞可按雅致凝练、富有画面感与诗意的中文润色，核心事实、数字、时间与否定含义保持不变。"
+        case .cold:
+            return "语气风格要求：高冷克制——措辞可按简短利落、冷静克制、不带客套的口吻调整，核心事实、数字、时间与否定含义保持不变。"
+        case .strict:
+            return "语气风格要求：严谨专业——措辞可按正式严谨、条理清晰的职场或商务口吻调整，核心事实、数字、时间与否定含义保持不变。"
+        case .romantic:
+            return "语气风格要求：浪漫情话——措辞可按深情温柔、细腻浪漫而不油腻的情话口吻润色，核心事实、数字、时间与否定含义保持不变。"
+        case .humorous:
+            return "语气风格要求：幽默风趣——措辞可按轻松俏皮、自然带一点机灵幽默感的口吻润色，核心事实、数字、时间与否定含义保持不变。"
+        }
+    }
+}
+
 public enum RewriteThresholdPreset: Int, CaseIterable, Identifiable, Sendable {
     case short = 40
     case standard = 60
@@ -291,6 +373,8 @@ public struct RewriteTestOutcome: Equatable, Sendable {
     public let thinkingPatchDropped: Bool
     public let qualityNote: String?
     public let errorMessage: String?
+    public let intensity: RewriteIntensity
+    public let toneStyle: RewriteToneStyle
 
     public init(
         ok: Bool,
@@ -301,7 +385,9 @@ public struct RewriteTestOutcome: Equatable, Sendable {
         thinkingDetected: Bool = false,
         thinkingPatchDropped: Bool = false,
         qualityNote: String? = nil,
-        errorMessage: String? = nil
+        errorMessage: String? = nil,
+        intensity: RewriteIntensity = .natural,
+        toneStyle: RewriteToneStyle = .none
     ) {
         self.ok = ok
         self.model = model
@@ -312,6 +398,8 @@ public struct RewriteTestOutcome: Equatable, Sendable {
         self.thinkingPatchDropped = thinkingPatchDropped
         self.qualityNote = qualityNote
         self.errorMessage = errorMessage
+        self.intensity = intensity
+        self.toneStyle = toneStyle
     }
 }
 

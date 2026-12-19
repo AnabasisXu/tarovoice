@@ -455,7 +455,7 @@ impl DictationPipeline {
         config_override: Option<&RewriteProviderConfig>,
         timeout: Duration,
     ) -> OpenAICompatibleLLMRewriteProvider {
-        let (id, cfg, private_apps) = {
+        let (id, cfg, settings) = {
             let guard = self.store.lock().expect("store lock");
             let id = preset_id
                 .unwrap_or(&guard.settings.rewrite_preset_id)
@@ -463,7 +463,7 @@ impl DictationPipeline {
             let cfg = config_override
                 .cloned()
                 .unwrap_or_else(|| guard.settings.rewrite_config(Some(&id)));
-            (id, cfg, guard.settings.private_app_bundle_ids.clone())
+            (id, cfg, guard.settings.clone())
         };
         let preset = RewritePresetCatalog::shared().preset(&id).clone();
         let creds = self.resolve_llm_credentials(Some(&id), Some(&cfg), false);
@@ -472,9 +472,10 @@ impl DictationPipeline {
             cfg,
             creds.api_key,
             true,
-            private_apps,
+            settings.private_app_bundle_ids.clone(),
             timeout,
         )
+        .with_settings(settings)
     }
 
     pub fn effective_scene(
@@ -633,7 +634,7 @@ impl DictationPipeline {
         };
         let raw_owned = raw_text.to_string();
         let (prepared, matched_terms) = tokio::task::spawn_blocking(move || {
-            ChineseFormatter::prepare_for_llm(&raw_owned, &entries, &settings, 10)
+            ChineseFormatter::prepare_for_llm_for_scene(&raw_owned, &entries, &settings, scene, 10)
         })
         .await
         .expect("prepare_for_llm task");

@@ -211,12 +211,16 @@ public enum ChineseFormatter {
             return "\(prefix)-\(editSeq)"
         }
 
-        // Step 1: Collect alias matches (low-risk auto-applied, high-risk suggested only)
+        // Step 1: Collect alias matches (low-risk auto-applied, high-risk suggested only;
+        // in coding mode, ASCII case-only aliases stay suggestion-only so package/symbol names are not altered).
         let aliasPlan = collectAliasEdits(in: working, entries: entries)
         for item in aliasPlan {
             var e = item
             e.id = nextID("alias")
-            if e.risk == .high && !settings.autoApplyHighRiskEdits {
+            let isCaseOnlyASCII = e.original.unicodeScalars.allSatisfy(\.isASCII)
+                && e.replacement.unicodeScalars.allSatisfy(\.isASCII)
+                && e.original.caseInsensitiveCompare(e.replacement) == .orderedSame
+            if (e.risk == .high && !settings.autoApplyHighRiskEdits) || (codingMode && isCaseOnlyASCII) {
                 e.applied = false
             } else {
                 e.applied = true
@@ -299,8 +303,27 @@ public enum ChineseFormatter {
             }
         }
 
-        // Step 6: Chat-mode trailing period removal (low risk, undoable)
-        if effectiveScene == .chat {
+        let wasBulleted = (bulletedText != nil && working == bulletedText)
+
+        // Step 6: Punctuation style or chat-mode trailing period removal (low risk, undoable)
+        let effectivePunct = settings.effectivePunctuationStyle(for: effectiveScene)
+        var addedPunctStyleEdit = false
+        if effectivePunct != .standard {
+            let styled = applyPunctuationStyle(working, style: effectivePunct)
+            if styled != working {
+                edits.append(TextEditItem(
+                    id: nextID("punct"),
+                    kind: .tonePolish,
+                    risk: .low,
+                    original: working,
+                    replacement: styled,
+                    reason: effectivePunct == .spaced ? uiText("空格断句（聊天风）") : uiText("极简留空（无标点）"),
+                    applied: true
+                ))
+                working = styled
+                addedPunctStyleEdit = true
+            }
+        } else if effectiveScene == .chat {
             let trimmedPeriod = dropSingleSentenceTrailingPeriod(working)
             if trimmedPeriod != working {
                 edits.append(TextEditItem(
@@ -318,27 +341,48 @@ public enum ChineseFormatter {
 
         // Step 7: External LLM rewrite — decouple adoption from `autoApplyHighRiskEdits` because
         // `externalPolishedText` is only supplied when the user explicitly enabled AI polish or clicked "深度整理".
+        // Store normalized pre-punctuation-style AI text on the `.llmRewrite` edit so toggling `.tonePolish`
+        // (spaced/minimal punctuation) off in the HUD cleanly restores standard punctuation!
         let ruleWorking = working
-        let externalClean = externalPolishedText?
+        let externalNormalized = externalPolishedText?
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .isEmpty == false
             ? finalizeTypography(externalPolishedText!.trimmingCharacters(in: .whitespacesAndNewlines), settings: settings, codingMode: codingMode)
             : nil
+        let externalClean = externalNormalized.map { norm -> String in
+            effectivePunct == .standard ? norm : applyPunctuationStyle(norm, style: effectivePunct)
+        }
         var llmApplied = false
-        if let ext = externalClean, !ext.isEmpty, ext != ruleWorking {
-            let qualityNote = llmRewriteQualityNote(from: afterSafeAliases, to: ext)
+        if let extNorm = externalNormalized, let ext = externalClean, !ext.isEmpty, ext != ruleWorking {
+            let qualityNote = llmRewriteQualityNote(
+                from: afterSafeAliases,
+                to: extNorm,
+                intensity: settings.rewriteIntensity,
+                toneStyle: settings.rewriteToneStyle
+            )
             let isAcceptable = (qualityNote == nil)
             edits.append(TextEditItem(
                 id: nextID("llm"),
                 kind: .llmRewrite,
                 risk: .high,
                 original: ruleWorking,
-                replacement: ext,
+                replacement: extNorm,
                 reason: isAcceptable ? uiText("AI 语义润色") : uiText("AI 润色（\(qualityNote!)）"),
                 applied: isAcceptable,
                 protectionNote: qualityNote
             ))
             if isAcceptable {
+                if effectivePunct != .standard && !addedPunctStyleEdit && ext != extNorm {
+                    edits.append(TextEditItem(
+                        id: nextID("punct"),
+                        kind: .tonePolish,
+                        risk: .low,
+                        original: extNorm,
+                        replacement: ext,
+                        reason: effectivePunct == .spaced ? uiText("空格断句（聊天风）") : uiText("极简留空（无标点）"),
+                        applied: true
+                    ))
+                }
                 working = ext
                 llmApplied = true
             }
@@ -376,14 +420,19 @@ public enum ChineseFormatter {
 
         // Build clean, non-redundant candidate list
         let primaryText = working.isEmpty ? trimmedRaw : working
-        let ruleStyle: CandidateStyle = (bulletedText != nil && ruleWorking == bulletedText)
+        let ruleStyle: CandidateStyle = wasBulleted
             ? .bulleted
             : (effectiveScene == .chat ? .concise : (effectiveScene == .coding ? .corrected : .polished))
         let primaryStyle: CandidateStyle = llmApplied ? .aiPolished : ruleStyle
 
-        let correctedOnly = finalizeTypography(afterSafeAliases, settings: settings, codingMode: codingMode)
-        let concise = makeConcise(afterTypo, isChat: effectiveScene == .chat)
-        let formal = makeFormal(afterTypo)
+        let styleForAlt: (String) -> String = { text in
+            effectivePunct == .standard ? text : applyPunctuationStyle(text, style: effectivePunct)
+        }
+        let correctedOnly = styleForAlt(finalizeTypography(afterSafeAliases, settings: settings, codingMode: codingMode))
+        let concise = styleForAlt(makeConcise(afterTypo, isChat: effectiveScene == .chat))
+        let formal = styleForAlt(makeFormal(afterTypo))
+        let styledBulleted = bulletedText.map(styleForAlt)
+        let styledSelfCorrected = selfCorrectedPreview.map(styleForAlt)
 
         var rawCandidates: [(CandidateStyle, String, Bool, String?)] = [
             (primaryStyle, primaryText, false, llmApplied ? uiText("AI 润色") : buildPrimaryNote(edits: edits))
@@ -391,13 +440,13 @@ public enum ChineseFormatter {
         if llmApplied && ruleWorking != primaryText {
             rawCandidates.append((.polished, ruleWorking, false, uiText("本地规则整理")))
         }
-        if let sc = selfCorrectedPreview {
+        if let sc = styledSelfCorrected {
             rawCandidates.append((.selfCorrected, sc, true, uiText("已删除改口前句 · 请核对原意")))
         }
         if let ext = externalClean, !ext.isEmpty, !llmApplied {
             rawCandidates.append((.aiPolished, ext, true, uiText("AI 润色 · 请核对")))
         }
-        if let b = bulletedText, b != primaryText {
+        if let b = styledBulleted, b != primaryText {
             rawCandidates.append((.bulleted, b, false, uiText("分点列表")))
         }
         if concise != primaryText {
@@ -466,10 +515,18 @@ public enum ChineseFormatter {
         guard edits.contains(where: \.applied) else { return rawText }
         let codingMode = scene == .coding
         if let llm = edits.first(where: { $0.kind == .llmRewrite && $0.applied }) {
-            // Start from the accepted LLM rewrite, then layer any active homophone suggestions on top.
+            // Start from the accepted normalized LLM rewrite, layer homophone suggestions,
+            // then re-apply active punctuation style so users can independently undo spaced/minimal punctuation.
             text = llm.replacement
             for edit in edits where edit.applied && edit.kind == .homophone {
                 text = replaceExactOnceOrAll(in: text, original: edit.original, replacement: edit.replacement)
+            }
+            let effectivePunct = settings.effectivePunctuationStyle(for: scene)
+            if effectivePunct != .standard {
+                let toneEdit = edits.first(where: { $0.kind == .tonePolish })
+                if toneEdit == nil || toneEdit?.applied == true {
+                    text = applyPunctuationStyle(text, style: effectivePunct)
+                }
             }
         } else {
             text = applyingAliases(edits, to: text)
@@ -499,9 +556,14 @@ public enum ChineseFormatter {
                 text = bulleted
             }
 
-            // 4. Re-apply chat trailing period trim if active
+            // 4. Re-apply punctuation style or chat trailing period trim if active
             if edits.contains(where: { $0.kind == .tonePolish && $0.applied }) {
-                text = dropSingleSentenceTrailingPeriod(text)
+                let effectivePunct = settings.effectivePunctuationStyle(for: scene)
+                if effectivePunct == .standard {
+                    text = dropSingleSentenceTrailingPeriod(text)
+                } else {
+                    text = applyPunctuationStyle(text, style: effectivePunct)
+                }
             }
         }
 
@@ -640,7 +702,7 @@ public enum ChineseFormatter {
         return Range(ranges[index], in: text)
     }
 
-    private static func finalizeTypography(_ text: String, settings: AppSettings, codingMode: Bool) -> String {
+    public static func finalizeTypography(_ text: String, settings: AppSettings, codingMode: Bool) -> String {
         let mask = maskProtectedSpans(text)
         var out = mask.masked
         if settings.normalizePunctuation {
@@ -704,8 +766,8 @@ public enum ChineseFormatter {
         let escaped = NSRegularExpression.escapedPattern(for: alias)
         let startsASCII = alias.unicodeScalars.first.map(isASCIIWord) ?? false
         let endsASCII = alias.unicodeScalars.last.map(isASCIIWord) ?? false
-        let prefix = startsASCII ? "(?<![A-Za-z0-9_])" : ""
-        let suffix = endsASCII ? "(?![A-Za-z0-9_])" : ""
+        let prefix = startsASCII ? "(?<![A-Za-z0-9_.@/-])" : ""
+        let suffix = endsASCII ? "(?![A-Za-z0-9_@/-]|\\.[A-Za-z0-9])" : ""
         let options: NSRegularExpression.Options = alias.unicodeScalars.contains(where: isASCIIWord) ? [.caseInsensitive] : []
         return try? NSRegularExpression(pattern: "\(prefix)\(escaped)\(suffix)", options: options)
     }
@@ -973,6 +1035,80 @@ public enum ChineseFormatter {
             return String(text.dropLast())
         }
         return text
+    }
+
+    private static let punctuationProtectedPattern = try! NSRegularExpression(pattern: [
+        #"\x60{3}[\s\S]*?\x60{3}|\x60[^\x60]*\x60"#,
+        #"https?://[^\s，。！？；：、)」”]+"#,
+        #"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"#,
+        #"(?:[~.]?/|[A-Za-z]:\\)[\p{L}0-9._~:/\\-]+"#,
+        #"《[^》\n]+》"#,
+        #"[A-Za-z_][A-Za-z0-9_]*\([^()\n]*\)"#,
+        #"\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?"#,
+        #"(?<![0-9A-Za-z])v?\d+(?:\.\d+)+"#,
+        #"(?<![0-9])\d{1,2}[:：]\d{1,2}(?:[:：]\d{2})?(?![0-9])"#,
+        #"\b\d{1,3}(?:,\d{3})+\b"#,
+        #"[A-Za-z0-9]+_[A-Za-z0-9_]+"#,
+        #"(?m)^[ \t]*(?:\d{1,2}(?:\.(?=[ \t])|、)|[一二三四五六七八九十]+、)"#
+    ].joined(separator: "|"), options: [.caseInsensitive])
+
+    private static func maskForPunctuationStyle(_ text: String) -> ProtectedMask {
+        var result = text
+        var tokens: [(String, String)] = []
+        var prefix = "\u{E002}Q"
+        while text.contains(prefix) { prefix += "Q" }
+        let matches = punctuationProtectedPattern.matches(in: text, range: NSRange(text.startIndex..., in: text))
+        for match in matches.reversed() {
+            guard let range = Range(match.range, in: result) else { continue }
+            let placeholder = "\(prefix)\(tokens.count)\u{E003}"
+            tokens.append((placeholder, String(result[range])))
+            result.replaceSubrange(range, with: placeholder)
+        }
+        return ProtectedMask(masked: result, tokens: tokens)
+    }
+
+    /// Converts sentence/clause punctuation into casual spaces while protecting code, URLs,
+    /// book titles, function arguments, decimals, version numbers, clock/score ratios,
+    /// thousands-grouped digits, numbered/Chinese list markers, and line indentation.
+    public static func applyPunctuationStyle(_ text: String, style: PunctuationStyle) -> String {
+        guard style != .standard, !text.isEmpty else { return text }
+        let mask = maskForPunctuationStyle(text)
+        var out = mask.masked
+
+        let spacedRules: [(String, String)] = [
+            (#"[，。；、]+"#, " "),
+            (#"(?<=[\p{Han}])[,;]+|[,;]+(?=[\p{Han}\s]|$)"#, " "),
+            (#"[ \t]+([？！?!：)）”’」』》】])"#, "$1")
+        ]
+        let minimalExtra: [(String, String)] = [
+            (#"[？！?!：]+"#, " "),
+            (#"(?<=[\p{Han}]):+|:(?=[\p{Han}\s]|$)"#, " "),
+            (#"[ \t]+([)）”’」』》】])"#, "$1")
+        ]
+        let rules = style == .minimal ? (spacedRules + minimalExtra) : spacedRules
+        for (pattern, template) in rules {
+            if let regex = try? NSRegularExpression(pattern: pattern) {
+                let range = NSRange(out.startIndex..<out.endIndex, in: out)
+                out = regex.stringByReplacingMatches(in: out, range: range, withTemplate: template)
+            }
+        }
+
+        // Preserve leading indentation on each line; collapse interior runs and trim trailing spaces.
+        let lines = out.split(separator: "\n", omittingEmptySubsequences: false).map { rawLine -> String in
+            let line = String(rawLine)
+            let leadEnd = line.firstIndex(where: { $0 != " " && $0 != "\t" }) ?? line.endIndex
+            let indent = String(line[..<leadEnd])
+            var rest = String(line[leadEnd...])
+                .replacingOccurrences(of: #"[ \t]{2,}"#, with: " ", options: .regularExpression)
+            while let last = rest.last, last == " " || last == "\t" {
+                rest.removeLast()
+            }
+            return rest.isEmpty ? "" : (indent + rest)
+        }
+        out = lines.joined(separator: "\n")
+            .replacingOccurrences(of: #"\n{3,}"#, with: "\n\n", options: .regularExpression)
+            .trimmingCharacters(in: CharacterSet.newlines)
+        return mask.restore(out)
     }
 
     // MARK: - 5. Auto Enumeration / Bulleting

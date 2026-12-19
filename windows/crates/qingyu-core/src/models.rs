@@ -1656,6 +1656,43 @@ impl AppPalette {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PunctuationStyle {
+    #[default]
+    Standard,
+    Spaced,
+    Minimal,
+}
+
+impl PunctuationStyle {
+    pub const ALL: [Self; 3] = [Self::Standard, Self::Spaced, Self::Minimal];
+
+    pub fn title(self) -> String {
+        match self {
+            Self::Standard => ui_text("标准标点"),
+            Self::Spaced => ui_text("空格断句"),
+            Self::Minimal => ui_text("极简留空"),
+        }
+    }
+
+    pub fn badge(self) -> String {
+        match self {
+            Self::Standard => ui_text("默认"),
+            Self::Spaced => ui_text("聊天风"),
+            Self::Minimal => ui_text("全留空"),
+        }
+    }
+
+    pub fn summary(self) -> String {
+        match self {
+            Self::Standard => ui_text("正常中文全角标点；聊天场景单句仍省略末尾句号。"),
+            Self::Spaced => ui_text("逗号与句号改为空格，保留问号和感叹号（保护小数点、版本号与网址）。"),
+            Self::Minimal => ui_text("逗号、句号、问号、感叹号统一留空（仍保护小数点、版本号与网址）。"),
+        }
+    }
+}
+
 /// Cleans up what the user typed into the private apps list so that it can actually match a process:
 /// `C:\Tools\KeePass.exe` and `keepass` both become an executable name. macOS bundle identifiers are
 /// kept as they are.
@@ -1746,6 +1783,9 @@ pub struct AppSettings {
     pub rewrite_preset_id: String,
     pub rewrite_provider_configs: BTreeMap<String, crate::rewrite_presets::RewriteProviderConfig>,
     pub rewrite_trigger_mode: crate::rewrite_presets::RewriteTriggerMode,
+    pub rewrite_intensity: crate::rewrite_presets::RewriteIntensity,
+    pub rewrite_tone_style: crate::rewrite_presets::RewriteToneStyle,
+    pub rewrite_custom_instruction: String,
     pub rewrite_min_chars: usize,
     pub rewrite_min_duration_seconds: u32,
     pub rewrite_direct_timeout_seconds: f64,
@@ -1759,6 +1799,8 @@ pub struct AppSettings {
     #[serde(rename = "autoSpaceCJK")]
     pub auto_space_cjk: bool,
     pub normalize_punctuation: bool,
+    pub punctuation_style: PunctuationStyle,
+    pub punctuation_chat_only: bool,
     pub remove_fillers: bool,
     pub apply_self_correction: bool,
     pub auto_apply_high_risk_edits: bool,
@@ -1808,6 +1850,9 @@ impl Default for AppSettings {
             rewrite_preset_id: "deepseek".to_string(),
             rewrite_provider_configs: BTreeMap::new(),
             rewrite_trigger_mode: crate::rewrite_presets::RewriteTriggerMode::Chars,
+            rewrite_intensity: crate::rewrite_presets::RewriteIntensity::Natural,
+            rewrite_tone_style: crate::rewrite_presets::RewriteToneStyle::None,
+            rewrite_custom_instruction: String::new(),
             rewrite_min_chars: 60,
             rewrite_min_duration_seconds: 10,
             rewrite_direct_timeout_seconds: 2.5,
@@ -1819,6 +1864,8 @@ impl Default for AppSettings {
 
             auto_space_cjk: true,
             normalize_punctuation: true,
+            punctuation_style: PunctuationStyle::Standard,
+            punctuation_chat_only: false,
             remove_fillers: true,
             apply_self_correction: true,
             auto_apply_high_risk_edits: false,
@@ -1840,6 +1887,19 @@ impl Default for AppSettings {
 }
 
 impl AppSettings {
+    pub fn effective_punctuation_style(&self, scene: SceneMode) -> PunctuationStyle {
+        if self.punctuation_style == PunctuationStyle::Standard {
+            return PunctuationStyle::Standard;
+        }
+        if scene == SceneMode::Coding {
+            return PunctuationStyle::Standard;
+        }
+        if self.punctuation_chat_only && scene != SceneMode::Chat {
+            return PunctuationStyle::Standard;
+        }
+        self.punctuation_style
+    }
+
     pub fn credential_matches_endpoint(&self, mode: ASREngineMode, config: &CloudASRConfig) -> bool {
         mode != ASREngineMode::OpenAICompatibleCloud
             || config.credential_mode == CredentialStorageMode::Environment
@@ -2247,6 +2307,15 @@ impl<'de> Deserialize<'de> for AppSettings {
         if let Some(mode) = decode_field(obj, "rewriteTriggerMode") {
             s.rewrite_trigger_mode = mode;
         }
+        if let Some(intensity) = decode_field(obj, "rewriteIntensity") {
+            s.rewrite_intensity = intensity;
+        }
+        if let Some(tone) = decode_field(obj, "rewriteToneStyle") {
+            s.rewrite_tone_style = tone;
+        }
+        if let Some(custom) = decode_field::<String>(obj, "rewriteCustomInstruction") {
+            s.rewrite_custom_instruction = custom.chars().take(200).collect();
+        }
         if let Some(min_chars) = decode_field::<usize>(obj, "rewriteMinChars") {
             s.rewrite_min_chars = min_chars.clamp(1, 1500);
         }
@@ -2272,6 +2341,12 @@ impl<'de> Deserialize<'de> for AppSettings {
         }
         if let Some(x) = decode_field(obj, "normalizePunctuation") {
             s.normalize_punctuation = x;
+        }
+        if let Some(x) = decode_field(obj, "punctuationStyle") {
+            s.punctuation_style = x;
+        }
+        if let Some(x) = decode_field(obj, "punctuationChatOnly") {
+            s.punctuation_chat_only = x;
         }
         if let Some(x) = decode_field(obj, "removeFillers") {
             s.remove_fillers = x;

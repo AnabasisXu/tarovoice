@@ -1198,6 +1198,38 @@ public enum AppPalette: String, CaseIterable, Codable, Identifiable, Sendable {
     }
 }
 
+public enum PunctuationStyle: String, CaseIterable, Codable, Identifiable, Sendable {
+    case standard
+    case spaced
+    case minimal
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .standard: return uiText("标准标点")
+        case .spaced: return uiText("空格断句")
+        case .minimal: return uiText("极简留空")
+        }
+    }
+
+    public var badge: String {
+        switch self {
+        case .standard: return uiText("默认")
+        case .spaced: return uiText("聊天风")
+        case .minimal: return uiText("全留空")
+        }
+    }
+
+    public var summary: String {
+        switch self {
+        case .standard: return uiText("正常中文全角标点；聊天场景单句仍省略末尾句号。")
+        case .spaced: return uiText("逗号与句号改为空格，保留问号和感叹号（保护小数点、版本号与网址）。")
+        case .minimal: return uiText("逗号、句号、问号、感叹号统一留空（仍保护小数点、版本号与网址）。")
+        }
+    }
+}
+
 public struct AppSettings: Codable, Equatable, Sendable {
     public var palette: AppPalette = .monoWarmGray
     public var appearanceMode: AppearanceMode = .system
@@ -1237,8 +1269,14 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var rewritePresetID: String = "deepseek"
     /// Per-preset non-secret polish settings keyed by preset ID so switching never erases another preset.
     public var rewriteProviderConfigs: [String: RewriteProviderConfig] = [:]
-    /// Trigger condition mode for auto-polish: `.chars` (default) or `.duration`.
+    /// Trigger condition mode for auto-polish: `.always`, `.chars` (default), or `.duration`.
     public var rewriteTriggerMode: RewriteTriggerMode = .chars
+    /// Polish depth tier: `.light`, `.natural` (default), or `.concise`.
+    public var rewriteIntensity: RewriteIntensity = .natural
+    /// Optional stylistic tone for AI polish (`.none` by default).
+    public var rewriteToneStyle: RewriteToneStyle = .none
+    /// Optional user-specified extra polish guidance appended to the LLM user message.
+    public var rewriteCustomInstruction: String = ""
     /// Minimum effective character count (excluding whitespace/punctuation) to auto-trigger AI polish.
     public var rewriteMinChars: Int = 60
     /// Minimum recording duration in seconds to auto-trigger AI polish when `rewriteTriggerMode == .duration`.
@@ -1261,6 +1299,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
 
     public var autoSpaceCJK: Bool = true
     public var normalizePunctuation: Bool = true
+    public var punctuationStyle: PunctuationStyle = .standard
+    public var punctuationChatOnly: Bool = false
     public var removeFillers: Bool = true
     public var applySelfCorrection: Bool = true
     public var autoApplyHighRiskEdits: Bool = false
@@ -1336,6 +1376,13 @@ public struct AppSettings: Codable, Equatable, Sendable {
 
     public var activeRewritePreset: RewritePreset {
         RewritePresetCatalog.shared.preset(id: rewritePresetID)
+    }
+
+    public func effectivePunctuationStyle(for scene: SceneMode) -> PunctuationStyle {
+        guard punctuationStyle != .standard else { return .standard }
+        if scene == .coding { return .standard }
+        if punctuationChatOnly && scene != .chat { return .standard }
+        return punctuationStyle
     }
 
     public func rewriteConfig(for presetID: String? = nil) -> RewriteProviderConfig {
@@ -1462,6 +1509,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
             rewritePresetID = d.rewritePresetID
         }
         rewriteTriggerMode = (try? c.decodeIfPresent(RewriteTriggerMode.self, forKey: .rewriteTriggerMode)) ?? d.rewriteTriggerMode
+        rewriteIntensity = (try? c.decodeIfPresent(RewriteIntensity.self, forKey: .rewriteIntensity)) ?? d.rewriteIntensity
+        rewriteToneStyle = (try? c.decodeIfPresent(RewriteToneStyle.self, forKey: .rewriteToneStyle)) ?? d.rewriteToneStyle
+        rewriteCustomInstruction = String(((try? c.decodeIfPresent(String.self, forKey: .rewriteCustomInstruction)) ?? d.rewriteCustomInstruction).prefix(200))
         let decodedMinChars = (try? c.decodeIfPresent(Int.self, forKey: .rewriteMinChars)) ?? d.rewriteMinChars
         rewriteMinChars = max(1, min(1500, decodedMinChars))
         let decodedMinDur = (try? c.decodeIfPresent(Int.self, forKey: .rewriteMinDurationSeconds)) ?? d.rewriteMinDurationSeconds
@@ -1473,6 +1523,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
         defaultScene = (try? c.decodeIfPresent(SceneMode.self, forKey: .defaultScene)) ?? d.defaultScene
         autoSpaceCJK = (try? c.decodeIfPresent(Bool.self, forKey: .autoSpaceCJK)) ?? d.autoSpaceCJK
         normalizePunctuation = (try? c.decodeIfPresent(Bool.self, forKey: .normalizePunctuation)) ?? d.normalizePunctuation
+        punctuationStyle = (try? c.decodeIfPresent(PunctuationStyle.self, forKey: .punctuationStyle)) ?? d.punctuationStyle
+        punctuationChatOnly = (try? c.decodeIfPresent(Bool.self, forKey: .punctuationChatOnly)) ?? d.punctuationChatOnly
         removeFillers = (try? c.decodeIfPresent(Bool.self, forKey: .removeFillers)) ?? d.removeFillers
         applySelfCorrection = (try? c.decodeIfPresent(Bool.self, forKey: .applySelfCorrection)) ?? d.applySelfCorrection
         autoApplyHighRiskEdits = (try? c.decodeIfPresent(Bool.self, forKey: .autoApplyHighRiskEdits)) ?? d.autoApplyHighRiskEdits

@@ -47,7 +47,7 @@ pub fn render_main_window(ctx: &egui::Context, theme: &Theme, state: &mut AppSta
                                     .color(theme.ink),
                             );
                             ui.label(
-                                RichText::new("TaroBird Voice")
+                                RichText::new("TaroVoice")
                                     .font(theme.font(TypeScale::Caption))
                                     .color(theme.ink_tertiary),
                             );

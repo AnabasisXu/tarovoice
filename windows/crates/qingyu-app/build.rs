@@ -10,8 +10,8 @@ fn main() {
         if std::env::consts::OS == "windows" {
             let mut res = winresource::WindowsResource::new();
             res.set_icon("../../assets/icons/qingyu.ico");
-            res.set("ProductName", "QingYu (TaroBird Voice)");
-            res.set("FileDescription", "清语 · QingYu — TaroBird Voice Input for Windows");
+            res.set("ProductName", "QingYu (TaroVoice)");
+            res.set("FileDescription", "清语 · QingYu — TaroVoice Input for Windows");
             res.set("CompanyName", "TaroBird / cloveric");
             res.set("LegalCopyright", "Copyright 2026 cloveric · Apache-2.0");
             res.set("InternalName", "QingYu");

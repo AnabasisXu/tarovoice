@@ -181,6 +181,29 @@ private enum PreviewSnapshotRenderer {
             .frame(width: 1180, height: 800)
         let r5 = saveOffscreenWindow(enginesView, size: NSSize(width: 1180, height: 800), dark: false, to: dirURL.appendingPathComponent("v03-engines-light.png"))
 
+        // Full EnginesView (Proposal C AI Backend Polish) & ModesView (shared vs local offline split)
+        let vmAIPolish = AppViewModel(dataDirectory: tempData, enableSystemHooks: false)
+        vmAIPolish.settings.asrMode = .localQwenHTTP
+        vmAIPolish.settings.aiPolishEnabled = true
+        vmAIPolish.settings.rewritePresetID = "googleGemini"
+        vmAIPolish.settings.rewriteIntensity = .natural
+        vmAIPolish.settings.rewriteToneStyle = .poetic
+        vmAIPolish.settings.punctuationStyle = .spaced
+        vmAIPolish.store.settings = vmAIPolish.settings
+        vmAIPolish.engineHealth = vmSandbox.engineHealth
+        let aiPolishFull = EnginesView(viewModel: vmAIPolish)
+            .frame(width: 960, height: 1520)
+            .background(QingYuTheme.canvas)
+        guard saveOffscreenWindow(aiPolishFull, size: NSSize(width: 960, height: 1520), dark: false,
+                                  to: dirURL.appendingPathComponent("v071-ai-polish-light.png")) else { return false }
+        guard saveOffscreenWindow(aiPolishFull, size: NSSize(width: 960, height: 1520), dark: true,
+                                  to: dirURL.appendingPathComponent("v071-ai-polish-dark.png")) else { return false }
+        let modesFull = ModesView(viewModel: vmAIPolish)
+            .frame(width: 960, height: 1280)
+            .background(QingYuTheme.canvas)
+        guard saveOffscreenWindow(modesFull, size: NSSize(width: 960, height: 1280), dark: false,
+                                  to: dirURL.appendingPathComponent("v071-modes-light.png")) else { return false }
+
         // 3-step beginner-friendly OnboardingView framed on warm-stone surface
         let vmOnboard = AppViewModel(dataDirectory: tempData, enableSystemHooks: false)
         // The public onboarding images should not reflect the host's actual permission state.

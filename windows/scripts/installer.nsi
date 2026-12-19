@@ -1,9 +1,9 @@
-﻿; QingYu (TaroBird Voice) — Per-user NSIS Installer (Apache-2.0)
+﻿; QingYu (TaroVoice) — Per-user NSIS Installer (Apache-2.0)
 Unicode True
 !include "MUI2.nsh"
 
 !ifndef APP_VERSION
-  !define APP_VERSION "0.7.0"
+  !define APP_VERSION "0.7.1"
 !endif
 
 Name "清语 · QingYu ${APP_VERSION}"
@@ -74,7 +74,7 @@ Section "QingYu (必需)" SecMain
   CreateShortcut "$SMPROGRAMS\QingYu\卸载 清语.lnk" "$INSTDIR\Uninstall.exe"
 
   WriteRegStr HKCU "Software\QingYuIME" "InstallDir" "$INSTDIR"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\QingYuIME" "DisplayName" "清语 · QingYu (TaroBird Voice)"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\QingYuIME" "DisplayName" "清语 · QingYu (TaroVoice)"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\QingYuIME" "DisplayVersion" "${APP_VERSION}"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\QingYuIME" "Publisher" "TaroBird / cloveric"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\QingYuIME" "DisplayIcon" "$INSTDIR\QingYu.exe"

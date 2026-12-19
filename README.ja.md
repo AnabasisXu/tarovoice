@@ -2,15 +2,15 @@
 
 [English](README.md) &nbsp;·&nbsp; [简体中文](README.zh-CN.md) &nbsp;·&nbsp; **日本語**
 
-# 清語 · QingYu
+# 清語 · QingYu（TaroVoice）
 
-Mac と Windows で多言語の音声入力。ローカルの Qwen か、お手持ちの API キーで利用できます。
+Mac と Windows で多言語の音声入力。ローカルの Qwen またはお手持ちの API キーで認識し、ミリ秒級のローカル整形とオプションの低遅延 AI 仕上げを組み合わせられます。
 
 <p>
-  <a href="https://github.com/cloveric/tarobird-voice/releases/tag/v0.7.0"><img src="docs/assets/badges/tag.svg" height="22" alt="清語 v0.7.0" /></a>
+  <a href="https://github.com/cloveric/tarobird-voice/releases/tag/v0.7.1"><img src="docs/assets/badges/tag.svg" height="22" alt="清語 v0.7.1" /></a>
   <a href="https://github.com/cloveric/tarobird-voice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14 以降" /></a>
   <a href="docs/PROVIDERS.md"><img src="docs/assets/badges/asr-ja.svg" height="22" alt="端末内での認識と 8 種類の API" /></a>
-  <a href="https://github.com/cloveric/tarobird-voice/releases/tag/v0.7.0"><img src="docs/assets/badges/verified-ja.svg" height="22" alt="Apple 公証済み" /></a>
+  <a href="https://github.com/cloveric/tarobird-voice/releases/tag/v0.7.1"><img src="docs/assets/badges/verified-ja.svg" height="22" alt="Apple 公証済み" /></a>
   <br />
   <a href="Package.swift"><img src="docs/assets/badges/swift.svg" height="22" alt="Swift 5 と 6" /></a>
   <a href="Package.swift"><img src="docs/assets/badges/deps-ja.svg" height="22" alt="外部の Swift パッケージに依存しません" /></a>
@@ -20,13 +20,13 @@ Mac と Windows で多言語の音声入力。ローカルの Qwen か、お手�
 
 <a href="https://github.com/cloveric/tarobird-voice/releases/latest"><img src="docs/assets/hero-banner-ja.png" width="100%" alt="清語で録音を始め、話した内容を入力するまで" /></a>
 
-<a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.7.0/QingYu-v0.7.0-arm64.dmg"><img src="docs/assets/badges/download-ja.svg" width="244" height="56" alt="清語 Mac 版をダウンロード · Apple シリコン · 4.7 MB DMG" /></a>&nbsp;&nbsp;<a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.7.0/QingYu-v0.7.0-win-x64-setup.exe"><img src="docs/assets/badges/download-win-ja.svg" width="244" height="56" alt="清語 Windows 版をダウンロード · Windows x64 · 5.7 MB EXE" /></a>
+<a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.7.1/QingYu-v0.7.1-arm64.dmg"><img src="docs/assets/badges/download-ja.svg" width="244" height="56" alt="清語 Mac 版をダウンロード · Apple シリコン · 4.7 MB DMG" /></a>&nbsp;&nbsp;<a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.7.1/QingYu-v0.7.1-win-x64-setup.exe"><img src="docs/assets/badges/download-win-ja.svg" width="244" height="56" alt="清語 Windows 版をダウンロード · Windows x64 · 5.7 MB EXE" /></a>
 
-[使い方](#使い方) &nbsp; &nbsp; [Windows](windows/README.md) &nbsp; &nbsp; [画面紹介](#画面紹介) &nbsp; &nbsp; [ローカル設定](docs/LOCAL_ASR.md) &nbsp; &nbsp; [クラウド&nbsp;API](docs/PROVIDERS.md) &nbsp; &nbsp; [チェックサム](https://github.com/cloveric/tarobird-voice/releases/tag/v0.7.0) &nbsp; &nbsp; [更新履歴](CHANGELOG.md)
+[使い方](#使い方) &nbsp; &nbsp; [AI&nbsp;仕上げ](#ai-文章仕上げオプション) &nbsp; &nbsp; [Windows](windows/README.md) &nbsp; &nbsp; [画面紹介](#画面紹介) &nbsp; &nbsp; [ローカル設定](docs/LOCAL_ASR.md) &nbsp; &nbsp; [クラウド&nbsp;API](docs/PROVIDERS.md) &nbsp; &nbsp; [チェックサム](https://github.com/cloveric/tarobird-voice/releases/tag/v0.7.1) &nbsp; &nbsp; [更新履歴](CHANGELOG.md)
 
 </div>
 
-> **v0.7.0 の新機能** · Mac・Windows 両対応で、軽量 AI 整形（#11・デフォルトオフ、DeepSeek / Qwen / Gemini Flash-Lite / OpenAI / Groq / Ollama など 11 プリセット、「すべて（毎回）」・文字数・録音時間の自動トリガーと項目別取り消し対応）を追加しました。配色・文字サイズ・外観モード（システムに合わせる／ライト／ダーク）と静的フロートプレビューをサイドバーの「テーマ」画面に集約し、お試し入力画面を整理（#16）。サイドバー下部と権限画面から SHA-256 検証付きでアプリ内更新できるようになり（#14）、Windows のクリック判定・初回フォーカス・録音復元バー・高 DPI 端揃えも修正しています（#13）。
+> **v0.7.1 の新機能** · Mac・Windows 両端の「AI 仕上げ」を左右分割ワークベンチへ刷新し、**3 段階の整理度**（軽め／自然／簡潔要約）、**6 種類の任意のトーン**（温かめ／詩的／クール／フォーマル／ロマンチック／ユーモア）、**段落全体の言い直し・分割英語固有名詞の結合**、および**3 段階の句読点スタイル**（標準／スペース区切り／ミニマル、ローカル整形・AI 仕上げ共通）を追加しました。「スタイルと整形」で共通ルールとローカル専用ルールを明確に分離し、英語表記を **TaroVoice** に刷新しました。
 
 ## 使い方
 
@@ -41,6 +41,14 @@ Mac と Windows で多言語の音声入力。ローカルの Qwen か、お手�
 | あとで Git Hub のリンクを送ります。 | あとで **GitHub** のリンクを送ります。 |
 | 金曜日までに A P I の資料を共有してください。 | 金曜日までに **API** の資料を共有してください。 |
 | X code で Swift UI のプロジェクトを開きます。 | **Xcode** で **SwiftUI** のプロジェクトを開きます。 |
+
+## AI 文章仕上げ（オプション）
+
+初期設定はオフのため、端末内ルールによる高速整形をそのまま維持します。サイドバーやフロートからオンにすると、低遅延モデルで話し言葉を自然に整えます。
+
+- **11 のオンライン／ローカルプリセット**：**DeepSeek**、**Alibaba Qwen**、**Volcengine Doubao**、**Google Gemini Flash-Lite**、**OpenAI**、**Groq**（低遅延のため思考モードは標準オフ、ASR キー再利用に対応）に加え、**Ollama**、**LM Studio**、**llama.cpp**、**MLX**、および **OpenAI 互換エンドポイント**に対応。
+- **3 段階の整理度 ＋ 6 種類のトーン**：軽め／自然（標準）／簡潔要約を選べ、温かめ・詩的・クール・フォーマル・ロマンチック・ユーモアのトーンや補足指示も設定可能。どの段階でも「言い直し」の訂正や `anti gravity → Antigravity` のような英語表記の結合に対応します。
+- **柔軟なトリガー・品質チェック・チャット向け句読点**：毎回・文字数（40／60／100 字）・録音時間（10／15 秒）で自動実行し、タイムアウト時は先にローカル版を入力して後から差し替え可能。数値・日時・否定語の変化を検知し、標準／スペース区切り／ミニマルの句読点スタイルは個別に元に戻せます。
 
 ## 画面紹介
 
@@ -105,7 +113,7 @@ swift test
 ./scripts/run.sh
 ```
 
-v0.7.0 では Swift 92 件、Python 11 件、Windows Rust 90 件のテストに合格しました。クラウド API のテストにはオフラインのモックを使用しています。合成音声 16 件は回帰テスト用です。実際の認識結果は話し方や録音環境によって異なります。
+v0.7.1 では Swift 94 件、Python 11 件、Windows Rust 91 件（共通 AI 品質ケース 158 件を含む）のテストに合格しました。クラウド API のテストにはオフラインのモックを使用しています。合成音声 16 件は回帰テスト用です。実際の認識結果は話し方や録音環境によって異なります。
 
 [開発ガイドと CLI](docs/DEVELOPMENT.md) · [設計](docs/DESIGN.md) · [評価](eval/README.md) · [更新履歴](CHANGELOG.md) · [開発への参加](CONTRIBUTING.md)
 

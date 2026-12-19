@@ -72,7 +72,6 @@ pub(crate) const WINDOWS_TEXT: &[(&str, &str, &str)] = &[
     ("已导入：新增 {0} 条，合并 {1} 条", "Imported: {0} added, {1} merged", "読み込み完了：追加 {0} 件、統合 {1} 件"),
     ("编辑联想规则", "Edit prediction rule", "予測ルールを編集"),
     ("搜索触发词或续写内容…", "Search triggers or follow-ups…", "トリガーや続きの文を検索…"),
-    ("全部", "All", "すべて"),
 
     // History
     ("确认清空", "Clear all", "すべて消去"),
