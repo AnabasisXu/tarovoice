@@ -8,9 +8,9 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tokio::io::AsyncWriteExt;
 
-pub const RELEASE_REPOSITORY: &str = "cloveric/tarobird-voice";
+pub const RELEASE_REPOSITORY: &str = "cloveric/tarovoice";
 pub const DEFAULT_GITHUB_API_BASE: &str = "https://api.github.com";
-pub const RELEASE_PAGE_URL: &str = "https://github.com/cloveric/tarobird-voice/releases/latest";
+pub const RELEASE_PAGE_URL: &str = "https://github.com/cloveric/tarovoice/releases/latest";
 pub const AUTO_CHECK_INTERVAL_SECS: i64 = 86_400;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]

@@ -7,22 +7,22 @@
 Mac 和 Windows 上的多语言语音输入法。支持本机千问离线识别或自备密钥在线识别，内置毫秒级本机排版规则与可选低延迟 AI 后端润色。
 
 <p>
-  <a href="https://github.com/cloveric/tarobird-voice/releases/tag/v0.7.1"><img src="docs/assets/badges/tag.svg" height="22" alt="清语 v0.7.1" /></a>
-  <a href="https://github.com/cloveric/tarobird-voice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14 及以上" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.7.1"><img src="docs/assets/badges/tag.svg" height="22" alt="清语 v0.7.1" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14 及以上" /></a>
   <a href="docs/PROVIDERS.md"><img src="docs/assets/badges/asr-zh.svg" height="22" alt="本机识别和 8 种 API 接入方式" /></a>
-  <a href="https://github.com/cloveric/tarobird-voice/releases/tag/v0.7.1"><img src="docs/assets/badges/verified-zh.svg" height="22" alt="Apple 已公证" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.7.1"><img src="docs/assets/badges/verified-zh.svg" height="22" alt="Apple 已公证" /></a>
   <br />
   <a href="Package.swift"><img src="docs/assets/badges/swift.svg" height="22" alt="Swift 5 和 6" /></a>
   <a href="Package.swift"><img src="docs/assets/badges/deps-zh.svg" height="22" alt="无第三方 Swift 包依赖" /></a>
   <a href="LICENSE"><img src="docs/assets/badges/license.svg" height="22" alt="Apache 2.0 许可证" /></a>
-  <a href="https://github.com/cloveric/tarobird-voice/actions/workflows/ci.yml"><img src="https://github.com/cloveric/tarobird-voice/actions/workflows/ci.yml/badge.svg?branch=main" height="22" alt="主分支持续集成状态" /></a>
+  <a href="https://github.com/cloveric/tarovoice/actions/workflows/ci.yml"><img src="https://github.com/cloveric/tarovoice/actions/workflows/ci.yml/badge.svg?branch=main" height="22" alt="主分支持续集成状态" /></a>
 </p>
 
-<a href="https://github.com/cloveric/tarobird-voice/releases/latest"><img src="docs/assets/hero-banner.png" width="100%" alt="清语输入法，按快捷键听写，识别完成后直接上屏" /></a>
+<a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/hero-banner.png" width="100%" alt="清语输入法，按快捷键听写，识别完成后直接上屏" /></a>
 
-<a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.7.1/QingYu-v0.7.1-arm64.dmg"><img src="docs/assets/badges/download-zh.svg" width="244" height="56" alt="下载清语 Mac 版 · Apple 芯片 · 4.8 MB DMG" /></a>&nbsp;&nbsp;<a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.7.1/QingYu-v0.7.1-win-x64-setup.exe"><img src="docs/assets/badges/download-win-zh.svg" width="244" height="56" alt="下载清语 Windows 版 · Windows x64 · 5.7 MB EXE" /></a>
+<a href="https://github.com/cloveric/tarovoice/releases/download/v0.7.1/QingYu-v0.7.1-arm64.dmg"><img src="docs/assets/badges/download-zh.svg" width="244" height="56" alt="下载清语 Mac 版 · Apple 芯片 · 4.8 MB DMG" /></a>&nbsp;&nbsp;<a href="https://github.com/cloveric/tarovoice/releases/download/v0.7.1/QingYu-v0.7.1-win-x64-setup.exe"><img src="docs/assets/badges/download-win-zh.svg" width="244" height="56" alt="下载清语 Windows 版 · Windows x64 · 5.7 MB EXE" /></a>
 
-[快速上手](#快速上手) &nbsp; &nbsp; [AI&nbsp;后端润色](#ai-后端润色可选) &nbsp; &nbsp; [Windows&nbsp;版](windows/README.md) &nbsp; &nbsp; [界面一览](#界面一览) &nbsp; &nbsp; [本机配置](docs/LOCAL_ASR.md) &nbsp; &nbsp; [在线接口](docs/PROVIDERS.md) &nbsp; &nbsp; [校验文件](https://github.com/cloveric/tarobird-voice/releases/tag/v0.7.1) &nbsp; &nbsp; [更新日志](CHANGELOG.md)
+[快速上手](#快速上手) &nbsp; &nbsp; [AI&nbsp;后端润色](#ai-后端润色可选) &nbsp; &nbsp; [Windows&nbsp;版](windows/README.md) &nbsp; &nbsp; [界面一览](#界面一览) &nbsp; &nbsp; [本机配置](docs/LOCAL_ASR.md) &nbsp; &nbsp; [在线接口](docs/PROVIDERS.md) &nbsp; &nbsp; [校验文件](https://github.com/cloveric/tarovoice/releases/tag/v0.7.1) &nbsp; &nbsp; [更新日志](CHANGELOG.md)
 
 </div>
 
@@ -117,8 +117,8 @@ Mac 和 Windows 上的多语言语音输入法。支持本机千问离线识别�
 原生 SwiftUI + AppKit，Swift Package 无第三方依赖。源码构建需要 macOS 14+ 和支持 Swift 6 的工具链。
 
 ```sh
-git clone https://github.com/cloveric/tarobird-voice.git
-cd tarobird-voice
+git clone https://github.com/cloveric/tarovoice.git
+cd tarovoice
 swift test
 ./scripts/build-app.sh release
 ./scripts/run.sh
@@ -132,4 +132,4 @@ v0.7.1 通过 94 项 Swift 测试、11 项 Python 测试和 91 项 Windows Rust 
 
 感谢 **[LINUX DO 社区](https://linux.do/)**。从本地模型部署到中文输入体验，感谢社区里每一位愿意分享实践、交流想法的朋友。
 
-清语是 TaroBird 系列的开源项目，采用 [Apache License 2.0](LICENSE)。[署名说明](NOTICE) · [反馈问题](https://github.com/cloveric/tarobird-voice/issues)
+清语是 TaroBird 系列的开源项目，采用 [Apache License 2.0](LICENSE)。[署名说明](NOTICE) · [反馈问题](https://github.com/cloveric/tarovoice/issues)

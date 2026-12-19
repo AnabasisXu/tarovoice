@@ -66,7 +66,7 @@ struct ReleaseNotice: Codable, Identifiable, Equatable, Sendable {
         assets = (try? c.decodeIfPresent([ReleaseAsset].self, forKey: .assets)) ?? []
     }
 
-    static let repository = "cloveric/tarobird-voice"
+    static let repository = "cloveric/tarovoice"
     static let defaultAPIBase = URL(string: "https://api.github.com")!
     static let endpoint = URL(string: "https://api.github.com/repos/\(repository)/releases/latest")!
     static let page = URL(string: "https://github.com/\(repository)/releases/latest")!

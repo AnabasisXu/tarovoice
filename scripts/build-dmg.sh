@@ -81,7 +81,7 @@ cat > "$STAGE_DIR/安装说明.txt" <<'TXT'
    - 第 3 步：开始说话！
 
 详细文档与在线 API Key 获取指引：
-https://github.com/cloveric/tarobird-voice
+https://github.com/cloveric/tarovoice
 TXT
 
 echo "==> 正在制作 DMG: $DMG_NAME ..."

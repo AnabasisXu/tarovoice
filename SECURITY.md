@@ -8,7 +8,7 @@
 
 ## 版本检查
 
-独立版完成欢迎设置后，在主窗口打开时默认每天向 GitHub 查询一次[最新正式版](https://api.github.com/repos/cloveric/tarobird-voice/releases/latest)。直接请求公开版本信息，无账号令牌、语音、听写文本、词库或本机路径。GitHub 可见常规网络连接信息。可从应用菜单关闭「自动检查 GitHub 新版本」或手动检查。点击「查看更新」才会打开发布页，应用不会自动安装。商店版通过 Mac App Store 更新。
+独立版完成欢迎设置后，在主窗口打开时默认每天向 GitHub 查询一次[最新正式版](https://api.github.com/repos/cloveric/tarovoice/releases/latest)。直接请求公开版本信息，无账号令牌、语音、听写文本、词库或本机路径。GitHub 可见常规网络连接信息。可从应用菜单关闭「自动检查 GitHub 新版本」或手动检查。点击「查看更新」才会打开发布页，应用不会自动安装。商店版通过 Mac App Store 更新。
 
 ## 核心安全设计
 

@@ -7,22 +7,22 @@
 Multilingual dictation for Mac and Windows. Run Qwen locally or use your own API key, with millisecond local formatting and optional low-latency AI polish.
 
 <p>
-  <a href="https://github.com/cloveric/tarobird-voice/releases/tag/v0.7.1"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.7.1" /></a>
-  <a href="https://github.com/cloveric/tarobird-voice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14 or later" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.7.1"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.7.1" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14 or later" /></a>
   <a href="docs/PROVIDERS.md"><img src="docs/assets/badges/asr-en.svg" height="22" alt="Local ASR and 8 API options" /></a>
-  <a href="https://github.com/cloveric/tarobird-voice/releases/tag/v0.7.1"><img src="docs/assets/badges/verified-en.svg" height="22" alt="Notarized by Apple" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.7.1"><img src="docs/assets/badges/verified-en.svg" height="22" alt="Notarized by Apple" /></a>
   <br />
   <a href="Package.swift"><img src="docs/assets/badges/swift.svg" height="22" alt="Swift 5 and 6" /></a>
   <a href="Package.swift"><img src="docs/assets/badges/deps-en.svg" height="22" alt="No third-party Swift packages" /></a>
   <a href="LICENSE"><img src="docs/assets/badges/license.svg" height="22" alt="Apache License 2.0" /></a>
-  <a href="https://github.com/cloveric/tarobird-voice/actions/workflows/ci.yml"><img src="https://github.com/cloveric/tarobird-voice/actions/workflows/ci.yml/badge.svg?branch=main" height="22" alt="CI status on main" /></a>
+  <a href="https://github.com/cloveric/tarovoice/actions/workflows/ci.yml"><img src="https://github.com/cloveric/tarovoice/actions/workflows/ci.yml/badge.svg?branch=main" height="22" alt="CI status on main" /></a>
 </p>
 
-<a href="https://github.com/cloveric/tarobird-voice/releases/latest"><img src="docs/assets/hero-banner-en.png" width="100%" alt="QingYu dictation on Mac, from recording to inserted text" /></a>
+<a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/hero-banner-en.png" width="100%" alt="QingYu dictation on Mac, from recording to inserted text" /></a>
 
-<a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.7.1/QingYu-v0.7.1-arm64.dmg"><img src="docs/assets/badges/download-en.svg" width="244" height="56" alt="Download QingYu for Mac · Apple silicon · 4.8 MB DMG" /></a>&nbsp;&nbsp;<a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.7.1/QingYu-v0.7.1-win-x64-setup.exe"><img src="docs/assets/badges/download-win-en.svg" width="244" height="56" alt="Download QingYu for Windows · Windows x64 · 5.7 MB EXE" /></a>
+<a href="https://github.com/cloveric/tarovoice/releases/download/v0.7.1/QingYu-v0.7.1-arm64.dmg"><img src="docs/assets/badges/download-en.svg" width="244" height="56" alt="Download QingYu for Mac · Apple silicon · 4.8 MB DMG" /></a>&nbsp;&nbsp;<a href="https://github.com/cloveric/tarovoice/releases/download/v0.7.1/QingYu-v0.7.1-win-x64-setup.exe"><img src="docs/assets/badges/download-win-en.svg" width="244" height="56" alt="Download QingYu for Windows · Windows x64 · 5.7 MB EXE" /></a>
 
-[Quick&nbsp;start](#quick-start) &nbsp; &nbsp; [AI&nbsp;Polish](#optional-ai-backend-polish) &nbsp; &nbsp; [Windows](windows/README.md) &nbsp; &nbsp; [Screenshots](#qingyu-in-action) &nbsp; &nbsp; [Local&nbsp;setup](docs/LOCAL_ASR.md) &nbsp; &nbsp; [Cloud&nbsp;APIs](docs/PROVIDERS.md) &nbsp; &nbsp; [Checksums](https://github.com/cloveric/tarobird-voice/releases/tag/v0.7.1) &nbsp; &nbsp; [Changelog](CHANGELOG.md)
+[Quick&nbsp;start](#quick-start) &nbsp; &nbsp; [AI&nbsp;Polish](#optional-ai-backend-polish) &nbsp; &nbsp; [Windows](windows/README.md) &nbsp; &nbsp; [Screenshots](#qingyu-in-action) &nbsp; &nbsp; [Local&nbsp;setup](docs/LOCAL_ASR.md) &nbsp; &nbsp; [Cloud&nbsp;APIs](docs/PROVIDERS.md) &nbsp; &nbsp; [Checksums](https://github.com/cloveric/tarovoice/releases/tag/v0.7.1) &nbsp; &nbsp; [Changelog](CHANGELOG.md)
 
 </div>
 
@@ -106,8 +106,8 @@ Add names and project terms, search by pinyin or initials, and preview conflicts
 Native SwiftUI and AppKit, with no third-party Swift package dependencies. Use macOS 14 or later and a Swift 6 toolchain.
 
 ```sh
-git clone https://github.com/cloveric/tarobird-voice.git
-cd tarobird-voice
+git clone https://github.com/cloveric/tarovoice.git
+cd tarovoice
 swift test
 ./scripts/build-app.sh release
 ./scripts/run.sh
@@ -121,4 +121,4 @@ Version 0.7.1 passed 94 Swift tests, 11 Python tests and 91 Windows Rust tests (
 
 Thank you to the **[LINUX DO community](https://linux.do/)** and everyone who shares hands-on experience with local models and Chinese input.
 
-QingYu is part of TaroBird. [Apache License 2.0](LICENSE) · [NOTICE](NOTICE) · [Report an issue](https://github.com/cloveric/tarobird-voice/issues)
+QingYu is part of TaroBird. [Apache License 2.0](LICENSE) · [NOTICE](NOTICE) · [Report an issue](https://github.com/cloveric/tarovoice/issues)

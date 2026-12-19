@@ -1275,7 +1275,7 @@ mod tests {
 
     #[test]
     fn url_validation_enforces_https_and_literal_loopback() {
-        assert!(validate_open_url("https://github.com/cloveric/tarobird-voice").is_ok());
+        assert!(validate_open_url("https://github.com/cloveric/tarovoice").is_ok());
         assert!(validate_open_url("https://bailian.console.aliyun.com/?apiKey=1").is_ok());
         assert!(validate_open_url("http://127.0.0.1:8412/health").is_ok());
         assert!(validate_open_url("http://localhost:18412/health").is_ok());

@@ -3,7 +3,7 @@ import QingYuCore
 
 enum LocalSetup {
     static let modelURL = URL(string: "https://huggingface.co/Qwen/Qwen3-ASR-0.6B/tree/main")!
-    static let guideURL = URL(string: "https://github.com/cloveric/tarobird-voice/blob/main/docs/LOCAL_ASR.md")!
+    static let guideURL = URL(string: "https://github.com/cloveric/tarovoice/blob/main/docs/LOCAL_ASR.md")!
     static var prompt: String { uiText("请按 \(guideURL.absoluteString) 配置本机千问，先复用，冲突先告知，合成音验收。") }
 }
 

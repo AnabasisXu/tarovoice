@@ -9,7 +9,7 @@ use crate::i18n::ui_text_fmt;
 
 pub const MODEL_DOWNLOAD_URL: &str = "https://huggingface.co/Qwen/Qwen3-ASR-0.6B/tree/main";
 pub const LOCAL_ASR_GUIDE_URL: &str =
-    "https://github.com/cloveric/tarobird-voice/blob/main/docs/LOCAL_ASR.md";
+    "https://github.com/cloveric/tarovoice/blob/main/docs/LOCAL_ASR.md";
 
 const LFS_POINTER_PREFIX: &[u8] = b"version https://git-lfs.github.com";
 const LFS_SHORT_PREFIX: &[u8] = b"version https://git-lfs";

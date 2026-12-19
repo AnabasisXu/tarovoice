@@ -20,8 +20,8 @@ dist/QingYu.app/Contents/MacOS/QingYuApp --render-previews .build/preview-ja --l
 ## 从源码编译与打包（需 macOS 14+ 与 Xcode 命令行工具）
 
 ```bash
-git clone https://github.com/cloveric/tarobird-voice.git
-cd tarobird-voice
+git clone https://github.com/cloveric/tarovoice.git
+cd tarovoice
 
 # 1. 编译 Release 版并生成 dist/QingYu.app（含完整 .icns 图标与 dist/qingyu-cli）
 ./scripts/build-app.sh release
@@ -99,7 +99,7 @@ cd tarobird-voice
 ## 目录结构
 
 ```text
-tarobird-voice/
+tarovoice/
 ├── Package.swift                 # 纯 SwiftPM 工程（macOS 14+，零外部依赖）
 ├── Sources/
 │   ├── QingYuCore/               # 纯 Foundation 核心（模型/拼音/词库/安全排版/多云 ASR/管线）

@@ -7,22 +7,22 @@
 Mac と Windows で多言語の音声入力。ローカルの Qwen またはお手持ちの API キーで認識し、ミリ秒級のローカル整形とオプションの低遅延 AI 仕上げを組み合わせられます。
 
 <p>
-  <a href="https://github.com/cloveric/tarobird-voice/releases/tag/v0.7.1"><img src="docs/assets/badges/tag.svg" height="22" alt="清語 v0.7.1" /></a>
-  <a href="https://github.com/cloveric/tarobird-voice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14 以降" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.7.1"><img src="docs/assets/badges/tag.svg" height="22" alt="清語 v0.7.1" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14 以降" /></a>
   <a href="docs/PROVIDERS.md"><img src="docs/assets/badges/asr-ja.svg" height="22" alt="端末内での認識と 8 種類の API" /></a>
-  <a href="https://github.com/cloveric/tarobird-voice/releases/tag/v0.7.1"><img src="docs/assets/badges/verified-ja.svg" height="22" alt="Apple 公証済み" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.7.1"><img src="docs/assets/badges/verified-ja.svg" height="22" alt="Apple 公証済み" /></a>
   <br />
   <a href="Package.swift"><img src="docs/assets/badges/swift.svg" height="22" alt="Swift 5 と 6" /></a>
   <a href="Package.swift"><img src="docs/assets/badges/deps-ja.svg" height="22" alt="外部の Swift パッケージに依存しません" /></a>
   <a href="LICENSE"><img src="docs/assets/badges/license.svg" height="22" alt="Apache ライセンス 2.0" /></a>
-  <a href="https://github.com/cloveric/tarobird-voice/actions/workflows/ci.yml"><img src="https://github.com/cloveric/tarobird-voice/actions/workflows/ci.yml/badge.svg?branch=main" height="22" alt="main ブランチの CI ステータス" /></a>
+  <a href="https://github.com/cloveric/tarovoice/actions/workflows/ci.yml"><img src="https://github.com/cloveric/tarovoice/actions/workflows/ci.yml/badge.svg?branch=main" height="22" alt="main ブランチの CI ステータス" /></a>
 </p>
 
-<a href="https://github.com/cloveric/tarobird-voice/releases/latest"><img src="docs/assets/hero-banner-ja.png" width="100%" alt="清語で録音を始め、話した内容を入力するまで" /></a>
+<a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/hero-banner-ja.png" width="100%" alt="清語で録音を始め、話した内容を入力するまで" /></a>
 
-<a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.7.1/QingYu-v0.7.1-arm64.dmg"><img src="docs/assets/badges/download-ja.svg" width="244" height="56" alt="清語 Mac 版をダウンロード · Apple シリコン · 4.8 MB DMG" /></a>&nbsp;&nbsp;<a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.7.1/QingYu-v0.7.1-win-x64-setup.exe"><img src="docs/assets/badges/download-win-ja.svg" width="244" height="56" alt="清語 Windows 版をダウンロード · Windows x64 · 5.7 MB EXE" /></a>
+<a href="https://github.com/cloveric/tarovoice/releases/download/v0.7.1/QingYu-v0.7.1-arm64.dmg"><img src="docs/assets/badges/download-ja.svg" width="244" height="56" alt="清語 Mac 版をダウンロード · Apple シリコン · 4.8 MB DMG" /></a>&nbsp;&nbsp;<a href="https://github.com/cloveric/tarovoice/releases/download/v0.7.1/QingYu-v0.7.1-win-x64-setup.exe"><img src="docs/assets/badges/download-win-ja.svg" width="244" height="56" alt="清語 Windows 版をダウンロード · Windows x64 · 5.7 MB EXE" /></a>
 
-[使い方](#使い方) &nbsp; &nbsp; [AI&nbsp;仕上げ](#ai-文章仕上げオプション) &nbsp; &nbsp; [Windows](windows/README.md) &nbsp; &nbsp; [画面紹介](#画面紹介) &nbsp; &nbsp; [ローカル設定](docs/LOCAL_ASR.md) &nbsp; &nbsp; [クラウド&nbsp;API](docs/PROVIDERS.md) &nbsp; &nbsp; [チェックサム](https://github.com/cloveric/tarobird-voice/releases/tag/v0.7.1) &nbsp; &nbsp; [更新履歴](CHANGELOG.md)
+[使い方](#使い方) &nbsp; &nbsp; [AI&nbsp;仕上げ](#ai-文章仕上げオプション) &nbsp; &nbsp; [Windows](windows/README.md) &nbsp; &nbsp; [画面紹介](#画面紹介) &nbsp; &nbsp; [ローカル設定](docs/LOCAL_ASR.md) &nbsp; &nbsp; [クラウド&nbsp;API](docs/PROVIDERS.md) &nbsp; &nbsp; [チェックサム](https://github.com/cloveric/tarovoice/releases/tag/v0.7.1) &nbsp; &nbsp; [更新履歴](CHANGELOG.md)
 
 </div>
 
@@ -106,8 +106,8 @@ Mac と Windows で多言語の音声入力。ローカルの Qwen またはお�
 SwiftUI と AppKit を使用し、サードパーティの Swift パッケージには依存していません。macOS 14 以降と Swift 6 のツールチェーンが必要です。
 
 ```sh
-git clone https://github.com/cloveric/tarobird-voice.git
-cd tarobird-voice
+git clone https://github.com/cloveric/tarovoice.git
+cd tarovoice
 swift test
 ./scripts/build-app.sh release
 ./scripts/run.sh
@@ -121,4 +121,4 @@ v0.7.1 では Swift 94 件、Python 11 件、Windows Rust 91 件（共通 AI 品
 
 ローカルモデルの運用や中国語入力の工夫を共有してくださる **[LINUX DO コミュニティ](https://linux.do/)** の皆さまに感謝します。
 
-清語は TaroBird のオープンソースプロジェクトです。[Apache License 2.0](LICENSE) · [著作権表示](NOTICE) · [問題を報告](https://github.com/cloveric/tarobird-voice/issues)
+清語は TaroBird のオープンソースプロジェクトです。[Apache License 2.0](LICENSE) · [著作権表示](NOTICE) · [問題を報告](https://github.com/cloveric/tarovoice/issues)

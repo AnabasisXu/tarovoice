@@ -7,7 +7,7 @@
   <meta name="description" content="Multilingual dictation for Mac and Windows. Run local Qwen or BYOK cloud ASR, plus optional low-latency AI polish and smart punctuation.">
   <meta property="og:title" content="QingYu | TaroVoice">
   <meta property="og:description" content="Multilingual dictation for Mac and Windows. Run local Qwen or BYOK cloud ASR, plus optional low-latency AI polish and smart punctuation.">
-  <meta property="og:image" content="https://raw.githubusercontent.com/cloveric/tarobird-voice/main/docs/assets/hero-banner-en.png">
+  <meta property="og:image" content="https://raw.githubusercontent.com/cloveric/tarovoice/main/docs/assets/hero-banner-en.png">
   <meta property="og:type" content="website">
   <link rel="alternate" hreflang="en" href="index.html">
   <link rel="alternate" hreflang="zh-CN" href="zh-CN/index.html">
@@ -24,14 +24,14 @@
     <a class="wide" href="#install">Install</a>
     <a href="zh-CN/index.html" lang="zh-CN">简体中文</a>
     <a href="ja/index.html" lang="ja">日本語</a>
-    <a class="repo" href="https://github.com/cloveric/tarobird-voice">GitHub ↗</a>
+    <a class="repo" href="https://github.com/cloveric/tarovoice">GitHub ↗</a>
   </nav>
   <div class="wrap pair hero">
     <div>
       <p class="eyebrow">macOS 14+ &nbsp; / &nbsp; Windows 10/11</p>
       <h1>Just speak.<br><em>See it in text.</em></h1>
       <p>Press <kbd>Option</kbd> <kbd>Space</kbd> to start and again to finish. QingYu inserts your words at the cursor with instant local formatting — and optional low-latency AI polish with 3 tiers and 6 tone styles.</p>
-      <div class="actions"><a class="button" href="https://github.com/cloveric/tarobird-voice/releases/download/v0.7.1/QingYu-v0.7.1-arm64.dmg">Download for Mac <span>↓</span></a><a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.7.1/QingYu-v0.7.1-win-x64-setup.exe">Windows x64 ↓</a><a href="#install">Setup guide →</a></div>
+      <div class="actions"><a class="button" href="https://github.com/cloveric/tarovoice/releases/download/v0.7.1/QingYu-v0.7.1-arm64.dmg">Download for Mac <span>↓</span></a><a href="https://github.com/cloveric/tarovoice/releases/download/v0.7.1/QingYu-v0.7.1-win-x64-setup.exe">Windows x64 ↓</a><a href="#install">Setup guide →</a></div>
       <small>v0.7.1 &nbsp; · &nbsp; macOS 4.8 MB (notarized) &nbsp; · &nbsp; Windows 5.7 MB EXE (unsigned)<br>English, Simplified Chinese and Japanese · Native SwiftUI on Mac, pure Rust + egui on Windows.</small>
     </div>
     <picture>
@@ -81,7 +81,7 @@
       <p class="eyebrow">Local by default</p>
       <h2>Choose where audio goes.</h2>
       <p>Use an existing local Qwen3-ASR service, enable a dedicated login agent after setup, or bring your own key for Alibaba Qwen, Doubao, Gemini, Google STT, OpenAI, Groq, Deepgram or a compatible server. Optionally enable low-latency AI polish with DeepSeek, Qwen, Gemini Flash-Lite, OpenAI, Groq, or local Ollama/LM Studio.</p>
-      <div class="actions"><a href="https://github.com/cloveric/tarobird-voice/blob/main/docs/LOCAL_ASR.md">Local setup ↗</a><a href="https://github.com/cloveric/tarobird-voice/blob/main/docs/PROVIDERS.md">Provider guide ↗</a></div>
+      <div class="actions"><a href="https://github.com/cloveric/tarovoice/blob/main/docs/LOCAL_ASR.md">Local setup ↗</a><a href="https://github.com/cloveric/tarovoice/blob/main/docs/PROVIDERS.md">Provider guide ↗</a></div>
     </div>
     <a href="assets/engines-light-en.png"><img loading="lazy" src="assets/engines-light-en.png" width="2360" height="1600" alt="Speech engine settings"></a>
   </section>
@@ -89,20 +89,20 @@
     <p class="eyebrow">Getting started</p>
     <h2>Your first dictation in three steps.</h2>
     <ol>
-      <li><h3><a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.7.1/QingYu-v0.7.1-arm64.dmg">Download QingYu ↓</a></h3>Open the DMG and drag QingYu to Applications on Mac, or run the <a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.7.1/QingYu-v0.7.1-win-x64-setup.exe">Windows installer</a>. Quit any older copy first.</li>
+      <li><h3><a href="https://github.com/cloveric/tarovoice/releases/download/v0.7.1/QingYu-v0.7.1-arm64.dmg">Download QingYu ↓</a></h3>Open the DMG and drag QingYu to Applications on Mac, or run the <a href="https://github.com/cloveric/tarovoice/releases/download/v0.7.1/QingYu-v0.7.1-win-x64-setup.exe">Windows installer</a>. Quit any older copy first.</li>
       <li><h3>Select a speech engine</h3>Set up a local service or an online provider. No model or API key is bundled. Try a built-in text example first if you prefer.</li>
       <li><h3>Press the shortcut</h3>Allow microphone access and Accessibility for direct insertion. For push-to-talk, choose Hold Right Option in Permissions.</li>
     </ol>
-    <a href="https://github.com/cloveric/tarobird-voice/releases/latest">Release notes and checksums ↗</a>
+    <a href="https://github.com/cloveric/tarovoice/releases/latest">Release notes and checksums ↗</a>
   </section>
   <section id="status">
     <h2>Open source and reproducible.</h2>
     <p>Built with SwiftUI and AppKit on Mac (no third-party Swift packages) and pure Rust + egui on Windows. Version 0.7.1 passed 94 Swift tests, 11 Python tests and 91 Windows Rust tests (including 158 shared AI polish quality cases). Cloud protocols use offline mocks. The synthetic baseline is for regression testing.</p>
-    <div class="actions"><a href="https://github.com/cloveric/tarobird-voice/blob/main/docs/DEVELOPMENT.md">Build and test ↗</a><a href="https://github.com/cloveric/tarobird-voice/blob/main/SECURITY.md">Privacy and security ↗</a></div>
+    <div class="actions"><a href="https://github.com/cloveric/tarovoice/blob/main/docs/DEVELOPMENT.md">Build and test ↗</a><a href="https://github.com/cloveric/tarovoice/blob/main/SECURITY.md">Privacy and security ↗</a></div>
   </section>
 </main>
 <footer class="wrap">
-  <span>QingYu · TaroVoice &nbsp; / &nbsp; <a href="https://github.com/cloveric/tarobird-voice/blob/main/LICENSE">Apache 2.0</a></span>
+  <span>QingYu · TaroVoice &nbsp; / &nbsp; <a href="https://github.com/cloveric/tarovoice/blob/main/LICENSE">Apache 2.0</a></span>
   <span>Thank you to the <a href="https://linux.do/">LINUX DO</a> community</span>
 </footer>
 <script>

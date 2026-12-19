@@ -40,7 +40,7 @@
 ## 5. 目录结构
 
 ```text
-tarobird-voice/
+tarovoice/
 ├── Package.swift
 ├── README.md / README.zh-CN.md / README.ja.md
 ├── docs/

@@ -7,7 +7,7 @@
   <meta name="description" content="Mac・Windows 対応の多言語音声入力。ローカル Qwen またはオンライン ASR に加え、オプションの低遅延 AI 仕上げに対応。">
   <meta property="og:title" content="清語 | TaroVoice">
   <meta property="og:description" content="Mac・Windows 対応の多言語音声入力。ローカル Qwen またはオンライン ASR に加え、オプションの低遅延 AI 仕上げに対応。">
-  <meta property="og:image" content="https://raw.githubusercontent.com/cloveric/tarobird-voice/main/docs/assets/hero-banner-ja.png">
+  <meta property="og:image" content="https://raw.githubusercontent.com/cloveric/tarovoice/main/docs/assets/hero-banner-ja.png">
   <meta property="og:type" content="website">
   <link rel="alternate" hreflang="en" href="../index.html">
   <link rel="alternate" hreflang="zh-CN" href="../zh-CN/index.html">
@@ -24,14 +24,14 @@
     <a class="wide" href="#install">導入手順</a>
     <a href="../index.html" lang="en">English</a>
     <a href="../zh-CN/index.html" lang="zh-CN">简体中文</a>
-    <a class="repo" href="https://github.com/cloveric/tarobird-voice">GitHub ↗</a>
+    <a class="repo" href="https://github.com/cloveric/tarovoice">GitHub ↗</a>
   </nav>
   <div class="wrap pair hero">
     <div>
       <p class="eyebrow">macOS 14+ &nbsp; / &nbsp; Windows 10/11</p>
       <h1>話すだけで、<br><em>文字になる。</em></h1>
       <p><kbd>Option</kbd> と <kbd>スペース</kbd> を押して話し、もう一度押すとカーソルの位置に文字が入ります。高速なローカル整形に加え、3 段階の整理度と 6 種類のトーンを備えた低遅延 AI 仕上げも任意で利用できます。</p>
-      <div class="actions"><a class="button" href="https://github.com/cloveric/tarobird-voice/releases/download/v0.7.1/QingYu-v0.7.1-arm64.dmg">Mac 版をダウンロード <span>↓</span></a><a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.7.1/QingYu-v0.7.1-win-x64-setup.exe">Windows x64 ↓</a><a href="#install">導入手順 →</a></div>
+      <div class="actions"><a class="button" href="https://github.com/cloveric/tarovoice/releases/download/v0.7.1/QingYu-v0.7.1-arm64.dmg">Mac 版をダウンロード <span>↓</span></a><a href="https://github.com/cloveric/tarovoice/releases/download/v0.7.1/QingYu-v0.7.1-win-x64-setup.exe">Windows x64 ↓</a><a href="#install">導入手順 →</a></div>
       <small>v0.7.1 &nbsp; · &nbsp; Mac 4.8 MB（公証済み） &nbsp; · &nbsp; Windows 5.7 MB EXE（未署名）<br>日本語・英語・簡体字中国語に対応 · Mac は SwiftUI、Windows は純 Rust + egui。</small>
     </div>
     <picture>
@@ -81,7 +81,7 @@
       <p class="eyebrow">標準はローカル認識</p>
       <h2>音声の処理先を選ぶ。</h2>
       <p>既存の Qwen3-ASR や専用ローカルサービス、または Alibaba Qwen・Doubao・Gemini・OpenAI・Groq などのオンライン認識を利用できます。さらに DeepSeek・Qwen・Gemini Flash-Lite・Ollama 等 11 プリセットの低遅延 AI 仕上げも任意で有効化できます。</p>
-      <div class="actions"><a href="https://github.com/cloveric/tarobird-voice/blob/main/docs/LOCAL_ASR.md">ローカル設定 ↗</a><a href="https://github.com/cloveric/tarobird-voice/blob/main/docs/PROVIDERS.md">オンライン設定 ↗</a></div>
+      <div class="actions"><a href="https://github.com/cloveric/tarovoice/blob/main/docs/LOCAL_ASR.md">ローカル設定 ↗</a><a href="https://github.com/cloveric/tarovoice/blob/main/docs/PROVIDERS.md">オンライン設定 ↗</a></div>
     </div>
     <a href="../assets/engines-light-ja.png"><img loading="lazy" src="../assets/engines-light-ja.png" width="2360" height="1600" alt="認識エンジンの設定"></a>
   </section>
@@ -89,20 +89,20 @@
     <p class="eyebrow">使い方</p>
     <h2>3 ステップで音声入力。</h2>
     <ol>
-      <li><h3><a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.7.1/QingYu-v0.7.1-arm64.dmg">清語をダウンロード ↓</a></h3>Mac は DMG を開いて「アプリケーション」にドラッグ、Windows は <a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.7.1/QingYu-v0.7.1-win-x64-setup.exe">インストーラー</a> を実行します。旧版は先に終了してください。</li>
+      <li><h3><a href="https://github.com/cloveric/tarovoice/releases/download/v0.7.1/QingYu-v0.7.1-arm64.dmg">清語をダウンロード ↓</a></h3>Mac は DMG を開いて「アプリケーション」にドラッグ、Windows は <a href="https://github.com/cloveric/tarovoice/releases/download/v0.7.1/QingYu-v0.7.1-win-x64-setup.exe">インストーラー</a> を実行します。旧版は先に終了してください。</li>
       <li><h3>認識エンジンを選ぶ</h3>ローカル認識またはオンライン認識を設定します。モデルと API キーは付属していません。例文だけで整形を試すこともできます。</li>
       <li><h3>ショートカットを押す</h3>マイクとアクセシビリティを許可します。「権限とキー設定」で「右 Option 長押し」を選ぶと、キーを押している間だけ録音します。</li>
     </ol>
-    <a href="https://github.com/cloveric/tarobird-voice/releases/latest">リリースノートとチェックサム ↗</a>
+    <a href="https://github.com/cloveric/tarovoice/releases/latest">リリースノートとチェックサム ↗</a>
   </section>
   <section id="status">
     <h2>ソースコードとテストを公開。</h2>
     <p>Mac 版は SwiftUI と AppKit（サードパーティ製 Swift パッケージ不使用）、Windows 版は純 Rust + egui で構築されています。v0.7.1 は Swift 94 件、Python 11 件、Windows Rust 91 件（共通 AI 品質ケース 158 件を含む）のテストに合格しました。クラウド API はオフラインで模擬し、回帰テストには合成音声を使用しています。</p>
-    <div class="actions"><a href="https://github.com/cloveric/tarobird-voice/blob/main/docs/DEVELOPMENT.md">ビルドとテスト ↗</a><a href="https://github.com/cloveric/tarobird-voice/blob/main/SECURITY.md">プライバシーとセキュリティ ↗</a></div>
+    <div class="actions"><a href="https://github.com/cloveric/tarovoice/blob/main/docs/DEVELOPMENT.md">ビルドとテスト ↗</a><a href="https://github.com/cloveric/tarovoice/blob/main/SECURITY.md">プライバシーとセキュリティ ↗</a></div>
   </section>
 </main>
 <footer class="wrap">
-  <span>QingYu · TaroVoice &nbsp; / &nbsp; <a href="https://github.com/cloveric/tarobird-voice/blob/main/LICENSE">Apache 2.0</a></span>
+  <span>QingYu · TaroVoice &nbsp; / &nbsp; <a href="https://github.com/cloveric/tarovoice/blob/main/LICENSE">Apache 2.0</a></span>
   <span><a href="https://linux.do/">LINUX DO</a> コミュニティの皆さまに感謝します</span>
 </footer>
 <script>
