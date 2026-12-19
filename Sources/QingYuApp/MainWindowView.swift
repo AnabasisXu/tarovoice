@@ -71,7 +71,7 @@ struct MainWindowView: View {
         .background(MainWindowChrome(isFullScreen: $isFullScreen))
         .ignoresSafeArea(.container, edges: .top)
         // Counted below the title bar, so the whole window can get as low as 640.
-        .frame(minWidth: 1040, minHeight: 640 - MainWindowChrome.barHeight)
+        .frame(minWidth: 1040, minHeight: 640 - MainWindowChrome.nativeBarHeight)
         .font(.qingYu(.body))
         .tint(QingYuTheme.accent)
         .onAppear {
@@ -98,6 +98,7 @@ struct MainWindowView: View {
             .padding(.leading, isFullScreen ? 18 : MainWindowChrome.buttonsWidth)
             .padding(.trailing, 6)
             .frame(height: MainWindowChrome.barHeight)
+            .background(WindowDragArea())
             .padding(.bottom, 6)
 
             ScrollView {

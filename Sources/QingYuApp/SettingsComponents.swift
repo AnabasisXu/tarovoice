@@ -156,6 +156,7 @@ struct PageTitleBar<Actions: View>: View {
         .frame(height: 40)
         .padding(.top, MainWindowChrome.barHeight - 46)
         .padding(.horizontal, 24)
+        .background(WindowDragArea())
     }
 }
 
