@@ -294,7 +294,7 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                             let note_text = if let Some(ref tag) = available_tag {
                                 ui_text_fmt("发现新版本 {0}", &[tag])
                             } else {
-                                ui_text("清语通过全局快捷键工作，无需在系统设置中添加输入法。")
+                                ui_text("从 GitHub Releases 检查并下载校验后的新版安装包。")
                             };
                             ui.add(
                                 egui::Label::new(

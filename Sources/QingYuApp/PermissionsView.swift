@@ -169,7 +169,7 @@ struct PermissionsView: View {
                             .font(.qingYu(.note, weight: .medium))
                             .foregroundStyle(QingYuTheme.accent)
                     } else {
-                        Text(uiText("清语通过全局快捷键工作，无需在系统设置中添加输入法。"))
+                        Text(uiText("从 GitHub Releases 检查并下载校验后的新版安装包。"))
                             .font(.qingYu(.note))
                             .foregroundStyle(QingYuTheme.inkTertiary)
                     }

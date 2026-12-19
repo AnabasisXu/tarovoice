@@ -904,7 +904,7 @@ private struct UpdateSheetView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .textSelection(.enabled)
             }
-            .frame(maxHeight: 140)
+            .frame(minHeight: 76, maxHeight: 140)
             .padding(12)
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(QingYuTheme.surfaceSubtle))
 
@@ -1006,6 +1006,7 @@ private struct UpdateSheetView: View {
         }
         .padding(22)
         .frame(width: 480)
+        .fixedSize(horizontal: false, vertical: true)
         .background(QingYuTheme.surface)
         .interactiveDismissDisabled(viewModel.updateDownloadState == .installing || viewModel.updateDownloadState == .verifying)
     }
