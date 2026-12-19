@@ -788,6 +788,7 @@ impl AppliedReplacement {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum CandidateStyle {
+    AiPolished,
     #[default]
     Polished,
     Corrected,
@@ -799,7 +800,8 @@ pub enum CandidateStyle {
 }
 
 impl CandidateStyle {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
+        Self::AiPolished,
         Self::Polished,
         Self::Corrected,
         Self::Concise,
@@ -811,6 +813,7 @@ impl CandidateStyle {
 
     pub fn as_str(self) -> &'static str {
         match self {
+            Self::AiPolished => "aiPolished",
             Self::Polished => "polished",
             Self::Corrected => "corrected",
             Self::Concise => "concise",
@@ -823,6 +826,7 @@ impl CandidateStyle {
 
     pub fn title(self) -> String {
         match self {
+            Self::AiPolished => ui_text("AI 润色"),
             Self::Polished => ui_text("安全整理"),
             Self::Corrected => ui_text("仅纠错"),
             Self::Concise => ui_text("精简口语"),
@@ -895,6 +899,16 @@ pub struct CandidateSession {
     pub asr_engine_label: String,
     pub engine_location: EngineLocation,
     pub rewrite_engine_label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub llm_latency_ms: Option<i64>,
+    #[serde(default)]
+    pub is_polishing: bool,
+    #[serde(default)]
+    pub polish_rejected: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cached_llm_polish: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub llm_status_note: Option<String>,
     #[serde(with = "iso8601_utc")]
     pub created_at: DateTime<Utc>,
 }
@@ -925,6 +939,12 @@ impl CandidateSession {
                 }
                 if item.style == CandidateStyle::Raw {
                     return current_trimmed != raw_trimmed;
+                }
+                if item.style == CandidateStyle::AiPolished
+                    || (self.primary_style == CandidateStyle::AiPolished
+                        && item.style == CandidateStyle::Polished)
+                {
+                    return true;
                 }
                 if t.chars().count() > 20
                     && current_len > 20
@@ -1125,6 +1145,8 @@ pub struct CloudASRConfig {
     pub language: String,
     #[serde(rename = "enableITN")]
     pub enable_itn: bool,
+    #[serde(rename = "enableDDC", default)]
+    pub enable_ddc: bool,
     pub credential_mode: CredentialStorageMode,
     pub api_key_env_var: String,
     pub secondary_key_env_var: String,
@@ -1139,6 +1161,7 @@ impl Default for CloudASRConfig {
             volc_auth_mode: VolcengineAuthMode::ApiKey,
             language: "zh".to_string(),
             enable_itn: true,
+            enable_ddc: false,
             credential_mode: CredentialStorageMode::Keychain,
             api_key_env_var: String::new(),
             secondary_key_env_var: String::new(),
@@ -1170,6 +1193,9 @@ impl<'de> Deserialize<'de> for CloudASRConfig {
         }
         if let Some(x) = decode_field::<bool>(obj, "enableITN") {
             cfg.enable_itn = x;
+        }
+        if let Some(x) = decode_field::<bool>(obj, "enableDDC") {
+            cfg.enable_ddc = x;
         }
         if let Some(x) = decode_field::<CredentialStorageMode>(obj, "credentialMode") {
             cfg.credential_mode = x;
@@ -1300,7 +1326,7 @@ impl ASREngineMode {
             Self::LocalQwenHTTP => ui_text("复用 127.0.0.1:8412 本机服务，免费离线、音频不出电脑"),
             Self::AliyunQwen => ui_text("阿里云百炼 qwen3-asr-flash，中文与方言准确度高，国内直连"),
             Self::VolcengineDoubao => ui_text("字节跳动豆包大模型极速识别，中文口语与中英混排表现优秀"),
-            Self::GoogleGemini => ui_text("Gemini 2.5 Flash 原生多模态音频理解，中英混排与技术词强"),
+            Self::GoogleGemini => ui_text("Gemini 原生多模态音频理解，中英混排与技术词强"),
             Self::GoogleCloudSTT => ui_text("Google Cloud 标准语音转写 v1，稳定支持普通话与英文混说"),
             Self::OpenAI => ui_text("gpt-4o-mini-transcribe / gpt-4o-transcribe，全球多语言高精度"),
             Self::Groq => ui_text("LPU 加速 Whisper Large v3 Turbo，响应极快、性价比高"),
@@ -1326,7 +1352,7 @@ impl ASREngineMode {
     pub fn console_url(self) -> Option<&'static str> {
         match self {
             Self::LocalQwenHTTP | Self::OpenAICompatibleCloud => None,
-            Self::AliyunQwen => Some("https://bailian.console.aliyun.com/?apiKey=1"),
+            Self::AliyunQwen => Some("https://bailian.console.aliyun.com/cn-beijing/model/settings/api-key"),
             Self::VolcengineDoubao => Some("https://console.volcengine.com/speech/app"),
             Self::GoogleGemini => Some("https://aistudio.google.com/apikey"),
             Self::GoogleCloudSTT => Some("https://console.cloud.google.com/apis/credentials"),
@@ -1358,7 +1384,7 @@ impl ASREngineMode {
                 "qwen3-asr-flash-2025-09-08",
             ],
             Self::VolcengineDoubao => &["bigmodel"],
-            Self::GoogleGemini => &["gemini-3.5-flash-lite", "gemini-2.5-flash-lite"],
+            Self::GoogleGemini => &["gemini-3.5-flash-lite"],
             Self::GoogleCloudSTT => &["default", "latest_long", "latest_short"],
             Self::OpenAI => &["gpt-4o-mini-transcribe", "gpt-4o-transcribe", "whisper-1"],
             Self::Groq => &["whisper-large-v3-turbo", "whisper-large-v3"],
@@ -1693,6 +1719,15 @@ pub struct AppSettings {
     #[serde(rename = "remoteLLMKeyEnvVar")]
     pub remote_llm_key_env_var: String,
 
+    pub ai_polish_enabled: bool,
+    #[serde(rename = "rewritePresetID")]
+    pub rewrite_preset_id: String,
+    pub rewrite_provider_configs: BTreeMap<String, crate::rewrite_presets::RewriteProviderConfig>,
+    pub rewrite_trigger_mode: crate::rewrite_presets::RewriteTriggerMode,
+    pub rewrite_min_chars: usize,
+    pub rewrite_min_duration_seconds: u32,
+    pub rewrite_direct_timeout_seconds: f64,
+
     #[serde(rename = "privateAppBundleIDs")]
     pub private_app_bundle_ids: Vec<String>,
 
@@ -1743,8 +1778,16 @@ impl Default for AppSettings {
             allow_external_text_polish: false,
             remote_llm_endpoint:
                 "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions".to_string(),
-            remote_llm_model: "qwen-turbo".to_string(),
+            remote_llm_model: "qwen3.8-flash".to_string(),
             remote_llm_key_env_var: "DASHSCOPE_API_KEY".to_string(),
+
+            ai_polish_enabled: false,
+            rewrite_preset_id: "deepseek".to_string(),
+            rewrite_provider_configs: BTreeMap::new(),
+            rewrite_trigger_mode: crate::rewrite_presets::RewriteTriggerMode::Chars,
+            rewrite_min_chars: 60,
+            rewrite_min_duration_seconds: 10,
+            rewrite_direct_timeout_seconds: 2.5,
 
             private_app_bundle_ids: default_private_apps(),
 
@@ -1888,6 +1931,98 @@ impl AppSettings {
         }
         self.local_qwen_url = next;
         Ok(true)
+    }
+
+    /// Platform-backed secret storage contract (e.g., Windows Credential Manager).
+    pub fn active_rewrite_preset(&self) -> &'static crate::rewrite_presets::RewritePreset {
+        crate::rewrite_presets::RewritePresetCatalog::shared().preset(&self.rewrite_preset_id)
+    }
+
+    pub fn rewrite_config(
+        &self,
+        preset_id: Option<&str>,
+    ) -> crate::rewrite_presets::RewriteProviderConfig {
+        let id = preset_id.unwrap_or(&self.rewrite_preset_id);
+        let preset = crate::rewrite_presets::RewritePresetCatalog::shared().preset(id);
+        if let Some(saved) = self.rewrite_provider_configs.get(id) {
+            let mut cfg = saved.clone();
+            if cfg.api_key_env_var.trim().is_empty() && !preset.env_var.is_empty() {
+                cfg.api_key_env_var = preset.env_var.clone();
+            }
+            return cfg;
+        }
+        preset.default_config()
+    }
+
+    pub fn effective_rewrite_endpoint(
+        &self,
+        preset_id: Option<&str>,
+        config_override: Option<&crate::rewrite_presets::RewriteProviderConfig>,
+    ) -> String {
+        let id = preset_id.unwrap_or(&self.rewrite_preset_id);
+        let preset = crate::rewrite_presets::RewritePresetCatalog::shared().preset(id);
+        let owned;
+        let cfg = match config_override {
+            Some(c) => c,
+            None => {
+                owned = self.rewrite_config(Some(id));
+                &owned
+            }
+        };
+        let raw = cfg.endpoint.trim();
+        if raw.is_empty() {
+            preset.endpoint.trim().to_string()
+        } else {
+            raw.to_string()
+        }
+    }
+
+    pub fn set_rewrite_config(
+        &mut self,
+        config: crate::rewrite_presets::RewriteProviderConfig,
+        preset_id: Option<&str>,
+    ) {
+        let id = preset_id.unwrap_or(&self.rewrite_preset_id).to_string();
+        self.rewrite_provider_configs.insert(id.clone(), config.clone());
+        if id == self.rewrite_preset_id {
+            self.sync_legacy_rewrite_fields(Some(&config));
+        }
+    }
+
+    pub fn select_rewrite_preset(&mut self, preset_id: &str) {
+        let preset = crate::rewrite_presets::RewritePresetCatalog::shared().preset(preset_id);
+        self.rewrite_preset_id = preset.id.clone();
+        let cfg = self.rewrite_config(Some(&preset.id));
+        self.sync_legacy_rewrite_fields(Some(&cfg));
+    }
+
+    pub fn sync_legacy_rewrite_fields(
+        &mut self,
+        config: Option<&crate::rewrite_presets::RewriteProviderConfig>,
+    ) {
+        let owned;
+        let cfg = match config {
+            Some(c) => c,
+            None => {
+                owned = self.rewrite_config(None);
+                &owned
+            }
+        };
+        let ep = self.effective_rewrite_endpoint(Some(&self.rewrite_preset_id), Some(cfg));
+        let is_loopback = EngineEndpoint::parse_allowed(&ep)
+            .map(|u| EngineEndpoint::loopback(&u))
+            .unwrap_or_else(|| cfg.is_loopback_endpoint());
+        self.remote_llm_endpoint = ep;
+        self.remote_llm_model = cfg.model.clone();
+        self.remote_llm_key_env_var = cfg.api_key_env_var.clone();
+        self.rewrite_mode = if self.ai_polish_enabled {
+            RewriteEngineMode::OpenAICompatibleLLM
+        } else {
+            RewriteEngineMode::LocalRules
+        };
+        if self.ai_polish_enabled && !is_loopback {
+            self.allow_external_text_polish = true;
+        }
     }
 
     pub fn is_upload_consented(&self, mode: ASREngineMode) -> bool {
@@ -2040,11 +2175,62 @@ impl<'de> Deserialize<'de> for AppSettings {
         if let Some(x) = decode_field(obj, "remoteLLMEndpoint") {
             s.remote_llm_endpoint = x;
         }
-        if let Some(x) = decode_field(obj, "remoteLLMModel") {
-            s.remote_llm_model = x;
+        if let Some(x) = decode_field::<String>(obj, "remoteLLMModel") {
+            s.remote_llm_model = if x.trim().eq_ignore_ascii_case("qwen-turbo") {
+                "qwen3.8-flash".to_string()
+            } else {
+                x
+            };
         }
         if let Some(x) = decode_field(obj, "remoteLLMKeyEnvVar") {
             s.remote_llm_key_env_var = x;
+        }
+
+        let decoded_ai_enabled = decode_field::<bool>(obj, "aiPolishEnabled");
+        let decoded_preset_id = decode_field::<String>(obj, "rewritePresetID");
+        if let Some(configs) = decode_field(obj, "rewriteProviderConfigs") {
+            s.rewrite_provider_configs = configs;
+        }
+        if let Some(enabled) = decoded_ai_enabled {
+            s.ai_polish_enabled = enabled;
+        } else {
+            s.ai_polish_enabled = s.rewrite_mode == RewriteEngineMode::OpenAICompatibleLLM;
+        }
+        if let Some(pid) = decoded_preset_id.filter(|p| !p.trim().is_empty()) {
+            s.rewrite_preset_id = pid;
+        } else if decoded_ai_enabled.is_none()
+            && s.rewrite_mode == RewriteEngineMode::OpenAICompatibleLLM
+        {
+            let catalog = crate::rewrite_presets::RewritePresetCatalog::shared();
+            let matched = catalog.match_preset_for_endpoint(&s.remote_llm_endpoint);
+            let target_id = matched.map(|p| p.id.as_str()).unwrap_or("custom").to_string();
+            s.rewrite_preset_id = target_id.clone();
+            if !s.rewrite_provider_configs.contains_key(&target_id) {
+                let mut migrated = matched.unwrap_or_else(|| catalog.custom_preset()).default_config();
+                if !s.remote_llm_endpoint.trim().is_empty() {
+                    migrated.endpoint = s.remote_llm_endpoint.clone();
+                }
+                if !s.remote_llm_model.trim().is_empty() {
+                    migrated.model = s.remote_llm_model.clone();
+                }
+                migrated.credential_mode = CredentialStorageMode::Environment;
+                migrated.api_key_env_var = s.remote_llm_key_env_var.clone();
+                s.rewrite_provider_configs.insert(target_id, migrated);
+            }
+        }
+        if let Some(mode) = decode_field(obj, "rewriteTriggerMode") {
+            s.rewrite_trigger_mode = mode;
+        }
+        if let Some(min_chars) = decode_field::<usize>(obj, "rewriteMinChars") {
+            s.rewrite_min_chars = min_chars.clamp(1, 1500);
+        }
+        if let Some(min_dur) = decode_field::<u32>(obj, "rewriteMinDurationSeconds") {
+            s.rewrite_min_duration_seconds = min_dur.clamp(1, 180);
+        }
+        if let Some(timeout) = decode_field::<f64>(obj, "rewriteDirectTimeoutSeconds") {
+            if timeout.is_finite() {
+                s.rewrite_direct_timeout_seconds = timeout.clamp(0.5, 10.0);
+            }
         }
         if let Some(x) = decode_field(obj, "privateAppBundleIDs") {
             s.private_app_bundle_ids = x;
@@ -2226,12 +2412,26 @@ pub trait SecretStore: Send + Sync {
     fn has(&self, provider: ASRProviderKind, secondary: bool) -> bool {
         self.get(provider, secondary).is_some()
     }
+
+    fn get_llm(&self, _preset_id: &str) -> Option<String> {
+        None
+    }
+    fn set_llm(&self, _preset_id: &str, _value: &str) -> Result<(), String> {
+        Err("LLM secret slot not supported".to_string())
+    }
+    fn delete_llm(&self, _preset_id: &str) -> Result<(), String> {
+        Ok(())
+    }
+    fn has_llm(&self, preset_id: &str) -> bool {
+        self.get_llm(preset_id).is_some()
+    }
 }
 
 /// Pure in-memory secret store for session-only credentials and tests.
 #[derive(Default)]
 pub struct InMemorySecretStore {
     values: Mutex<HashMap<(ASRProviderKind, bool), String>>,
+    llm_values: Mutex<HashMap<String, String>>,
 }
 
 impl InMemorySecretStore {
@@ -2275,6 +2475,43 @@ impl SecretStore for InMemorySecretStore {
         self.values
             .lock()
             .map(|map| map.contains_key(&(provider, secondary)))
+            .unwrap_or(false)
+    }
+
+    fn get_llm(&self, preset_id: &str) -> Option<String> {
+        self.llm_values
+            .lock()
+            .ok()
+            .and_then(|map| map.get(preset_id).cloned())
+    }
+
+    fn set_llm(&self, preset_id: &str, value: &str) -> Result<(), String> {
+        let trimmed = value.trim();
+        let mut map = self
+            .llm_values
+            .lock()
+            .map_err(|_| "secret store lock poisoned".to_string())?;
+        if trimmed.is_empty() {
+            map.remove(preset_id);
+        } else {
+            map.insert(preset_id.to_string(), trimmed.to_string());
+        }
+        Ok(())
+    }
+
+    fn delete_llm(&self, preset_id: &str) -> Result<(), String> {
+        let mut map = self
+            .llm_values
+            .lock()
+            .map_err(|_| "secret store lock poisoned".to_string())?;
+        map.remove(preset_id);
+        Ok(())
+    }
+
+    fn has_llm(&self, preset_id: &str) -> bool {
+        self.llm_values
+            .lock()
+            .map(|map| map.contains_key(preset_id))
             .unwrap_or(false)
     }
 }

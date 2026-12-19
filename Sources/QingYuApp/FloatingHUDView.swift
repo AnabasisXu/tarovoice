@@ -37,11 +37,12 @@ struct FloatingHUDView: View {
                 onStop: { viewModel.stopRecordingAndTranscribe() },
                 onCancel: { viewModel.dismissHUD() }
             )
-        case .transcribing(let engineLabel, let location):
+        case .transcribing(let engineLabel, let location, let isPolishing):
             TranscribingCapsuleView(
                 engineLabel: engineLabel,
                 location: location,
-                onCancel: { viewModel.dismissHUD() }
+                isPolishing: isPolishing,
+                onCancel: { viewModel.cancelTranscription() }
             )
         case .candidates(let session):
             CompactCandidateHUD(
@@ -57,7 +58,8 @@ struct FloatingHUDView: View {
                 onApplyAssociation: { viewModel.appendAssociationToCandidate($0) },
                 onCopy: { viewModel.copyCurrentResult() },
                 onCancel: { viewModel.dismissHUD() },
-                onCommit: { viewModel.commitCurrentResult() }
+                onCommit: { viewModel.commitCurrentResult() },
+                onManualPolish: { viewModel.triggerManualPolish() }
             )
             .frame(width: QingYuTheme.hudWidth)
             .overlay(alignment: .top) {
@@ -83,6 +85,7 @@ struct FloatingHUDView: View {
                 toast: toast,
                 onUndo: { viewModel.undoLastCommit() },
                 onRevertRaw: { viewModel.revertLastCommitToRaw() },
+                onApplyLatePolish: { viewModel.applyLatePolishedCommit() },
                 onClose: { viewModel.dismissHUD() }
             )
         case .error(let info):
@@ -226,6 +229,7 @@ struct RecordingCapsuleView: View {
 struct TranscribingCapsuleView: View {
     let engineLabel: String
     let location: EngineLocation
+    var isPolishing: Bool = false
     let onCancel: () -> Void
 
     private var locationColor: Color {
@@ -243,7 +247,7 @@ struct TranscribingCapsuleView: View {
                 ProgressView()
                     .controlSize(.regular)
                     .scaleEffect(0.8)
-                Text(uiText("识别中…"))
+                Text(uiText(isPolishing ? "AI 润色中…" : "识别中…"))
                     .font(.qingYu(.action, weight: .medium))
                     .foregroundStyle(QingYuTheme.ink)
                     .fixedSize()
@@ -263,7 +267,7 @@ struct TranscribingCapsuleView: View {
                 .font(.qingYu(.note, weight: .medium))
                 .foregroundStyle(QingYuTheme.inkTertiary)
                 .buttonStyle(HUDTextStyle())
-                .accessibilityLabel(uiText("取消当前识别"))
+                .accessibilityLabel(isPolishing ? uiText("取消当前润色") : uiText("取消当前识别"))
         }
         .padding(.horizontal, 13)
         .padding(.vertical, 8)
@@ -304,6 +308,7 @@ struct CompactCandidateHUD: View {
     let onCopy: () -> Void
     let onCancel: () -> Void
     let onCommit: () -> Void
+    var onManualPolish: (() -> Void)? = nil
 
     @State private var isHoveringText = false
     @Environment(\.colorScheme) private var colorScheme
@@ -311,7 +316,13 @@ struct CompactCandidateHUD: View {
     private var appliedCount: Int { session.appliedEdits.count }
     private var suggestedCount: Int { session.suggestedEdits.count }
     private var latencyText: String {
-        session.asrLatencyMs > 0 ? "\(session.asrLatencyMs) ms" : "\(session.polishLatencyMs) ms"
+        if let llmMs = session.llmLatencyMs, session.asrLatencyMs > 0 {
+            return "\(session.asrLatencyMs)+\(llmMs) ms"
+        }
+        if let llmMs = session.llmLatencyMs {
+            return "\(llmMs) ms"
+        }
+        return session.asrLatencyMs > 0 ? "\(session.asrLatencyMs) ms" : "\(session.polishLatencyMs) ms"
     }
 
     private var locationColor: Color {
@@ -421,6 +432,25 @@ struct CompactCandidateHUD: View {
             }
 
             Spacer(minLength: 8)
+
+            if session.isPolishing {
+                HStack(spacing: 4) {
+                    ProgressView().controlSize(.mini).scaleEffect(0.75)
+                    Text(uiText("AI 润色中…"))
+                        .font(.qingYu(.caption, weight: .medium))
+                }
+                .foregroundStyle(QingYuTheme.accent)
+                .padding(.horizontal, 7).padding(.vertical, 2)
+                .background(Capsule().fill(QingYuTheme.accentSoft))
+                .fixedSize()
+            } else if session.primaryStyle == .aiPolished {
+                HStack(spacing: 3) {
+                    Image(systemName: "sparkles").font(.qingYu(.caption))
+                    Text(session.rewriteEngineLabel).font(.qingYu(.caption, weight: .medium))
+                }
+                .foregroundStyle(QingYuTheme.accent)
+                .fixedSize()
+            }
 
             HStack(spacing: 3.5) {
                 Image(systemName: session.engineLocation.symbolName)
@@ -546,6 +576,23 @@ struct CompactCandidateHUD: View {
 
             Spacer(minLength: 8)
 
+            if !session.isPrivateApp, let onManualPolish {
+                Button(action: onManualPolish) {
+                    HStack(spacing: 3.5) {
+                        Image(systemName: session.isPolishing ? "xmark" : "sparkles")
+                            .font(.qingYu(.caption, weight: .semibold))
+                        Text(session.isPolishing ? uiText("取消润色") : (session.cachedLLMPolish != nil ? uiText("重新润色") : uiText("深度整理")))
+                            .font(.qingYu(.caption, weight: .medium))
+                    }
+                    .foregroundStyle(session.isPolishing ? QingYuTheme.warning : QingYuTheme.accent)
+                    .padding(.horizontal, 8)
+                    .frame(height: 28)
+                    .background(Capsule().fill(session.isPolishing ? QingYuTheme.warningSoft : QingYuTheme.accentSoft))
+                }
+                .buttonStyle(.plain)
+                .help(uiText("使用 AI 后端润色当前听写（不限字数）"))
+            }
+
             Button(action: onCopy) {
                 Image(systemName: "doc.on.doc")
                     .font(.qingYu(.action, weight: .medium))
@@ -666,9 +713,15 @@ struct CompactCandidateHUD: View {
                     .background(RoundedRectangle(cornerRadius: 8).fill(QingYuTheme.surface))
                     .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(QingYuTheme.border, lineWidth: 1))
 
-                if !session.appliedEdits.isEmpty {
+                let visibleAppliedEdits: [TextEditItem] = {
+                    if let llmEdit = session.appliedEdits.first(where: { $0.kind == .llmRewrite }) {
+                        return [llmEdit]
+                    }
+                    return session.appliedEdits
+                }()
+                if !visibleAppliedEdits.isEmpty {
                     VStack(spacing: 5) {
-                        ForEach(session.appliedEdits) { edit in
+                        ForEach(visibleAppliedEdits) { edit in
                             HStack(spacing: 8) {
                                 Image(systemName: edit.risk.symbolName)
                                     .font(.qingYu(.caption))
@@ -888,6 +941,7 @@ struct CommittedToastCapsule: View {
     let toast: CommittedToast
     let onUndo: () -> Void
     let onRevertRaw: () -> Void
+    var onApplyLatePolish: (() -> Void)? = nil
     let onClose: () -> Void
 
     var body: some View {
@@ -914,6 +968,21 @@ struct CommittedToastCapsule: View {
                 }
             }
             .overlay { HUDDragArea() }
+
+            if toast.polishPending {
+                HStack(spacing: 4) {
+                    ProgressView().controlSize(.mini).scaleEffect(0.7)
+                    Text(uiText("润色中…"))
+                        .font(.qingYu(.caption, weight: .medium))
+                }
+                .foregroundStyle(QingYuTheme.inkSecondary)
+                .fixedSize()
+            } else if toast.latePolishedText != nil, let onApplyLatePolish {
+                Button(uiText("换成润色版"), action: onApplyLatePolish)
+                    .font(.qingYu(.note, weight: .semibold))
+                    .foregroundStyle(QingYuTheme.accentButtonFg)
+                    .buttonStyle(HUDTextStyle(fill: QingYuTheme.accentButtonBg, compact: true))
+            }
 
             if !toast.isClipboardFallback {
                 Button(uiText("撤销"), action: onUndo)

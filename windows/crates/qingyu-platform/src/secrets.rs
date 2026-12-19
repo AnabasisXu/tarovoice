@@ -36,6 +36,11 @@ fn target_name(provider: ASRProviderKind, secondary: bool) -> String {
     )
 }
 
+#[allow(dead_code)]
+fn llm_target_name(preset_id: &str) -> String {
+    format!("QingYuIME:llm:{preset_id}:primary")
+}
+
 #[cfg(windows)]
 mod imp {
     use std::ffi::c_void;
@@ -48,7 +53,7 @@ mod imp {
         CRED_TYPE_GENERIC,
     };
 
-    use super::target_name;
+    use super::{llm_target_name, target_name};
     use crate::win_util::to_wide;
 
     const MAX_CREDENTIAL_BLOB_BYTES: usize = 2560;
@@ -74,8 +79,8 @@ mod imp {
         }
     }
 
-    pub(super) fn get(provider: ASRProviderKind, secondary: bool) -> Option<String> {
-        let target_w = to_wide(&target_name(provider, secondary));
+    pub(super) fn get_by_target(target: &str) -> Option<String> {
+        let target_w = to_wide(target);
         let mut ptr: *mut CREDENTIALW = std::ptr::null_mut();
         unsafe { CredReadW(PCWSTR(target_w.as_ptr()), CRED_TYPE_GENERIC, 0, &mut ptr) }.ok()?;
         let _guard = CredGuard(ptr);
@@ -97,8 +102,8 @@ mod imp {
         }
     }
 
-    pub(super) fn has(provider: ASRProviderKind, secondary: bool) -> bool {
-        let target_w = to_wide(&target_name(provider, secondary));
+    pub(super) fn has_by_target(target: &str) -> bool {
+        let target_w = to_wide(target);
         let mut ptr: *mut CREDENTIALW = std::ptr::null_mut();
         if unsafe { CredReadW(PCWSTR(target_w.as_ptr()), CRED_TYPE_GENERIC, 0, &mut ptr) }.is_err()
         {
@@ -118,17 +123,17 @@ mod imp {
         bytes.iter().any(|b| !b.is_ascii_whitespace())
     }
 
-    pub(super) fn set(provider: ASRProviderKind, secondary: bool, value: &str) -> Result<(), String> {
+    pub(super) fn set_by_target(target: &str, value: &str) -> Result<(), String> {
         let trimmed = value.trim();
         if trimmed.is_empty() {
-            return delete(provider, secondary);
+            return delete_by_target(target);
         }
         let mut blob = trimmed.as_bytes().to_vec();
         if blob.len() > MAX_CREDENTIAL_BLOB_BYTES {
             zeroize(&mut blob);
             return Err(ui_text("密钥长度超出 Windows 凭据管理器限制（最多 2560 字节）"));
         }
-        let mut target_w = to_wide(&target_name(provider, secondary));
+        let mut target_w = to_wide(target);
         let mut user_w = to_wide("QingYuIME");
         let cred = CREDENTIALW {
             Type: CRED_TYPE_GENERIC,
@@ -147,8 +152,8 @@ mod imp {
         })
     }
 
-    pub(super) fn delete(provider: ASRProviderKind, secondary: bool) -> Result<(), String> {
-        let target_w = to_wide(&target_name(provider, secondary));
+    pub(super) fn delete_by_target(target: &str) -> Result<(), String> {
+        let target_w = to_wide(target);
         match unsafe { CredDeleteW(PCWSTR(target_w.as_ptr()), CRED_TYPE_GENERIC, 0) } {
             Ok(()) => Ok(()),
             Err(e) if e.code() == ERROR_NOT_FOUND.into() => Ok(()),
@@ -157,6 +162,38 @@ mod imp {
                 Err(ui_text_fmt("Windows 凭据管理器删除失败（{0}）", &[&code]))
             }
         }
+    }
+
+    pub(super) fn get(provider: ASRProviderKind, secondary: bool) -> Option<String> {
+        get_by_target(&target_name(provider, secondary))
+    }
+
+    pub(super) fn has(provider: ASRProviderKind, secondary: bool) -> bool {
+        has_by_target(&target_name(provider, secondary))
+    }
+
+    pub(super) fn set(provider: ASRProviderKind, secondary: bool, value: &str) -> Result<(), String> {
+        set_by_target(&target_name(provider, secondary), value)
+    }
+
+    pub(super) fn delete(provider: ASRProviderKind, secondary: bool) -> Result<(), String> {
+        delete_by_target(&target_name(provider, secondary))
+    }
+
+    pub(super) fn get_llm(preset_id: &str) -> Option<String> {
+        get_by_target(&llm_target_name(preset_id))
+    }
+
+    pub(super) fn has_llm(preset_id: &str) -> bool {
+        has_by_target(&llm_target_name(preset_id))
+    }
+
+    pub(super) fn set_llm(preset_id: &str, value: &str) -> Result<(), String> {
+        set_by_target(&llm_target_name(preset_id), value)
+    }
+
+    pub(super) fn delete_llm(preset_id: &str) -> Result<(), String> {
+        delete_by_target(&llm_target_name(preset_id))
     }
 }
 
@@ -204,6 +241,50 @@ impl SecretStore for WindowsCredentialStore {
             self.inner.has(provider, secondary)
         }
     }
+
+    fn get_llm(&self, preset_id: &str) -> Option<String> {
+        #[cfg(windows)]
+        {
+            imp::get_llm(preset_id)
+        }
+        #[cfg(not(windows))]
+        {
+            self.inner.get_llm(preset_id)
+        }
+    }
+
+    fn set_llm(&self, preset_id: &str, value: &str) -> Result<(), String> {
+        #[cfg(windows)]
+        {
+            imp::set_llm(preset_id, value)
+        }
+        #[cfg(not(windows))]
+        {
+            self.inner.set_llm(preset_id, value)
+        }
+    }
+
+    fn delete_llm(&self, preset_id: &str) -> Result<(), String> {
+        #[cfg(windows)]
+        {
+            imp::delete_llm(preset_id)
+        }
+        #[cfg(not(windows))]
+        {
+            self.inner.delete_llm(preset_id)
+        }
+    }
+
+    fn has_llm(&self, preset_id: &str) -> bool {
+        #[cfg(windows)]
+        {
+            imp::has_llm(preset_id)
+        }
+        #[cfg(not(windows))]
+        {
+            self.inner.has_llm(preset_id)
+        }
+    }
 }
 
 pub fn default_secret_store() -> Arc<dyn SecretStore> {
@@ -248,6 +329,17 @@ mod tests {
         // Blank value clears the entry.
         store.set(ASRProviderKind::OpenAI, false, "   ").unwrap();
         assert!(!store.has(ASRProviderKind::OpenAI, false));
+
+        // LLM slots are isolated from ASR slots.
+        assert_eq!(llm_target_name("deepseek"), "QingYuIME:llm:deepseek:primary");
+        store.set(ASRProviderKind::AliyunQwen, false, "asr-tok").unwrap();
+        store.set_llm("aliyunQwen", "  llm-tok  ").unwrap();
+        assert_eq!(store.get(ASRProviderKind::AliyunQwen, false).as_deref(), Some("asr-tok"));
+        assert_eq!(store.get_llm("aliyunQwen").as_deref(), Some("llm-tok"));
+        assert!(store.has_llm("aliyunQwen"));
+        store.delete_llm("aliyunQwen").unwrap();
+        assert!(!store.has_llm("aliyunQwen"));
+        assert_eq!(store.get(ASRProviderKind::AliyunQwen, false).as_deref(), Some("asr-tok"));
         store.delete(ASRProviderKind::OpenAI, false).unwrap();
     }
 }

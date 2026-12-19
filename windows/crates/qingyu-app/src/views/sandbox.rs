@@ -77,6 +77,7 @@ fn render_voice_strip(ui: &mut Ui, theme: &Theme, state: &mut AppState, width: f
     let recording = state.recorder.is_recording();
     let status = match state.hud_mode {
         HUDMode::Recording { .. } => ui_text("正在听写"),
+        HUDMode::Transcribing { is_polishing: true, .. } => ui_text("正在润色"),
         HUDMode::Transcribing { .. } => ui_text("正在识别"),
         _ => state.settings.asr_mode.short_title(),
     };
@@ -494,6 +495,15 @@ fn render_candidate_stage(ui: &mut Ui, theme: &Theme, state: &mut AppState, _wid
         });
     });
 
+    if matches!(state.hud_mode, HUDMode::Recording { .. } | HUDMode::Transcribing { .. })
+        && !state.show_onboarding
+        && !state.frame_had_popup
+        && !ui.memory(|m| m.any_popup_open())
+        && ui.input_mut(|i| i.modifiers.is_none() && i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        && !actions.iter().any(|a| matches!(a, HudAction::Cancel))
+    {
+        actions.push(HudAction::Cancel);
+    }
     if load_default {
         let raw = state.sandbox_raw_input.clone();
         state.simulate_raw_text(&raw, state.sandbox_scene, true);
@@ -505,7 +515,7 @@ pub fn apply_hud_actions(state: &mut AppState, actions: Vec<HudAction>, ctx: Opt
     for action in actions {
         match action {
             HudAction::StopRecording => state.stop_recording_and_transcribe(),
-            HudAction::Cancel => state.dismiss_hud(),
+            HudAction::Cancel => state.cancel_transcription(),
             HudAction::ToggleDrawer(d) => state.toggle_drawer(d),
             HudAction::EditText(t) => state.update_edited_text(t),
             HudAction::SwitchScene(s) => state.switch_candidate_scene(s),
@@ -523,9 +533,11 @@ pub fn apply_hud_actions(state: &mut AppState, actions: Vec<HudAction>, ctx: Opt
                 }
             }
             HudAction::Commit => state.commit_current_result(),
+            HudAction::ManualPolish => state.trigger_manual_polish(),
             HudAction::ResolveFocusMismatch(r) => state.resolve_focus_mismatch(r),
             HudAction::UndoCommit => state.undo_last_commit(),
             HudAction::RevertCommitToRaw => state.revert_last_commit_to_raw(),
+            HudAction::ApplyLatePolish => state.apply_late_polished_commit(),
             HudAction::RetryAudio => state.retry_preserved_audio(),
             HudAction::RetryRecording => state.start_recording(state.preserved_audio_sandbox),
             HudAction::OpenMicSettings => state.open_mic_settings(),

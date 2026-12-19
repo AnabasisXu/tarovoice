@@ -562,6 +562,13 @@ public final class LexiconStore {
         saveHistory()
     }
 
+    public func updateHistory(id: UUID, finalText: String, selectedStyle: CandidateStyle) {
+        guard let idx = history.firstIndex(where: { $0.id == id }) else { return }
+        history[idx].finalText = finalText
+        history[idx].selectedStyle = selectedStyle
+        saveHistory()
+    }
+
     public func clearHistory() {
         history.removeAll()
         saveHistory()

@@ -541,6 +541,7 @@ public struct AppliedReplacement: Codable, Identifiable, Equatable, Sendable {
 }
 
 public enum CandidateStyle: String, Codable, CaseIterable, Sendable {
+    case aiPolished
     case polished
     case corrected
     case concise
@@ -551,6 +552,7 @@ public enum CandidateStyle: String, Codable, CaseIterable, Sendable {
 
     public var title: String {
         switch self {
+        case .aiPolished: return uiText("AI 润色")
         case .polished: return uiText("安全整理")
         case .corrected: return uiText("仅纠错")
         case .concise: return uiText("精简口语")
@@ -613,6 +615,11 @@ public struct CandidateSession: Identifiable, Equatable, Sendable {
     public var asrEngineLabel: String
     public var engineLocation: EngineLocation
     public var rewriteEngineLabel: String
+    public var llmLatencyMs: Int?
+    public var isPolishing: Bool
+    public var polishRejected: Bool
+    public var cachedLLMPolish: String?
+    public var llmStatusNote: String?
     public var createdAt: Date
 
     public init(
@@ -639,6 +646,11 @@ public struct CandidateSession: Identifiable, Equatable, Sendable {
         asrEngineLabel: String = uiText("本地模拟"),
         engineLocation: EngineLocation = .simulated,
         rewriteEngineLabel: String = uiText("本地安全规则"),
+        llmLatencyMs: Int? = nil,
+        isPolishing: Bool = false,
+        polishRejected: Bool = false,
+        cachedLLMPolish: String? = nil,
+        llmStatusNote: String? = nil,
         createdAt: Date = Date()
     ) {
         let initialText = editedText ?? candidates.first?.text ?? rawText
@@ -665,6 +677,11 @@ public struct CandidateSession: Identifiable, Equatable, Sendable {
         self.asrEngineLabel = asrEngineLabel
         self.engineLocation = engineLocation
         self.rewriteEngineLabel = rewriteEngineLabel
+        self.llmLatencyMs = llmLatencyMs
+        self.isPolishing = isPolishing
+        self.polishRejected = polishRejected
+        self.cachedLLMPolish = cachedLLMPolish
+        self.llmStatusNote = llmStatusNote
         self.createdAt = createdAt
     }
 
@@ -687,6 +704,7 @@ public struct CandidateSession: Identifiable, Equatable, Sendable {
             let t = item.text.trimmingCharacters(in: .whitespacesAndNewlines)
             if t == currentTrimmed { return false }
             if item.style == .raw { return currentTrimmed != rawText.trimmingCharacters(in: .whitespacesAndNewlines) }
+            if item.style == .aiPolished || (primaryStyle == .aiPolished && item.style == .polished) { return true }
             if t.count > 20 && currentTrimmed.count > 20 {
                 if TextDiff.normalizedSimilarity(t, currentTrimmed) >= 0.94 {
                     return false
@@ -813,6 +831,7 @@ public struct CloudASRConfig: Codable, Equatable, Sendable {
     public var volcAuthMode: VolcengineAuthMode
     public var language: String
     public var enableITN: Bool
+    public var enableDDC: Bool
     public var credentialMode: CredentialStorageMode
     public var apiKeyEnvVar: String
     public var secondaryKeyEnvVar: String
@@ -824,6 +843,7 @@ public struct CloudASRConfig: Codable, Equatable, Sendable {
         volcAuthMode: VolcengineAuthMode = .apiKey,
         language: String = "zh",
         enableITN: Bool = true,
+        enableDDC: Bool = false,
         credentialMode: CredentialStorageMode = .keychain,
         apiKeyEnvVar: String,
         secondaryKeyEnvVar: String = ""
@@ -834,6 +854,7 @@ public struct CloudASRConfig: Codable, Equatable, Sendable {
         self.volcAuthMode = volcAuthMode
         self.language = language
         self.enableITN = enableITN
+        self.enableDDC = enableDDC
         self.credentialMode = credentialMode
         self.apiKeyEnvVar = apiKeyEnvVar
         self.secondaryKeyEnvVar = secondaryKeyEnvVar
@@ -847,6 +868,7 @@ public struct CloudASRConfig: Codable, Equatable, Sendable {
         volcAuthMode = (try? c.decodeIfPresent(VolcengineAuthMode.self, forKey: .volcAuthMode)) ?? .apiKey
         language = (try? c.decodeIfPresent(String.self, forKey: .language)) ?? "zh"
         enableITN = (try? c.decodeIfPresent(Bool.self, forKey: .enableITN)) ?? true
+        enableDDC = (try? c.decodeIfPresent(Bool.self, forKey: .enableDDC)) ?? false
         credentialMode = (try? c.decodeIfPresent(CredentialStorageMode.self, forKey: .credentialMode)) ?? .keychain
         apiKeyEnvVar = (try? c.decodeIfPresent(String.self, forKey: .apiKeyEnvVar)) ?? ""
         secondaryKeyEnvVar = (try? c.decodeIfPresent(String.self, forKey: .secondaryKeyEnvVar)) ?? ""
@@ -905,7 +927,7 @@ public enum ASREngineMode: String, CaseIterable, Codable, Identifiable, Sendable
         case .localQwenHTTP: return uiText("复用 127.0.0.1:8412 本机服务，免费离线、音频不出电脑")
         case .aliyunQwen: return uiText("阿里云百炼 qwen3-asr-flash，中文与方言准确度高，国内直连")
         case .volcengineDoubao: return uiText("字节跳动豆包大模型极速识别，中文口语与中英混排表现优秀")
-        case .googleGemini: return uiText("Gemini 2.5 Flash 原生多模态音频理解，中英混排与技术词强")
+        case .googleGemini: return uiText("Gemini 原生多模态音频理解，中英混排与技术词强")
         case .googleCloudSTT: return uiText("Google Cloud 标准语音转写 v1，稳定支持普通话与英文混说")
         case .openai: return uiText("gpt-4o-mini-transcribe / gpt-4o-transcribe，全球多语言高精度")
         case .groq: return uiText("LPU 加速 Whisper Large v3 Turbo，响应极快、性价比高")
@@ -945,7 +967,7 @@ public enum ASREngineMode: String, CaseIterable, Codable, Identifiable, Sendable
     public var consoleURLString: String? {
         switch self {
         case .localQwenHTTP: return nil
-        case .aliyunQwen: return "https://bailian.console.aliyun.com/?apiKey=1"
+        case .aliyunQwen: return "https://bailian.console.aliyun.com/cn-beijing/model/settings/api-key"
         case .volcengineDoubao: return "https://console.volcengine.com/speech/app"
         case .googleGemini: return "https://aistudio.google.com/apikey"
         case .googleCloudSTT: return "https://console.cloud.google.com/apis/credentials"
@@ -974,7 +996,7 @@ public enum ASREngineMode: String, CaseIterable, Codable, Identifiable, Sendable
         case .localQwenHTTP: return ["Qwen3-ASR-0.6B"]
         case .aliyunQwen: return ["qwen3-asr-flash", "qwen-audio-3.1-asr-flash", "qwen3-asr-flash-2025-09-08"]
         case .volcengineDoubao: return ["bigmodel"]
-        case .googleGemini: return ["gemini-3.5-flash-lite", "gemini-2.5-flash-lite"]
+        case .googleGemini: return ["gemini-3.5-flash-lite"]
         case .googleCloudSTT: return ["default", "latest_long", "latest_short"]
         case .openai: return ["gpt-4o-mini-transcribe", "gpt-4o-transcribe", "whisper-1"]
         case .groq: return ["whisper-large-v3-turbo", "whisper-large-v3"]
@@ -1189,8 +1211,23 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var rewriteMode: RewriteEngineMode = .localRules
     public var allowExternalTextPolish: Bool = false
     public var remoteLLMEndpoint: String = "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions"
-    public var remoteLLMModel: String = "qwen-turbo"
+    public var remoteLLMModel: String = "qwen3.8-flash"
     public var remoteLLMKeyEnvVar: String = "DASHSCOPE_API_KEY"
+
+    /// Master switch for optional AI backend polishing (Issue #11). Off by default.
+    public var aiPolishEnabled: Bool = false
+    /// Active preset ID from `RewritePresetCatalog`.
+    public var rewritePresetID: String = "deepseek"
+    /// Per-preset non-secret polish settings keyed by preset ID so switching never erases another preset.
+    public var rewriteProviderConfigs: [String: RewriteProviderConfig] = [:]
+    /// Trigger condition mode for auto-polish: `.chars` (default) or `.duration`.
+    public var rewriteTriggerMode: RewriteTriggerMode = .chars
+    /// Minimum effective character count (excluding whitespace/punctuation) to auto-trigger AI polish.
+    public var rewriteMinChars: Int = 60
+    /// Minimum recording duration in seconds to auto-trigger AI polish when `rewriteTriggerMode == .duration`.
+    public var rewriteMinDurationSeconds: Int = 10
+    /// Direct-insert wait budget in seconds before falling back to local rules (default 2.5 s).
+    public var rewriteDirectTimeoutSeconds: Double = 2.5
 
     public var privateAppBundleIDs: [String] = [
         "com.apple.keychainaccess",
@@ -1280,6 +1317,59 @@ public struct AppSettings: Codable, Equatable, Sendable {
         }
     }
 
+    public var activeRewritePreset: RewritePreset {
+        RewritePresetCatalog.shared.preset(id: rewritePresetID)
+    }
+
+    public func rewriteConfig(for presetID: String? = nil) -> RewriteProviderConfig {
+        let id = presetID ?? rewritePresetID
+        let preset = RewritePresetCatalog.shared.preset(id: id)
+        if let saved = rewriteProviderConfigs[id] {
+            var cfg = saved
+            if cfg.apiKeyEnvVar.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !preset.envVar.isEmpty {
+                cfg.apiKeyEnvVar = preset.envVar
+            }
+            return cfg
+        }
+        return preset.defaultConfig
+    }
+
+    public func effectiveRewriteEndpoint(for presetID: String? = nil, config: RewriteProviderConfig? = nil) -> String {
+        let id = presetID ?? rewritePresetID
+        let preset = RewritePresetCatalog.shared.preset(id: id)
+        let cfg = config ?? rewriteConfig(for: id)
+        let raw = cfg.endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+        return raw.isEmpty ? preset.endpoint.trimmingCharacters(in: .whitespacesAndNewlines) : raw
+    }
+
+    public mutating func setRewriteConfig(_ config: RewriteProviderConfig, for presetID: String? = nil) {
+        let id = presetID ?? rewritePresetID
+        rewriteProviderConfigs[id] = config
+        if id == rewritePresetID {
+            syncLegacyRewriteFields(from: config)
+        }
+    }
+
+    public mutating func selectRewritePreset(_ presetID: String) {
+        let preset = RewritePresetCatalog.shared.preset(id: presetID)
+        rewritePresetID = preset.id
+        let cfg = rewriteConfig(for: preset.id)
+        syncLegacyRewriteFields(from: cfg)
+    }
+
+    public mutating func syncLegacyRewriteFields(from config: RewriteProviderConfig? = nil) {
+        let cfg = config ?? rewriteConfig(for: rewritePresetID)
+        let ep = effectiveRewriteEndpoint(for: rewritePresetID, config: cfg)
+        let isLoopback = URL(string: ep).map(EngineEndpoint.loopback) ?? cfg.isLoopbackEndpoint
+        remoteLLMEndpoint = ep
+        remoteLLMModel = cfg.model
+        remoteLLMKeyEnvVar = cfg.apiKeyEnvVar
+        rewriteMode = aiPolishEnabled ? .openAICompatibleLLM : .localRules
+        if aiPolishEnabled && !isLoopback {
+            allowExternalTextPolish = true
+        }
+    }
+
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let d = AppSettings()
@@ -1322,8 +1412,44 @@ public struct AppSettings: Codable, Equatable, Sendable {
         rewriteMode = (try? c.decodeIfPresent(RewriteEngineMode.self, forKey: .rewriteMode)) ?? d.rewriteMode
         allowExternalTextPolish = (try? c.decodeIfPresent(Bool.self, forKey: .allowExternalTextPolish)) ?? d.allowExternalTextPolish
         remoteLLMEndpoint = (try? c.decodeIfPresent(String.self, forKey: .remoteLLMEndpoint)) ?? d.remoteLLMEndpoint
-        remoteLLMModel = (try? c.decodeIfPresent(String.self, forKey: .remoteLLMModel)) ?? d.remoteLLMModel
+        let rawLegacyModel = (try? c.decodeIfPresent(String.self, forKey: .remoteLLMModel)) ?? d.remoteLLMModel
+        let trimmedLegacyModel = rawLegacyModel.trimmingCharacters(in: .whitespacesAndNewlines)
+        remoteLLMModel = trimmedLegacyModel.caseInsensitiveCompare("qwen-turbo") == .orderedSame ? "qwen3.8-flash" : rawLegacyModel
         remoteLLMKeyEnvVar = (try? c.decodeIfPresent(String.self, forKey: .remoteLLMKeyEnvVar)) ?? d.remoteLLMKeyEnvVar
+
+        let decodedAIEnabled = try? c.decodeIfPresent(Bool.self, forKey: .aiPolishEnabled)
+        let decodedPresetID = try? c.decodeIfPresent(String.self, forKey: .rewritePresetID)
+        let decodedRewriteConfigs = try? c.decodeIfPresent([String: RewriteProviderConfig].self, forKey: .rewriteProviderConfigs)
+        rewriteProviderConfigs = decodedRewriteConfigs ?? [:]
+        if let enabled = decodedAIEnabled {
+            aiPolishEnabled = enabled
+        } else {
+            aiPolishEnabled = (rewriteMode == .openAICompatibleLLM)
+        }
+        if let pid = decodedPresetID, !pid.isEmpty {
+            rewritePresetID = pid
+        } else if decodedAIEnabled == nil && rewriteMode == .openAICompatibleLLM {
+            let matched = RewritePresetCatalog.shared.matchPreset(forEndpoint: remoteLLMEndpoint)
+            let targetID = matched?.id ?? "custom"
+            rewritePresetID = targetID
+            if rewriteProviderConfigs[targetID] == nil {
+                var migrated = (matched ?? RewritePresetCatalog.shared.customPreset).defaultConfig
+                if !remoteLLMEndpoint.isEmpty { migrated.endpoint = remoteLLMEndpoint }
+                if !remoteLLMModel.isEmpty { migrated.model = remoteLLMModel }
+                migrated.credentialMode = .environment
+                migrated.apiKeyEnvVar = remoteLLMKeyEnvVar
+                rewriteProviderConfigs[targetID] = migrated
+            }
+        } else {
+            rewritePresetID = d.rewritePresetID
+        }
+        rewriteTriggerMode = (try? c.decodeIfPresent(RewriteTriggerMode.self, forKey: .rewriteTriggerMode)) ?? d.rewriteTriggerMode
+        let decodedMinChars = (try? c.decodeIfPresent(Int.self, forKey: .rewriteMinChars)) ?? d.rewriteMinChars
+        rewriteMinChars = max(1, min(1500, decodedMinChars))
+        let decodedMinDur = (try? c.decodeIfPresent(Int.self, forKey: .rewriteMinDurationSeconds)) ?? d.rewriteMinDurationSeconds
+        rewriteMinDurationSeconds = max(1, min(180, decodedMinDur))
+        let decodedTimeout = (try? c.decodeIfPresent(Double.self, forKey: .rewriteDirectTimeoutSeconds)) ?? d.rewriteDirectTimeoutSeconds
+        rewriteDirectTimeoutSeconds = max(0.5, min(10.0, decodedTimeout))
         privateAppBundleIDs = (try? c.decodeIfPresent([String].self, forKey: .privateAppBundleIDs)) ?? d.privateAppBundleIDs
         commitStyle = (try? c.decodeIfPresent(CommitStyle.self, forKey: .commitStyle)) ?? d.commitStyle
         defaultScene = (try? c.decodeIfPresent(SceneMode.self, forKey: .defaultScene)) ?? d.defaultScene

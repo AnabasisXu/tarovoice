@@ -984,6 +984,19 @@ impl LexiconStore {
         self.save_history();
     }
 
+    pub fn update_history(
+        &mut self,
+        id: Uuid,
+        final_text: &str,
+        selected_style: crate::models::CandidateStyle,
+    ) {
+        if let Some(rec) = self.history.iter_mut().find(|r| r.id == id) {
+            rec.final_text = final_text.to_string();
+            rec.selected_style = selected_style;
+            self.save_history();
+        }
+    }
+
     pub fn clear_history(&mut self) {
         self.history.clear();
         self.save_history();

@@ -15,7 +15,7 @@
 
 ## 1. 阿里千问 · 百炼（推荐 · 国内直连中文强）
 
-- **控制台**：<https://bailian.console.aliyun.com/?apiKey=1>
+- **控制台**：<https://bailian.console.aliyun.com/cn-beijing/model/settings/api-key>
 - **默认模型**：`qwen3-asr-flash`
 - **默认接口**：`https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions`（使用 `input_audio` 多模态协议，而非 `/audio/transcriptions`）
 - **环境变量名（可选）**：`DASHSCOPE_API_KEY`

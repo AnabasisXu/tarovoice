@@ -541,32 +541,37 @@ impl ChineseFormatter {
             }
         }
 
-        // Step 7: External LLM rewrite
-        let external_clean = external_polished_text
+        // Step 7: External LLM rewrite — decoupled from `auto_apply_high_risk_edits` because
+        // `external_polished_text` is only provided when the user explicitly enabled AI polish or clicked "深度整理".
+        let rule_working = working.clone();
+        let external_clean_owned = external_polished_text
             .map(str::trim)
-            .filter(|s| !s.is_empty());
+            .filter(|s| !s.is_empty())
+            .map(|s| finalize_typography(s, settings, coding_mode));
+        let external_clean = external_clean_owned.as_deref();
+        let mut llm_applied = false;
         if let Some(ext) = external_clean {
-            if ext != working {
-                let safety_note = Self::number_or_negation_risk(&working, ext);
-                let is_safe = safety_note.is_none();
-                let reason = match safety_note.as_deref() {
-                    None => ui_text("LLM 语义润色建议"),
-                    Some(note) => ui_text_fmt("LLM 润色（{0}）", &[note]),
+            if ext != rule_working {
+                let quality_note = Self::llm_rewrite_quality_note(&after_safe_aliases, ext);
+                let is_acceptable = quality_note.is_none();
+                let reason = match quality_note.as_deref() {
+                    None => ui_text("AI 语义润色"),
+                    Some(note) => ui_text_fmt("AI 润色（{0}）", &[note]),
                 };
-                let applied = is_safe && settings.auto_apply_high_risk_edits;
                 edits.push(TextEditItem::new(
                     next_id("llm"),
                     EditKind::LlmRewrite,
                     EditRisk::High,
-                    working.clone(),
+                    rule_working.clone(),
                     ext,
                     reason,
-                    applied,
-                    safety_note,
+                    is_acceptable,
+                    quality_note,
                     false,
                 ));
-                if applied {
+                if is_acceptable {
                     working = ext.to_string();
+                    llm_applied = true;
                 }
             }
         }
@@ -615,7 +620,7 @@ impl ChineseFormatter {
         } else {
             working
         };
-        let primary_style = if bulleted_text.as_deref() == Some(primary_text.as_str()) {
+        let rule_style = if bulleted_text.as_deref() == Some(rule_working.as_str()) {
             CandidateStyle::Bulleted
         } else if effective_scene == SceneMode::Chat {
             CandidateStyle::Concise
@@ -623,6 +628,11 @@ impl ChineseFormatter {
             CandidateStyle::Corrected
         } else {
             CandidateStyle::Polished
+        };
+        let primary_style = if llm_applied {
+            CandidateStyle::AiPolished
+        } else {
+            rule_style
         };
 
         let corrected_only = finalize_typography(&after_safe_aliases, settings, coding_mode);
@@ -633,8 +643,20 @@ impl ChineseFormatter {
             primary_style,
             primary_text.clone(),
             false,
-            Some(build_primary_note(&edits)),
+            Some(if llm_applied {
+                ui_text("AI 润色")
+            } else {
+                build_primary_note(&edits)
+            }),
         )];
+        if llm_applied && rule_working != primary_text {
+            raw_candidates.push((
+                CandidateStyle::Polished,
+                rule_working,
+                false,
+                Some(ui_text("本地规则整理")),
+            ));
+        }
         if let Some(sc) = self_corrected_preview {
             raw_candidates.push((
                 CandidateStyle::SelfCorrected,
@@ -644,12 +666,14 @@ impl ChineseFormatter {
             ));
         }
         if let Some(ext) = external_clean {
-            raw_candidates.push((
-                CandidateStyle::Polished,
-                ext.to_string(),
-                true,
-                Some(ui_text("LLM 润色 · 请核对")),
-            ));
+            if !llm_applied {
+                raw_candidates.push((
+                    CandidateStyle::AiPolished,
+                    ext.to_string(),
+                    true,
+                    Some(ui_text("AI 润色 · 请核对")),
+                ));
+            }
         }
         if let Some(b) = bulleted_text {
             if b != primary_text {
@@ -701,7 +725,8 @@ impl ChineseFormatter {
                     | CandidateStyle::SelfCorrected
                     | CandidateStyle::Bulleted
                     | CandidateStyle::Formal
-            );
+                    | CandidateStyle::AiPolished
+            ) || (llm_applied && style == CandidateStyle::Polished);
             if !bypass_sim && clean.chars().count() > 22 {
                 let too_close = items.iter().any(|existing| {
                     existing.text.chars().count() > 22
@@ -755,56 +780,65 @@ impl ChineseFormatter {
             return raw_text.to_string();
         }
         let coding_mode = scene == SceneMode::Coding;
-        let mut text = applying_aliases(edits, raw_text.trim());
-
-        for edit in edits.iter().filter(|e| e.applied) {
-            match edit.kind {
-                EditKind::Homophone => {
-                    text = replace_exact_once_or_all(&text, &edit.original, &edit.replacement);
-                }
-                EditKind::FillerRemoval | EditKind::SelfCorrection => {
-                    if let Some((s, e)) = edit_range(edit, &text) {
-                        text.replace_range(s..e, &edit.replacement);
-                    }
-                }
-                EditKind::AliasCorrection
-                | EditKind::PunctuationAndSpacing
-                | EditKind::Enumeration
-                | EditKind::TonePolish
-                | EditKind::LlmRewrite
-                | EditKind::SpokenNumber => {}
-            }
-        }
-
-        if edits
-            .iter()
-            .any(|e| e.kind == EditKind::PunctuationAndSpacing && e.applied)
-        {
-            text = finalize_typography(&text, settings, coding_mode);
-        }
-
-        if edits
-            .iter()
-            .any(|e| e.kind == EditKind::Enumeration && e.applied)
-        {
-            if let Some(bulleted) = Self::format_enumeration(&text) {
-                text = bulleted;
-            }
-        }
-
-        if edits
-            .iter()
-            .any(|e| e.kind == EditKind::TonePolish && e.applied)
-        {
-            text = drop_single_sentence_trailing_period(&text);
-        }
-
-        if let Some(llm) = edits
+        let mut text = if let Some(llm) = edits
             .iter()
             .find(|e| e.kind == EditKind::LlmRewrite && e.applied)
         {
-            text = llm.replacement.clone();
-        }
+            let mut out = llm.replacement.clone();
+            for edit in edits
+                .iter()
+                .filter(|e| e.applied && e.kind == EditKind::Homophone)
+            {
+                out = replace_exact_once_or_all(&out, &edit.original, &edit.replacement);
+            }
+            out
+        } else {
+            let mut out = applying_aliases(edits, raw_text.trim());
+
+            for edit in edits.iter().filter(|e| e.applied) {
+                match edit.kind {
+                    EditKind::Homophone => {
+                        out = replace_exact_once_or_all(&out, &edit.original, &edit.replacement);
+                    }
+                    EditKind::FillerRemoval | EditKind::SelfCorrection => {
+                        if let Some((s, e)) = edit_range(edit, &out) {
+                            out.replace_range(s..e, &edit.replacement);
+                        }
+                    }
+                    EditKind::AliasCorrection
+                    | EditKind::PunctuationAndSpacing
+                    | EditKind::Enumeration
+                    | EditKind::TonePolish
+                    | EditKind::LlmRewrite
+                    | EditKind::SpokenNumber => {}
+                }
+            }
+
+            if edits
+                .iter()
+                .any(|e| e.kind == EditKind::PunctuationAndSpacing && e.applied)
+            {
+                out = finalize_typography(&out, settings, coding_mode);
+            }
+
+            if edits
+                .iter()
+                .any(|e| e.kind == EditKind::Enumeration && e.applied)
+            {
+                if let Some(bulleted) = Self::format_enumeration(&out) {
+                    out = bulleted;
+                }
+            }
+
+            if edits
+                .iter()
+                .any(|e| e.kind == EditKind::TonePolish && e.applied)
+            {
+                out = drop_single_sentence_trailing_period(&out);
+            }
+
+            out
+        };
 
         for edit in edits
             .iter()
@@ -1533,7 +1567,7 @@ fn find_alias_matches(text: &str, alias: &str, blocked: &[(usize, usize)]) -> Ve
         .collect()
 }
 
-fn collect_alias_edits(text: &str, entries: &[LexiconEntry]) -> Vec<TextEditItem> {
+pub(crate) fn collect_alias_edits(text: &str, entries: &[LexiconEntry]) -> Vec<TextEditItem> {
     let mut pairs: Vec<(&str, &LexiconEntry)> = Vec::new();
     for entry in entries.iter().filter(|e| e.enabled) {
         for alias in &entry.aliases {
@@ -1609,7 +1643,7 @@ fn replace_exact_once_or_all(text: &str, original: &str, replacement: &str) -> S
     out
 }
 
-fn applying_aliases(edits: &[TextEditItem], text: &str) -> String {
+pub(crate) fn applying_aliases(edits: &[TextEditItem], text: &str) -> String {
     let aliases: Vec<&TextEditItem> = edits
         .iter()
         .filter(|e| e.applied && e.kind == EditKind::AliasCorrection)

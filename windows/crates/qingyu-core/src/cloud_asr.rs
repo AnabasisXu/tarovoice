@@ -460,6 +460,7 @@ pub struct VolcengineDoubaoASRClient {
     pub resource_id: String,
     pub auth_mode: VolcengineAuthMode,
     pub enable_itn: bool,
+    pub enable_ddc: bool,
     pub default_language: String,
     pub allow_external_upload: bool,
     pub timeout_seconds: f64,
@@ -491,6 +492,7 @@ impl VolcengineDoubaoASRClient {
             },
             auth_mode,
             enable_itn,
+            enable_ddc: false,
             default_language: language.into().trim().to_string(),
             allow_external_upload,
             timeout_seconds: timeout_seconds.max(5.0),
@@ -498,6 +500,11 @@ impl VolcengineDoubaoASRClient {
             #[cfg(test)]
             test_origin: None,
         }
+    }
+
+    pub fn with_enable_ddc(mut self, enable_ddc: bool) -> Self {
+        self.enable_ddc = enable_ddc;
+        self
     }
 
     #[cfg(test)]
@@ -621,14 +628,20 @@ impl VolcengineDoubaoASRClient {
             };
             audio.insert("language".to_string(), json!(mapped));
         }
+        let mut req_obj = json!({
+            "model_name": "bigmodel",
+            "enable_itn": self.enable_itn,
+            "enable_punc": true
+        });
+        if self.enable_ddc {
+            if let Some(map) = req_obj.as_object_mut() {
+                map.insert("enable_ddc".to_string(), json!(true));
+            }
+        }
         let body = json!({
             "user": { "uid": "qingyu-user" },
             "audio": audio,
-            "request": {
-                "model_name": "bigmodel",
-                "enable_itn": self.enable_itn,
-                "enable_punc": true
-            }
+            "request": req_obj
         });
 
         let timeout = CloudASRSupport::effective_timeout(self.timeout_seconds, audio_data.len() as u64);
