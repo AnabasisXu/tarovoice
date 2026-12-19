@@ -191,6 +191,8 @@ struct MainWindowView: View {
         let availableTag = viewModel.updateNotice?.tag_name
         let hasUpdate = availableTag != nil
         let isActive = viewModel.updateDownloadState.isActive
+        let isReady = viewModel.updateDownloadState.isReady
+        let highlight = hasUpdate || isActive || isReady
         let leftText: String
         let rightText: String
         switch viewModel.updateDownloadState {
@@ -201,6 +203,9 @@ struct MainWindowView: View {
         case .verifying, .installing:
             leftText = uiText("正在准备安装并重启…")
             rightText = uiText("查看更新")
+        case .readyToInstall:
+            leftText = uiText("更新已就绪")
+            rightText = uiText("立即重启")
         case .idle, .failed:
             if let tag = availableTag {
                 leftText = uiText("发现新版 \(tag)")
@@ -210,42 +215,40 @@ struct MainWindowView: View {
                 rightText = viewModel.checkingForUpdates ? uiText("检查中…") : uiText("检查更新")
             }
         }
+        let dotColor = isReady ? QingYuTheme.success : QingYuTheme.accent
+        let fillColor = isReady ? QingYuTheme.successSoft : (highlight ? QingYuTheme.accentSoft : QingYuTheme.surfaceSubtle)
+        let borderColor = isReady ? QingYuTheme.successBorder : (highlight ? QingYuTheme.accentBorder : QingYuTheme.border)
+        let rightColor = isReady ? QingYuTheme.success : (highlight ? QingYuTheme.accent : QingYuTheme.inkTertiary)
         return Button {
-            if hasUpdate || isActive {
+            if highlight {
                 viewModel.showUpdateSheet = true
             } else {
                 Task { await viewModel.checkForUpdates(manual: true) }
             }
         } label: {
             HStack(spacing: 6) {
-                if hasUpdate || isActive {
-                    Circle().fill(QingYuTheme.accent).frame(width: 7, height: 7)
+                if highlight {
+                    Circle().fill(dotColor).frame(width: 7, height: 7)
                 }
                 Text(leftText)
-                    .font(.qingYu(.caption, weight: (hasUpdate || isActive) ? .semibold : .medium))
-                    .foregroundStyle((hasUpdate || isActive) ? QingYuTheme.ink : QingYuTheme.inkSecondary)
+                    .font(.qingYu(.caption, weight: highlight ? .semibold : .medium))
+                    .foregroundStyle(highlight ? QingYuTheme.ink : QingYuTheme.inkSecondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Spacer(minLength: 4)
                 Text(rightText)
-                    .font(.qingYu(.caption, weight: (hasUpdate || isActive) ? .semibold : .regular))
-                    .foregroundStyle((hasUpdate || isActive) ? QingYuTheme.accent : QingYuTheme.inkTertiary)
+                    .font(.qingYu(.caption, weight: highlight ? .semibold : .regular))
+                    .foregroundStyle(rightColor)
                     .fixedSize()
             }
             .padding(.horizontal, 11)
             .padding(.vertical, 7)
-            .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill((hasUpdate || isActive) ? QingYuTheme.accentSoft : QingYuTheme.surfaceSubtle)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder((hasUpdate || isActive) ? QingYuTheme.accentBorder : QingYuTheme.border, lineWidth: 1)
-            )
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(fillColor))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(borderColor, lineWidth: 1))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(viewModel.checkingForUpdates && !hasUpdate && !isActive)
+        .disabled(viewModel.checkingForUpdates && !highlight)
     }
 
     private func navRow(_ section: NavSection) -> some View {

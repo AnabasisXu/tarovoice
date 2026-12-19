@@ -10,8 +10,8 @@ use crate::state::{AppState, AppTab, LauncherState, UpdateDownloadState, APP_VER
 use crate::theme::{with_alpha, Theme, TypeScale};
 use crate::views::{associations, engines, history, lexicon, modes, permissions, sandbox, theme as theme_view};
 use crate::widgets::{
-    compact_switch, hairline_divider, icon_button, language_menu_ui, logo_mark, modal_card,
-    primary_button, secondary_button, styled_button, ButtonStyle,
+    compact_switch, hairline_divider, icon_button, language_menu_ui, logo_mark, primary_button,
+    secondary_button, styled_button, ButtonStyle,
 };
 
 pub fn render_main_window(ctx: &egui::Context, theme: &Theme, state: &mut AppState) {
@@ -211,35 +211,90 @@ fn render_recovered_audio_strip(ui: &mut Ui, theme: &Theme, state: &mut AppState
         })
         .show(ui, |ui| {
             ui.set_width((ui.available_width()).max(200.0));
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
-                draw_icon(ui, Icon::AlertCircle, 15.0, theme.warning);
-                ui.label(
-                    RichText::new(&msg)
-                        .font(theme.font(TypeScale::Action))
-                        .color(theme.ink),
-                );
+            let mut ghost = ButtonStyle::subtle(theme);
+            ghost.min_height = 26.0;
+            ghost.pad_x = 9.0;
+            ghost.scale = TypeScale::Note;
+            let mut del = ghost;
+            del.fg = theme.danger;
+            let lbl_open = ui_text("打开文件夹");
+            let lbl_del = ui_text("删除");
+            let lbl_dismiss = ui_text("忽略");
+            let est_btn_w = |s: &str, has_icon: bool| {
+                ui.painter()
+                    .layout_no_wrap(s.to_string(), theme.font(TypeScale::Note), theme.ink)
+                    .size()
+                    .x
+                    + 20.0
+                    + if has_icon { 18.0 } else { 0.0 }
+            };
+            let btns_w = est_btn_w(&lbl_open, true)
+                + est_btn_w(&lbl_del, false)
+                + est_btn_w(&lbl_dismiss, false)
+                + 24.0;
+            let text_w = ui
+                .painter()
+                .layout_no_wrap(msg.clone(), theme.font(TypeScale::Action), theme.ink)
+                .size()
+                .x
+                + 28.0;
+            let avail = ui.available_width();
+            if text_w + btns_w <= avail {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
-                    let mut ghost = ButtonStyle::subtle(theme);
-                    ghost.min_height = 26.0;
-                    ghost.pad_x = 9.0;
-                    ghost.scale = TypeScale::Note;
-                    if styled_button(ui, theme, &ui_text("忽略"), None, None, ghost, true).clicked() {
+                    if styled_button(ui, theme, &lbl_dismiss, None, None, ghost, true).clicked() {
                         dismiss_clicked = true;
                     }
-                    let mut del = ghost;
-                    del.fg = theme.danger;
-                    if styled_button(ui, theme, &ui_text("删除"), None, None, del, true).clicked() {
+                    if styled_button(ui, theme, &lbl_del, None, None, del, true).clicked() {
                         delete_clicked = true;
                     }
-                    if styled_button(ui, theme, &ui_text("打开文件夹"), Some(Icon::Folder), None, ghost, true)
+                    if styled_button(ui, theme, &lbl_open, Some(Icon::Folder), None, ghost, true)
                         .clicked()
                     {
                         open_clicked = true;
                     }
+                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        draw_icon(ui, Icon::AlertCircle, 15.0, theme.warning);
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(&msg)
+                                    .font(theme.font(TypeScale::Action))
+                                    .color(theme.ink),
+                            )
+                            .truncate(),
+                        );
+                    });
                 });
-            });
+            } else {
+                ui.spacing_mut().item_spacing.y = 6.0;
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    draw_icon(ui, Icon::AlertCircle, 15.0, theme.warning);
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(&msg)
+                                .font(theme.font(TypeScale::Action))
+                                .color(theme.ink),
+                        )
+                        .wrap(),
+                    );
+                });
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                    if styled_button(ui, theme, &lbl_open, Some(Icon::Folder), None, ghost, true)
+                        .clicked()
+                    {
+                        open_clicked = true;
+                    }
+                    if styled_button(ui, theme, &lbl_del, None, None, del, true).clicked() {
+                        delete_clicked = true;
+                    }
+                    if styled_button(ui, theme, &lbl_dismiss, None, None, ghost, true).clicked() {
+                        dismiss_clicked = true;
+                    }
+                });
+            }
         });
     if open_clicked {
         state.open_recovered_audio_folder();
@@ -478,6 +533,7 @@ fn render_sidebar_version_badge(ui: &mut Ui, theme: &Theme, state: &mut AppState
     let available = state.available_release.as_ref().map(|r| r.tag_name.clone());
     let has_update = available.is_some();
     let is_active = state.update_state.is_active();
+    let is_ready = state.update_state.is_ready();
     let (left_text, right_text, dot_color, fill, border, left_color, right_color) =
         match (&state.update_state, &available) {
             (UpdateDownloadState::Downloading { downloaded, total }, _) => {
@@ -504,6 +560,15 @@ fn render_sidebar_version_badge(ui: &mut Ui, theme: &Theme, state: &mut AppState
                 theme.accent_border,
                 theme.ink,
                 theme.accent,
+            ),
+            (UpdateDownloadState::ReadyToInstall(_), _) => (
+                ui_text("更新已就绪"),
+                ui_text("立即重启"),
+                theme.success,
+                theme.success_soft,
+                theme.success_border,
+                theme.ink,
+                theme.success,
             ),
             (_, Some(tag)) => (
                 ui_text_fmt("发现新版 {0}", &[tag]),
@@ -570,7 +635,7 @@ fn render_sidebar_version_badge(ui: &mut Ui, theme: &Theme, state: &mut AppState
         .interact(Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand);
     if resp.clicked() {
-        if has_update || is_active {
+        if has_update || is_active || is_ready {
             state.show_update_dialog = true;
         } else {
             state.check_updates(true);
@@ -596,206 +661,314 @@ fn render_update_dialog(ctx: &egui::Context, theme: &Theme, state: &mut AppState
     let can_install = installed && release.preferred_windows_setup_asset().is_some();
 
     let mut start_download = false;
+    let mut apply_ready = false;
     let mut cancel_download = false;
     let mut open_page = false;
     let mut dismiss = false;
-    let (_, backdrop) = modal_card(ctx, theme, "update_dialog", vec2(480.0, 320.0), 16, |ui| {
-        Frame::new().inner_margin(Margin::same(22)).show(ui, |ui| {
-            let iw = ui.available_width();
-            ui.set_width(iw);
-            ui.spacing_mut().item_spacing.y = 12.0;
+    let mut backdrop = false;
 
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new(ui_text_fmt("发现清语新版本 {0}", &[&release.tag_name]))
-                        .font(theme.font_bold(TypeScale::Heading))
-                        .color(theme.ink),
-                );
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.label(
-                        RichText::new(format!("v{APP_VERSION} → {}", release.tag_name))
-                            .font(theme.font(TypeScale::Caption))
-                            .color(theme.ink_tertiary),
-                    );
-                });
-            });
-
-            Frame::new()
-                .fill(theme.surface_subtle)
-                .corner_radius(CornerRadius::same(10))
-                .inner_margin(Margin::same(10))
-                .show(ui, |ui| {
-                    ui.set_width((iw - 20.0).max(160.0));
-                    ScrollArea::vertical()
-                        .id_salt("update_notes_scroll")
-                        .max_height(112.0)
-                        .show(ui, |ui| {
-                            ui.add(
-                                egui::Label::new(
-                                    RichText::new(&notes)
-                                        .font(theme.font(TypeScale::Action))
-                                        .color(theme.ink_secondary),
-                                )
-                                .wrap(),
-                            );
-                        });
-                });
-
-            match &dl_state {
-                UpdateDownloadState::Idle => {
-                    if !installed {
-                        Frame::new()
-                            .fill(theme.warning_soft)
-                            .stroke(Stroke::new(1.0_f32, theme.warning_border))
-                            .corner_radius(CornerRadius::same(8))
-                            .inner_margin(Margin::symmetric(10, 7))
-                            .show(ui, |ui| {
-                                ui.set_width((iw - 22.0).max(160.0));
-                                ui.add(
-                                    egui::Label::new(
-                                        RichText::new(ui_text(
-                                            "当前为便携版，暂不支持自动覆盖升级。请前往 GitHub 页面下载新版压缩包并解压替换。",
-                                        ))
-                                        .font(theme.font(TypeScale::Note))
-                                        .color(theme.ink),
-                                    )
-                                    .wrap(),
-                                );
-                            });
-                    }
-                }
-                UpdateDownloadState::Downloading { downloaded, total } => {
-                    let frac = if *total > 0 {
-                        (*downloaded as f32 / *total as f32).clamp(0.0, 1.0)
-                    } else {
-                        0.0
-                    };
-                    let mut bar = egui::ProgressBar::new(frac)
-                        .desired_width(iw)
-                        .desired_height(8.0)
-                        .fill(theme.accent);
-                    if *total == 0 {
-                        bar = bar.animate(true);
-                    }
-                    ui.add(bar);
-                    let status = if *total > 0 {
-                        ui_text_fmt(
-                            "正在下载… {0} / {1}",
-                            &[&format_byte_size(*downloaded), &format_byte_size(*total)],
-                        )
-                    } else {
-                        ui_text_fmt("正在下载… {0}", &[&format_byte_size(*downloaded)])
-                    };
-                    ui.label(
-                        RichText::new(status)
-                            .font(theme.font(TypeScale::Note))
-                            .color(theme.ink_secondary),
-                    );
-                }
-                UpdateDownloadState::Verifying => {
-                    ui.add(
-                        egui::ProgressBar::new(1.0)
-                            .desired_width(iw)
-                            .desired_height(8.0)
-                            .fill(theme.accent)
-                            .animate(true),
-                    );
-                    ui.label(
-                        RichText::new(ui_text("正在校验 SHA-256…"))
-                            .font(theme.font(TypeScale::Note))
-                            .color(theme.ink_secondary),
-                    );
-                }
-                UpdateDownloadState::Installing => {
-                    ui.add(
-                        egui::ProgressBar::new(1.0)
-                            .desired_width(iw)
-                            .desired_height(8.0)
-                            .fill(theme.success)
-                            .animate(true),
-                    );
-                    ui.label(
-                        RichText::new(ui_text("正在准备安装并重启…"))
-                            .font(theme.font(TypeScale::Note))
-                            .color(theme.success),
-                    );
-                }
-                UpdateDownloadState::Failed(err) => {
-                    Frame::new()
-                        .fill(theme.danger_soft)
-                        .stroke(Stroke::new(1.0_f32, theme.danger_border))
-                        .corner_radius(CornerRadius::same(8))
-                        .inner_margin(Margin::symmetric(10, 7))
-                        .show(ui, |ui| {
-                            ui.set_width((iw - 22.0).max(160.0));
-                            ui.add(
-                                egui::Label::new(
-                                    RichText::new(err)
-                                        .font(theme.font(TypeScale::Note))
-                                        .color(theme.danger),
-                                )
-                                .wrap(),
-                            );
-                        });
-                }
+    let screen = ctx.screen_rect();
+    egui::Area::new(Id::new("update_dialog_backdrop"))
+        .order(egui::Order::Foreground)
+        .fade_in(false)
+        .fixed_pos(screen.min)
+        .interactable(true)
+        .show(ctx, |ui| {
+            let resp = ui.allocate_rect(screen, Sense::click());
+            let scrim = if theme.dark {
+                Color32::from_black_alpha(150)
+            } else {
+                with_alpha(Color32::from_rgb(40, 36, 32), 0.34)
+            };
+            ui.painter().rect_filled(screen, CornerRadius::ZERO, scrim);
+            if resp.clicked() {
+                backdrop = true;
             }
+        });
 
-            ui.with_layout(Layout::bottom_up(Align::RIGHT), |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    if matches!(dl_state, UpdateDownloadState::Downloading { .. }) {
-                        if secondary_button(ui, theme, &ui_text("后台下载"), None).clicked() {
-                            dismiss = true;
-                        }
-                        if secondary_button(ui, theme, &ui_text("取消下载"), Some(Icon::X)).clicked() {
-                            cancel_download = true;
-                        }
-                    } else if matches!(dl_state, UpdateDownloadState::Verifying | UpdateDownloadState::Installing) {
-                        let busy_lbl = if matches!(dl_state, UpdateDownloadState::Installing) {
-                            ui_text("正在准备安装并重启…")
-                        } else {
-                            ui_text("正在校验 SHA-256…")
-                        };
-                        let _ = styled_button(ui, theme, &busy_lbl, None, None, ButtonStyle::secondary(theme), false);
-                    } else if can_install {
-                        let primary_lbl = match dl_state {
-                            UpdateDownloadState::Failed(_) => ui_text("重试"),
-                            _ => ui_text("下载并安装"),
-                        };
-                        if primary_button(ui, theme, &primary_lbl, Some(Icon::Download)).clicked() {
-                            start_download = true;
-                        }
-                        if secondary_button(ui, theme, &ui_text("前往 GitHub 页面"), Some(Icon::ExternalLink))
-                            .clicked()
-                        {
-                            open_page = true;
-                        }
-                        if secondary_button(ui, theme, &ui_text("稍后提醒"), None).clicked() {
-                            dismiss = true;
-                        }
+    let preferred_w: f32 = if theme.large_text { 620.0 } else { 560.0 };
+    let card_w = preferred_w.min((screen.width() - 48.0).max(360.0));
+    let max_h = (screen.height() - 48.0).max(300.0);
+    let inner_w = (card_w - 44.0).max(280.0);
+
+    egui::Area::new(Id::new("update_dialog"))
+        .order(egui::Order::Foreground)
+        .fade_in(false)
+        .anchor(Align2::CENTER_CENTER, egui::Vec2::ZERO)
+        .show(ctx, |ui| {
+            Frame::new()
+                .fill(theme.surface)
+                .stroke(Stroke::new(
+                    1.0_f32,
+                    if theme.dark {
+                        with_alpha(Color32::WHITE, 0.11)
                     } else {
-                        if primary_button(ui, theme, &ui_text("前往 GitHub 页面"), Some(Icon::ExternalLink))
-                            .clicked()
-                        {
-                            open_page = true;
+                        Color32::from_black_alpha(22)
+                    },
+                ))
+                .corner_radius(CornerRadius::same(16))
+                .shadow(egui::Shadow {
+                    offset: [0, 12],
+                    blur: 32,
+                    spread: 0,
+                    color: Color32::from_black_alpha(if theme.dark { 140 } else { 52 }),
+                })
+                .inner_margin(Margin::same(22))
+                .show(ui, |ui| {
+                    ui.set_width(inner_w);
+                    ui.set_max_height((max_h - 44.0).max(220.0));
+                    ui.spacing_mut().item_spacing.y = 12.0;
+
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = vec2(10.0, 4.0);
+                        ui.label(
+                            RichText::new(ui_text_fmt("发现清语新版本 {0}", &[&release.tag_name]))
+                                .font(theme.font_bold(TypeScale::Heading))
+                                .color(theme.ink),
+                        );
+                        ui.label(
+                            RichText::new(format!("v{APP_VERSION} → {}", release.tag_name))
+                                .font(theme.font(TypeScale::Caption))
+                                .color(theme.ink_tertiary),
+                        );
+                    });
+
+                    Frame::new()
+                        .fill(theme.surface_subtle)
+                        .corner_radius(CornerRadius::same(10))
+                        .inner_margin(Margin::same(10))
+                        .show(ui, |ui| {
+                            ui.set_width((inner_w - 20.0).max(160.0));
+                            ScrollArea::vertical()
+                                .id_salt("update_notes_scroll")
+                                .max_height(132.0)
+                                .show(ui, |ui| {
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(&notes)
+                                                .font(theme.font(TypeScale::Action))
+                                                .color(theme.ink_secondary),
+                                        )
+                                        .wrap(),
+                                    );
+                                });
+                        });
+
+                    match &dl_state {
+                        UpdateDownloadState::Idle => {
+                            if !installed {
+                                Frame::new()
+                                    .fill(theme.warning_soft)
+                                    .stroke(Stroke::new(1.0_f32, theme.warning_border))
+                                    .corner_radius(CornerRadius::same(8))
+                                    .inner_margin(Margin::symmetric(10, 7))
+                                    .show(ui, |ui| {
+                                        ui.set_width((inner_w - 22.0).max(160.0));
+                                        ui.add(
+                                            egui::Label::new(
+                                                RichText::new(ui_text(
+                                                    "当前为便携版，暂不支持自动覆盖升级。请前往 GitHub 页面下载新版压缩包并解压替换。",
+                                                ))
+                                                .font(theme.font(TypeScale::Note))
+                                                .color(theme.ink),
+                                            )
+                                            .wrap(),
+                                        );
+                                    });
+                            }
                         }
-                        if secondary_button(ui, theme, &ui_text("稍后提醒"), None).clicked() {
-                            dismiss = true;
+                        UpdateDownloadState::Downloading { downloaded, total } => {
+                            let frac = if *total > 0 {
+                                (*downloaded as f32 / *total as f32).clamp(0.0, 1.0)
+                            } else {
+                                0.0
+                            };
+                            let mut bar = egui::ProgressBar::new(frac)
+                                .desired_width(inner_w)
+                                .desired_height(8.0)
+                                .fill(theme.accent);
+                            if *total == 0 {
+                                bar = bar.animate(true);
+                            }
+                            ui.add(bar);
+                            let status = if *total > 0 {
+                                ui_text_fmt(
+                                    "正在下载… {0} / {1}",
+                                    &[&format_byte_size(*downloaded), &format_byte_size(*total)],
+                                )
+                            } else {
+                                ui_text_fmt("正在下载… {0}", &[&format_byte_size(*downloaded)])
+                            };
+                            ui.label(
+                                RichText::new(status)
+                                    .font(theme.font(TypeScale::Note))
+                                    .color(theme.ink_secondary),
+                            );
+                        }
+                        UpdateDownloadState::Verifying => {
+                            ui.add(
+                                egui::ProgressBar::new(1.0)
+                                    .desired_width(inner_w)
+                                    .desired_height(8.0)
+                                    .fill(theme.accent)
+                                    .animate(true),
+                            );
+                            ui.label(
+                                RichText::new(ui_text("正在校验 SHA-256…"))
+                                    .font(theme.font(TypeScale::Note))
+                                    .color(theme.ink_secondary),
+                            );
+                        }
+                        UpdateDownloadState::ReadyToInstall(_) => {
+                            Frame::new()
+                                .fill(theme.success_soft)
+                                .stroke(Stroke::new(1.0_f32, theme.success_border))
+                                .corner_radius(CornerRadius::same(8))
+                                .inner_margin(Margin::symmetric(10, 7))
+                                .show(ui, |ui| {
+                                    ui.set_width((inner_w - 22.0).max(160.0));
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(ui_text(
+                                                "新版本已下载并校验完成。因当前正在听写或编辑候选，已暂缓重启，请完成后点击「立即重启安装」。",
+                                            ))
+                                            .font(theme.font(TypeScale::Note))
+                                            .color(theme.ink),
+                                        )
+                                        .wrap(),
+                                    );
+                                });
+                        }
+                        UpdateDownloadState::Installing => {
+                            ui.add(
+                                egui::ProgressBar::new(1.0)
+                                    .desired_width(inner_w)
+                                    .desired_height(8.0)
+                                    .fill(theme.success)
+                                    .animate(true),
+                            );
+                            ui.label(
+                                RichText::new(ui_text("正在准备安装并重启…"))
+                                    .font(theme.font(TypeScale::Note))
+                                    .color(theme.success),
+                            );
+                        }
+                        UpdateDownloadState::Failed(err) => {
+                            Frame::new()
+                                .fill(theme.danger_soft)
+                                .stroke(Stroke::new(1.0_f32, theme.danger_border))
+                                .corner_radius(CornerRadius::same(8))
+                                .inner_margin(Margin::symmetric(10, 7))
+                                .show(ui, |ui| {
+                                    ui.set_width((inner_w - 22.0).max(160.0));
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(err)
+                                                .font(theme.font(TypeScale::Note))
+                                                .color(theme.danger),
+                                        )
+                                        .wrap(),
+                                    );
+                                });
                         }
                     }
-                });
-            });
-        });
-    });
 
-    if start_download {
+                    ui.add_space(4.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+                        match dl_state {
+                            UpdateDownloadState::Downloading { .. } => {
+                                if primary_button(ui, theme, &ui_text("后台下载"), None).clicked() {
+                                    dismiss = true;
+                                }
+                                if secondary_button(ui, theme, &ui_text("取消下载"), Some(Icon::X))
+                                    .clicked()
+                                {
+                                    cancel_download = true;
+                                }
+                            }
+                            UpdateDownloadState::ReadyToInstall(_) => {
+                                if primary_button(ui, theme, &ui_text("立即重启安装"), Some(Icon::Refresh))
+                                    .clicked()
+                                {
+                                    apply_ready = true;
+                                }
+                                if secondary_button(ui, theme, &ui_text("暂不重启"), None).clicked() {
+                                    dismiss = true;
+                                }
+                            }
+                            UpdateDownloadState::Verifying | UpdateDownloadState::Installing => {
+                                let busy_lbl = if matches!(dl_state, UpdateDownloadState::Installing) {
+                                    ui_text("正在准备安装并重启…")
+                                } else {
+                                    ui_text("正在校验 SHA-256…")
+                                };
+                                let _ = styled_button(
+                                    ui,
+                                    theme,
+                                    &busy_lbl,
+                                    None,
+                                    None,
+                                    ButtonStyle::secondary(theme),
+                                    false,
+                                );
+                            }
+                            UpdateDownloadState::Idle | UpdateDownloadState::Failed(_) => {
+                                if can_install {
+                                    let primary_lbl = if matches!(dl_state, UpdateDownloadState::Failed(_)) {
+                                        ui_text("重试")
+                                    } else {
+                                        ui_text("下载并安装")
+                                    };
+                                    if primary_button(ui, theme, &primary_lbl, Some(Icon::Download))
+                                        .clicked()
+                                    {
+                                        start_download = true;
+                                    }
+                                    if secondary_button(
+                                        ui,
+                                        theme,
+                                        &ui_text("前往 GitHub 页面"),
+                                        Some(Icon::ExternalLink),
+                                    )
+                                    .clicked()
+                                    {
+                                        open_page = true;
+                                    }
+                                    if secondary_button(ui, theme, &ui_text("稍后提醒"), None).clicked() {
+                                        dismiss = true;
+                                    }
+                                } else {
+                                    if primary_button(
+                                        ui,
+                                        theme,
+                                        &ui_text("前往 GitHub 页面"),
+                                        Some(Icon::ExternalLink),
+                                    )
+                                    .clicked()
+                                    {
+                                        open_page = true;
+                                    }
+                                    if secondary_button(ui, theme, &ui_text("稍后提醒"), None).clicked() {
+                                        dismiss = true;
+                                    }
+                                }
+                            }
+                        }
+                    });
+                });
+        });
+
+    if apply_ready {
+        state.apply_ready_update();
+    } else if start_download {
         state.start_update_download();
     } else if cancel_download {
         state.cancel_update_download();
     } else if open_page {
         state.open_release_page();
-    } else if dismiss || (backdrop && !matches!(dl_state, UpdateDownloadState::Installing)) {
-        if is_active {
+    } else if dismiss || (backdrop && !matches!(dl_state, UpdateDownloadState::Installing | UpdateDownloadState::Verifying)) {
+        if is_active || dl_state.is_ready() {
             state.show_update_dialog = false;
         } else {
             state.dismiss_update_dialog();

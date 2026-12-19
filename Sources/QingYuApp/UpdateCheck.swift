@@ -4,7 +4,7 @@ import Foundation
 import SwiftUI
 import AppKit
 
-struct ReleaseAsset: Decodable, Equatable, Sendable {
+struct ReleaseAsset: Codable, Equatable, Sendable {
     let name: String
     let browser_download_url: String
     let size: UInt64
@@ -27,7 +27,7 @@ struct ReleaseAsset: Decodable, Equatable, Sendable {
     }
 }
 
-struct ReleaseNotice: Decodable, Identifiable, Equatable, Sendable {
+struct ReleaseNotice: Codable, Identifiable, Equatable, Sendable {
     let tag_name: String
     let prerelease: Bool
     let draft: Bool
@@ -181,14 +181,20 @@ enum UpdateDownloadState: Equatable, Sendable {
     case idle
     case downloading(downloaded: UInt64, total: UInt64)
     case verifying
+    case readyToInstall
     case installing
     case failed(String)
 
     var isActive: Bool {
         switch self {
         case .downloading, .verifying, .installing: return true
-        case .idle, .failed: return false
+        case .idle, .readyToInstall, .failed: return false
         }
+    }
+
+    var isReady: Bool {
+        if case .readyToInstall = self { return true }
+        return false
     }
 }
 
@@ -310,7 +316,7 @@ private enum MacUpdater {
     static func ephemeralSession(allowLoopbackHTTP: Bool, delegate: URLSessionDelegate? = nil) -> URLSession {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 30
-        config.timeoutIntervalForResource = 600
+        config.timeoutIntervalForResource = 1800
         if allowLoopbackHTTP {
             config.connectionProxyDictionary = [:]
         }
@@ -409,9 +415,19 @@ private enum MacUpdater {
         let script = """
         #!/bin/sh
         PID="$1"; MOUNT="$2"; SRC="$3"; DST="$4"; WORK="$5"
+        WAIT_OK=0
+        FAILED=1
         cleanup() {
           [ -n "$MOUNT" ] && /usr/bin/hdiutil detach "$MOUNT" -quiet >/dev/null 2>&1 || true
           [ -n "$WORK" ] && /bin/rm -rf "$WORK" >/dev/null 2>&1 || true
+          if [ "$WAIT_OK" -eq 1 ] && [ -e "$DST" ]; then
+            if [ "$FAILED" -eq 0 ]; then
+              /usr/bin/xattr -dr com.apple.quarantine "$DST" >/dev/null 2>&1 || true
+              /usr/bin/open -n "$DST" >/dev/null 2>&1 || true
+            else
+              /usr/bin/open -n "$DST" --args --update-failed >/dev/null 2>&1 || true
+            fi
+          fi
         }
         trap cleanup EXIT
         i=0
@@ -420,6 +436,7 @@ private enum MacUpdater {
           [ "$i" -ge 150 ] && exit 1
           /bin/sleep 0.2
         done
+        WAIT_OK=1
         STAGE="${DST}.new.$$"
         BACKUP="${DST}.bak.$$"
         /bin/rm -rf "$STAGE" "$BACKUP"
@@ -439,8 +456,7 @@ private enum MacUpdater {
           exit 1
         fi
         /bin/rm -rf "$BACKUP"
-        /usr/bin/xattr -dr com.apple.quarantine "$DST" >/dev/null 2>&1 || true
-        /usr/bin/open -n "$DST" >/dev/null 2>&1 || true
+        FAILED=0
         """
         try Data(script.utf8).write(to: scriptURL, options: .atomic)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: scriptURL.path)
@@ -495,9 +511,41 @@ extension AppViewModel {
         return bundleURL
     }
 
+    private static let cachedReleaseKey = "cachedReleaseNotice"
+
+    var isDictationBusy: Bool {
+        if recorder.isRecording { return true }
+        switch hudMode {
+        case .recording, .transcribing, .candidates, .focusMismatch:
+            return true
+        case .hidden, .committed, .error:
+            return false
+        }
+    }
+
+    func restoreCachedRelease() {
+        guard systemHooksEnabled, !Self.updatesViaStore,
+              let installed = Self.installedVersionString else { return }
+        guard let data = UserDefaults.standard.data(forKey: Self.cachedReleaseKey),
+              let notice = try? JSONDecoder().decode(ReleaseNotice.self, from: data) else { return }
+        if notice.isNewer(than: installed) {
+            updateNotice = notice
+        } else {
+            UserDefaults.standard.removeObject(forKey: Self.cachedReleaseKey)
+        }
+    }
+
+    private func saveCachedRelease(_ notice: ReleaseNotice?) {
+        if let notice, let data = try? JSONEncoder().encode(notice) {
+            UserDefaults.standard.set(data, forKey: Self.cachedReleaseKey)
+        } else {
+            UserDefaults.standard.removeObject(forKey: Self.cachedReleaseKey)
+        }
+    }
+
     func checkForUpdates(manual: Bool) async {
         guard systemHooksEnabled else { return }
-        if updateDownloadState.isActive {
+        if updateDownloadState.isActive || updateDownloadState.isReady {
             if manual { showUpdateSheet = true }
             return
         }
@@ -524,8 +572,9 @@ extension AppViewModel {
             try Task.checkCancellation()
             if apiBase == nil { UserDefaults.standard.set(Date(), forKey: key) }
             if notice.isNewer(than: installed) {
+                if apiBase == nil { saveCachedRelease(notice) }
                 let tagChanged = updateNotice?.tag_name != notice.tag_name
-                if !updateDownloadState.isActive {
+                if !updateDownloadState.isActive && !updateDownloadState.isReady {
                     if tagChanged { updateDownloadState = .idle }
                     updateNotice = notice
                 }
@@ -533,7 +582,8 @@ extension AppViewModel {
                     showUpdateSheet = true
                 }
             } else {
-                if !updateDownloadState.isActive { updateNotice = nil }
+                if apiBase == nil { saveCachedRelease(nil) }
+                if !updateDownloadState.isActive && !updateDownloadState.isReady { updateNotice = nil }
                 if manual { showBanner(uiText("清语 \(installed) 已是最新正式版")) }
             }
         } catch {
@@ -542,13 +592,17 @@ extension AppViewModel {
     }
 
     func dismissUpdateSheet() {
-        if !updateDownloadState.isActive {
+        if !updateDownloadState.isActive && !updateDownloadState.isReady {
             dismissedUpdateTag = updateNotice?.tag_name
         }
         showUpdateSheet = false
     }
 
     func startUpdateDownload() {
+        if updateDownloadState.isReady {
+            applyReadyUpdate()
+            return
+        }
         guard !updateDownloadState.isActive, let release = updateNotice else { return }
         guard let targetApp = Self.updatableAppBundleURL() else {
             updateDownloadState = .failed(uiText("当前安装位置无法自动覆盖，请前往 GitHub 页面手动下载安装。"))
@@ -595,13 +649,9 @@ extension AppViewModel {
 
         updateDownloadTask?.cancel()
         updateDownloadTask = Task { [weak self] in
-            var mountedPoint: URL?
             var handedOff = false
             defer {
                 if !handedOff {
-                    if let mp = mountedPoint {
-                        Task.detached { MacUpdater.detachDMG(at: mp) }
-                    }
                     try? FileManager.default.removeItem(at: workDir)
                 }
             }
@@ -638,51 +688,151 @@ extension AppViewModel {
                     throw UpdateInstallError.checksumMismatch
                 }
                 guard self.updateDownloadID == runID else { return }
-                self.updateDownloadState = .installing
-
-                let (mp, srcApp) = try await Task.detached(priority: .userInitiated) {
-                    let mp = try MacUpdater.mountDMG(at: dmgURL)
-                    do {
-                        let app = try MacUpdater.findAppBundle(in: mp)
-                        return (mp, app)
-                    } catch {
-                        MacUpdater.detachDMG(at: mp)
-                        throw error
-                    }
-                }.value
-                mountedPoint = mp
-                try Task.checkCancellation()
-                guard self.updateDownloadID == runID else { return }
-
-                try MacUpdater.launchUpdaterScript(
-                    mountPoint: mp,
-                    sourceApp: srcApp,
-                    targetApp: targetApp,
-                    workDir: workDir
-                )
+                self.readyUpdateDMG = dmgURL
+                self.readyUpdateTargetApp = targetApp
+                self.updateDownloadTask = nil
                 handedOff = true
-                NSApp?.terminate(nil)
+                if self.isDictationBusy {
+                    self.updateDownloadState = .readyToInstall
+                    return
+                }
+                await self.installVerifiedDMG(dmgURL: dmgURL, targetApp: targetApp, workDir: workDir, runID: runID)
             } catch is CancellationError {
                 return
             } catch let err as URLError where err.code == .cancelled {
                 return
             } catch {
                 guard let self, self.updateDownloadID == runID else { return }
-                let msg: String
-                switch error {
-                case UpdateInstallError.missingChecksum:
-                    msg = uiText("发布包缺少 SHA-256 校验文件，请前往 GitHub 页面手动下载。")
-                case UpdateInstallError.checksumMismatch:
-                    msg = uiText("安装包 SHA-256 校验失败，请重试或前往 GitHub 页面下载。")
-                case UpdateInstallError.mountFailed, UpdateInstallError.missingAppInDMG:
-                    msg = uiText("无法挂载或读取更新镜像，请前往 GitHub 页面手动下载。")
-                default:
-                    msg = uiText("下载失败：\(error.localizedDescription)")
-                }
+                let msg = Self.updateErrorMessage(for: error)
                 self.updateDownloadState = .failed(msg)
                 self.updateDownloadTask = nil
                 self.updateWorkDir = nil
+                self.readyUpdateDMG = nil
+                self.readyUpdateTargetApp = nil
+                self.showUpdateSheet = true
+                self.showBanner(msg)
             }
+        }
+    }
+
+    func applyReadyUpdate() {
+        guard updateDownloadState.isReady,
+              let dmgURL = readyUpdateDMG,
+              let targetApp = readyUpdateTargetApp,
+              let workDir = updateWorkDir,
+              FileManager.default.fileExists(atPath: dmgURL.path) else {
+            updateDownloadState = .idle
+            startUpdateDownload()
+            return
+        }
+        let runID = updateDownloadID
+        updateDownloadTask?.cancel()
+        updateDownloadTask = Task { [weak self] in
+            guard let self else { return }
+            await self.installVerifiedDMG(dmgURL: dmgURL, targetApp: targetApp, workDir: workDir, runID: runID)
+        }
+    }
+
+    private func installVerifiedDMG(dmgURL: URL, targetApp: URL, workDir: URL, runID: UUID) async {
+        var mountedPoint: URL?
+        var scriptLaunched = false
+        defer {
+            if !scriptLaunched {
+                if let mp = mountedPoint {
+                    Task.detached { MacUpdater.detachDMG(at: mp) }
+                }
+                try? FileManager.default.removeItem(at: workDir)
+                if updateWorkDir == workDir { updateWorkDir = nil }
+                readyUpdateDMG = nil
+                readyUpdateTargetApp = nil
+            }
+        }
+        do {
+            updateDownloadState = .installing
+            let (mp, srcApp) = try await Task.detached(priority: .userInitiated) {
+                let mp = try MacUpdater.mountDMG(at: dmgURL)
+                do {
+                    let app = try MacUpdater.findAppBundle(in: mp)
+                    return (mp, app)
+                } catch {
+                    MacUpdater.detachDMG(at: mp)
+                    throw error
+                }
+            }.value
+            mountedPoint = mp
+            try Task.checkCancellation()
+            guard updateDownloadID == runID else { return }
+
+            await dismissAllSheetsBeforeTermination()
+            guard updateDownloadID == runID else { return }
+
+            try MacUpdater.launchUpdaterScript(
+                mountPoint: mp,
+                sourceApp: srcApp,
+                targetApp: targetApp,
+                workDir: workDir
+            )
+            scriptLaunched = true
+            launchingUpdater = true
+            NSApp?.terminate(nil)
+
+            // Fallback in case AppKit blocks termination unexpectedly.
+            try? await Task.sleep(for: .seconds(5))
+            guard updateDownloadID == runID else { return }
+            launchingUpdater = false
+            updateDownloadTask = nil
+            updateWorkDir = nil
+            readyUpdateDMG = nil
+            readyUpdateTargetApp = nil
+            let msg = uiText("无法自动退出以完成更新，请手动关闭窗口后前往 GitHub 页面下载安装。")
+            updateDownloadState = .failed(msg)
+            showUpdateSheet = true
+            showBanner(msg)
+        } catch is CancellationError {
+            return
+        } catch {
+            guard updateDownloadID == runID else { return }
+            let msg = Self.updateErrorMessage(for: error)
+            updateDownloadState = .failed(msg)
+            updateDownloadTask = nil
+            showUpdateSheet = true
+            showBanner(msg)
+        }
+    }
+
+    private func dismissAllSheetsBeforeTermination() async {
+        showUpdateSheet = false
+        showOnboarding = false
+        guard let app = NSApp else { return }
+        for attempt in 0..<40 {
+            var hasSheet = false
+            for window in app.windows {
+                window.preventsApplicationTerminationWhenModal = false
+                if let sheet = window.attachedSheet {
+                    hasSheet = true
+                    sheet.preventsApplicationTerminationWhenModal = false
+                    if attempt == 0 { window.endSheet(sheet) }
+                }
+            }
+            if !hasSheet { return }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        for window in app.windows {
+            window.preventsApplicationTerminationWhenModal = false
+            window.attachedSheet?.preventsApplicationTerminationWhenModal = false
+        }
+    }
+
+    private static func updateErrorMessage(for error: Error) -> String {
+        switch error {
+        case UpdateInstallError.missingChecksum:
+            return uiText("发布包缺少 SHA-256 校验文件，请前往 GitHub 页面手动下载。")
+        case UpdateInstallError.checksumMismatch:
+            return uiText("安装包 SHA-256 校验失败，请重试或前往 GitHub 页面下载。")
+        case UpdateInstallError.mountFailed, UpdateInstallError.missingAppInDMG:
+            return uiText("无法挂载或读取更新镜像，请前往 GitHub 页面手动下载。")
+        default:
+            return uiText("下载失败：\(error.localizedDescription)")
         }
     }
 
@@ -690,6 +840,8 @@ extension AppViewModel {
         updateDownloadID = UUID()
         updateDownloadTask?.cancel()
         updateDownloadTask = nil
+        readyUpdateDMG = nil
+        readyUpdateTargetApp = nil
         updateDownloadState = .idle
         cleanupUpdateWorkDir()
     }
@@ -793,6 +945,14 @@ private struct UpdateSheetView: View {
                         .font(.qingYu(.note))
                         .foregroundStyle(QingYuTheme.inkSecondary)
                 }
+            case .readyToInstall:
+                Text(uiText("新版本已下载并校验完成。因当前正在听写或编辑候选，已暂缓重启，请完成后点击「立即重启安装」。"))
+                    .font(.qingYu(.note))
+                    .foregroundStyle(QingYuTheme.ink)
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(QingYuTheme.successSoft))
+                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(QingYuTheme.successBorder, lineWidth: 1))
             case .installing:
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
@@ -814,32 +974,32 @@ private struct UpdateSheetView: View {
                 Spacer()
                 switch viewModel.updateDownloadState {
                 case .downloading:
-                    Button(uiText("取消下载")) {
+                    secondarySheetButton(uiText("取消下载")) {
                         viewModel.cancelUpdateDownload()
                     }
-                    .buttonStyle(.bordered)
-                    Button(uiText("后台下载")) {
+                    primarySheetButton(uiText("后台下载")) {
                         viewModel.showUpdateSheet = false
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(QingYuTheme.accentButtonBg)
+                case .readyToInstall:
+                    secondarySheetButton(uiText("暂不重启")) {
+                        viewModel.showUpdateSheet = false
+                    }
+                    primarySheetButton(uiText("立即重启安装")) {
+                        viewModel.applyReadyUpdate()
+                    }
                 case .verifying, .installing:
                     EmptyView()
                 case .idle, .failed:
-                    Button(uiText("稍后提醒")) {
+                    secondarySheetButton(uiText("稍后提醒")) {
                         viewModel.dismissUpdateSheet()
                     }
-                    .buttonStyle(.bordered)
-                    Button(uiText("前往 GitHub 页面")) {
+                    secondarySheetButton(uiText("前往 GitHub 页面")) {
                         NSWorkspace.shared.open(release.pageURL)
                     }
-                    .buttonStyle(.bordered)
                     if canInstall {
-                        Button(viewModel.updateDownloadState == .idle ? uiText("下载并安装") : uiText("重试")) {
+                        primarySheetButton(viewModel.updateDownloadState == .idle ? uiText("下载并安装") : uiText("重试")) {
                             viewModel.startUpdateDownload()
                         }
-                        .buttonStyle(.borderedProminent)
-                        .tint(QingYuTheme.accentButtonBg)
                     }
                 }
             }
@@ -848,5 +1008,26 @@ private struct UpdateSheetView: View {
         .frame(width: 480)
         .background(QingYuTheme.surface)
         .interactiveDismissDisabled(viewModel.updateDownloadState == .installing || viewModel.updateDownloadState == .verifying)
+    }
+
+    private func primarySheetButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(title, action: action)
+            .font(.qingYu(.action, weight: .semibold))
+            .foregroundStyle(QingYuTheme.accentButtonFg)
+            .padding(.horizontal, 13)
+            .padding(.vertical, 7)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(QingYuTheme.accentButtonBg))
+            .buttonStyle(.plain)
+    }
+
+    private func secondarySheetButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(title, action: action)
+            .font(.qingYu(.action, weight: .medium))
+            .foregroundStyle(QingYuTheme.ink)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(QingYuTheme.surfaceSubtle))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(QingYuTheme.border, lineWidth: 1))
+            .buttonStyle(.plain)
     }
 }

@@ -123,13 +123,14 @@ struct PermissionsView: View {
                                 .foregroundStyle(QingYuTheme.inkSecondary)
                                 .lineSpacing(4)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     }
-                    .frame(maxWidth: .infinity)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                     versionUpdateCard
-                        .frame(maxWidth: .infinity)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
+                .fixedSize(horizontal: false, vertical: true)
             }
             .padding(24)
         }
@@ -172,40 +173,55 @@ struct PermissionsView: View {
                             .font(.qingYu(.note))
                             .foregroundStyle(QingYuTheme.inkTertiary)
                     }
+                    Spacer(minLength: 2)
                     HStack(spacing: 8) {
                         switch viewModel.updateDownloadState {
                         case .downloading(let downloaded, let total):
                             let pct = total > 0 ? min(100, max(0, Int((Double(downloaded) / Double(total) * 100.0).rounded()))) : 0
-                            Button(uiText("更新中 \(pct)%")) {
+                            updatePrimaryButton(uiText("更新中 \(pct)%")) {
                                 viewModel.showUpdateSheet = true
                             }
-                            .buttonStyle(.borderedProminent)
-                            .tint(QingYuTheme.accentButtonBg)
                         case .verifying, .installing:
-                            Button(uiText("正在准备安装并重启…")) {
+                            updatePrimaryButton(uiText("正在准备安装并重启…")) {
                                 viewModel.showUpdateSheet = true
                             }
-                            .buttonStyle(.borderedProminent)
-                            .tint(QingYuTheme.accentButtonBg)
+                        case .readyToInstall:
+                            updatePrimaryButton(uiText("立即重启安装")) {
+                                viewModel.showUpdateSheet = true
+                            }
                         case .idle, .failed:
                             if availableTag != nil {
-                                Button(uiText("立即更新")) {
+                                updatePrimaryButton(uiText("立即更新")) {
                                     viewModel.showUpdateSheet = true
                                 }
-                                .buttonStyle(.borderedProminent)
-                                .tint(QingYuTheme.accentButtonBg)
                             }
                             Button(viewModel.checkingForUpdates ? uiText("检查中…") : uiText("检查更新")) {
                                 Task { await viewModel.checkForUpdates(manual: true) }
                             }
-                            .buttonStyle(.bordered)
+                            .font(.qingYu(.action, weight: .medium))
+                            .foregroundStyle(QingYuTheme.ink)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(QingYuTheme.surfaceSubtle))
+                            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(QingYuTheme.border, lineWidth: 1))
+                            .buttonStyle(.plain)
                             .disabled(viewModel.checkingForUpdates)
                         }
                     }
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
+    }
+
+    private func updatePrimaryButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(title, action: action)
+            .font(.qingYu(.action, weight: .semibold))
+            .foregroundStyle(QingYuTheme.accentButtonFg)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(QingYuTheme.accentButtonBg))
+            .buttonStyle(.plain)
     }
 
     private func permissionCard(

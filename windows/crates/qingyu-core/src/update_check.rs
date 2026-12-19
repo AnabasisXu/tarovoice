@@ -334,7 +334,7 @@ where
 
     let mut builder = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(15))
-        .timeout(Duration::from_secs(600))
+        .timeout(Duration::from_secs(1800))
         .redirect(Policy::limited(10));
     if allow_loopback_http && (is_loopback_http(asset_url) || is_loopback_http(checksums_url)) {
         builder = builder.no_proxy();

@@ -2331,6 +2331,8 @@ pub struct UiPreferences {
     pub automatically_check_for_updates: bool,
     #[serde(with = "iso8601_utc_opt", skip_serializing_if = "Option::is_none")]
     pub last_release_check: Option<DateTime<Utc>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cached_release: Option<crate::update_check::ReleaseInfo>,
 }
 
 impl Default for UiPreferences {
@@ -2339,6 +2341,7 @@ impl Default for UiPreferences {
             interface_language: InterfaceLanguage::System,
             automatically_check_for_updates: true,
             last_release_check: None,
+            cached_release: None,
         }
     }
 }

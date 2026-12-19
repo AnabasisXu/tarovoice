@@ -94,6 +94,7 @@ struct CliArgs {
     renderer: Option<RendererChoice>,
     local_agent: bool,
     version: bool,
+    update_failed: bool,
 }
 
 fn parse_args() -> CliArgs {
@@ -108,6 +109,7 @@ fn parse_args() -> CliArgs {
         renderer: None,
         local_agent: false,
         version: false,
+        update_failed: false,
     };
     let mut i = 0;
     while i < args.len() {
@@ -155,6 +157,7 @@ fn parse_args() -> CliArgs {
             }
             "--local-agent" => out.local_agent = true,
             "--version" | "-V" => out.version = true,
+            "--update-failed" => out.update_failed = true,
             _ => {}
         }
         i += 1;
@@ -318,6 +321,7 @@ fn main() {
     let dark_flag = cli.dark;
     let lang_override = cli.language;
     let palette_override = cli.palette;
+    let update_failed_flag = cli.update_failed;
 
     let started_ok = Arc::new(AtomicBool::new(false));
     let started_ok_app = Arc::clone(&started_ok);
@@ -340,6 +344,12 @@ fn main() {
                     if let Some(pal) = palette_override {
                         state.settings.palette = pal;
                         state.persist_settings();
+                    }
+                    if update_failed_flag {
+                        state.show_banner(
+                            ui_text("自动更新未完成，已恢复原版本，请前往 GitHub 页面手动下载。"),
+                            false,
+                        );
                     }
                 } else {
                     state.prepare_preview_screen("sandbox");

@@ -198,8 +198,8 @@ async fn unused_loopback_url() -> String {
 
 #[test]
 fn test_i18n_counts_and_lookups() {
-    assert_eq!(translation_count(InterfaceLanguage::En), 1045);
-    assert_eq!(translation_count(InterfaceLanguage::Ja), 1045);
+    assert_eq!(translation_count(InterfaceLanguage::En), 1052);
+    assert_eq!(translation_count(InterfaceLanguage::Ja), 1052);
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::ZhHans, false), "AI 润色");
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::En, false), "AI edit");
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::Ja, false), "AI 整形");
@@ -1421,6 +1421,7 @@ async fn test_pipeline_privacy_and_rewrite() {
         interface_language: InterfaceLanguage::Ja,
         automatically_check_for_updates: false,
         last_release_check: Some(Utc::now()),
+        cached_release: None,
     };
     let pj = serde_json::to_string(&prefs).unwrap();
     let pb: UiPreferences = serde_json::from_str(&pj).unwrap();

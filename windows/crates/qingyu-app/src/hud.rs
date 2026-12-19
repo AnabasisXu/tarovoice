@@ -720,30 +720,39 @@ pub fn render_candidate_hud(
                     }
                     if let Some(r) = te_resp {
                         let focus_key = Id::new((id_prefix, "editor_autofocused_session"));
+                        let cursor_key = Id::new((id_prefix, "editor_cursor_set_session"));
                         let already_focused: Option<uuid::Uuid> =
                             ui.ctx().data(|d| d.get_temp(focus_key));
+                        let cursor_set: Option<uuid::Uuid> =
+                            ui.ctx().data(|d| d.get_temp(cursor_key));
                         if is_desktop && already_focused != Some(session.id) {
                             let pointer_pressed = ui.input(|i| i.pointer.any_pressed());
                             let vp_focused = ui.input(|i| i.focused);
-                            if r.has_focus()
-                                || r.clicked()
-                                || draft_changed
-                                || (pointer_pressed && r.hovered())
-                            {
-                                ui.ctx().data_mut(|d| d.insert_temp(focus_key, session.id));
-                            } else if vp_focused || ui.memory(|m| m.focused().is_none()) {
-                                r.request_focus();
-                                if vp_focused {
+                            let user_interacted =
+                                r.clicked() || draft_changed || (pointer_pressed && r.hovered());
+                            if user_interacted {
+                                ui.ctx().data_mut(|d| {
+                                    d.insert_temp(focus_key, session.id);
+                                    d.insert_temp(cursor_key, session.id);
+                                });
+                            } else {
+                                if cursor_set != Some(session.id) {
                                     let end = egui::text::CCursor::new(draft_chars);
-                                    if let Some(mut state) =
-                                        egui::TextEdit::load_state(ui.ctx(), r.id)
-                                    {
-                                        state.cursor.set_char_range(Some(
-                                            egui::text::CCursorRange::one(end),
-                                        ));
-                                        state.store(ui.ctx(), r.id);
-                                    }
+                                    let mut te_state = egui::TextEdit::load_state(ui.ctx(), r.id)
+                                        .unwrap_or_default();
+                                    te_state
+                                        .cursor
+                                        .set_char_range(Some(egui::text::CCursorRange::one(end)));
+                                    te_state.store(ui.ctx(), r.id);
+                                    ui.ctx().data_mut(|d| d.insert_temp(cursor_key, session.id));
+                                }
+                                if r.has_focus() {
                                     ui.ctx().data_mut(|d| d.insert_temp(focus_key, session.id));
+                                } else if vp_focused || ui.memory(|m| m.focused().is_none()) {
+                                    r.request_focus();
+                                    if vp_focused {
+                                        ui.ctx().data_mut(|d| d.insert_temp(focus_key, session.id));
+                                    }
                                 }
                             }
                         }
@@ -1696,6 +1705,102 @@ pub fn clamp_physical_rect(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn desktop_candidate_editor_moves_cursor_to_end_on_second_session_when_unfocused_initially() {
+        use chrono::Utc;
+        use qingyu_core::{AppPalette, CandidateStyle, EngineLocation, FocusTarget, SceneMode};
+        use uuid::Uuid;
+
+        fn make_session(text: &str) -> CandidateSession {
+            CandidateSession {
+                id: Uuid::new_v4(),
+                raw_text: text.to_string(),
+                edited_text: text.to_string(),
+                primary_style: CandidateStyle::Polished,
+                has_manual_edits: false,
+                audio_duration_ms: 1000,
+                asr_latency_ms: 100,
+                polish_latency_ms: 2,
+                scene: SceneMode::General,
+                active_app_name: "Test".to_string(),
+                active_bundle_id: "test.exe".to_string(),
+                target: Some(FocusTarget {
+                    pid: 1,
+                    bundle_id: "test.exe".to_string(),
+                    app_name: "Test".to_string(),
+                }),
+                is_private_app: false,
+                candidates: vec![],
+                edits: vec![],
+                diff_segments: vec![],
+                applied_replacements: vec![],
+                corrections: vec![],
+                associations: vec![],
+                asr_engine_label: "Local".to_string(),
+                engine_location: EngineLocation::Local,
+                selected_index: 0,
+                rewrite_engine_label: String::new(),
+                is_polishing: false,
+                llm_latency_ms: None,
+                polish_rejected: false,
+                cached_llm_polish: None,
+                llm_status_note: None,
+                created_at: Utc::now(),
+            }
+        }
+
+        let ctx = egui::Context::default();
+        let mut fonts = egui::FontDefinitions::default();
+        let prop = fonts.families[&egui::FontFamily::Proportional].clone();
+        fonts.families.insert(egui::FontFamily::Name(crate::theme::FONT_BOLD.into()), prop);
+        ctx.set_fonts(fonts);
+        let theme = Theme::new(AppPalette::MonoWarmGray, false, false);
+        theme.apply_to_egui_context(&ctx);
+        let editor_id = Id::new(("desktop_hud", "editor"));
+
+        let s1 = make_session("你好世界测试文本"); // 8 chars
+        let mut raw = egui::RawInput {
+            focused: false,
+            ..Default::default()
+        };
+        let mut actions = Vec::new();
+        let _ = ctx.run(raw.clone(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                render_candidate_hud(ui, &theme, None, &s1, None, None, true, true, "desktop_hud", &mut actions);
+            });
+        });
+        raw.focused = true;
+        let _ = ctx.run(raw.clone(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                render_candidate_hud(ui, &theme, None, &s1, None, None, true, true, "desktop_hud", &mut actions);
+            });
+        });
+        let c1 = egui::TextEdit::load_state(&ctx, editor_id)
+            .and_then(|s| s.cursor.char_range())
+            .map(|r| r.primary.index);
+        assert_eq!(c1, Some(8));
+
+        // Second session: 30 chars, initially unfocused (like HUD before WM_ACTIVATE).
+        let s2 = make_session("一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十");
+        assert_eq!(s2.edited_text.chars().count(), 30);
+        raw.focused = false;
+        let _ = ctx.run(raw.clone(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                render_candidate_hud(ui, &theme, None, &s2, None, None, true, true, "desktop_hud", &mut actions);
+            });
+        });
+        raw.focused = true;
+        let _ = ctx.run(raw, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                render_candidate_hud(ui, &theme, None, &s2, None, None, true, true, "desktop_hud", &mut actions);
+            });
+        });
+        let c2 = egui::TextEdit::load_state(&ctx, editor_id)
+            .and_then(|s| s.cursor.char_range())
+            .map(|r| r.primary.index);
+        assert_eq!(c2, Some(30), "second session cursor must land at end, got {c2:?}");
+    }
 
     #[test]
     fn clamp_physical_rect_never_exceeds_scaled_right_or_bottom_edge() {

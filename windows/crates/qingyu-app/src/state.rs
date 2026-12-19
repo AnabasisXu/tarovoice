@@ -373,6 +373,7 @@ pub enum UpdateDownloadState {
     Idle,
     Downloading { downloaded: u64, total: u64 },
     Verifying,
+    ReadyToInstall(PathBuf),
     Installing,
     Failed(String),
 }
@@ -380,6 +381,10 @@ pub enum UpdateDownloadState {
 impl UpdateDownloadState {
     pub fn is_active(&self) -> bool {
         matches!(self, Self::Downloading { .. } | Self::Verifying | Self::Installing)
+    }
+
+    pub fn is_ready(&self) -> bool {
+        matches!(self, Self::ReadyToInstall(_))
     }
 }
 
@@ -946,6 +951,7 @@ impl AppState {
             state.refresh_all_llm_secret_presence();
             state.init_system_hooks();
             state.refresh_engine_health();
+            state.restore_cached_release();
             state.maybe_auto_check_updates();
         }
 
@@ -1972,10 +1978,14 @@ impl AppState {
                 }
                 AppMsg::UpdateChecked { manual, result } => {
                     self.checking_updates = false;
+                    let persist_cache = env_update_api_base().is_none();
                     match result {
                         Ok(Some(release)) if release.is_newer_than(APP_VERSION) => {
-                            self.ui_preferences.last_release_check = Some(Utc::now());
-                            self.persist_ui_preferences();
+                            if persist_cache {
+                                self.ui_preferences.last_release_check = Some(Utc::now());
+                                self.ui_preferences.cached_release = Some(release.clone());
+                                self.persist_ui_preferences();
+                            }
                             let tag_changed = self
                                 .available_release
                                 .as_ref()
@@ -1983,7 +1993,7 @@ impl AppState {
                                 != Some(release.tag_name.as_str());
                             let already_dismissed =
                                 self.dismissed_update_tag.as_deref() == Some(release.tag_name.as_str());
-                            if !self.update_state.is_active() {
+                            if !self.update_state.is_active() && !self.update_state.is_ready() {
                                 if tag_changed {
                                     self.update_state = UpdateDownloadState::Idle;
                                 }
@@ -1994,9 +2004,12 @@ impl AppState {
                             }
                         }
                         Ok(_) => {
-                            self.ui_preferences.last_release_check = Some(Utc::now());
-                            self.persist_ui_preferences();
-                            if !self.update_state.is_active() {
+                            if persist_cache {
+                                self.ui_preferences.last_release_check = Some(Utc::now());
+                                self.ui_preferences.cached_release = None;
+                                self.persist_ui_preferences();
+                            }
+                            if !self.update_state.is_active() && !self.update_state.is_ready() {
                                 self.available_release = None;
                             }
                             if manual {
@@ -2029,32 +2042,20 @@ impl AppState {
                     self.update_download_task = None;
                     match result {
                         Ok(()) => {
-                            let Some(install_dir) = self.windows_install_dir.clone() else {
+                            if self.windows_install_dir.is_none() {
                                 self.update_state = UpdateDownloadState::Failed(ui_text(
                                     "当前为便携版，暂不支持自动覆盖升级。请前往 GitHub 页面下载新版压缩包并解压替换。",
                                 ));
                                 self.cleanup_update_work_dir();
                                 continue;
-                            };
-                            self.update_state = UpdateDownloadState::Installing;
-                            self.show_update_dialog = true;
-                            match launch_windows_silent_installer(
-                                &installer_path,
-                                &install_dir,
-                                current_process_id(),
-                            ) {
-                                Ok(()) => {
-                                    self.launching_updater = true;
-                                    self.is_quitting = true;
-                                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                                }
-                                Err(err) => {
-                                    self.update_state = UpdateDownloadState::Failed(ui_text_fmt(
-                                        "无法启动更新程序：{0}",
-                                        &[&err],
-                                    ));
-                                    self.cleanup_update_work_dir();
-                                }
+                            }
+                            if self.is_dictation_busy() {
+                                self.update_state = UpdateDownloadState::ReadyToInstall(installer_path);
+                                continue;
+                            }
+                            self.install_downloaded_update(installer_path);
+                            if self.is_quitting {
+                                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                             }
                         }
                         Err(msg) => {
@@ -4607,6 +4608,62 @@ impl AppState {
         self.open_external_url(&url);
     }
 
+    pub fn is_dictation_busy(&self) -> bool {
+        self.recorder.is_recording()
+            || matches!(
+                self.hud_mode,
+                HUDMode::Recording { .. }
+                    | HUDMode::Transcribing { .. }
+                    | HUDMode::Candidates { .. }
+                    | HUDMode::FocusMismatch(_)
+            )
+    }
+
+    pub fn restore_cached_release(&mut self) {
+        if let Some(rel) = self.ui_preferences.cached_release.clone() {
+            if rel.is_newer_than(APP_VERSION) {
+                self.available_release = Some(rel);
+            } else {
+                self.ui_preferences.cached_release = None;
+                self.persist_ui_preferences();
+            }
+        }
+    }
+
+    pub fn apply_ready_update(&mut self) {
+        if let UpdateDownloadState::ReadyToInstall(path) = self.update_state.clone() {
+            self.install_downloaded_update(path);
+        }
+    }
+
+    fn install_downloaded_update(&mut self, installer_path: PathBuf) {
+        let Some(install_dir) = self.windows_install_dir.clone() else {
+            self.update_state = UpdateDownloadState::Failed(ui_text(
+                "当前为便携版，暂不支持自动覆盖升级。请前往 GitHub 页面下载新版压缩包并解压替换。",
+            ));
+            self.cleanup_update_work_dir();
+            return;
+        };
+        if !installer_path.is_file() {
+            self.update_state = UpdateDownloadState::Idle;
+            self.start_update_download();
+            return;
+        }
+        self.update_state = UpdateDownloadState::Installing;
+        self.show_update_dialog = true;
+        match launch_windows_silent_installer(&installer_path, &install_dir, current_process_id()) {
+            Ok(()) => {
+                self.launching_updater = true;
+                self.is_quitting = true;
+            }
+            Err(err) => {
+                self.update_state =
+                    UpdateDownloadState::Failed(ui_text_fmt("无法启动更新程序：{0}", &[&err]));
+                self.cleanup_update_work_dir();
+            }
+        }
+    }
+
     pub fn maybe_auto_check_updates(&mut self) {
         if !self.system_hooks_enabled || !self.ui_preferences.automatically_check_for_updates {
             return;
@@ -4617,7 +4674,7 @@ impl AppState {
     }
 
     pub fn check_updates(&mut self, manual: bool) {
-        if self.update_state.is_active() {
+        if self.update_state.is_active() || self.update_state.is_ready() {
             if manual {
                 self.show_update_dialog = true;
             }
@@ -4654,6 +4711,10 @@ impl AppState {
 
     pub fn start_update_download(&mut self) {
         if self.update_state.is_active() {
+            return;
+        }
+        if self.update_state.is_ready() {
+            self.apply_ready_update();
             return;
         }
         let Some(release) = self.available_release.clone() else {

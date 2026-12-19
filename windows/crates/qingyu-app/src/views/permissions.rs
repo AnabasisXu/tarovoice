@@ -224,6 +224,7 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                 let mut open_upd_dialog = false;
                 let available_tag = state.available_release.as_ref().map(|r| r.tag_name.clone());
                 let upd_active = state.update_state.is_active();
+                let upd_ready = state.update_state.is_ready();
                 let upd_pct = match state.update_state {
                     UpdateDownloadState::Downloading { downloaded, total } if total > 0 => {
                         Some(((downloaded as f64 / total as f64) * 100.0).round().clamp(0.0, 100.0) as u64)
@@ -303,9 +304,13 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                                 )
                                 .wrap(),
                             );
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = 8.0;
-                                if upd_active {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+                                if upd_ready {
+                                    if primary_button(ui, theme, &ui_text("立即重启安装"), Some(Icon::Refresh)).clicked() {
+                                        open_upd_dialog = true;
+                                    }
+                                } else if upd_active {
                                     let lbl = match upd_pct {
                                         Some(p) => ui_text_fmt("更新中 {0}%", &[&p.to_string()]),
                                         None => ui_text("正在准备安装并重启…"),

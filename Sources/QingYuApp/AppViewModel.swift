@@ -206,6 +206,9 @@ final class AppViewModel: ObservableObject {
     var updateDownloadID = UUID()
     var updateDownloadTask: Task<Void, Never>?
     var updateWorkDir: URL?
+    var readyUpdateDMG: URL?
+    var readyUpdateTargetApp: URL?
+    var launchingUpdater = false
     @Published var recorder = AudioRecorder()
     @Published private var secretPresenceCache: [SecretCacheKey: Bool] = [:]
     @Published private var llmSecretPresenceCache: [LLMSecretCacheKey: Bool] = [:]
@@ -318,6 +321,10 @@ final class AppViewModel: ObservableObject {
         if let problem = store.lastPersistenceError { showBanner(problem) }
         if enableSystemHooks {
             syncLocalAgent()
+            restoreCachedRelease()
+            if CommandLine.arguments.contains("--update-failed") {
+                showBanner(uiText("自动更新未完成，已恢复原版本，请前往 GitHub 页面手动下载。"))
+            }
             if !settings.hasCompletedOnboarding {
                 showOnboarding = true
             }
@@ -363,6 +370,9 @@ final class AppViewModel: ObservableObject {
         rewriteTestTask = nil
         localLLMProbeTask?.cancel()
         localLLMProbeTask = nil
+        updateDownloadTask?.cancel()
+        updateDownloadTask = nil
+        if !launchingUpdater { cleanupUpdateWorkDir() }
         hotkeyManager.unregisterAll()
         bannerDismissTask?.cancel()
         if let localKeyMonitor {
@@ -598,6 +608,9 @@ final class AppViewModel: ObservableObject {
         isTestingRewrite = false
         localLLMProbeTask?.cancel()
         localLLMProbeTask = nil
+        updateDownloadTask?.cancel()
+        updateDownloadTask = nil
+        if !launchingUpdater { cleanupUpdateWorkDir() }
         localLLMProbeRequestID = UUID()
         isProbingLocalLLM = false
         settings.selectRewritePreset(presetID)

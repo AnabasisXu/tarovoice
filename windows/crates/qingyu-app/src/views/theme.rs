@@ -61,7 +61,7 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                         ui.add(egui::Label::new(note_rt).wrap());
                     }
 
-                    let cols = if theme.large_text && iw < 760.0 { 2 } else { 4 };
+                    let cols = if iw < 640.0 || (theme.large_text && iw < 760.0) { 2 } else { 4 };
                     let gap = 10.0;
                     let cw = ((iw - gap * (cols - 1) as f32) / cols as f32).max(150.0);
                     let line = |scale| wrapped_height(ui, "Ag", theme.font(scale), f32::INFINITY);
@@ -180,7 +180,7 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                                 (AppearanceMode::Light, AppearanceMode::Light.title()),
                                 (AppearanceMode::Dark, AppearanceMode::Dark.title()),
                             ];
-                            if segmented_control(ui, theme, &mut mode, &items, iw.min(360.0), 38.0) {
+                            if segmented_control(ui, theme, &mut mode, &items, iw, 38.0) {
                                 state.settings.appearance_mode = mode;
                                 state.persist_settings();
                             }

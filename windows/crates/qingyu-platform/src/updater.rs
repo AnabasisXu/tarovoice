@@ -42,7 +42,6 @@ pub fn launch_windows_silent_installer(
         use std::process::{Command, Stdio};
 
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        const DETACHED_PROCESS: u32 = 0x0000_0008;
 
         let installer_str = installer_path
             .to_str()
@@ -62,15 +61,30 @@ pub fn launch_windows_silent_installer(
         let script_path = work_dir.join("apply-update.ps1");
         let script = "\u{FEFF}param([int]$ParentPid, [string]$Installer, [string]$InstallDir)\r\n\
 $deadline = (Get-Date).AddSeconds(30)\r\n\
+$parentExited = $false\r\n\
 while ((Get-Date) -lt $deadline) {\r\n\
-    if (-not (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue)) { break }\r\n\
+    if (-not (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue)) {\r\n\
+        $parentExited = $true\r\n\
+        break\r\n\
+    }\r\n\
     Start-Sleep -Milliseconds 200\r\n\
 }\r\n\
-Start-Sleep -Milliseconds 300\r\n\
-$proc = Start-Process -FilePath $Installer -ArgumentList (\"/S /D=\" + $InstallDir) -Wait -PassThru -WindowStyle Hidden\r\n\
-$exe = Join-Path $InstallDir \"QingYu.exe\"\r\n\
-if ($proc -and $proc.ExitCode -eq 0 -and (Test-Path -LiteralPath $exe)) {\r\n\
-    Start-Process -FilePath $exe -WorkingDirectory $InstallDir\r\n\
+if ($parentExited) {\r\n\
+    Start-Sleep -Milliseconds 300\r\n\
+    $proc = $null\r\n\
+    try {\r\n\
+        $proc = Start-Process -FilePath $Installer -ArgumentList (\"/S /D=\" + $InstallDir) -Wait -PassThru -WindowStyle Hidden\r\n\
+    } catch {\r\n\
+        $proc = $null\r\n\
+    }\r\n\
+    $exe = Join-Path $InstallDir \"QingYu.exe\"\r\n\
+    if (Test-Path -LiteralPath $exe) {\r\n\
+        if ($proc -and $proc.ExitCode -eq 0) {\r\n\
+            Start-Process -FilePath $exe -WorkingDirectory $InstallDir\r\n\
+        } else {\r\n\
+            Start-Process -FilePath $exe -ArgumentList \"--update-failed\" -WorkingDirectory $InstallDir\r\n\
+        }\r\n\
+    }\r\n\
 }\r\n\
 Start-Sleep -Seconds 2\r\n\
 $work = Split-Path -Parent $Installer\r\n\
@@ -108,7 +122,7 @@ Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue\r\n
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS)
+            .creation_flags(CREATE_NO_WINDOW)
             .spawn()
             .map_err(|e| e.to_string())?;
         Ok(())

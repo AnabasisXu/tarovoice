@@ -95,9 +95,12 @@ struct ThemeView: View {
                                 sizeCard(title: uiText("标准"), subtitle: uiText("默认紧凑排版"), isLarge: false)
                                 sizeCard(title: uiText("大字"), subtitle: uiText("整体放大 2 pt，更易阅读"), isLarge: true)
                             }
+                            .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
                         }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     }
-                    .frame(maxWidth: .infinity)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                     SectionCard {
                         VStack(alignment: .leading, spacing: 10) {
@@ -118,13 +121,18 @@ struct ThemeView: View {
                             .labelsHidden()
                             .pickerStyle(.segmented)
                             .controlSize(.large)
+                            .frame(maxWidth: .infinity)
                             Text(uiText("选择「跟随系统」时会随系统浅深色自动切换"))
                                 .font(.qingYu(.note))
                                 .foregroundStyle(QingYuTheme.inkTertiary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
                         }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     }
-                    .frame(maxWidth: .infinity)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
+                .fixedSize(horizontal: false, vertical: true)
 
                 // Static floating HUD style preview
                 SectionCard {
@@ -220,10 +228,12 @@ struct ThemeView: View {
                 Text(subtitle)
                     .font(.qingYu(.note))
                     .foregroundStyle(QingYuTheme.inkSecondary)
-                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
             }
             .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(RoundedRectangle(cornerRadius: 10).fill(active ? QingYuTheme.accentSoft : QingYuTheme.surfaceSubtle.opacity(0.6)))
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(active ? QingYuTheme.accentBorder : QingYuTheme.border, lineWidth: 1))
         }
