@@ -40,7 +40,7 @@ use crate::icons::Icon;
 use crate::theme::Theme;
 use crate::widgets::{extract_host, is_loopback_host};
 
-pub const APP_VERSION: &str = "0.7.4";
+pub const APP_VERSION: &str = "0.7.5";
 const MAX_UNDO_STEPS: usize = 20;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -4172,7 +4172,7 @@ impl AppState {
         if self.is_rewrite_configured_cached(None, None) {
             ui_text_fmt("{0} · 就绪", &[&title])
         } else {
-            ui_text_fmt("{0} · 待配置", &[&title])
+            ui_text("待配置")
         }
     }
 

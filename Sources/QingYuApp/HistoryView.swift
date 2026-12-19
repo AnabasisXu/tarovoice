@@ -23,17 +23,8 @@ struct HistoryView: View {
     }()
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(uiText("历史记录"))
-                        .font(.qingYu(.title, weight: .bold))
-                        .foregroundStyle(QingYuTheme.ink)
-                    Text(uiText("仅保存在本机独立目录中，方便回查、复制，以及为续写联想提供个人习惯参考。"))
-                        .font(.qingYu(.body))
-                        .foregroundStyle(QingYuTheme.inkSecondary)
-                }
-                Spacer()
+        VStack(spacing: 0) {
+            PageTitleBar(uiText("历史记录")) {
                 if !viewModel.history.isEmpty {
                     Button {
                         confirmsClear = true
@@ -55,71 +46,75 @@ struct HistoryView: View {
                 }
             }
 
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundStyle(QingYuTheme.inkTertiary)
-                TextField(uiText("搜索历史转写内容或目标应用…"), text: $query)
-                    .textFieldStyle(.plain)
-                    .font(.qingYu(.body))
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(RoundedRectangle(cornerRadius: 9).fill(QingYuTheme.surface))
-            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(QingYuTheme.border, lineWidth: 1))
+            VStack(alignment: .leading, spacing: 16) {
+                PageSubtitle(uiText("仅保存在本机独立目录中，方便回查、复制，以及为续写联想提供个人习惯参考。"))
 
-            if filtered.isEmpty {
-                SectionCard {
-                    VStack(spacing: 10) {
-                        TaroBirdSilhouette(size: 44)
-                        Text(viewModel.history.isEmpty ? uiText("还没有上屏记录") : uiText("没有匹配的历史记录"))
-                            .font(.qingYu(.section, weight: .medium))
-                            .foregroundStyle(QingYuTheme.inkSecondary)
-                        Text(uiText("在「试写与浮窗」中确认一次候选上屏后，这里会保留原文与润色结果对比。"))
-                            .font(.qingYu(.action))
-                            .foregroundStyle(QingYuTheme.inkTertiary)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(48)
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(QingYuTheme.inkTertiary)
+                    TextField(uiText("搜索历史转写内容或目标应用…"), text: $query)
+                        .textFieldStyle(.plain)
+                        .font(.qingYu(.body))
                 }
-                Spacer()
-            } else {
-                ScrollView {
-                    LazyVStack(spacing: 10) {
-                        ForEach(filtered) { rec in
-                            SectionCard(padding: 14) {
-                                VStack(alignment: .leading, spacing: 8) {
-                                    HStack(spacing: 8) {
-                                        PillTag(text: rec.activeAppName, foreground: QingYuTheme.accent, background: QingYuTheme.accentSoft, icon: rec.scene.symbolName)
-                                        PillTag(text: rec.selectedStyle.title)
-                                        Text(rec.asrEngineLabel)
-                                            .font(.qingYu(.caption))
-                                            .foregroundStyle(QingYuTheme.inkTertiary)
-                                        if rec.asrLatencyMs > 0 {
-                                            Text("· \(rec.asrLatencyMs) ms")
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(RoundedRectangle(cornerRadius: 9).fill(QingYuTheme.surface))
+                .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(QingYuTheme.border, lineWidth: 1))
+
+                if filtered.isEmpty {
+                    SectionCard {
+                        VStack(spacing: 10) {
+                            TaroBirdSilhouette(size: 44)
+                            Text(viewModel.history.isEmpty ? uiText("还没有上屏记录") : uiText("没有匹配的历史记录"))
+                                .font(.qingYu(.section, weight: .medium))
+                                .foregroundStyle(QingYuTheme.inkSecondary)
+                            Text(uiText("在「试写与浮窗」中确认一次候选上屏后，这里会保留原文与润色结果对比。"))
+                                .font(.qingYu(.action))
+                                .foregroundStyle(QingYuTheme.inkTertiary)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(48)
+                    }
+                    Spacer()
+                } else {
+                    ScrollView {
+                        LazyVStack(spacing: 10) {
+                            ForEach(filtered) { rec in
+                                SectionCard(padding: 14) {
+                                    VStack(alignment: .leading, spacing: 8) {
+                                        HStack(spacing: 8) {
+                                            PillTag(text: rec.activeAppName, foreground: QingYuTheme.accent, background: QingYuTheme.accentSoft, icon: rec.scene.symbolName)
+                                            PillTag(text: rec.selectedStyle.title)
+                                            Text(rec.asrEngineLabel)
+                                                .font(.qingYu(.caption))
+                                                .foregroundStyle(QingYuTheme.inkTertiary)
+                                            if rec.asrLatencyMs > 0 {
+                                                Text("· \(rec.asrLatencyMs) ms")
+                                                    .font(.qingYu(.caption))
+                                                    .monospacedDigit()
+                                                    .foregroundStyle(QingYuTheme.inkTertiary)
+                                            }
+                                            Spacer()
+                                            Text(Self.formatter.string(from: rec.timestamp))
                                                 .font(.qingYu(.caption))
                                                 .monospacedDigit()
                                                 .foregroundStyle(QingYuTheme.inkTertiary)
+                                            Button(uiText("复制")) { viewModel.copyText(rec.finalText) }
+                                                .font(.qingYu(.note, weight: .medium))
+                                                .foregroundStyle(QingYuTheme.accent)
+                                                .buttonStyle(.plain)
                                         }
-                                        Spacer()
-                                        Text(Self.formatter.string(from: rec.timestamp))
-                                            .font(.qingYu(.caption))
-                                            .monospacedDigit()
-                                            .foregroundStyle(QingYuTheme.inkTertiary)
-                                        Button(uiText("复制")) { viewModel.copyText(rec.finalText) }
-                                            .font(.qingYu(.note, weight: .medium))
-                                            .foregroundStyle(QingYuTheme.accent)
-                                            .buttonStyle(.plain)
-                                    }
 
-                                    Text(rec.finalText)
-                                        .font(.qingYu(.body, weight: .medium))
-                                        .foregroundStyle(QingYuTheme.ink)
-                                        .lineSpacing(4)
+                                        Text(rec.finalText)
+                                            .font(.qingYu(.body, weight: .medium))
+                                            .foregroundStyle(QingYuTheme.ink)
+                                            .lineSpacing(4)
 
-                                    if rec.rawText != rec.finalText {
-                                        Text(uiText("原文：\(rec.rawText)"))
-                                            .font(.qingYu(.note))
-                                            .foregroundStyle(QingYuTheme.inkTertiary)
-                                            .lineSpacing(3)
+                                        if rec.rawText != rec.finalText {
+                                            Text(uiText("原文：\(rec.rawText)"))
+                                                .font(.qingYu(.note))
+                                                .foregroundStyle(QingYuTheme.inkTertiary)
+                                                .lineSpacing(3)
+                                        }
                                     }
                                 }
                             }
@@ -127,7 +122,7 @@ struct HistoryView: View {
                     }
                 }
             }
+            .pageMargins()
         }
-        .padding(24)
     }
 }

@@ -19,22 +19,21 @@ struct ModesView: View {
     private var scene: SceneMode { viewModel.settings.defaultScene }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                Text(uiText("场景与排版"))
-                    .font(.qingYu(.title, weight: .bold))
-                    .foregroundStyle(QingYuTheme.ink)
+        VStack(spacing: 0) {
+            PageTitleBar(uiText("场景与排版"))
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    group(uiText("场景"), note: uiText("本机整理和 AI 润色都会参考"))
+                    sceneCard
 
-                group(uiText("场景"), note: uiText("本机整理和 AI 润色都会参考"))
-                sceneCard
+                    group(uiText("排版"), note: uiText("本机整理和 AI 润色都生效"))
+                    typographyCard
 
-                group(uiText("排版"), note: uiText("本机整理和 AI 润色都生效"))
-                typographyCard
-
-                group(uiText("口语整理"), note: uiText("只管本机整理，交给 AI 润色的句子由 AI 处理"))
-                spokenCard
+                    group(uiText("口语整理"), note: uiText("只管本机整理，交给 AI 润色的句子由 AI 处理"))
+                    spokenCard
+                }
+                .pageMargins(top: 8)
             }
-            .padding(24)
         }
     }
 

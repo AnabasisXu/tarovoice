@@ -57,11 +57,11 @@ final class SettingsInteractionTests: XCTestCase {
         private static let controls: Set<String> = ["AXButton", "AXCheckBox", "AXSwitch", "AXDisclosureTriangle", "AXPopUpButton"]
 
         /// Controls with this label, right of the sidebar. List entries may add a state, as in “DeepSeek、已配置”.
-        private func matches(_ label: String) -> [Element] {
+        private func matches(_ label: String, inSidebar: Bool = false) -> [Element] {
             elements().filter {
                 ($0.label == label || $0.label.hasPrefix(label + "、") || $0.label.hasPrefix(label + ", "))
                     && Self.controls.contains($0.role)
-                    && $0.frame.midX > window.frame.minX + 250
+                    && ($0.frame.midX < window.frame.minX + 250) == inSidebar
             }
         }
 
@@ -72,15 +72,21 @@ final class SettingsInteractionTests: XCTestCase {
             return !matches(label).isEmpty
         }
 
-        func click(_ label: String, file: StaticString = #filePath, line: UInt = #line) async throws {
+        func click(_ label: String, inSidebar: Bool = false,
+                   file: StaticString = #filePath, line: UInt = #line) async throws {
             let deadline = ContinuousClock.now + .seconds(5)
-            while matches(label).isEmpty, ContinuousClock.now < deadline { try await settle() }
-            guard let target = matches(label).first else {
+            while matches(label, inSidebar: inSidebar).isEmpty, ContinuousClock.now < deadline { try await settle() }
+            guard let target = matches(label, inSidebar: inSidebar).first else {
                 let shown = elements().filter { Self.controls.contains($0.role) }.map { "\($0.role) \($0.label)" }
                 XCTFail("No control “\(label)”. Shown: \(shown)", file: file, line: line)
                 return
             }
-            try press(at: window.convertPoint(fromScreen: NSPoint(x: target.frame.midX, y: target.frame.midY)))
+            let center = NSPoint(x: target.frame.midX, y: target.frame.midY)
+            guard window.frame.contains(center) else {
+                XCTFail("“\(label)” is scrolled out of view at \(target.frame), window \(window.frame)", file: file, line: line)
+                return
+            }
+            try press(at: window.convertPoint(fromScreen: center))
             try await settle()
         }
 
@@ -122,11 +128,13 @@ final class SettingsInteractionTests: XCTestCase {
         vm.persistSettings()
         vm.refreshAllLLMSecretPresence()
         vm.selectedSection = section
-        let size = NSSize(width: 1180, height: 1200)
-        let window = TestWindow(contentRect: NSRect(origin: NSPoint(x: -9000, y: -9000), size: size),
-                                styleMask: [.titled], backing: .buffered, defer: false)
+        let size = NSSize(width: 1180, height: 1400)
+        let frame = NSRect(origin: NSPoint(x: -9000, y: -9000), size: size)
+        let window = TestWindow(contentRect: frame, styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        window.contentView = TestHost(rootView: MainWindowView(viewModel: vm).frame(width: size.width, height: size.height))
+        window.contentView = TestHost(rootView: MainWindowView(viewModel: vm))
+        // `MainWindowChrome` adds the title bar, as in the app. Controls in the top row must work under it.
+        window.setFrame(frame, display: false)
         window.alphaValue = 0
         window.orderFrontRegardless()
         defer { window.orderOut(nil) }
@@ -306,5 +314,41 @@ final class SettingsInteractionTests: XCTestCase {
         vm.openRewriteSettings()
         XCTAssertEqual(vm.enginesUI.page, .polish)
         XCTAssertTrue(vm.enginesUI.modelPickerOpen)
+    }
+
+    @MainActor
+    func testSidebarFooterControls() async throws {
+        try await withPage(.modes) { page in
+            let vm = page.vm
+            try await page.click(uiText("桌面浮标"), inSidebar: true)
+            XCTAssertEqual(vm.launcher, .compact)
+            try await page.click(uiText("桌面浮标"), inSidebar: true)
+            XCTAssertEqual(vm.launcher, .closed)
+            try await page.click(uiText("AI 润色"), inSidebar: true)
+            XCTAssertEqual(vm.selectedSection, .engines)
+            XCTAssertEqual(vm.enginesUI.page, .polish)
+            try await page.click(uiText("快速上手向导"), inSidebar: true)
+            XCTAssertTrue(vm.showOnboarding)
+            vm.showOnboarding = false
+            while page.window.attachedSheet != nil { try await page.settle() }
+        }
+    }
+
+    @MainActor
+    func testDockIconReopensTheMainWindow() {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let vm = AppViewModel(dataDirectory: directory, enableSystemHooks: false, secretStore: InMemorySecretStore())
+        defer { vm.shutDown() }
+        let delegate = QingYuAppDelegate()
+        XCTAssertTrue(delegate.applicationShouldHandleReopen(.shared, hasVisibleWindows: false))
+        var opened = 0
+        vm.reopenMainWindow = { opened += 1 }
+        delegate.viewModel = vm
+        // Other windows, such as the desktop widget, must not get in the way.
+        for visible in [false, true] {
+            XCTAssertFalse(delegate.applicationShouldHandleReopen(.shared, hasVisibleWindows: visible))
+        }
+        XCTAssertEqual(opened, 2)
     }
 }

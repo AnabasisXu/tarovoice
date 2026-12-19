@@ -40,33 +40,137 @@ pub fn section_card<R>(
     })
 }
 
-/// Page title, subtitle and the buttons on the right. The buttons are laid out first so that long
-/// EN/JA subtitles wrap next to them instead of running underneath.
-pub fn page_header(ui: &mut Ui, theme: &Theme, title: &str, subtitle: &str, actions: impl FnOnce(&mut Ui)) {
-    let full = ui.available_rect_before_wrap();
-    let width = ui.available_width();
-    let line = |scale| ui.painter().layout_no_wrap("Ag".to_string(), theme.font(scale), theme.ink).size().y;
-    let block_h = line(TypeScale::Title) + 4.0 + line(TypeScale::Body);
+/// Height of the window buttons at the top right. The page titles and the app name line up with them.
+pub const CAPTION_H: f32 = 48.0;
+const CAPTION_BUTTON_W: f32 = 46.0;
+/// Margins of everything below the title row of a page.
+pub const PAGE_MARGIN: Margin = Margin { left: 24, right: 24, top: 0, bottom: 24 };
+
+/// The pinned top row of a page: its title, and the buttons left of the window buttons. The rest of
+/// the page scrolls below it, so nothing ever slides under the window buttons.
+pub fn page_title_bar(ui: &mut Ui, theme: &Theme, title: &str, actions: impl FnOnce(&mut Ui)) {
+    let top = ui.cursor().min;
+    let row = Rect::from_min_size(top, vec2(ui.available_width(), CAPTION_H));
+    window_drag_area(ui, row, "page_title_bar");
+
+    let inner = Rect::from_min_max(
+        pos2(row.left() + PAGE_MARGIN.leftf(), row.top()),
+        pos2(row.right() - 3.0 * CAPTION_BUTTON_W - 10.0, row.bottom()),
+    );
     let mut side = ui.new_child(
         egui::UiBuilder::new()
-            .id_salt("page_header_actions")
-            .max_rect(Rect::from_min_size(full.min, vec2(width, block_h)))
+            .id_salt("page_title_actions")
+            .max_rect(inner)
             .layout(Layout::right_to_left(Align::Center)),
     );
     side.spacing_mut().item_spacing.x = 8.0;
     actions(&mut side);
-    let side_w = side.min_rect().width();
-    let text_w = if side_w > 0.0 { width - side_w - 20.0 } else { width }.max(200.0);
+    let used = side.min_rect().width();
+    let title_w = (inner.width() - if used > 0.0 { used + 16.0 } else { 0.0 }).max(60.0);
+    let galley = elided_galley(ui.painter(), title, theme.font_bold(TypeScale::Title), theme.ink, title_w);
+    let pos = pos2(inner.left(), inner.center().y - galley.size().y * 0.5);
+    ui.painter().galley(pos, galley, theme.ink);
 
-    ui.allocate_ui_with_layout(vec2(text_w, block_h), Layout::top_down(Align::LEFT), |ui| {
-        ui.set_width(text_w);
-        ui.set_max_width(text_w);
-        ui.spacing_mut().item_spacing.y = 4.0;
-        ui.label(RichText::new(title).font(theme.font_bold(TypeScale::Title)).color(theme.ink));
-        ui.add(
-            egui::Label::new(RichText::new(subtitle).font(theme.font(TypeScale::Body)).color(theme.ink_secondary)).wrap(),
-        );
-    });
+    // The page starts right below the title, a little above the lower edge of the window buttons.
+    ui.allocate_rect(Rect::from_min_size(top, vec2(row.width(), CAPTION_H - 6.0)), Sense::hover());
+    ui.add_space(-ui.spacing().item_spacing.y);
+}
+
+/// What a page is for, as the first line below its title.
+pub fn page_subtitle(ui: &mut Ui, theme: &Theme, text: &str) {
+    ui.add(egui::Label::new(RichText::new(text).font(theme.font(TypeScale::Body)).color(theme.ink_secondary)).wrap());
+}
+
+/// Moves the window when `rect` is dragged, and maximizes or restores it on a double click, like a
+/// native title bar. Add it before the controls inside it, which then keep their clicks.
+pub fn window_drag_area(ui: &Ui, rect: Rect, id_salt: &str) {
+    let resp = ui.interact(rect, ui.id().with(id_salt), Sense::click_and_drag());
+    if resp.double_clicked_by(egui::PointerButton::Primary) {
+        toggle_maximized(ui.ctx());
+    } else if resp.drag_started_by(egui::PointerButton::Primary) {
+        ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
+    }
+}
+
+fn is_maximized(ctx: &egui::Context) -> bool {
+    ctx.input(|i| i.viewport().maximized == Some(true))
+}
+
+fn toggle_maximized(ctx: &egui::Context) {
+    ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!is_maximized(ctx)));
+}
+
+/// Minimize, maximize and close in the top right corner, in place of the native title bar. They
+/// stay on top of dialogs, as native ones would.
+pub fn window_buttons(ctx: &egui::Context, theme: &Theme) {
+    let screen = ctx.screen_rect();
+    let size = vec2(CAPTION_BUTTON_W, CAPTION_H);
+    egui::Area::new(Id::new("window_buttons"))
+        .order(egui::Order::Tooltip)
+        .fade_in(false)
+        .constrain(false)
+        .fixed_pos(pos2(screen.right() - 3.0 * size.x, screen.top()))
+        .show(ctx, |ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            ui.horizontal(|ui| {
+                let maximized = is_maximized(ctx);
+                let maximize = if maximized { ui_text("还原") } else { ui_text("最大化") };
+                for (i, name) in [ui_text("最小化"), maximize, ui_text("关闭")].iter().enumerate() {
+                    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+                    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, name));
+                    let close = i == 2;
+                    let mut ink = theme.ink;
+                    if resp.hovered() {
+                        let fill = if close {
+                            ink = Color32::WHITE;
+                            Color32::from_rgb(0xC4, 0x2B, 0x1C)
+                        } else {
+                            with_alpha(theme.ink, 0.08)
+                        };
+                        ui.painter().rect_filled(rect, CornerRadius::ZERO, fill);
+                    }
+                    let stroke = Stroke::new(1.0_f32, ink);
+                    let p = ui.painter();
+                    let c = rect.center().round();
+                    let r = 5.0;
+                    match i {
+                        0 => {
+                            p.line_segment([pos2(c.x - r, c.y), pos2(c.x + r, c.y)], stroke);
+                        }
+                        1 if maximized => {
+                            let front = Rect::from_min_max(pos2(c.x - r, c.y - r + 2.0), pos2(c.x + r - 2.0, c.y + r));
+                            p.rect_stroke(front, CornerRadius::same(1), stroke, StrokeKind::Middle);
+                            p.line(
+                                vec![
+                                    pos2(c.x - r + 2.0, c.y - r + 2.0),
+                                    pos2(c.x - r + 2.0, c.y - r),
+                                    pos2(c.x + r, c.y - r),
+                                    pos2(c.x + r, c.y + r - 2.0),
+                                    pos2(c.x + r - 2.0, c.y + r - 2.0),
+                                ],
+                                stroke,
+                            );
+                        }
+                        1 => {
+                            let frame = Rect::from_center_size(c, vec2(2.0 * r, 2.0 * r));
+                            p.rect_stroke(frame, CornerRadius::same(1), stroke, StrokeKind::Middle);
+                        }
+                        _ => {
+                            p.line_segment([pos2(c.x - r, c.y - r), pos2(c.x + r, c.y + r)], stroke);
+                            p.line_segment([pos2(c.x - r, c.y + r), pos2(c.x + r, c.y - r)], stroke);
+                        }
+                    }
+                    if resp.clicked() {
+                        match i {
+                            0 => ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true)),
+                            1 => toggle_maximized(ctx),
+                            _ => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+                        }
+                    }
+                    resp.hint(name);
+                }
+            });
+        });
 }
 
 /// `section_card` whose height follows the tallest card of its `group` (two columns side by side).
@@ -1414,16 +1518,6 @@ pub fn language_menu_ui(
     picked
 }
 
-/// Page title with optional buttons on the right, for pages that need no subtitle.
-pub fn page_title(ui: &mut Ui, theme: &Theme, title: &str, actions: impl FnOnce(&mut Ui)) {
-    let width = ui.available_width();
-    let height = wrapped_height(ui, "Ag", theme.font_bold(TypeScale::Title), f32::INFINITY).max(34.0);
-    centered_row(ui, width, height, |ui| {
-        ui.label(RichText::new(title).font(theme.font_bold(TypeScale::Title)).color(theme.ink));
-        ui.with_layout(Layout::right_to_left(Align::Center), actions);
-    });
-}
-
 /// One setting: name and a short note on the left, its control of a known size on the right. The
 /// control moves below the text when it would leave too little room, as with EN/JA or large text.
 pub fn setting_row(
@@ -1616,18 +1710,10 @@ pub fn disclosure_header(ui: &mut Ui, theme: &Theme, open: &mut bool, label: &st
     resp
 }
 
-/// Draws a dimmed centered modal card overlay and returns the inner value.
-pub fn modal_card<R>(
-    ctx: &egui::Context,
-    theme: &Theme,
-    id: &str,
-    size: Vec2,
-    corner_radius: u8,
-    add_contents: impl FnOnce(&mut Ui) -> R,
-) -> (egui::InnerResponse<R>, bool) {
+/// Dims the window behind a dialog. Returns whether it was clicked. The top row still moves the
+/// window, as a native title bar would.
+pub fn modal_backdrop(ctx: &egui::Context, theme: &Theme, id: &str) -> bool {
     let screen = ctx.screen_rect();
-    let mut backdrop_clicked = false;
-
     egui::Area::new(Id::new(format!("{id}_backdrop")))
         .order(egui::Order::Foreground)
         .fade_in(false)
@@ -1641,10 +1727,23 @@ pub fn modal_card<R>(
                 with_alpha(Color32::from_rgb(40, 36, 32), 0.34)
             };
             ui.painter().rect_filled(screen, CornerRadius::ZERO, scrim);
-            if resp.clicked() {
-                backdrop_clicked = true;
-            }
-        });
+            window_drag_area(ui, screen.with_max_y(screen.top() + CAPTION_H), "title_bar");
+            resp.clicked()
+        })
+        .inner
+}
+
+/// Draws a dimmed centered modal card overlay and returns the inner value.
+pub fn modal_card<R>(
+    ctx: &egui::Context,
+    theme: &Theme,
+    id: &str,
+    size: Vec2,
+    corner_radius: u8,
+    add_contents: impl FnOnce(&mut Ui) -> R,
+) -> (egui::InnerResponse<R>, bool) {
+    let screen = ctx.screen_rect();
+    let backdrop_clicked = modal_backdrop(ctx, theme, id);
 
     let card_w = size.x.min((screen.width() - 32.0).max(360.0));
     let card_h = size.y.min((screen.height() - 32.0).max(320.0));

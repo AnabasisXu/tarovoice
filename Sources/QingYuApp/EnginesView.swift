@@ -19,15 +19,19 @@ struct EnginesView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                header
-                switch viewModel.enginesUI.page {
-                case .speech: speechPage
-                case .polish: polishPage
+        VStack(spacing: 0) {
+            titleBar
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    SegmentedPicker(EnginesPage.allCases, selection: viewModel.enginesUI.page, minWidth: 132,
+                              title: { $0.title }, icon: { $0.symbolName }) { viewModel.enginesUI.page = $0 }
+                    switch viewModel.enginesUI.page {
+                    case .speech: speechPage
+                    case .polish: polishPage
+                    }
                 }
+                .pageMargins(top: 8)
             }
-            .padding(24)
         }
         .onAppear {
             viewModel.refreshAllLLMSecretPresence()
@@ -52,25 +56,17 @@ struct EnginesView: View {
         secondaryDraft = ""
     }
 
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .center, spacing: 12) {
-                Text(uiText("识别与润色"))
-                    .font(.qingYu(.title, weight: .bold))
-                    .foregroundStyle(QingYuTheme.ink)
-                Spacer()
-                Button {
-                    viewModel.showOnboarding = true
-                } label: {
-                    Label(uiText("快速上手向导"), systemImage: "questionmark.circle")
-                        .font(.qingYu(.action, weight: .medium))
-                        .foregroundStyle(QingYuTheme.inkSecondary)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
+    private var titleBar: some View {
+        PageTitleBar(uiText("识别与润色")) {
+            Button {
+                viewModel.showOnboarding = true
+            } label: {
+                Label(uiText("快速上手向导"), systemImage: "questionmark.circle")
+                    .font(.qingYu(.action, weight: .medium))
+                    .foregroundStyle(QingYuTheme.inkSecondary)
+                    .contentShape(Rectangle())
             }
-            SegmentedPicker(EnginesPage.allCases, selection: viewModel.enginesUI.page, minWidth: 132,
-                      title: { $0.title }, icon: { $0.symbolName }) { viewModel.enginesUI.page = $0 }
+            .buttonStyle(.plain)
         }
     }
 
@@ -100,9 +96,10 @@ struct EnginesView: View {
             }
 
             splitPane {
-                railHeader(uiText("本机"))
+                railHeader(.local)
                 asrRailRow(.localQwenHTTP)
-                railHeader(uiText("在线")).padding(.top, 8)
+                railDivider
+                railHeader(.cloud)
                 ForEach(ASREngineMode.cloudProviders) { asrRailRow($0) }
             } detail: {
                 if viewedMode == .localQwenHTTP {
@@ -527,10 +524,12 @@ struct EnginesView: View {
         let catalog = RewritePresetCatalog.shared
         let cfg = viewModel.rewriteConfig(for: viewedPreset.id)
         return splitPane {
-            railHeader(uiText("在线"))
+            railHeader(.cloud)
             ForEach(catalog.onlinePresets) { presetRailRow($0) }
-            railHeader(uiText("本机")).padding(.top, 8)
+            railDivider
+            railHeader(.local)
             ForEach(catalog.localPresets) { presetRailRow($0) }
+            railDivider
             presetRailRow(catalog.customPreset)
         } detail: {
             rewriteConfigPanel(
@@ -808,7 +807,7 @@ struct EnginesView: View {
         HStack(alignment: .top, spacing: 0) {
             VStack(alignment: .leading, spacing: 2) { rail() }
                 .padding(10)
-                .frame(width: QingYuTheme.largeText ? 226 : 204, alignment: .topLeading)
+                .frame(width: QingYuTheme.largeText ? 238 : 216, alignment: .topLeading)
                 .frame(maxHeight: .infinity, alignment: .topLeading)
                 .background(QingYuTheme.surfaceSubtle)
             Rectangle().fill(QingYuTheme.border).frame(width: 1)
@@ -825,12 +824,33 @@ struct EnginesView: View {
         )
     }
 
-    private func railHeader(_ title: String) -> some View {
-        Text(title)
-            .font(.qingYu(.caption, weight: .semibold))
-            .foregroundStyle(QingYuTheme.inkTertiary)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 3)
+    /// Group title. Same icon and color as the local/online badge in the floating panel.
+    private func railHeader(_ location: EngineLocation) -> some View {
+        let local = location == .local
+        return HStack(spacing: 6) {
+            Group {
+                Image(systemName: location.symbolName)
+                    .font(.qingYu(.caption, weight: .medium))
+                    .frame(width: 18)
+                Text(local ? uiText("本机") : uiText("在线"))
+                    .font(.qingYu(.action, weight: .bold))
+            }
+            .foregroundStyle(local ? QingYuTheme.success : QingYuTheme.warning)
+            Spacer(minLength: 4)
+            Text(local ? uiText("无需密钥") : uiText("需要密钥"))
+                .font(.qingYu(.caption))
+                .foregroundStyle(QingYuTheme.inkTertiary)
+        }
+        .lineLimit(1)
+        .padding(.horizontal, 9)
+        .frame(minHeight: 28)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    private var railDivider: some View {
+        Rectangle().fill(QingYuTheme.border).frame(height: 1)
+            .padding(.horizontal, 9).padding(.vertical, 7)
     }
 
     private func railRow(_ title: String, selected: Bool, inUse: Bool, ready: Bool,
@@ -852,7 +872,9 @@ struct EnginesView: View {
                         .foregroundStyle(QingYuTheme.inkTertiary)
                 }
             }
-            .padding(.horizontal, 9)
+            // Lines up with the group title, past its icon.
+            .padding(.leading, 33)
+            .padding(.trailing, 9)
             .frame(maxWidth: .infinity, minHeight: QingYuTheme.largeText ? 36 : 32, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)

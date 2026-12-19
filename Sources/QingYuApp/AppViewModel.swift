@@ -690,7 +690,7 @@ final class AppViewModel: ObservableObject {
         let preset = settings.activeRewritePreset
         return isRewriteConfiguredCached()
             ? uiText("\(preset.localizedShortTitle) · 就绪")
-            : uiText("\(preset.localizedShortTitle) · 待配置")
+            : uiText("待配置")
     }
 
     func openRewriteSettings() {

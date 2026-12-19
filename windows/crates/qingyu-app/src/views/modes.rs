@@ -4,7 +4,8 @@ use qingyu_core::{ui_text, ChineseFormatter, EditKind, PunctuationStyle, SceneMo
 use crate::state::AppState;
 use crate::theme::{Theme, TypeScale};
 use crate::widgets::{
-    hairline_divider, page_title, sample_box, section_card, setting_segments, setting_switch,
+    hairline_divider, page_title_bar, sample_box, section_card, setting_segments, setting_switch,
+    PAGE_MARGIN,
 };
 
 const SAMPLE_RAW: &str = "嗯，那个，我们先把Windows上的原型跑通,不对,是先测一下延迟!第一，响应够快。第二，支持中文排版。";
@@ -16,18 +17,20 @@ enum RepairMode {
     Auto,
 }
 
+pub fn title_bar(ui: &mut Ui, theme: &Theme, _state: &mut AppState) {
+    page_title_bar(ui, theme, &ui_text("场景与排版"), |_| {});
+}
+
 pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
     ScrollArea::vertical()
         .id_salt("modes_scroll")
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            Frame::new().inner_margin(Margin::same(24)).show(ui, |ui| {
+            Frame::new().inner_margin(Margin { top: 8, ..PAGE_MARGIN }).show(ui, |ui| {
                 let w = ui.available_width().max(560.0);
                 ui.set_width(w);
                 ui.set_max_width(w);
                 ui.spacing_mut().item_spacing.y = 10.0;
-
-                page_title(ui, theme, &ui_text("场景与排版"), |_| {});
 
                 group(ui, theme, "场景", "本机整理和 AI 润色都会参考");
                 scene_card(ui, theme, state);

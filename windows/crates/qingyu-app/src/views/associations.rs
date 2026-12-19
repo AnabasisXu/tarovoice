@@ -13,36 +13,34 @@ use crate::icons::{draw_icon, Icon};
 use crate::state::AppState;
 use crate::theme::{with_alpha, Theme, TypeScale};
 use crate::widgets::{
-    compact_switch, hairline_divider, matched_card, page_header, pill_tag, primary_button,
-    primary_button_enabled, section_card, split_row, stepper_button, styled_button,
-    styled_text_edit, suggestion_chip, text_width, wrapped_height, ButtonStyle,
+    compact_switch, hairline_divider, matched_card, page_subtitle, page_title_bar, pill_tag,
+    primary_button, primary_button_enabled, section_card, split_row, stepper_button, styled_button,
+    styled_text_edit, suggestion_chip, text_width, wrapped_height, ButtonStyle, PAGE_MARGIN,
 };
+
+pub fn title_bar(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
+    page_title_bar(ui, theme, &ui_text("联想与短语"), |ui| {
+        if primary_button(ui, theme, &ui_text("添加联想规则"), Some(Icon::Plus)).clicked() {
+            state.assoc_adding = !state.assoc_adding;
+            state.assoc_editing_id = None;
+            state.assoc_new_trigger.clear();
+            state.assoc_new_suggestion.clear();
+            state.assoc_new_category.clear();
+        }
+    });
+}
 
 pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
     ScrollArea::vertical()
         .id_salt("associations_scroll")
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            Frame::new().inner_margin(Margin::same(24)).show(ui, |ui| {
+            Frame::new().inner_margin(PAGE_MARGIN).show(ui, |ui| {
                 let w = ui.available_width().max(560.0);
                 ui.set_width(w);
                 ui.spacing_mut().item_spacing.y = 18.0;
 
-                page_header(
-                    ui,
-                    theme,
-                    &ui_text("联想与短语"),
-                    &ui_text("结合中文续写规则、词库前缀/拼音补全与个人历史习惯，在候选条下方提供一键续写。"),
-                    |ui| {
-                        if primary_button(ui, theme, &ui_text("添加联想规则"), Some(Icon::Plus)).clicked() {
-                            state.assoc_adding = !state.assoc_adding;
-                            state.assoc_editing_id = None;
-                            state.assoc_new_trigger.clear();
-                            state.assoc_new_suggestion.clear();
-                            state.assoc_new_category.clear();
-                        }
-                    },
-                );
+                page_subtitle(ui, theme, &ui_text("结合中文续写规则、词库前缀/拼音补全与个人历史习惯，在候选条下方提供一键续写。"));
 
                 // Toggles + live preview side by side
                 let left_w = 356.0_f32.min(w * 0.44);

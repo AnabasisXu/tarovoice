@@ -10,8 +10,8 @@ use crate::state::{AppState, AppTab, LauncherState, UpdateDownloadState, APP_VER
 use crate::theme::{with_alpha, Theme, TypeScale};
 use crate::views::{associations, engines, history, lexicon, modes, permissions, sandbox, theme as theme_view};
 use crate::widgets::{
-    compact_switch, hairline_divider, icon_button, language_menu_ui, logo_mark, primary_button,
-    secondary_button, styled_button, ButtonStyle,
+    compact_switch, elided_galley, hairline_divider, icon_button, language_menu_ui, logo_mark, modal_backdrop,
+    primary_button, secondary_button, styled_button, window_buttons, window_drag_area, ButtonStyle,
 };
 
 pub fn render_main_window(ctx: &egui::Context, theme: &Theme, state: &mut AppState) {
@@ -31,11 +31,14 @@ pub fn render_main_window(ctx: &egui::Context, theme: &Theme, state: &mut AppSta
                 Stroke::new(1.0_f32, theme.border),
             );
 
-            // Header
+            // Header, which also moves the window
+            window_drag_area(ui, Rect::from_min_size(full_rect.min, vec2(sidebar_w, 72.0)), "sidebar_header");
             Frame::new()
                 .inner_margin(Margin::symmetric(16, 14))
                 .show(ui, |ui| {
                     ui.set_width(sidebar_w - 32.0);
+                    // Selectable text would take the drag.
+                    ui.style_mut().interaction.selectable_labels = false;
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 11.0;
                         logo_mark(ui, theme, state.logo_texture.as_ref(), 44.0, false);
@@ -72,15 +75,15 @@ pub fn render_main_window(ctx: &egui::Context, theme: &Theme, state: &mut AppSta
                     Frame::new()
                         .fill(theme.sidebar)
                         .inner_margin(Margin {
-                            left: 16,
-                            right: 16,
-                            top: 8,
-                            bottom: 16,
+                            left: 12,
+                            right: 12,
+                            top: 4,
+                            bottom: 12,
                         }),
                 )
                 .show_separator_line(false)
                 .show_inside(ui, |ui| {
-                    render_sidebar_footer(ui, theme, state, sidebar_w - 32.0);
+                    render_sidebar_footer(ui, theme, state, sidebar_w - 24.0);
                 });
 
             // Scrollable nav section in between
@@ -121,6 +124,16 @@ pub fn render_main_window(ctx: &egui::Context, theme: &Theme, state: &mut AppSta
     egui::CentralPanel::default()
         .frame(Frame::new().fill(theme.canvas).inner_margin(Margin::ZERO))
         .show(ctx, |ui| {
+            match state.selected_tab {
+                AppTab::Sandbox => sandbox::title_bar(ui, theme, state),
+                AppTab::Lexicon => lexicon::title_bar(ui, theme, state),
+                AppTab::Associations => associations::title_bar(ui, theme, state),
+                AppTab::Modes => modes::title_bar(ui, theme, state),
+                AppTab::Engines => engines::title_bar(ui, theme, state),
+                AppTab::Theme => theme_view::title_bar(ui, theme, state),
+                AppTab::History => history::title_bar(ui, theme, state),
+                AppTab::Permissions => permissions::title_bar(ui, theme, state),
+            }
             if !state.recovered_audio_files.is_empty() {
                 render_recovered_audio_strip(ui, theme, state);
             }
@@ -190,6 +203,7 @@ pub fn render_main_window(ctx: &egui::Context, theme: &Theme, state: &mut AppSta
     if state.show_update_dialog {
         render_update_dialog(ctx, theme, state);
     }
+    window_buttons(ctx, theme);
 }
 
 fn render_recovered_audio_strip(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
@@ -371,61 +385,80 @@ fn nav_row(
     resp.clicked()
 }
 
+enum FooterMark {
+    Icon(Icon),
+    Dot(Color32),
+}
+
+/// One line of the sidebar footer, in the same columns as `nav_row`. Returns the response of its text.
+#[allow(clippy::too_many_arguments)]
+fn footer_row(
+    ui: &mut Ui,
+    theme: &Theme,
+    width: f32,
+    mark: FooterMark,
+    title: &str,
+    note: Option<&str>,
+    control_w: f32,
+    control: impl FnOnce(&mut Ui),
+) -> egui::Response {
+    const GAP: f32 = 2.0;
+    let id = ui.id().with(("footer_row", title));
+    let title_font = theme.font(TypeScale::Action);
+    let note_font = theme.font(TypeScale::Caption);
+    let text_h = title_font.size + note.map_or(0.0, |_| GAP + note_font.size);
+    let (rect, _) = ui.allocate_exact_size(vec2(width, (text_h + 18.0).max(38.0)), Sense::hover());
+    let control_rect = Rect::from_min_max(pos2(rect.right() - 10.0 - control_w, rect.top()), pos2(rect.right() - 10.0, rect.bottom()));
+    let text_left = rect.left() + 44.0;
+    let text_w = control_rect.left() - 6.0 - text_left;
+
+    let p = ui.painter();
+    let mark_center = pos2(rect.left() + 23.0, rect.center().y);
+    match mark {
+        FooterMark::Icon(icon) => {
+            paint_icon(p, Rect::from_center_size(mark_center, vec2(17.0, 17.0)), icon, theme.ink_secondary);
+        }
+        FooterMark::Dot(color) => {
+            p.circle_filled(mark_center, 4.0, color);
+        }
+    }
+    let title = elided_galley(p, title, title_font, theme.ink, text_w);
+    let note = note.map(|note| elided_galley(p, note, note_font, theme.ink_tertiary, text_w));
+    let total_h = title.size().y + note.as_ref().map_or(0.0, |g| GAP + g.size().y);
+    let top = rect.center().y - total_h * 0.5;
+    let note_top = top + title.size().y + GAP;
+    p.galley(pos2(text_left, top), title, theme.ink);
+    if let Some(note) = note {
+        p.galley(pos2(text_left, note_top), note, theme.ink_tertiary);
+    }
+
+    let mut side = ui.new_child(
+        egui::UiBuilder::new().id_salt(id).max_rect(control_rect).layout(Layout::right_to_left(Align::Center)),
+    );
+    control(&mut side);
+    let text_rect = Rect::from_min_max(rect.min, pos2(control_rect.left() - 2.0, rect.bottom()));
+    ui.interact(text_rect, id, Sense::click())
+}
+
 fn render_sidebar_footer(ui: &mut Ui, theme: &Theme, state: &mut AppState, width: f32) {
     ui.set_width(width);
-    ui.spacing_mut().item_spacing.y = 9.0;
-
-    // 1. Desktop launcher toggle + `?` onboarding button
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 8.0;
-        let btn_w = (width - 47.0).max(100.0);
-        let lbl = ui_text(if state.launcher == LauncherState::Closed {
-            "打开桌面浮标"
-        } else {
-            "关闭桌面浮标"
-        });
-        let st = ButtonStyle {
-            bg: theme.surface,
-            bg_hover: with_alpha(theme.surface, 0.85),
-            bg_active: theme.accent_soft,
-            fg: theme.ink,
-            border: Color32::TRANSPARENT,
-            radius: 11,
-            pad_x: 10.0,
-            min_height: 39.0,
-            min_width: btn_w,
-            scale: TypeScale::Action,
-            bold: false,
-        };
-        if styled_button(ui, theme, &lbl, Some(Icon::Panel), None, st, true).clicked() {
-            state.launcher = if state.launcher == LauncherState::Closed {
-                LauncherState::Compact
-            } else {
-                LauncherState::Closed
-            };
-        }
-
-        if icon_button(
-            ui,
-            theme,
-            Icon::HelpCircle,
-            39.0,
-            18.0,
-            theme.ink,
-            theme.surface,
-            false,
-            &ui_text("快速上手向导"),
-        )
-        .clicked()
-        {
-            state.onboarding_step = 0;
-            state.show_onboarding = true;
-        }
+    ui.spacing_mut().item_spacing.y = 2.0;
+    Frame::new().inner_margin(Margin::symmetric(10, 4)).show(ui, |ui| {
+        hairline_divider(ui, theme.border);
     });
 
-    // 2. AI polish quick mini card
+    // 1. Desktop widget
+    let mut widget_on = state.launcher != LauncherState::Closed;
+    let mut widget_changed = false;
+    footer_row(ui, theme, width, FooterMark::Icon(Icon::Panel), &ui_text("桌面浮标"), None, 40.0, |ui| {
+        widget_changed = compact_switch(ui, theme, "sidebar_launcher_sw", &mut widget_on).changed();
+    });
+    if widget_changed {
+        state.launcher = if widget_on { LauncherState::Compact } else { LauncherState::Closed };
+    }
+
+    // 2. AI polish
     let mut ai_on = state.settings.ai_polish_enabled;
-    let ai_summary = state.ai_polish_status_summary();
     let ai_dot = if !ai_on {
         with_alpha(theme.ink_tertiary, 0.45)
     } else if !state.is_rewrite_configured_cached(None, None) || state.last_polish_failed {
@@ -433,120 +466,43 @@ fn render_sidebar_footer(ui: &mut Ui, theme: &Theme, state: &mut AppState, width
     } else {
         theme.success
     };
-    let mut open_ai_settings = false;
-    let mut ai_toggled_to: Option<bool> = None;
-    Frame::new()
-        .fill(theme.surface)
-        .corner_radius(CornerRadius::same(13))
-        .inner_margin(Margin::symmetric(12, 9))
-        .show(ui, |ui| {
-            ui.set_width(width - 24.0);
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
-                let (dr, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
-                ui.painter().circle_filled(dr.center(), 4.0, ai_dot);
-                let text_w = (width - 24.0 - 8.0 - 38.0 - 20.0).max(60.0);
-                let lbl_resp = ui
-                    .vertical(|ui| {
-                        ui.set_width(text_w);
-                        ui.spacing_mut().item_spacing.y = 2.0;
-                        ui.add(
-                            egui::Label::new(
-                                RichText::new(ui_text("AI 润色"))
-                                    .font(theme.font_bold(TypeScale::Action))
-                                    .color(theme.ink),
-                            )
-                            .truncate()
-                            .selectable(false),
-                        );
-                        ui.add(
-                            egui::Label::new(
-                                RichText::new(&ai_summary)
-                                    .font(theme.font(TypeScale::Caption))
-                                    .color(theme.ink_secondary),
-                            )
-                            .truncate()
-                            .selectable(false),
-                        );
-                    })
-                    .response
-                    .interact(Sense::click())
-                    .on_hover_cursor(CursorIcon::PointingHand);
-                if lbl_resp.clicked() {
-                    open_ai_settings = true;
-                }
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if compact_switch(ui, theme, "sidebar_ai_polish_sw", &mut ai_on).changed() {
-                        ai_toggled_to = Some(ai_on);
-                    }
-                });
-            });
-        });
-    if let Some(next) = ai_toggled_to {
-        state.toggle_ai_polish(next);
-    } else if open_ai_settings {
+    let ai_summary = state.ai_polish_status_summary();
+    let mut ai_changed = false;
+    let ai_text = footer_row(ui, theme, width, FooterMark::Dot(ai_dot), &ui_text("AI 润色"), Some(&ai_summary), 40.0, |ui| {
+        ai_changed = compact_switch(ui, theme, "sidebar_ai_polish_sw", &mut ai_on).changed();
+    })
+    .on_hover_cursor(CursorIcon::PointingHand);
+    if ai_changed {
+        state.toggle_ai_polish(ai_on);
+    } else if ai_text.clicked() {
         state.open_rewrite_settings();
     }
 
-    // 4. Engine health mini card
-    let healthy = state.engine_health.is_healthy;
-    let detail = state.engine_health.detail.clone();
-    let title = state.engine_health.title.clone();
-    let mut refresh_clicked = false;
-    Frame::new()
-        .fill(theme.surface)
-        .corner_radius(CornerRadius::same(13))
-        .inner_margin(Margin::same(12))
-        .show(ui, |ui| {
-            ui.set_width(width - 24.0);
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
-                let (dr, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
-                ui.painter().circle_filled(dr.center(), 4.0, if healthy { theme.success } else { theme.warning });
-
-                let text_w = (width - 24.0 - 8.0 - 32.0 - 20.0).max(60.0);
-                ui.vertical(|ui| {
-                    ui.set_max_width(text_w);
-                    ui.spacing_mut().item_spacing.y = 2.0;
-                    ui.label(
-                        RichText::new(state.settings.asr_mode.short_title())
-                            .font(theme.font_bold(TypeScale::Action))
-                            .color(theme.ink),
-                    );
-                    ui.label(
-                        RichText::new(&title)
-                            .font(theme.font(TypeScale::Caption))
-                            .color(theme.ink_secondary),
-                    );
-                });
-
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if icon_button(
-                        ui,
-                        theme,
-                        Icon::Refresh,
-                        32.0,
-                        14.0,
-                        theme.accent,
-                        theme.surface_subtle,
-                        true,
-                        &ui_text("重新检测识别引擎"),
-                    )
-                    .clicked()
-                    {
-                        refresh_clicked = true;
-                    }
-                });
-            });
-        })
-        .response
-        .on_hover_text(detail);
-    if refresh_clicked {
+    // 3. Speech recognition
+    let health = state.engine_health.clone();
+    let dot = if health.is_healthy { theme.success } else { theme.warning };
+    let engine = state.settings.asr_mode.short_title();
+    let mut refresh = false;
+    footer_row(ui, theme, width, FooterMark::Dot(dot), &engine, Some(&health.title), 28.0, |ui| {
+        let tip = ui_text("重新检测识别引擎");
+        refresh = icon_button(ui, theme, Icon::Refresh, 28.0, 14.0, theme.ink_tertiary, Color32::TRANSPARENT, true, &tip)
+            .clicked();
+    })
+    .on_hover_text(&health.detail);
+    if refresh {
         state.refresh_engine_health();
     }
 
-    // 4. Prominent version & update badge
-    render_sidebar_version_badge(ui, theme, state, width);
+    // 4. Version, updates and the setup guide
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        ui.vertical(|ui| render_sidebar_version_badge(ui, theme, state, width - 38.0));
+        let tip = ui_text("快速上手向导");
+        if icon_button(ui, theme, Icon::HelpCircle, 28.0, 16.0, theme.ink_tertiary, Color32::TRANSPARENT, true, &tip).clicked() {
+            state.onboarding_step = 0;
+            state.show_onboarding = true;
+        }
+    });
 }
 
 fn render_sidebar_version_badge(ui: &mut Ui, theme: &Theme, state: &mut AppState, width: f32) {
@@ -603,20 +559,21 @@ fn render_sidebar_version_badge(ui: &mut Ui, theme: &Theme, state: &mut AppState
                 format!("v{APP_VERSION}"),
                 ui_text(if state.checking_updates { "检查中…" } else { "检查更新" }),
                 Color32::TRANSPARENT,
-                theme.surface_subtle,
-                theme.border,
+                Color32::TRANSPARENT,
+                Color32::TRANSPARENT,
                 theme.ink_secondary,
                 theme.ink_tertiary,
             ),
         };
 
+    let quiet = !(has_update || is_active || is_ready);
     let resp = Frame::new()
         .fill(fill)
         .stroke(Stroke::new(1.0_f32, border))
         .corner_radius(CornerRadius::same(10))
-        .inner_margin(Margin::symmetric(11, 7))
+        .inner_margin(Margin { left: 11, right: if quiet { 2 } else { 11 }, top: 7, bottom: 7 })
         .show(ui, |ui| {
-            let inner_w = (width - 24.0).max(80.0);
+            let inner_w = (width - if quiet { 15.0 } else { 24.0 }).max(80.0);
             let row_h = (theme.font(TypeScale::Caption).size + 6.0).max(18.0);
             ui.set_width(inner_w);
             ui.style_mut().interaction.selectable_labels = false;
@@ -691,26 +648,8 @@ fn render_update_dialog(ctx: &egui::Context, theme: &Theme, state: &mut AppState
     let mut cancel_download = false;
     let mut open_page = false;
     let mut dismiss = false;
-    let mut backdrop = false;
-
     let screen = ctx.screen_rect();
-    egui::Area::new(Id::new("update_dialog_backdrop"))
-        .order(egui::Order::Foreground)
-        .fade_in(false)
-        .fixed_pos(screen.min)
-        .interactable(true)
-        .show(ctx, |ui| {
-            let resp = ui.allocate_rect(screen, Sense::click());
-            let scrim = if theme.dark {
-                Color32::from_black_alpha(150)
-            } else {
-                with_alpha(Color32::from_rgb(40, 36, 32), 0.34)
-            };
-            ui.painter().rect_filled(screen, CornerRadius::ZERO, scrim);
-            if resp.clicked() {
-                backdrop = true;
-            }
-        });
+    let backdrop = modal_backdrop(ctx, theme, "update_dialog");
 
     let preferred_w: f32 = if theme.large_text { 620.0 } else { 560.0 };
     let card_w = preferred_w.min((screen.width() - 48.0).max(360.0));

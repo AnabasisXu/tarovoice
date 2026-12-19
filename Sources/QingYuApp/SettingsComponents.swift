@@ -133,3 +133,49 @@ struct SampleLine: View {
         }
     }
 }
+
+/// The pinned top row of a page, level with the window buttons in the sidebar. The rest scrolls below it.
+struct PageTitleBar<Actions: View>: View {
+    private let title: String
+    private let actions: Actions
+
+    init(_ title: String, @ViewBuilder actions: () -> Actions = { EmptyView() }) {
+        self.title = title
+        self.actions = actions()
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(title)
+                .font(.qingYu(.title, weight: .bold))
+                .foregroundStyle(QingYuTheme.ink)
+                .lineLimit(1)
+            Spacer(minLength: 16)
+            actions
+        }
+        .frame(height: 40)
+        .padding(.top, MainWindowChrome.barHeight - 46)
+        .padding(.horizontal, 24)
+    }
+}
+
+/// What a page is for, as the first line below its title.
+struct PageSubtitle: View {
+    private let text: String
+
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text)
+            .font(.qingYu(.body))
+            .foregroundStyle(QingYuTheme.inkSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+extension View {
+    /// Margins of everything below a `PageTitleBar`.
+    func pageMargins(top: CGFloat = 0) -> some View {
+        padding(EdgeInsets(top: top, leading: 24, bottom: 24, trailing: 24))
+    }
+}

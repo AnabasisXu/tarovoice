@@ -4,22 +4,35 @@ use egui::{
 };
 use qingyu_core::{
     ui_text, ui_text_fmt, ASREngineMode, AliyunQwenASRClient, CredentialStorageMode,
-    LocalQwenASRClient, RewriteIntensity, RewritePreset, RewritePresetCatalog,
+    EngineLocation, LocalQwenASRClient, RewriteIntensity, RewritePreset, RewritePresetCatalog,
     RewriteToneStyle, RewriteTriggerMode, SecretSlot, VolcengineAuthMode,
 };
 use qingyu_platform::open_url;
 
-use crate::icons::{draw_icon, icon_for_provider, paint_icon, Icon};
+use crate::icons::{draw_icon, icon_for_location, icon_for_provider, paint_icon, Icon};
 use crate::local_setup::render_local_setup;
 use crate::state::{AppState, EnginesPage};
 use crate::theme::{with_alpha, Theme, TypeScale};
 use crate::widgets::{
     centered_row, checkbox_row, disclosure_header, elided_galley, extract_host, hairline_divider,
-    is_loopback_host, page_title, picker, picker_width, pill_tag, primary_button_enabled,
-    sample_box, secondary_button, section_card, segmented_control, segmented_width,
-    setting_row, setting_segments, setting_switch, split_row, status_label, status_label_width,
-    styled_button, styled_text_edit, text_width, ButtonStyle,
+    is_loopback_host, page_title_bar, picker, picker_width, pill_tag, primary_button_enabled,
+    sample_box, secondary_button, section_card, segmented_control, segmented_width, setting_row,
+    setting_segments, setting_switch, split_row, status_label, status_label_width, styled_button,
+    styled_text_edit, text_width, ButtonStyle, PAGE_MARGIN,
 };
+
+/// Where the names in the list start, past the icon of the group title.
+const RAIL_INDENT: f32 = 33.0;
+
+pub fn title_bar(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
+    page_title_bar(ui, theme, &ui_text("识别与润色"), |ui| {
+        let style = ButtonStyle::ghost(theme);
+        if styled_button(ui, theme, &ui_text("快速上手向导"), Some(Icon::HelpCircle), None, style, true).clicked() {
+            state.onboarding_step = 0;
+            state.show_onboarding = true;
+        }
+    });
+}
 
 pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
     let page = state.engines_ui.page;
@@ -27,19 +40,11 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
         .id_salt(("engines_scroll", page == EnginesPage::Polish))
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            Frame::new().inner_margin(Margin::same(24)).show(ui, |ui| {
+            Frame::new().inner_margin(Margin { top: 8, ..PAGE_MARGIN }).show(ui, |ui| {
                 let w = ui.available_width().max(560.0);
                 ui.set_width(w);
                 ui.set_max_width(w);
                 ui.spacing_mut().item_spacing.y = 14.0;
-
-                page_title(ui, theme, &ui_text("识别与润色"), |ui| {
-                    let style = ButtonStyle::ghost(theme);
-                    if styled_button(ui, theme, &ui_text("快速上手向导"), Some(Icon::HelpCircle), None, style, true).clicked() {
-                        state.onboarding_step = 0;
-                        state.show_onboarding = true;
-                    }
-                });
 
                 let tabs = [
                     (EnginesPage::Speech, ui_text("语音识别")),
@@ -129,10 +134,10 @@ fn render_asr_rail(ui: &mut Ui, theme: &Theme, state: &mut AppState, row_w: f32)
             picked = Some(mode);
         }
     };
-    rail_header(ui, theme, &ui_text("本机"));
+    rail_header(ui, theme, EngineLocation::Local, row_w);
     row(ui, ASREngineMode::LocalQwenHTTP);
-    ui.add_space(8.0);
-    rail_header(ui, theme, &ui_text("在线"));
+    rail_divider(ui, theme, row_w);
+    rail_header(ui, theme, EngineLocation::Cloud, row_w);
     for mode in ASREngineMode::CLOUD_PROVIDERS {
         row(ui, mode);
     }
@@ -152,7 +157,7 @@ fn split_pane(
     rail: impl FnOnce(&mut Ui, &Theme, &mut AppState, f32),
     detail: impl FnOnce(&mut Ui, &mut AppState, f32),
 ) {
-    let rail_w = if theme.large_text { 226.0 } else { 204.0 };
+    let rail_w = if theme.large_text { 238.0 } else { 216.0 };
     Frame::new()
         .fill(theme.surface)
         .stroke(Stroke::new(1.0_f32, theme.border))
@@ -229,11 +234,32 @@ fn split_pane(
         });
 }
 
-fn rail_header(ui: &mut Ui, theme: &Theme, title: &str) {
-    ui.horizontal(|ui| {
-        ui.add_space(9.0);
-        ui.label(RichText::new(title).font(theme.font_bold(TypeScale::Caption)).color(theme.ink_tertiary));
-    });
+/// Group title. Same icon and color as the local/online badge in the floating panel.
+fn rail_header(ui: &mut Ui, theme: &Theme, location: EngineLocation, width: f32) {
+    let local = location == EngineLocation::Local;
+    let (title, note, color) = if local {
+        (ui_text("本机"), ui_text("无需密钥"), theme.success)
+    } else {
+        (ui_text("在线"), ui_text("需要密钥"), theme.warning)
+    };
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 28.0), Sense::hover());
+    let p = ui.painter();
+    let icon = Rect::from_center_size(egui::pos2(rect.left() + 18.0, rect.center().y), vec2(15.0, 15.0));
+    paint_icon(p, icon, icon_for_location(location), color);
+    let middle = |x: f32, h: f32| egui::pos2(x, rect.center().y - h * 0.5);
+    let title = p.layout_no_wrap(title, theme.font_bold(TypeScale::Action), color);
+    p.galley(middle(rect.left() + RAIL_INDENT, title.size().y), title, color);
+    let note = p.layout_no_wrap(note, theme.font(TypeScale::Caption), theme.ink_tertiary);
+    p.galley(middle(rect.right() - 9.0 - note.size().x, note.size().y), note, theme.ink_tertiary);
+}
+
+fn rail_divider(ui: &mut Ui, theme: &Theme, width: f32) {
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 15.0), Sense::hover());
+    ui.painter().hline(
+        rect.left() + 9.0..=rect.right() - 9.0,
+        rect.center().y,
+        Stroke::new(1.0_f32, theme.border),
+    );
 }
 
 fn rail_row(
@@ -280,7 +306,7 @@ fn rail_row(
         } else {
             (theme.font(TypeScale::Action), theme.ink_secondary)
         };
-        let left = rect.left() + 9.0;
+        let left = rect.left() + RAIL_INDENT;
         let galley = elided_galley(ui.painter(), title, font, color, (text_right - left).max(40.0));
         ui.painter().galley(egui::pos2(left, rect.center().y - galley.size().y * 0.5), galley, color);
     }
@@ -1032,15 +1058,16 @@ fn render_rewrite_rail(ui: &mut Ui, theme: &Theme, state: &mut AppState, row_w: 
             picked = Some(preset.id.clone());
         }
     };
-    rail_header(ui, theme, &ui_text("在线"));
+    rail_header(ui, theme, EngineLocation::Cloud, row_w);
     for preset in catalog.online_presets() {
         row(ui, preset);
     }
-    ui.add_space(8.0);
-    rail_header(ui, theme, &ui_text("本机"));
+    rail_divider(ui, theme, row_w);
+    rail_header(ui, theme, EngineLocation::Local, row_w);
     for preset in catalog.local_presets() {
         row(ui, preset);
     }
+    rail_divider(ui, theme, row_w);
     row(ui, catalog.custom_preset());
     if let Some(id) = picked {
         state.view_rewrite_preset(Some(&id));

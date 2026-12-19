@@ -77,6 +77,47 @@ fn nudged_client_lparam(lparam: isize) -> isize {
     (lparam & !0xFFFF) | (moved as u16 as isize)
 }
 
+/// Which edge or corner of a window without a native frame a point resizes, as a `WM_NCHITTEST`
+/// result. `x` and `y` count from the top left corner; `edge` is how far the handle reaches inside.
+#[allow(dead_code)]
+fn resize_hit(x: i32, y: i32, width: i32, height: i32, edge: i32) -> Option<isize> {
+    const LEFT: isize = 10;
+    const RIGHT: isize = 11;
+    const TOP: isize = 12;
+    const TOP_LEFT: isize = 13;
+    const TOP_RIGHT: isize = 14;
+    const BOTTOM: isize = 15;
+    const BOTTOM_LEFT: isize = 16;
+    const BOTTOM_RIGHT: isize = 17;
+    if x < 0 || y < 0 || x >= width || y >= height {
+        return None;
+    }
+    let near = |distance: i32, reach: i32| distance < reach;
+    let (left, right, top, bottom) = (x, width - 1 - x, y, height - 1 - y);
+    if ![left, right, top, bottom].iter().any(|d| near(*d, edge)) {
+        return None;
+    }
+    // Corners reach further along both edges, which makes them easier to grab.
+    let corner = edge * 2;
+    Some(if near(top, corner) && near(left, corner) {
+        TOP_LEFT
+    } else if near(top, corner) && near(right, corner) {
+        TOP_RIGHT
+    } else if near(bottom, corner) && near(left, corner) {
+        BOTTOM_LEFT
+    } else if near(bottom, corner) && near(right, corner) {
+        BOTTOM_RIGHT
+    } else if near(top, edge) {
+        TOP
+    } else if near(bottom, edge) {
+        BOTTOM
+    } else if near(left, edge) {
+        LEFT
+    } else {
+        RIGHT
+    })
+}
+
 #[cfg(windows)]
 mod imp {
     use std::ffi::c_void;
@@ -88,7 +129,7 @@ mod imp {
     use windows::core::{w, PCWSTR};
     use windows::Win32::Foundation::{BOOL, FALSE, HWND, LPARAM, LRESULT, POINT, RECT, TRUE, WPARAM};
     use windows::Win32::Graphics::Dwm::{
-        DwmEnableBlurBehindWindow, DwmSetWindowAttribute, DWMWCP_ROUND, DWMWA_BORDER_COLOR,
+        DwmEnableBlurBehindWindow, DwmExtendFrameIntoClientArea, DwmSetWindowAttribute, DWMWCP_ROUND, DWMWA_BORDER_COLOR,
         DWMWA_CLOAK, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE,
         DWM_BB_BLURREGION, DWM_BB_ENABLE, DWM_BLURBEHIND,
     };
@@ -102,7 +143,7 @@ mod imp {
     };
     use windows::Win32::System::Threading::{GetCurrentProcess, GetCurrentProcessId};
     use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
-    use windows::Win32::UI::Controls::WM_MOUSELEAVE;
+    use windows::Win32::UI::Controls::{MARGINS, WM_MOUSELEAVE};
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         EnableWindow, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
     };
@@ -112,7 +153,7 @@ mod imp {
     use windows::Win32::UI::WindowsAndMessaging::{
         AllowSetForegroundWindow, ChangeWindowMessageFilterEx, EnumWindows, GetClassNameW,
         GetCursorPos, GetWindowLongPtrW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
-        IsIconic, IsWindowVisible, MessageBoxW, PostMessageW, RegisterWindowMessageW,
+        IsIconic, IsWindowVisible, IsZoomed, MessageBoxW, PostMessageW, RegisterWindowMessageW,
         SetForegroundWindow, WindowFromPoint,
         SetWindowLongPtrW, SetWindowPos, ShowWindow, GWL_EXSTYLE, HTTRANSPARENT, HWND_BOTTOM,
         HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST, IDYES, MA_NOACTIVATE, MB_ICONERROR, MB_OK,
@@ -135,6 +176,8 @@ mod imp {
     const HUD_SUBCLASS_ID: usize = 0x5159;
     const MAIN_SUBCLASS_ID: usize = 0x515A;
     const MONITORINFOF_PRIMARY: u32 = 1;
+    /// Width of the resize handles along the main window, in pixels at 100% scaling.
+    const RESIZE_EDGE: i32 = 5;
     const APP_AUTOSTART_VALUE: &str = "QingYuIME";
     const PERSONALIZE_SUBKEY: &str =
         r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
@@ -173,6 +216,18 @@ mod imp {
         if msg == WM_NCHITTEST && MAIN_CLOAKED.load(Ordering::SeqCst) {
             return LRESULT(HTTRANSPARENT as isize);
         }
+        // The main window draws its own title bar, so it has no native frame to resize it by.
+        if msg == WM_NCHITTEST && !IsZoomed(hwnd).as_bool() {
+            let mut rc = RECT::default();
+            if GetWindowRect(hwnd, &mut rc).is_ok() {
+                let x = (lparam.0 & 0xFFFF) as u16 as i16 as i32 - rc.left;
+                let y = ((lparam.0 >> 16) & 0xFFFF) as u16 as i16 as i32 - rc.top;
+                let edge = (RESIZE_EDGE * GetDpiForWindow(hwnd).max(96) as i32 / 96).max(1);
+                if let Some(hit) = super::resize_hit(x, y, rc.right - rc.left, rc.bottom - rc.top, edge) {
+                    return LRESULT(hit);
+                }
+            }
+        }
         let show_msg = wm_show_main();
         let hide_msg = wm_hide_main();
         let wake_msg = wm_wake_paint();
@@ -210,6 +265,9 @@ mod imp {
         MAIN_HWND.store(hwnd, Ordering::SeqCst);
         unsafe {
             let _ = SetWindowSubclass(h, Some(main_subclass_proc), MAIN_SUBCLASS_ID, 0);
+            // Without a native frame DWM drops the window shadow, unless one line of it remains.
+            let margins = MARGINS { cyBottomHeight: 1, ..Default::default() };
+            let _ = DwmExtendFrameIntoClientArea(h, &margins);
             if show_msg != 0 {
                 // Allow a non-elevated second instance to wake an elevated first instance.
                 let _ = ChangeWindowMessageFilterEx(h, show_msg, MSGFLT_ALLOW, None);
@@ -396,21 +454,6 @@ mod imp {
             )
             .is_ok();
             corners_ok && border_ok
-        }
-    }
-
-    pub(super) fn apply_native_titlebar_dark(hwnd: NativeWindowId, dark: bool) {
-        if hwnd == 0 {
-            return;
-        }
-        let dark_val: u32 = u32::from(dark);
-        unsafe {
-            let _ = DwmSetWindowAttribute(
-                HWND(hwnd as *mut c_void),
-                DWMWA_USE_IMMERSIVE_DARK_MODE,
-                &dark_val as *const u32 as *const c_void,
-                std::mem::size_of::<u32>() as u32,
-            );
         }
     }
 
@@ -994,13 +1037,6 @@ pub fn apply_native_rounded_corners(
     }
 }
 
-pub fn apply_native_titlebar_dark(hwnd: NativeWindowId, dark: bool) {
-    #[cfg(windows)]
-    imp::apply_native_titlebar_dark(hwnd, dark);
-    #[cfg(not(windows))]
-    let _ = (hwnd, dark);
-}
-
 pub fn disable_dwm_blur_behind(hwnd: NativeWindowId) {
     #[cfg(windows)]
     imp::disable_dwm_blur_behind(hwnd);
@@ -1321,6 +1357,19 @@ mod tests {
         assert_eq!(nudged_client_lparam(pack(0, 12)), pack(1, 12));
         assert_eq!(nudged_client_lparam(pack(1, 0)), pack(0, 0));
         assert_eq!(nudged_client_lparam(pack(-3, 7)), pack(-2, 7));
+    }
+
+    #[test]
+    fn frameless_window_resizes_by_its_edges_and_corners() {
+        let hit = |x, y| resize_hit(x, y, 1000, 700, 5);
+        assert_eq!((hit(0, 350), hit(999, 350)), (Some(10), Some(11)));
+        assert_eq!((hit(500, 0), hit(500, 699)), (Some(12), Some(15)));
+        assert_eq!((hit(0, 0), hit(999, 0)), (Some(13), Some(14)));
+        assert_eq!((hit(0, 699), hit(999, 699)), (Some(16), Some(17)));
+        // Corners reach 10 pixels along the edge, but not into the window.
+        assert_eq!((hit(9, 2), hit(10, 2)), (Some(13), Some(12)));
+        assert_eq!((hit(5, 5), hit(977, 24), hit(500, 350)), (None, None, None));
+        assert_eq!((hit(-1, 350), hit(1000, 350)), (None, None));
     }
 
     #[cfg(not(windows))]

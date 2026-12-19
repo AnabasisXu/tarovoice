@@ -1,13 +1,13 @@
 //! Clicks through the settings pages headlessly: text is located in the painted output, then
 //! pointer events are sent to it. Uses preview state, so no files, keys or network are touched.
 
-use egui::{pos2, vec2, Event, Modifiers, PointerButton, Pos2, RawInput, Rect, Shape};
+use egui::{pos2, vec2, Event, Modifiers, PointerButton, Pos2, RawInput, Rect, Shape, ViewportCommand, ViewportId};
 use qingyu_core::{
     AppPalette, AppSettings, ASREngineMode, CredentialStorageMode, InterfaceLanguage, PunctuationStyle,
     RewriteIntensity, SceneMode, SecretSlot,
 };
 
-use crate::state::{AppState, AppTab, EnginesPage, PreviewConfig};
+use crate::state::{AppState, AppTab, EnginesPage, LauncherState, PreviewConfig};
 use crate::theme::Theme;
 
 const SCREEN: egui::Vec2 = vec2(1180.0, 1500.0);
@@ -18,6 +18,8 @@ struct Page {
     state: AppState,
     time: f64,
     texts: Vec<(String, Rect)>,
+    /// What the page asked of its window since the last `take_commands`.
+    commands: Vec<ViewportCommand>,
 }
 
 impl Page {
@@ -42,7 +44,7 @@ impl Page {
             .insert(egui::FontFamily::Name(crate::theme::FONT_BOLD.into()), prop);
         ctx.set_fonts(fonts);
         let theme = Theme::new(AppPalette::MonoWarmGray, false, false);
-        let mut page = Self { ctx, theme, state, time: 0.0, texts: Vec::new() };
+        let mut page = Self { ctx, theme, state, time: 0.0, texts: Vec::new(), commands: Vec::new() };
         page.frame(Vec::new());
         page.frame(Vec::new());
         page
@@ -58,10 +60,13 @@ impl Page {
         };
         let (theme, state) = (&self.theme, &mut self.state);
         let output = self.ctx.run(input, |ctx| super::main_window::render_main_window(ctx, theme, state));
+        self.commands.extend(output.viewport_output[&ViewportId::ROOT].commands.iter().cloned());
         self.texts.clear();
         for clipped in output.shapes {
             collect_text(&clipped.shape, &mut self.texts);
         }
+        // egui paints this warning over the window in debug builds.
+        assert!(!self.texts.iter().any(|(t, _)| t.contains("use of widget ID")), "two widgets share an ID");
     }
 
     /// Text right of the sidebar, in reading order.
@@ -92,6 +97,28 @@ impl Page {
         self.frame(vec![button(false)]);
         self.frame(vec![Event::PointerGone]);
         self.frame(Vec::new());
+    }
+
+    /// Window commands sent since the last call, without the ones egui sends on its own.
+    fn take_commands(&mut self) -> Vec<ViewportCommand> {
+        use ViewportCommand::{Close, Maximized, Minimized, StartDrag};
+        let mut commands = std::mem::take(&mut self.commands);
+        commands.retain(|c| matches!(c, Close | Maximized(_) | Minimized(_) | StartDrag));
+        commands
+    }
+
+    fn drag(&mut self, from: Pos2, to: Pos2) {
+        let button = |pos, pressed| Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        self.frame(vec![Event::PointerMoved(from)]);
+        self.frame(vec![button(from, true)]);
+        self.frame(vec![Event::PointerMoved(to)]);
+        self.frame(vec![button(to, false)]);
+        self.frame(vec![Event::PointerGone]);
     }
 
     #[track_caller]
@@ -295,4 +322,76 @@ fn quick_engine_panel_lands_on_the_speech_page() {
     page.state.open_rewrite_settings();
     assert_eq!(page.state.engines_ui.page, EnginesPage::Polish);
     assert!(page.state.engines_ui.model_picker_open);
+}
+
+#[test]
+fn sidebar_footer_controls_work() {
+    let mut page = Page::open(AppTab::Modes);
+    let row = |page: &Page, title: &str| {
+        let found = page.texts.iter().rev().find(|(t, _)| t == title);
+        found.unwrap_or_else(|| panic!("{title} is not in the sidebar")).1
+    };
+    let switch_x = page.theme.sidebar_width() - 12.0 - 10.0 - 20.0;
+
+    let y = row(&page, "桌面浮标").center().y;
+    page.click_at(pos2(switch_x, y));
+    assert_eq!(page.state.launcher, LauncherState::Compact);
+    page.click_at(pos2(switch_x, y));
+    assert_eq!(page.state.launcher, LauncherState::Closed);
+
+    let title = row(&page, "AI 润色").center();
+    page.click_at(title);
+    assert_eq!(page.state.selected_tab, AppTab::Engines);
+    assert_eq!(page.state.engines_ui.page, EnginesPage::Polish);
+}
+
+#[test]
+fn window_buttons_and_title_bar_control_the_window() {
+    use ViewportCommand::{Close, Maximized, Minimized, StartDrag};
+    for tab in AppTab::ALL {
+        let mut page = Page::open(tab);
+        page.take_commands();
+        let button = |i: f32| pos2(SCREEN.x - 46.0 * i + 23.0, 24.0);
+        page.click_at(button(3.0));
+        page.click_at(button(2.0));
+        page.click_at(button(1.0));
+        assert_eq!(page.take_commands(), [Minimized(true), Maximized(true), Close], "{tab:?}");
+
+        // The empty part of the title row, the title itself, and the app name in the sidebar.
+        let title = pos2(page.theme.sidebar_width() + 40.0, 24.0);
+        for from in [pos2(page.theme.sidebar_width() + 260.0, 10.0), title, pos2(100.0, 24.0)] {
+            page.drag(from, from + vec2(30.0, 20.0));
+            assert_eq!(page.take_commands(), [StartDrag], "{tab:?} from {from:?}");
+        }
+        // Further down, dragging is for the page.
+        page.drag(pos2(page.theme.sidebar_width() + 8.0, 400.0), pos2(page.theme.sidebar_width() + 60.0, 420.0));
+        assert_eq!(page.take_commands(), [], "{tab:?}");
+    }
+}
+
+#[test]
+fn double_click_on_the_title_bar_maximizes() {
+    let mut page = Page::open(AppTab::Modes);
+    page.take_commands();
+    let pos = pos2(page.theme.sidebar_width() + 400.0, 24.0);
+    let button = |pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    page.time -= 0.15; // Both clicks in two frames, well within the double-click time.
+    page.frame(vec![Event::PointerMoved(pos), button(true), button(false)]);
+    page.time -= 0.15;
+    page.frame(vec![button(true), button(false)]);
+    assert_eq!(page.take_commands(), [ViewportCommand::Maximized(true)]);
+}
+
+#[test]
+fn title_row_buttons_do_not_move_the_window() {
+    let mut page = Page::open(AppTab::Engines);
+    page.take_commands();
+    page.click("快速上手向导");
+    assert!(page.state.show_onboarding);
+    assert_eq!(page.take_commands(), []);
+    // The window can still be moved and closed while a dialog is open.
+    page.drag(pos2(400.0, 20.0), pos2(440.0, 40.0));
+    assert_eq!(page.take_commands(), [ViewportCommand::StartDrag]);
+    page.click_at(pos2(SCREEN.x - 23.0, 24.0));
+    assert_eq!(page.take_commands(), [ViewportCommand::Close]);
 }

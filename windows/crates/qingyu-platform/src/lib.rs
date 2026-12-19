@@ -23,7 +23,7 @@ pub use tray::{
 };
 pub use updater::{current_process_id, detect_windows_install_dir, launch_windows_silent_installer};
 pub use window_style::{
-    all_monitors, apply_hud_window_style, apply_native_rounded_corners, apply_native_titlebar_dark,
+    all_monitors, apply_hud_window_style, apply_native_rounded_corners,
     client_offset_physical, confirm_error_dialog, current_monitor_work_area,
     cursor_screen_pos_physical, disable_dwm_blur_behind, enable_per_pixel_transparency,
     find_own_window_by_title, focus_existing_window_by_title, install_main_window_subclass,

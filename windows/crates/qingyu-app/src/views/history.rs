@@ -10,40 +10,37 @@ use crate::icons::{draw_icon, icon_for_scene, paint_tarobird_silhouette, Icon};
 use crate::state::AppState;
 use crate::theme::{with_alpha, Theme, TypeScale};
 use crate::widgets::{
-    page_header,
-    danger_button, engine_location_badge, inline_diff_view, pill_tag, secondary_button,
-    section_card,
+    danger_button, engine_location_badge, inline_diff_view, page_subtitle, page_title_bar, pill_tag,
+    secondary_button, section_card, PAGE_MARGIN,
 };
+
+pub fn title_bar(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
+    page_title_bar(ui, theme, &ui_text("历史记录"), |ui| {
+        if state.history.is_empty() {
+            return;
+        }
+        if state.history_confirm_clear {
+            if danger_button(ui, theme, &ui_text("确认清空"), Some(Icon::Trash)).clicked() {
+                state.clear_history();
+            }
+            if secondary_button(ui, theme, &ui_text("取消"), None).clicked() {
+                state.history_confirm_clear = false;
+            }
+        } else if danger_button(ui, theme, &ui_text("清空历史"), Some(Icon::Trash)).clicked() {
+            state.history_confirm_clear = true;
+        }
+    });
+}
 
 pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
     let full_h = ui.available_height();
-    Frame::new().inner_margin(Margin::same(24)).show(ui, |ui| {
+    Frame::new().inner_margin(PAGE_MARGIN).show(ui, |ui| {
         let w = ui.available_width().max(520.0);
         ui.set_width(w);
-        ui.set_min_height((full_h - 48.0).max(360.0));
+        ui.set_min_height((full_h - PAGE_MARGIN.sum().y).max(360.0));
         ui.spacing_mut().item_spacing.y = 16.0;
 
-        page_header(
-            ui,
-            theme,
-            &ui_text("历史记录"),
-            &ui_text("仅保存在本机独立目录中，方便回查、复制，以及为续写联想提供个人习惯参考。"),
-            |ui| {
-                if state.history.is_empty() {
-                    return;
-                }
-                if state.history_confirm_clear {
-                    if danger_button(ui, theme, &ui_text("确认清空"), Some(Icon::Trash)).clicked() {
-                        state.clear_history();
-                    }
-                    if secondary_button(ui, theme, &ui_text("取消"), None).clicked() {
-                        state.history_confirm_clear = false;
-                    }
-                } else if danger_button(ui, theme, &ui_text("清空历史"), Some(Icon::Trash)).clicked() {
-                    state.history_confirm_clear = true;
-                }
-            },
-        );
+        page_subtitle(ui, theme, &ui_text("仅保存在本机独立目录中，方便回查、复制，以及为续写联想提供个人习惯参考。"));
 
         // Search box
         Frame::new()
