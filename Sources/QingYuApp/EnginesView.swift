@@ -9,8 +9,6 @@ struct EnginesView: View {
     @State private var showAdvanced = false
     @State private var showLocalAdvanced = false
     @State private var showRewriteAdvanced = false
-    @State private var showCustomInstruction = false
-    @State private var didInitCustomInstruction = false
 
     private var cloudColumns: [GridItem] {
         [GridItem(.adaptive(minimum: QingYuTheme.largeText ? 238 : 202), spacing: 12)]
@@ -685,69 +683,16 @@ struct EnginesView: View {
                     .font(.qingYu(.body, weight: .semibold))
                 }
 
-                // 3-Card Polish Intensity Picker + Optional Tone Style & Custom Instruction
-                VStack(alignment: .leading, spacing: 8) {
-                    FlowLayout(spacing: 8, lineSpacing: 6) {
+                // 3-Card Polish Intensity Picker + Proposal C Apple System Settings Grouped Form
+                VStack(alignment: .leading, spacing: 10) {
+                    FlowLayout(spacing: 8, lineSpacing: 4) {
                         Text(uiText("整理程度"))
                             .font(.qingYu(.action, weight: .semibold))
                             .foregroundStyle(QingYuTheme.inkSecondary)
-
-                        Menu {
-                            ForEach(RewriteToneStyle.allCases) { style in
-                                Button {
-                                    viewModel.settings.rewriteToneStyle = style
-                                    viewModel.persistSettings()
-                                } label: {
-                                    if activeTone == style {
-                                        Label(style.title, systemImage: "checkmark")
-                                    } else {
-                                        Text(style.title)
-                                    }
-                                }
-                            }
-                        } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: "wand.and.stars")
-                                    .font(.qingYu(.caption))
-                                Text(activeTone == .none
-                                     ? uiText("语气风格：默认")
-                                     : uiText("语气：\(activeTone.shortTitle)"))
-                                    .font(.qingYu(.caption, weight: .medium))
-                                Image(systemName: "chevron.down")
-                                    .font(.system(size: 9, weight: .semibold))
-                            }
-                            .foregroundStyle(activeTone == .none ? QingYuTheme.accent : QingYuTheme.accentButtonFg)
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 4)
-                            .background(Capsule().fill(activeTone == .none ? QingYuTheme.accentSoft : QingYuTheme.accentButtonBg))
-                        }
-                        .menuStyle(.button)
-                        .buttonStyle(.plain)
-                        .menuIndicator(.hidden)
-                        .fixedSize()
-
-                        Button {
-                            withAnimation(.easeOut(duration: 0.16)) {
-                                showCustomInstruction.toggle()
-                            }
-                        } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: "slider.horizontal.3")
-                                    .font(.qingYu(.caption))
-                                Text(hasCustomRule ? uiText("已设补充要求") : uiText("补充要求"))
-                                    .font(.qingYu(.caption, weight: .medium))
-                            }
-                            .foregroundStyle(hasCustomRule ? QingYuTheme.accentButtonFg : QingYuTheme.accent)
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 4)
-                            .background(Capsule().fill(hasCustomRule ? QingYuTheme.accentButtonBg : QingYuTheme.accentSoft))
-                        }
-                        .buttonStyle(.plain)
+                        Text(uiText("明确改口（如「不是这样 / 改到」）和英文专有名词拼写在全部档位均生效"))
+                            .font(.qingYu(.caption))
+                            .foregroundStyle(QingYuTheme.inkTertiary)
                     }
-
-                    Text(uiText("明确改口（如「不是这样 / 改到」）和英文专有名词拼写在全部档位均生效"))
-                        .font(.qingYu(.caption))
-                        .foregroundStyle(QingYuTheme.inkTertiary)
 
                     HStack(alignment: .top, spacing: 10) {
                         ForEach(RewriteIntensity.allCases) { tier in
@@ -756,92 +701,244 @@ struct EnginesView: View {
                     }
                     .fixedSize(horizontal: false, vertical: true)
 
-                    if showCustomInstruction {
-                        HStack(spacing: 8) {
-                            Text(uiText("补充要求"))
+                    // Apple-style Grouped Inset Form: Tone Style, Punctuation Style, Custom Instruction, Trigger & Wait
+                    VStack(spacing: 0) {
+                        // Row 1: Tone Style + optional live sample preview
+                        VStack(alignment: .leading, spacing: 7) {
+                            formRowLayout(
+                                title: uiText("语气风格"),
+                                subtitle: uiText("默认无风格；切换后按对应口吻润色，不改事实与数字")
+                            ) {
+                                Menu {
+                                    ForEach(RewriteToneStyle.allCases) { style in
+                                        Button {
+                                            viewModel.settings.rewriteToneStyle = style
+                                            viewModel.persistSettings()
+                                        } label: {
+                                            if activeTone == style {
+                                                Label(style.title, systemImage: "checkmark")
+                                            } else {
+                                                Text(style.title)
+                                            }
+                                        }
+                                    }
+                                } label: {
+                                    popupLabel(
+                                        icon: toneIconName(activeTone),
+                                        iconColor: toneIconColor(activeTone),
+                                        text: activeTone.title,
+                                        minWidth: 164
+                                    )
+                                }
+                                .menuStyle(.button)
+                                .buttonStyle(.plain)
+                                .menuIndicator(.hidden)
+                                .fixedSize()
+                            }
+
+                            if let sample = activeTone.samplePreview {
+                                Text(uiText("预览：\(sample)"))
+                                    .font(.qingYu(.caption))
+                                    .foregroundStyle(QingYuTheme.inkSecondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 5)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(QingYuTheme.surface.opacity(0.85)))
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 11)
+
+                        Divider().padding(.horizontal, 14)
+
+                        // Row 2: Punctuation Style (shared across local rules & AI polish)
+                        VStack(alignment: .leading, spacing: 7) {
+                            formRowLayout(
+                                title: uiText("标点风格"),
+                                badge: uiText("本机与 AI 均生效"),
+                                subtitle: viewModel.settings.punctuationStyle.summary
+                            ) {
+                                let activePunct = viewModel.settings.punctuationStyle
+                                Menu {
+                                    ForEach(PunctuationStyle.allCases) { style in
+                                        Button {
+                                            viewModel.settings.punctuationStyle = style
+                                            viewModel.persistSettings()
+                                        } label: {
+                                            let label = "\(style.title) · \(style.badge)"
+                                            if activePunct == style {
+                                                Label(label, systemImage: "checkmark")
+                                            } else {
+                                                Text(label)
+                                            }
+                                        }
+                                    }
+                                } label: {
+                                    popupLabel(
+                                        icon: nil,
+                                        iconColor: QingYuTheme.inkSecondary,
+                                        text: "\(activePunct.title) · \(activePunct.badge)",
+                                        minWidth: 184
+                                    )
+                                }
+                                .menuStyle(.button)
+                                .buttonStyle(.plain)
+                                .menuIndicator(.hidden)
+                                .fixedSize()
+                            }
+
+                            if viewModel.settings.punctuationStyle != .standard {
+                                Toggle(isOn: Binding(
+                                    get: { viewModel.settings.punctuationChatOnly },
+                                    set: { viewModel.settings.punctuationChatOnly = $0; viewModel.persistSettings() }
+                                )) {
+                                    Text(uiText("仅聊天场景生效（写文档 / 邮件 / 代码自动保持标准标点）"))
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
                                 .font(.qingYu(.caption, weight: .medium))
                                 .foregroundStyle(QingYuTheme.inkSecondary)
-                            TextField(
-                                uiText("可选，例如：偏要点列表、保留英文原词（用于中文整理，不用于整段翻译）"),
-                                text: Binding(
-                                    get: { viewModel.settings.rewriteCustomInstruction },
-                                    set: { val in
-                                        viewModel.settings.rewriteCustomInstruction = String(val.prefix(200))
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 11)
+
+                        Divider().padding(.horizontal, 14)
+
+                        // Row 3: Custom Instruction (always-visible inline field)
+                        formRowLayout(
+                            title: uiText("补充要求"),
+                            subtitle: uiText("可选，最多 200 字（用于中文整理，不用于整段翻译）")
+                        ) {
+                            HStack(spacing: 8) {
+                                TextField(
+                                    uiText("例如：偏要点列表、保留英文原词…"),
+                                    text: Binding(
+                                        get: { viewModel.settings.rewriteCustomInstruction },
+                                        set: { val in
+                                            viewModel.settings.rewriteCustomInstruction = String(val.prefix(200))
+                                            viewModel.persistSettings()
+                                        }
+                                    )
+                                )
+                                .textFieldStyle(.roundedBorder)
+                                .frame(minWidth: 220, idealWidth: 320, maxWidth: 380)
+                                if hasCustomRule {
+                                    Button(uiText("清空")) {
+                                        viewModel.settings.rewriteCustomInstruction = ""
                                         viewModel.persistSettings()
                                     }
-                                )
-                            )
-                            .textFieldStyle(.roundedBorder)
-                            if hasCustomRule {
-                                Button(uiText("清空")) {
-                                    viewModel.settings.rewriteCustomInstruction = ""
-                                    viewModel.persistSettings()
-                                }
-                                .font(.qingYu(.caption, weight: .medium))
-                                .buttonStyle(.bordered)
-                            }
-                        }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
-                        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(QingYuTheme.surfaceSubtle))
-                        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(QingYuTheme.border, lineWidth: 1))
-                    }
-
-                    // Compact Trigger + Wait Budget Strip
-                    VStack(alignment: .leading, spacing: 6) {
-                        FlowLayout(spacing: 6, lineSpacing: 6) {
-                            Text(uiText("自动触发"))
-                                .font(.qingYu(.caption, weight: .semibold))
-                                .foregroundStyle(QingYuTheme.inkSecondary)
-                                .padding(.trailing, 2)
-                            triggerPill(uiText("全部"), selected: viewModel.settings.rewriteTriggerMode == .always) {
-                                viewModel.settings.rewriteTriggerMode = .always
-                                viewModel.persistSettings()
-                            }
-                            ForEach([40, 60, 100], id: \.self) { chars in
-                                let selected = viewModel.settings.rewriteTriggerMode == .chars && viewModel.settings.rewriteMinChars == chars
-                                triggerPill(uiText("≥\(chars)字"), selected: selected) {
-                                    viewModel.settings.rewriteTriggerMode = .chars
-                                    viewModel.settings.rewriteMinChars = chars
-                                    viewModel.persistSettings()
-                                }
-                            }
-                            ForEach([10, 15], id: \.self) { secs in
-                                let selected = viewModel.settings.rewriteTriggerMode == .duration && viewModel.settings.rewriteMinDurationSeconds == secs
-                                triggerPill(uiText("≥\(secs)秒"), selected: selected) {
-                                    viewModel.settings.rewriteTriggerMode = .duration
-                                    viewModel.settings.rewriteMinDurationSeconds = secs
-                                    viewModel.persistSettings()
-                                }
-                            }
-
-                            Rectangle()
-                                .fill(QingYuTheme.border)
-                                .frame(width: 1, height: 16)
-                                .padding(.horizontal, 4)
-
-                            Text(uiText("等待上限"))
-                                .font(.qingYu(.caption, weight: .semibold))
-                                .foregroundStyle(QingYuTheme.inkSecondary)
-                                .padding(.trailing, 2)
-                            ForEach([1.5, 2.5, 4.0], id: \.self) { sec in
-                                let selected = abs(viewModel.settings.rewriteDirectTimeoutSeconds - sec) < 0.1
-                                triggerPill(String(format: "%.1fs", sec), selected: selected) {
-                                    viewModel.settings.rewriteDirectTimeoutSeconds = sec
-                                    viewModel.persistSettings()
+                                    .font(.qingYu(.caption, weight: .medium))
+                                    .buttonStyle(.bordered)
                                 }
                             }
                         }
-                    }
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(QingYuTheme.surfaceSubtle))
-                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(QingYuTheme.border, lineWidth: 1))
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
 
-                    Text(uiText("关闭时 100% 保持本机规则整理；代码场景与超过 1500 字不自动触发，直出超时先上规则版，晚到提示「换成润色版」。"))
-                        .font(.qingYu(.caption))
-                        .foregroundStyle(QingYuTheme.inkTertiary)
+                        Divider().padding(.horizontal, 14)
+
+                        // Row 4: Auto-Trigger & Wait Budget (two crisp side-by-side popups)
+                        formRowLayout(
+                            title: uiText("自动触发与等待"),
+                            subtitle: uiText("关闭 AI 时 100% 保持本机规则；代码与超 1500 字不触发，超时先上规则版")
+                        ) {
+                            FlowLayout(spacing: 8, lineSpacing: 6) {
+                                Menu {
+                                    Button {
+                                        viewModel.settings.rewriteTriggerMode = .always
+                                        viewModel.persistSettings()
+                                    } label: {
+                                        if viewModel.settings.rewriteTriggerMode == .always {
+                                            Label(uiText("全部（每句都润色）"), systemImage: "checkmark")
+                                        } else {
+                                            Text(uiText("全部（每句都润色）"))
+                                        }
+                                    }
+                                    Divider()
+                                    ForEach([40, 60, 100], id: \.self) { chars in
+                                        let selected = viewModel.settings.rewriteTriggerMode == .chars && viewModel.settings.rewriteMinChars == chars
+                                        let label = chars == 60
+                                            ? uiText("满 \(chars) 字触发（推荐）")
+                                            : uiText("满 \(chars) 字触发")
+                                        Button {
+                                            viewModel.settings.rewriteTriggerMode = .chars
+                                            viewModel.settings.rewriteMinChars = chars
+                                            viewModel.persistSettings()
+                                        } label: {
+                                            if selected {
+                                                Label(label, systemImage: "checkmark")
+                                            } else {
+                                                Text(label)
+                                            }
+                                        }
+                                    }
+                                    Divider()
+                                    ForEach([10, 15], id: \.self) { secs in
+                                        let selected = viewModel.settings.rewriteTriggerMode == .duration && viewModel.settings.rewriteMinDurationSeconds == secs
+                                        let label = uiText("满 \(secs) 秒语音触发")
+                                        Button {
+                                            viewModel.settings.rewriteTriggerMode = .duration
+                                            viewModel.settings.rewriteMinDurationSeconds = secs
+                                            viewModel.persistSettings()
+                                        } label: {
+                                            if selected {
+                                                Label(label, systemImage: "checkmark")
+                                            } else {
+                                                Text(label)
+                                            }
+                                        }
+                                    }
+                                } label: {
+                                    popupLabel(
+                                        icon: nil,
+                                        iconColor: QingYuTheme.inkSecondary,
+                                        text: currentTriggerLabel,
+                                        minWidth: 164
+                                    )
+                                }
+                                .menuStyle(.button)
+                                .buttonStyle(.plain)
+                                .menuIndicator(.hidden)
+                                .fixedSize()
+
+                                Menu {
+                                    ForEach([1.5, 2.5, 4.0], id: \.self) { sec in
+                                        let selected = abs(viewModel.settings.rewriteDirectTimeoutSeconds - sec) < 0.1
+                                        let secStr = String(format: "%.1f", sec)
+                                        let label = abs(sec - 2.5) < 0.1
+                                            ? uiText("最多等 \(secStr) 秒（推荐）")
+                                            : uiText("最多等 \(secStr) 秒")
+                                        Button {
+                                            viewModel.settings.rewriteDirectTimeoutSeconds = sec
+                                            viewModel.persistSettings()
+                                        } label: {
+                                            if selected {
+                                                Label(label, systemImage: "checkmark")
+                                            } else {
+                                                Text(label)
+                                            }
+                                        }
+                                    }
+                                } label: {
+                                    popupLabel(
+                                        icon: nil,
+                                        iconColor: QingYuTheme.inkSecondary,
+                                        text: uiText("最多等 \(String(format: "%.1f", viewModel.settings.rewriteDirectTimeoutSeconds)) 秒"),
+                                        minWidth: 126
+                                    )
+                                }
+                                .menuStyle(.button)
+                                .buttonStyle(.plain)
+                                .menuIndicator(.hidden)
+                                .fixedSize()
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                    }
+                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(QingYuTheme.surfaceSubtle))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(QingYuTheme.border, lineWidth: 1))
                 }
 
                 // Proposal C: Master-Detail Split Workbench (Left Engine Rail + Right Config Pane)
@@ -897,12 +994,6 @@ struct EnginesView: View {
                         }
                     }
                 }
-            }
-        }
-        .onAppear {
-            if !didInitCustomInstruction {
-                didInitCustomInstruction = true
-                showCustomInstruction = !viewModel.settings.rewriteCustomInstruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             }
         }
     }
@@ -970,15 +1061,121 @@ struct EnginesView: View {
             .fixedSize(horizontal: true, vertical: false)
     }
 
-    private func triggerPill(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(title, action: action)
-            .font(.qingYu(.caption, weight: selected ? .semibold : .medium))
-            .foregroundStyle(selected ? QingYuTheme.accentButtonFg : QingYuTheme.ink)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 4)
-            .background(Capsule().fill(selected ? QingYuTheme.accentButtonBg : QingYuTheme.surface))
-            .overlay(Capsule().strokeBorder(selected ? QingYuTheme.accentButtonBg : QingYuTheme.border, lineWidth: 1))
-            .buttonStyle(.plain)
+    private var currentTriggerLabel: String {
+        switch viewModel.settings.rewriteTriggerMode {
+        case .always:
+            return uiText("全部（每句都润色）")
+        case .chars:
+            let chars = viewModel.settings.rewriteMinChars
+            return chars == 60 ? uiText("满 \(chars) 字触发（推荐）") : uiText("满 \(chars) 字触发")
+        case .duration:
+            let secs = viewModel.settings.rewriteMinDurationSeconds
+            return uiText("满 \(secs) 秒语音触发")
+        }
+    }
+
+    private func toneIconName(_ style: RewriteToneStyle) -> String {
+        switch style {
+        case .none: return "minus.circle"
+        case .warm: return "sun.max.fill"
+        case .poetic: return "leaf.fill"
+        case .cold: return "snowflake"
+        case .strict: return "briefcase.fill"
+        case .romantic: return "heart.fill"
+        case .humorous: return "face.smiling.fill"
+        }
+    }
+
+    private func toneIconColor(_ style: RewriteToneStyle) -> Color {
+        switch style {
+        case .none: return QingYuTheme.inkTertiary
+        case .warm: return Color(red: 0.85, green: 0.45, blue: 0.14)
+        case .poetic: return Color(red: 0.18, green: 0.56, blue: 0.40)
+        case .cold: return Color(red: 0.22, green: 0.46, blue: 0.72)
+        case .strict: return QingYuTheme.inkSecondary
+        case .romantic: return Color(red: 0.82, green: 0.28, blue: 0.42)
+        case .humorous: return Color(red: 0.76, green: 0.52, blue: 0.08)
+        }
+    }
+
+    private func popupLabel(icon: String?, iconColor: Color, text: String, minWidth: CGFloat) -> some View {
+        HStack(spacing: 6) {
+            if let icon {
+                Image(systemName: icon)
+                    .font(.qingYu(.caption))
+                    .foregroundStyle(iconColor)
+            }
+            Text(text)
+                .font(.qingYu(.caption, weight: .medium))
+                .foregroundStyle(QingYuTheme.ink)
+                .lineLimit(1)
+            Spacer(minLength: 8)
+            Image(systemName: "chevron.up.chevron.down")
+                .font(.system(size: 9.5, weight: .semibold))
+                .foregroundStyle(QingYuTheme.inkSecondary)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .frame(minWidth: minWidth)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(QingYuTheme.surface))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(QingYuTheme.border, lineWidth: 1))
+    }
+
+    @ViewBuilder
+    private func formRowLayout<Control: View>(
+        title: String,
+        badge: String? = nil,
+        subtitle: String,
+        @ViewBuilder control: () -> Control
+    ) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: 14) {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(title)
+                            .font(.qingYu(.action, weight: .semibold))
+                            .foregroundStyle(QingYuTheme.ink)
+                        if let badge {
+                            Text(badge)
+                                .font(.qingYu(.caption, weight: .medium))
+                                .foregroundStyle(QingYuTheme.accent)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 1.5)
+                                .background(Capsule().fill(QingYuTheme.accentSoft))
+                        }
+                    }
+                    Text(subtitle)
+                        .font(.qingYu(.caption))
+                        .foregroundStyle(QingYuTheme.inkTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .layoutPriority(1)
+                Spacer(minLength: 10)
+                control()
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(title)
+                            .font(.qingYu(.action, weight: .semibold))
+                            .foregroundStyle(QingYuTheme.ink)
+                        if let badge {
+                            Text(badge)
+                                .font(.qingYu(.caption, weight: .medium))
+                                .foregroundStyle(QingYuTheme.accent)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 1.5)
+                                .background(Capsule().fill(QingYuTheme.accentSoft))
+                        }
+                    }
+                    Text(subtitle)
+                        .font(.qingYu(.caption))
+                        .foregroundStyle(QingYuTheme.inkTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                control()
+            }
+        }
     }
 
     private func rewriteRailHeader(_ title: String) -> some View {

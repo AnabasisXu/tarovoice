@@ -294,6 +294,25 @@ public enum RewriteToneStyle: String, Codable, CaseIterable, Identifiable, Senda
         }
     }
 
+    public var samplePreview: String? {
+        switch self {
+        case .none:
+            return nil
+        case .warm:
+            return uiText("「今晚早点睡」 → 「忙了一天辛苦啦，今晚早点歇息，好好睡一觉。」")
+        case .poetic:
+            return uiText("「今晚早点睡」 → 「今夜清辉正好，愿你卸下疲惫，早些安眠。」")
+        case .cold:
+            return uiText("「今晚早点睡」 → 「早点休息。」")
+        case .strict:
+            return uiText("「今晚早点睡」 → 「建议您今晚尽早休息，保证充足睡眠。」")
+        case .romantic:
+            return uiText("「今晚早点睡」 → 「夜深了，早点睡吧，愿你在梦里也能被温柔拥抱。」")
+        case .humorous:
+            return uiText("「今晚早点睡」 → 「电量告急，请速速躺平充电，今晚早点睡！」")
+        }
+    }
+
     public var promptGuidance: String? {
         switch self {
         case .none:

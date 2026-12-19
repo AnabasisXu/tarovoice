@@ -135,63 +135,57 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                                 );
                             });
 
+                            // Synced compact link to Punctuation Style inside "Speech & Style"
                             Frame::new()
                                 .fill(theme.surface_subtle)
                                 .stroke(Stroke::new(1.0_f32, theme.border))
                                 .corner_radius(CornerRadius::same(10))
-                                .inner_margin(Margin::same(10))
+                                .inner_margin(Margin::symmetric(10, 8))
                                 .show(ui, |ui| {
-                                    ui.set_width((ui.available_width() - 2.0).max(160.0));
-                                    ui.spacing_mut().item_spacing.y = 7.0;
-                                    ui.label(
-                                        RichText::new(ui_text("标点风格"))
-                                            .font(theme.font_bold(TypeScale::Body))
-                                            .color(theme.ink),
-                                    );
+                                    let row_w = (ui.available_width() - 2.0).max(160.0);
+                                    ui.set_width(row_w);
+                                    let punct_desc = if state.settings.punctuation_style
+                                        != PunctuationStyle::Standard
+                                        && state.settings.punctuation_chat_only
+                                    {
+                                        ui_text_fmt(
+                                            "{0} · 仅聊天场景",
+                                            &[&state.settings.punctuation_style.title()],
+                                        )
+                                    } else {
+                                        format!(
+                                            "{} · {}",
+                                            state.settings.punctuation_style.title(),
+                                            state.settings.punctuation_style.badge()
+                                        )
+                                    };
+                                    let btn_lbl = ui_text("前往「识别与润色」调整");
+                                    let mut st = ButtonStyle::subtle(theme);
+                                    st.radius = 255;
+                                    st.scale = TypeScale::Caption;
+                                    st.min_height = 26.0;
+                                    st.pad_x = 10.0;
                                     ui.horizontal_wrapped(|ui| {
-                                        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-                                        for style in PunctuationStyle::ALL {
-                                            let selected = state.settings.punctuation_style == style;
-                                            let lbl = format!("{} · {}", style.title(), style.badge());
-                                            let mut st = if selected {
-                                                ButtonStyle::primary(theme)
-                                            } else {
-                                                ButtonStyle::secondary(theme)
-                                            };
-                                            st.radius = 255;
-                                            st.scale = TypeScale::Caption;
-                                            st.min_height = 26.0;
-                                            st.pad_x = 10.0;
-                                            if selected {
-                                                st.border = Color32::TRANSPARENT;
-                                            }
-                                            if styled_button(ui, theme, &lbl, None, None, st, true).clicked() {
-                                                state.settings.punctuation_style = style;
-                                                changed = true;
-                                            }
+                                        ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
+                                        ui.vertical(|ui| {
+                                            ui.spacing_mut().item_spacing.y = 2.0;
+                                            ui.label(
+                                                RichText::new(ui_text("标点风格"))
+                                                    .font(theme.font_bold(TypeScale::Body))
+                                                    .color(theme.ink),
+                                            );
+                                            ui.label(
+                                                RichText::new(&punct_desc)
+                                                    .font(theme.font(TypeScale::Caption))
+                                                    .color(theme.ink_secondary),
+                                            );
+                                        });
+                                        if styled_button(ui, theme, &btn_lbl, None, None, st, true)
+                                            .clicked()
+                                        {
+                                            state.open_rewrite_settings();
                                         }
                                     });
-                                    ui.add(
-                                        egui::Label::new(
-                                            RichText::new(state.settings.punctuation_style.summary())
-                                                .font(theme.font(TypeScale::Caption))
-                                                .color(theme.ink_secondary),
-                                        )
-                                        .wrap(),
-                                    );
-                                    if state.settings.punctuation_style != PunctuationStyle::Standard {
-                                        if checkbox_row(
-                                            ui,
-                                            theme,
-                                            &mut state.settings.punctuation_chat_only,
-                                            &ui_text("仅聊天场景生效（写文档 / 邮件 / 代码自动保持标准标点）"),
-                                            false,
-                                        )
-                                        .changed()
-                                        {
-                                            changed = true;
-                                        }
-                                    }
                                 });
 
                             changed |= rule_toggle(ui, theme, "cjk_sp", &ui_text("中英文之间自动加空格"), &ui_text("在 Mac 上用 Swift 开发（盘古之白）"), &mut state.settings.auto_space_cjk);

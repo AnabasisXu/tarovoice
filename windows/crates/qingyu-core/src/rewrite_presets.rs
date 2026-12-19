@@ -344,6 +344,18 @@ impl RewriteToneStyle {
         }
     }
 
+    pub fn sample_preview(self) -> Option<String> {
+        match self {
+            Self::None => None,
+            Self::Warm => Some(ui_text("「今晚早点睡」 → 「忙了一天辛苦啦，今晚早点歇息，好好睡一觉。」")),
+            Self::Poetic => Some(ui_text("「今晚早点睡」 → 「今夜清辉正好，愿你卸下疲惫，早些安眠。」")),
+            Self::Cold => Some(ui_text("「今晚早点睡」 → 「早点休息。」")),
+            Self::Strict => Some(ui_text("「今晚早点睡」 → 「建议您今晚尽早休息，保证充足睡眠。」")),
+            Self::Romantic => Some(ui_text("「今晚早点睡」 → 「夜深了，早点睡吧，愿你在梦里也能被温柔拥抱。」")),
+            Self::Humorous => Some(ui_text("「今晚早点睡」 → 「电量告急，请速速躺平充电，今晚早点睡！」")),
+        }
+    }
+
     pub fn prompt_guidance(self) -> Option<&'static str> {
         match self {
             Self::None => None,

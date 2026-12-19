@@ -106,51 +106,39 @@ struct ModesView: View {
                                     )
                                 }
 
-                                // Punctuation style picker (Standard / Spaced / Minimal) + chat-only scope
-                                VStack(alignment: .leading, spacing: 7) {
-                                    Text(uiText("标点风格"))
-                                        .font(.qingYu(.body, weight: .medium))
-                                        .foregroundStyle(QingYuTheme.ink)
-                                    FlowLayout(spacing: 6, lineSpacing: 6) {
-                                        ForEach(PunctuationStyle.allCases) { style in
-                                            let selected = viewModel.settings.punctuationStyle == style
-                                            Button {
-                                                viewModel.settings.punctuationStyle = style
-                                                viewModel.persistSettings()
-                                            } label: {
-                                                HStack(spacing: 4) {
-                                                    Text(style.title)
-                                                    Text(style.badge)
-                                                        .opacity(selected ? 0.85 : 0.7)
-                                                }
-                                                .font(.qingYu(.caption, weight: selected ? .semibold : .medium))
-                                                .foregroundStyle(selected ? QingYuTheme.accentButtonFg : QingYuTheme.ink)
-                                                .padding(.horizontal, 10)
-                                                .padding(.vertical, 5)
-                                                .background(Capsule().fill(selected ? QingYuTheme.accentButtonBg : QingYuTheme.surface))
-                                                .overlay(Capsule().strokeBorder(selected ? QingYuTheme.accentButtonBg : QingYuTheme.border, lineWidth: 1))
-                                            }
-                                            .buttonStyle(.plain)
-                                        }
-                                    }
-                                    Text(viewModel.settings.punctuationStyle.summary)
+                                // Synced compact link to Punctuation Style inside "Speech & Style"
+                                HStack(spacing: 10) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(uiText("标点风格"))
+                                            .font(.qingYu(.body, weight: .medium))
+                                            .foregroundStyle(QingYuTheme.ink)
+                                        Text(
+                                            viewModel.settings.punctuationStyle != .standard && viewModel.settings.punctuationChatOnly
+                                            ? uiText("\(viewModel.settings.punctuationStyle.title) · 仅聊天场景")
+                                            : "\(viewModel.settings.punctuationStyle.title) · \(viewModel.settings.punctuationStyle.badge)"
+                                        )
                                         .font(.qingYu(.caption))
                                         .foregroundStyle(QingYuTheme.inkSecondary)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                    if viewModel.settings.punctuationStyle != .standard {
-                                        Toggle(isOn: Binding(
-                                            get: { viewModel.settings.punctuationChatOnly },
-                                            set: { viewModel.settings.punctuationChatOnly = $0; viewModel.persistSettings() }
-                                        )) {
-                                            Text(uiText("仅聊天场景生效（写文档 / 邮件 / 代码自动保持标准标点）"))
-                                                .fixedSize(horizontal: false, vertical: true)
-                                        }
-                                        .font(.qingYu(.caption, weight: .medium))
-                                        .foregroundStyle(QingYuTheme.inkSecondary)
                                     }
+                                    Spacer()
+                                    Button {
+                                        viewModel.openRewriteSettings()
+                                    } label: {
+                                        HStack(spacing: 4) {
+                                            Text(uiText("前往「识别与润色」调整"))
+                                                .font(.qingYu(.caption, weight: .medium))
+                                            Image(systemName: "arrow.right")
+                                                .font(.system(size: 10, weight: .semibold))
+                                        }
+                                        .foregroundStyle(QingYuTheme.accent)
+                                        .padding(.horizontal, 9)
+                                        .padding(.vertical, 5)
+                                        .background(Capsule().fill(QingYuTheme.accentSoft))
+                                    }
+                                    .buttonStyle(.plain)
                                 }
-                                .padding(10)
-                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 8)
                                 .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(QingYuTheme.surfaceSubtle))
                                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(QingYuTheme.border, lineWidth: 1))
 

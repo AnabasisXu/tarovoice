@@ -5,8 +5,9 @@ use egui::{
 use qingyu_core::{
     default_private_apps, is_bundle_identifier, normalize_private_app_entry,
     private_app_display_order, ui_text, ui_text_fmt, ASREngineMode, AliyunQwenASRClient,
-    CredentialStorageMode, EngineLocation, LocalQwenASRClient, RewriteIntensity, RewritePreset,
-    RewritePresetCatalog, RewriteToneStyle, RewriteTriggerMode, SecretSlot, VolcengineAuthMode,
+    CredentialStorageMode, EngineLocation, LocalQwenASRClient, PunctuationStyle, RewriteIntensity,
+    RewritePreset, RewritePresetCatalog, RewriteToneStyle, RewriteTriggerMode, SecretSlot,
+    VolcengineAuthMode,
 };
 use qingyu_platform::open_url;
 
@@ -950,102 +951,250 @@ fn render_rewrite_section(ui: &mut Ui, theme: &Theme, state: &mut AppState, _wid
             hdr_resp.scroll_to_me(Some(Align::TOP));
         }
 
-        // 3-Card Polish Intensity Picker + Optional Tone Style & Custom Instruction
+        // 3-Card Polish Intensity Picker + Proposal C Apple System Settings Grouped Form
         let has_custom = !state.settings.rewrite_custom_instruction.trim().is_empty();
         let active_tone = state.settings.rewrite_tone_style;
 
         ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
+            ui.spacing_mut().item_spacing = vec2(8.0, 4.0);
             ui.label(
                 RichText::new(ui_text("整理程度"))
                     .font(theme.font_bold(TypeScale::Action))
                     .color(theme.ink_secondary),
             );
-
-            let tone_lbl = if active_tone == RewriteToneStyle::None {
-                ui_text("语气风格：默认")
-            } else {
-                ui_text_fmt("语气：{0}", &[&active_tone.short_title()])
-            };
-            let prev_tone = state.settings.rewrite_tone_style;
-            egui::ComboBox::from_id_salt("engines_rewrite_tone_style")
-                .icon(combo_chevron)
-                .width((if theme.large_text { 164.0 } else { 144.0_f32 }).min((iw - 24.0).max(110.0)))
-                .selected_text(
-                    RichText::new(tone_lbl)
-                        .font(theme.font(TypeScale::Caption))
-                        .color(if active_tone == RewriteToneStyle::None {
-                            theme.accent
-                        } else {
-                            theme.ink
-                        }),
-                )
-                .show_ui(ui, |ui| {
-                    for style in RewriteToneStyle::ALL {
-                        ui.selectable_value(
-                            &mut state.settings.rewrite_tone_style,
-                            style,
-                            style.title(),
-                        );
-                    }
-                });
-            if state.settings.rewrite_tone_style != prev_tone {
-                state.persist_settings();
-            }
-
-            let custom_lbl = if has_custom {
-                ui_text("已设补充要求")
-            } else {
-                ui_text("补充要求")
-            };
-            let mut st = if has_custom {
-                ButtonStyle::primary(theme)
-            } else {
-                ButtonStyle::subtle(theme)
-            };
-            st.radius = 255;
-            st.scale = TypeScale::Caption;
-            st.min_height = 24.0;
-            st.pad_x = 10.0;
-            if styled_button(ui, theme, &custom_lbl, None, None, st, true).clicked() {
-                state.rewrite_show_custom_instruction = !state.rewrite_show_custom_instruction;
-            }
-        });
-
-        ui.add(
-            egui::Label::new(
+            ui.label(
                 RichText::new(ui_text(
                     "明确改口（如「不是这样 / 改到」）和英文专有名词拼写在全部档位均生效",
                 ))
                 .font(theme.font(TypeScale::Caption))
                 .color(theme.ink_tertiary),
-            )
-            .wrap(),
-        );
+            );
+        });
 
         render_rewrite_intensity_cards(ui, theme, state, iw);
 
-        if state.rewrite_show_custom_instruction {
-            Frame::new()
-                .fill(theme.surface_subtle)
-                .stroke(Stroke::new(1.0_f32, theme.border))
-                .corner_radius(CornerRadius::same(9))
-                .inner_margin(Margin::symmetric(10, 7))
-                .show(ui, |ui| {
-                    let row_w = (iw - 20.0).max(200.0);
-                    ui.set_width(row_w);
-                    ui.horizontal(|ui| {
-                        let lbl = ui_text("补充要求");
-                        ui.label(
-                            RichText::new(&lbl)
-                                .font(theme.font_bold(TypeScale::Caption))
-                                .color(theme.ink_secondary),
+        // Grouped Inset Form: Tone Style, Punctuation Style, Custom Instruction, Trigger & Wait
+        Frame::new()
+            .fill(theme.surface_subtle)
+            .stroke(Stroke::new(1.0_f32, theme.border))
+            .corner_radius(CornerRadius::same(12))
+            .inner_margin(Margin::symmetric(14, 10))
+            .show(ui, |ui| {
+                let fw = (iw - 28.0).max(200.0);
+                ui.set_width(fw);
+                ui.spacing_mut().item_spacing.y = 10.0;
+                let wide = fw >= 540.0;
+
+                // Row 1: Tone Style + live sample preview
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 6.0;
+                    let render_tone_picker = |ui: &mut Ui, state: &mut AppState, ctrl_w: f32| {
+                        let prev = state.settings.rewrite_tone_style;
+                        egui::ComboBox::from_id_salt("engines_rewrite_tone_style")
+                            .icon(combo_chevron)
+                            .width(ctrl_w)
+                            .selected_text(
+                                RichText::new(state.settings.rewrite_tone_style.title())
+                                    .font(theme.font(TypeScale::Caption))
+                                    .color(theme.ink),
+                            )
+                            .show_ui(ui, |ui| {
+                                for style in RewriteToneStyle::ALL {
+                                    ui.selectable_value(
+                                        &mut state.settings.rewrite_tone_style,
+                                        style,
+                                        style.title(),
+                                    );
+                                }
+                            });
+                        if state.settings.rewrite_tone_style != prev {
+                            state.persist_settings();
+                        }
+                    };
+                    let tone_ctrl_w = if theme.large_text { 190.0 } else { 172.0_f32 };
+                    if wide {
+                        form_two_col(
+                            ui,
+                            fw,
+                            tone_ctrl_w,
+                            |ui| {
+                                ui.label(
+                                    RichText::new(ui_text("语气风格"))
+                                        .font(theme.font_bold(TypeScale::Action))
+                                        .color(theme.ink),
+                                );
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(ui_text(
+                                            "默认无风格；切换后按对应口吻润色，不改事实与数字",
+                                        ))
+                                        .font(theme.font(TypeScale::Caption))
+                                        .color(theme.ink_tertiary),
+                                    )
+                                    .wrap(),
+                                );
+                            },
+                            |ui| render_tone_picker(ui, state, tone_ctrl_w),
                         );
-                        let lbl_w = text_width(ui, &lbl, theme.font_bold(TypeScale::Caption)) + 16.0;
+                    } else {
+                        ui.label(
+                            RichText::new(ui_text("语气风格"))
+                                .font(theme.font_bold(TypeScale::Action))
+                                .color(theme.ink),
+                        );
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(ui_text(
+                                    "默认无风格；切换后按对应口吻润色，不改事实与数字",
+                                ))
+                                .font(theme.font(TypeScale::Caption))
+                                .color(theme.ink_tertiary),
+                            )
+                            .wrap(),
+                        );
+                        render_tone_picker(ui, state, tone_ctrl_w.min(fw));
+                    }
+
+                    if let Some(sample) = active_tone.sample_preview() {
+                        Frame::new()
+                            .fill(with_alpha(theme.surface, 0.85))
+                            .corner_radius(CornerRadius::same(6))
+                            .inner_margin(Margin::symmetric(9, 5))
+                            .show(ui, |ui| {
+                                ui.set_width((fw - 18.0).max(120.0));
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(ui_text_fmt("预览：{0}", &[&sample]))
+                                            .font(theme.font(TypeScale::Caption))
+                                            .color(theme.ink_secondary),
+                                    )
+                                    .wrap(),
+                                );
+                            });
+                    }
+                });
+
+                hairline_divider(ui, theme.border);
+
+                // Row 2: Punctuation Style (shared across local rules & AI polish)
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 6.0;
+                    let punct_ctrl_w = if theme.large_text { 210.0 } else { 190.0_f32 };
+                    let render_punct_picker = |ui: &mut Ui, state: &mut AppState, ctrl_w: f32| {
+                        let prev = state.settings.punctuation_style;
+                        let sel_txt = format!(
+                            "{} · {}",
+                            state.settings.punctuation_style.title(),
+                            state.settings.punctuation_style.badge()
+                        );
+                        egui::ComboBox::from_id_salt("engines_punctuation_style")
+                            .icon(combo_chevron)
+                            .width(ctrl_w)
+                            .selected_text(
+                                RichText::new(sel_txt)
+                                    .font(theme.font(TypeScale::Caption))
+                                    .color(theme.ink),
+                            )
+                            .show_ui(ui, |ui| {
+                                for style in PunctuationStyle::ALL {
+                                    let lbl = format!("{} · {}", style.title(), style.badge());
+                                    ui.selectable_value(
+                                        &mut state.settings.punctuation_style,
+                                        style,
+                                        lbl,
+                                    );
+                                }
+                            });
+                        if state.settings.punctuation_style != prev {
+                            state.persist_settings();
+                        }
+                    };
+                    let punct_summary = state.settings.punctuation_style.summary();
+                    if wide {
+                        form_two_col(
+                            ui,
+                            fw,
+                            punct_ctrl_w,
+                            |ui| {
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.label(
+                                        RichText::new(ui_text("标点风格"))
+                                            .font(theme.font_bold(TypeScale::Action))
+                                            .color(theme.ink),
+                                    );
+                                    pill_tag(
+                                        ui,
+                                        theme,
+                                        &ui_text("本机与 AI 均生效"),
+                                        theme.accent,
+                                        theme.accent_soft,
+                                        Color32::TRANSPARENT,
+                                        None,
+                                    );
+                                });
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(&punct_summary)
+                                            .font(theme.font(TypeScale::Caption))
+                                            .color(theme.ink_tertiary),
+                                    )
+                                    .wrap(),
+                                );
+                            },
+                            |ui| render_punct_picker(ui, state, punct_ctrl_w),
+                        );
+                    } else {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(
+                                RichText::new(ui_text("标点风格"))
+                                    .font(theme.font_bold(TypeScale::Action))
+                                    .color(theme.ink),
+                            );
+                            pill_tag(
+                                ui,
+                                theme,
+                                &ui_text("本机与 AI 均生效"),
+                                theme.accent,
+                                theme.accent_soft,
+                                Color32::TRANSPARENT,
+                                None,
+                            );
+                        });
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(&punct_summary)
+                                    .font(theme.font(TypeScale::Caption))
+                                    .color(theme.ink_tertiary),
+                            )
+                            .wrap(),
+                        );
+                        render_punct_picker(ui, state, punct_ctrl_w.min(fw));
+                    }
+
+                    if state.settings.punctuation_style != PunctuationStyle::Standard
+                        && checkbox_row(
+                            ui,
+                            theme,
+                            &mut state.settings.punctuation_chat_only,
+                            &ui_text("仅聊天场景生效（写文档 / 邮件 / 代码自动保持标准标点）"),
+                            false,
+                        )
+                        .changed()
+                    {
+                        state.persist_settings();
+                    }
+                });
+
+                hairline_divider(ui, theme.border);
+
+                // Row 3: Inline Custom Instruction
+                let custom_ctrl_w = (fw * 0.48).clamp(220.0, 380.0);
+                let render_custom_input = |ui: &mut Ui, state: &mut AppState, cw: f32| {
+                    ui.horizontal(|ui| {
                         let clear_w = if has_custom { 64.0 } else { 0.0 };
-                        let edit_w = (row_w - lbl_w - clear_w).max(120.0);
+                        let edit_w = (cw - clear_w).max(140.0);
                         let mut draft = state.settings.rewrite_custom_instruction.clone();
-                        let hint = ui_text("可选，例如：偏要点列表、保留英文原词（用于中文整理，不用于整段翻译）");
+                        let hint = ui_text("例如：偏要点列表、保留英文原词…");
                         if styled_text_edit(ui, theme, &mut draft, &hint, false, edit_w, None)
                             .changed()
                         {
@@ -1060,84 +1209,202 @@ fn render_rewrite_section(ui: &mut Ui, theme: &Theme, state: &mut AppState, _wid
                             state.persist_settings();
                         }
                     });
-                });
-        }
-
-        // Compact Trigger + Wait Budget Strip
-        Frame::new()
-            .fill(theme.surface_subtle)
-            .stroke(Stroke::new(1.0_f32, theme.border))
-            .corner_radius(CornerRadius::same(10))
-            .inner_margin(Margin::symmetric(11, 8))
-            .show(ui, |ui| {
-                ui.set_width((iw - 22.0).max(200.0));
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-                    ui.label(
-                        RichText::new(ui_text("自动触发"))
-                            .font(theme.font_bold(TypeScale::Caption))
-                            .color(theme.ink_secondary),
-                    );
-                    if rewrite_pill(
+                };
+                if wide {
+                    form_two_col(
                         ui,
-                        theme,
-                        &ui_text("全部"),
-                        state.settings.rewrite_trigger_mode == RewriteTriggerMode::Always,
-                    ) {
-                        state.settings.rewrite_trigger_mode = RewriteTriggerMode::Always;
-                        state.persist_settings();
-                    }
-                    for chars in [40_usize, 60, 100] {
-                        let selected = state.settings.rewrite_trigger_mode
-                            == RewriteTriggerMode::Chars
-                            && state.settings.rewrite_min_chars == chars;
-                        let lbl = ui_text_fmt("≥{0}字", &[&chars.to_string()]);
-                        if rewrite_pill(ui, theme, &lbl, selected) {
-                            state.settings.rewrite_trigger_mode = RewriteTriggerMode::Chars;
-                            state.settings.rewrite_min_chars = chars;
-                            state.persist_settings();
-                        }
-                    }
-                    for secs in [10_u32, 15] {
-                        let selected = state.settings.rewrite_trigger_mode
-                            == RewriteTriggerMode::Duration
-                            && state.settings.rewrite_min_duration_seconds == secs;
-                        let lbl = ui_text_fmt("≥{0}秒", &[&secs.to_string()]);
-                        if rewrite_pill(ui, theme, &lbl, selected) {
-                            state.settings.rewrite_trigger_mode = RewriteTriggerMode::Duration;
-                            state.settings.rewrite_min_duration_seconds = secs;
-                            state.persist_settings();
-                        }
-                    }
-
-                    ui.add_space(6.0);
-                    ui.label(
-                        RichText::new(ui_text("等待上限"))
-                            .font(theme.font_bold(TypeScale::Caption))
-                            .color(theme.ink_secondary),
+                        fw,
+                        custom_ctrl_w,
+                        |ui| {
+                            ui.label(
+                                RichText::new(ui_text("补充要求"))
+                                    .font(theme.font_bold(TypeScale::Action))
+                                    .color(theme.ink),
+                            );
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(ui_text(
+                                        "可选，最多 200 字（用于中文整理，不用于整段翻译）",
+                                    ))
+                                    .font(theme.font(TypeScale::Caption))
+                                    .color(theme.ink_tertiary),
+                                )
+                                .wrap(),
+                            );
+                        },
+                        |ui| render_custom_input(ui, state, custom_ctrl_w),
                     );
-                    for sec in [1.5_f64, 2.5, 4.0] {
-                        let selected =
-                            (state.settings.rewrite_direct_timeout_seconds - sec).abs() < 0.1;
-                        let lbl = format!("{sec:.1}s");
-                        if rewrite_pill(ui, theme, &lbl, selected) {
-                            state.settings.rewrite_direct_timeout_seconds = sec;
-                            state.persist_settings();
-                        }
-                    }
-                });
-            });
+                } else {
+                    ui.label(
+                        RichText::new(ui_text("补充要求"))
+                            .font(theme.font_bold(TypeScale::Action))
+                            .color(theme.ink),
+                    );
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(ui_text(
+                                "可选，最多 200 字（用于中文整理，不用于整段翻译）",
+                            ))
+                            .font(theme.font(TypeScale::Caption))
+                            .color(theme.ink_tertiary),
+                        )
+                        .wrap(),
+                    );
+                    render_custom_input(ui, state, fw);
+                }
 
-        ui.add(
-            egui::Label::new(
-                RichText::new(ui_text(
-                    "关闭时 100% 保持本机规则整理；代码场景与超过 1500 字不自动触发，直出超时先上规则版，晚到提示「换成润色版」。",
-                ))
-                .font(theme.font(TypeScale::Caption))
-                .color(theme.ink_tertiary),
-            )
-            .wrap(),
-        );
+                hairline_divider(ui, theme.border);
+
+                // Row 4: Auto-Trigger & Wait Budget (two side-by-side ComboBoxes)
+                let trig_w = if theme.large_text { 184.0 } else { 166.0_f32 };
+                let wait_w = if theme.large_text { 146.0 } else { 130.0_f32 };
+                let pair_w = trig_w + wait_w + 8.0;
+                let render_trigger_pair = |ui: &mut Ui, state: &mut AppState| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
+                        let cur_trig_label = match state.settings.rewrite_trigger_mode {
+                            RewriteTriggerMode::Always => ui_text("全部（每句都润色）"),
+                            RewriteTriggerMode::Chars => {
+                                let c = state.settings.rewrite_min_chars;
+                                if c == 60 {
+                                    ui_text_fmt("满 {0} 字触发（推荐）", &[&c.to_string()])
+                                } else {
+                                    ui_text_fmt("满 {0} 字触发", &[&c.to_string()])
+                                }
+                            }
+                            RewriteTriggerMode::Duration => ui_text_fmt(
+                                "满 {0} 秒语音触发",
+                                &[&state.settings.rewrite_min_duration_seconds.to_string()],
+                            ),
+                        };
+                        egui::ComboBox::from_id_salt("engines_rewrite_trigger_combo")
+                            .icon(combo_chevron)
+                            .width(trig_w)
+                            .selected_text(
+                                RichText::new(cur_trig_label)
+                                    .font(theme.font(TypeScale::Caption))
+                                    .color(theme.ink),
+                            )
+                            .show_ui(ui, |ui| {
+                                if ui
+                                    .selectable_label(
+                                        state.settings.rewrite_trigger_mode
+                                            == RewriteTriggerMode::Always,
+                                        ui_text("全部（每句都润色）"),
+                                    )
+                                    .clicked()
+                                {
+                                    state.settings.rewrite_trigger_mode =
+                                        RewriteTriggerMode::Always;
+                                    state.persist_settings();
+                                }
+                                for chars in [40_usize, 60, 100] {
+                                    let selected = state.settings.rewrite_trigger_mode
+                                        == RewriteTriggerMode::Chars
+                                        && state.settings.rewrite_min_chars == chars;
+                                    let lbl = if chars == 60 {
+                                        ui_text_fmt("满 {0} 字触发（推荐）", &[&chars.to_string()])
+                                    } else {
+                                        ui_text_fmt("满 {0} 字触发", &[&chars.to_string()])
+                                    };
+                                    if ui.selectable_label(selected, lbl).clicked() {
+                                        state.settings.rewrite_trigger_mode =
+                                            RewriteTriggerMode::Chars;
+                                        state.settings.rewrite_min_chars = chars;
+                                        state.persist_settings();
+                                    }
+                                }
+                                for secs in [10_u32, 15] {
+                                    let selected = state.settings.rewrite_trigger_mode
+                                        == RewriteTriggerMode::Duration
+                                        && state.settings.rewrite_min_duration_seconds == secs;
+                                    let lbl =
+                                        ui_text_fmt("满 {0} 秒语音触发", &[&secs.to_string()]);
+                                    if ui.selectable_label(selected, lbl).clicked() {
+                                        state.settings.rewrite_trigger_mode =
+                                            RewriteTriggerMode::Duration;
+                                        state.settings.rewrite_min_duration_seconds = secs;
+                                        state.persist_settings();
+                                    }
+                                }
+                            });
+
+                        let cur_wait_txt = ui_text_fmt(
+                            "最多等 {0} 秒",
+                            &[&format!("{:.1}", state.settings.rewrite_direct_timeout_seconds)],
+                        );
+                        egui::ComboBox::from_id_salt("engines_rewrite_wait_combo")
+                            .icon(combo_chevron)
+                            .width(wait_w)
+                            .selected_text(
+                                RichText::new(cur_wait_txt)
+                                    .font(theme.font(TypeScale::Caption))
+                                    .color(theme.ink),
+                            )
+                            .show_ui(ui, |ui| {
+                                for sec in [1.5_f64, 2.5, 4.0] {
+                                    let selected = (state.settings.rewrite_direct_timeout_seconds
+                                        - sec)
+                                        .abs()
+                                        < 0.1;
+                                    let sec_s = format!("{sec:.1}");
+                                    let lbl = if (sec - 2.5).abs() < 0.1 {
+                                        ui_text_fmt("最多等 {0} 秒（推荐）", &[&sec_s])
+                                    } else {
+                                        ui_text_fmt("最多等 {0} 秒", &[&sec_s])
+                                    };
+                                    if ui.selectable_label(selected, lbl).clicked() {
+                                        state.settings.rewrite_direct_timeout_seconds = sec;
+                                        state.persist_settings();
+                                    }
+                                }
+                            });
+                    });
+                };
+
+                if fw >= pair_w + 220.0 {
+                    form_two_col(
+                        ui,
+                        fw,
+                        pair_w,
+                        |ui| {
+                            ui.label(
+                                RichText::new(ui_text("自动触发与等待"))
+                                    .font(theme.font_bold(TypeScale::Action))
+                                    .color(theme.ink),
+                            );
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(ui_text(
+                                        "关闭 AI 时 100% 保持本机规则；代码与超 1500 字不触发，超时先上规则版",
+                                    ))
+                                    .font(theme.font(TypeScale::Caption))
+                                    .color(theme.ink_tertiary),
+                                )
+                                .wrap(),
+                            );
+                        },
+                        |ui| render_trigger_pair(ui, state),
+                    );
+                } else {
+                    ui.label(
+                        RichText::new(ui_text("自动触发与等待"))
+                            .font(theme.font_bold(TypeScale::Action))
+                            .color(theme.ink),
+                    );
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(ui_text(
+                                "关闭 AI 时 100% 保持本机规则；代码与超 1500 字不触发，超时先上规则版",
+                            ))
+                            .font(theme.font(TypeScale::Caption))
+                            .color(theme.ink_tertiary),
+                        )
+                        .wrap(),
+                    );
+                    render_trigger_pair(ui, state);
+                }
+            });
 
         // Proposal C: Master-Detail Split Workbench (Left Engine Rail + Right Config Pane)
         let rail_w = if theme.large_text { 212.0 } else { 194.0 };
@@ -1283,20 +1550,28 @@ fn render_rewrite_section(ui: &mut Ui, theme: &Theme, state: &mut AppState, _wid
     });
 }
 
-fn rewrite_pill(ui: &mut Ui, theme: &Theme, label: &str, selected: bool) -> bool {
-    let mut st = if selected {
-        ButtonStyle::primary(theme)
-    } else {
-        ButtonStyle::secondary(theme)
-    };
-    st.radius = 255;
-    st.scale = TypeScale::Caption;
-    st.min_height = 25.0;
-    st.pad_x = 9.0;
-    if selected {
-        st.border = Color32::TRANSPARENT;
-    }
-    styled_button(ui, theme, label, None, None, st, true).clicked()
+fn form_two_col(
+    ui: &mut Ui,
+    total_w: f32,
+    right_w: f32,
+    left: impl FnOnce(&mut Ui),
+    right: impl FnOnce(&mut Ui),
+) {
+    let gap = 14.0_f32;
+    let left_w = (total_w - right_w - gap).max(120.0);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        ui.vertical(|ui| {
+            ui.set_width(left_w);
+            ui.spacing_mut().item_spacing.y = 2.0;
+            left(ui);
+        });
+        ui.add_space(gap);
+        ui.vertical(|ui| {
+            ui.set_width(right_w);
+            right(ui);
+        });
+    });
 }
 
 fn render_rewrite_intensity_cards(ui: &mut Ui, theme: &Theme, state: &mut AppState, width: f32) {

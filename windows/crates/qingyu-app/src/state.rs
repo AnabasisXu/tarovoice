@@ -40,7 +40,7 @@ use crate::icons::Icon;
 use crate::theme::Theme;
 use crate::widgets::{extract_host, is_loopback_host};
 
-pub const APP_VERSION: &str = "0.7.1";
+pub const APP_VERSION: &str = "0.7.2";
 const MAX_UNDO_STEPS: usize = 20;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -667,7 +667,6 @@ pub struct AppState {
     pub secret_presence_cache: HashMap<(ASREngineMode, SecretSlot), bool>,
     pub llm_key_draft: String,
     pub rewrite_show_advanced: bool,
-    pub rewrite_show_custom_instruction: bool,
     pub llm_secret_presence_cache: HashMap<String, bool>,
     pub last_polish_status: Option<String>,
     pub last_polish_failed: bool,
@@ -794,7 +793,6 @@ impl AppState {
         };
 
         let default_raw = ui_text("嗯，产品评审会定在明天上午。不对，是明天下午三点半。我会提前把 A P I 文档发到群里。");
-        let has_custom_instruction = !settings.rewrite_custom_instruction.trim().is_empty();
 
         let mut state = Self {
             runtime,
@@ -895,7 +893,6 @@ impl AppState {
             secret_presence_cache: HashMap::new(),
             llm_key_draft: String::new(),
             rewrite_show_advanced: false,
-            rewrite_show_custom_instruction: has_custom_instruction,
             llm_secret_presence_cache: HashMap::new(),
             last_polish_status: None,
             last_polish_failed: false,
