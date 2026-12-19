@@ -1591,6 +1591,27 @@ impl HotkeyPreset {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub enum AppearanceMode {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl AppearanceMode {
+    pub const ALL: [Self; 3] = [Self::System, Self::Light, Self::Dark];
+
+    pub fn title(self) -> String {
+        match self {
+            Self::System => ui_text("跟随系统"),
+            Self::Light => ui_text("浅色"),
+            Self::Dark => ui_text("深色"),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum AppPalette {
     #[default]
     MonoWarmGray,
@@ -1692,6 +1713,7 @@ pub fn default_private_apps() -> Vec<String> {
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
     pub palette: AppPalette,
+    pub appearance_mode: AppearanceMode,
     pub prefers_large_text: bool,
     pub asr_mode: ASREngineMode,
     #[serde(rename = "localQwenURL")]
@@ -1760,6 +1782,7 @@ impl Default for AppSettings {
     fn default() -> Self {
         Self {
             palette: AppPalette::MonoWarmGray,
+            appearance_mode: AppearanceMode::System,
             prefers_large_text: false,
             asr_mode: ASREngineMode::LocalQwenHTTP,
             local_qwen_url: "http://127.0.0.1:8412".to_string(),
@@ -2099,6 +2122,9 @@ impl<'de> Deserialize<'de> for AppSettings {
         if let Some(x) = decode_field(obj, "palette") {
             s.palette = x;
         }
+        if let Some(x) = decode_field(obj, "appearanceMode") {
+            s.appearance_mode = x;
+        }
         if let Some(x) = decode_field(obj, "prefersLargeText") {
             s.prefers_large_text = x;
         }
@@ -2305,6 +2331,8 @@ pub struct UiPreferences {
     pub automatically_check_for_updates: bool,
     #[serde(with = "iso8601_utc_opt", skip_serializing_if = "Option::is_none")]
     pub last_release_check: Option<DateTime<Utc>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cached_release: Option<crate::update_check::ReleaseInfo>,
 }
 
 impl Default for UiPreferences {
@@ -2313,6 +2341,7 @@ impl Default for UiPreferences {
             interface_language: InterfaceLanguage::System,
             automatically_check_for_updates: true,
             last_release_check: None,
+            cached_release: None,
         }
     }
 }

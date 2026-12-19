@@ -33,13 +33,22 @@ SetCompressor /SOLID lzma
 !insertmacro MUI_LANGUAGE "Japanese"
 
 Function .onInit
+  StrCpy $1 0
   CheckRunningInstall:
     FindWindow $0 "QingYuSystemTrayWindow" ""
     StrCmp $0 0 NotRunningInstall
-    IfSilent 0 +2
+    IfSilent 0 InteractiveRunningInstall
+      IntOp $1 $1 + 1
+      IntCmp $1 75 AbortSilentInstall WaitRunningInstall AbortSilentInstall
+      WaitRunningInstall:
+        Sleep 200
+        Goto CheckRunningInstall
+      AbortSilentInstall:
+        SetErrorLevel 2
+        Abort
+    InteractiveRunningInstall:
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "检测到清语输入法正在运行。请先从系统托盘退出清语，再点击「重试」继续安装。" IDRETRY CheckRunningInstall
       Abort
-    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "检测到清语输入法正在运行。请先从系统托盘退出清语，再点击「重试」继续安装。" IDRETRY CheckRunningInstall
-    Abort
   NotRunningInstall:
 FunctionEnd
 
@@ -47,7 +56,8 @@ Function un.onInit
   CheckRunningUninstall:
     FindWindow $0 "QingYuSystemTrayWindow" ""
     StrCmp $0 0 NotRunningUninstall
-    IfSilent 0 +2
+    IfSilent 0 +3
+      SetErrorLevel 2
       Abort
     MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "检测到清语输入法正在运行。请先从系统托盘退出清语，再点击「重试」继续卸载。" IDRETRY CheckRunningUninstall
     Abort

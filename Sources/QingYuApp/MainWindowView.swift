@@ -26,6 +26,8 @@ struct MainWindowView: View {
                         ModesView(viewModel: viewModel)
                     case .engines:
                         EnginesView(viewModel: viewModel)
+                    case .theme:
+                        ThemeView(viewModel: viewModel)
                     case .history:
                         HistoryView(viewModel: viewModel)
                     case .permissions:
@@ -72,6 +74,7 @@ struct MainWindowView: View {
             // An AppKit-hosted panel has no SwiftUI scene of its own.
             let action = openWindow
             viewModel.reopenMainWindow = { action(id: "main") }
+            viewModel.applyAppearance()
         }
         .sheet(isPresented: $viewModel.showOnboarding) {
             OnboardingView(viewModel: viewModel)
@@ -126,33 +129,6 @@ struct MainWindowView: View {
                     .accessibilityLabel(uiText("快速上手向导"))
                 }
                 .foregroundStyle(QingYuTheme.ink)
-                ReadingSizeControl(viewModel: viewModel)
-                HStack(spacing: 4) {
-                    Text(uiText("配色")).font(.qingYu(.action, weight: .medium))
-                        .foregroundStyle(QingYuTheme.inkSecondary)
-                        .fixedSize()
-                    Spacer(minLength: 0)
-                    ForEach(AppPalette.allCases) { palette in
-                        let swatch = QingYuTheme.swatchPair(for: palette)
-                        let selected = viewModel.settings.palette == palette
-                        Button {
-                            viewModel.settings.palette = palette
-                            viewModel.persistSettings()
-                        } label: {
-                            Circle().fill(swatch.accent).frame(width: 22, height: 22)
-                                .overlay {
-                                    if selected { Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(.white) }
-                                }
-                                .padding(4)
-                                .overlay(Circle().strokeBorder(selected ? QingYuTheme.ink : Color.clear, lineWidth: 1.5))
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .help(palette.title)
-                        .accessibilityLabel(palette.title)
-                        .accessibilityAddTraits(selected ? .isSelected : [])
-                    }
-                }
                 HStack(spacing: 7) {
                     Circle().fill(viewModel.settings.aiPolishEnabled
                                   ? ((!viewModel.isRewriteConfiguredCached() || viewModel.lastPolishFailed) ? QingYuTheme.warning : QingYuTheme.success)
@@ -204,9 +180,75 @@ struct MainWindowView: View {
                 .padding(12)
                 .background(QingYuTheme.surface, in: RoundedRectangle(cornerRadius: 13))
                 .help(viewModel.engineHealth.detail)
+
+                versionBadge
             }
             .padding(.horizontal, 16).padding(.bottom, 16)
         }
+    }
+
+    private var versionBadge: some View {
+        let availableTag = viewModel.updateNotice?.tag_name
+        let hasUpdate = availableTag != nil
+        let isActive = viewModel.updateDownloadState.isActive
+        let isReady = viewModel.updateDownloadState.isReady
+        let highlight = hasUpdate || isActive || isReady
+        let leftText: String
+        let rightText: String
+        switch viewModel.updateDownloadState {
+        case .downloading(let downloaded, let total):
+            let pct = total > 0 ? min(100, max(0, Int((Double(downloaded) / Double(total) * 100.0).rounded()))) : 0
+            leftText = uiText("更新中 \(pct)%")
+            rightText = uiText("查看更新")
+        case .verifying, .installing:
+            leftText = uiText("正在准备安装并重启…")
+            rightText = uiText("查看更新")
+        case .readyToInstall:
+            leftText = uiText("更新已就绪")
+            rightText = uiText("立即重启")
+        case .idle, .failed:
+            if let tag = availableTag {
+                leftText = uiText("发现新版 \(tag)")
+                rightText = uiText("去更新")
+            } else {
+                leftText = AppViewModel.displayedVersion
+                rightText = viewModel.checkingForUpdates ? uiText("检查中…") : uiText("检查更新")
+            }
+        }
+        let dotColor = isReady ? QingYuTheme.success : QingYuTheme.accent
+        let fillColor = isReady ? QingYuTheme.successSoft : (highlight ? QingYuTheme.accentSoft : QingYuTheme.surfaceSubtle)
+        let borderColor = isReady ? QingYuTheme.successBorder : (highlight ? QingYuTheme.accentBorder : QingYuTheme.border)
+        let rightColor = isReady ? QingYuTheme.success : (highlight ? QingYuTheme.accent : QingYuTheme.inkTertiary)
+        return Button {
+            if highlight {
+                viewModel.showUpdateSheet = true
+            } else {
+                Task { await viewModel.checkForUpdates(manual: true) }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                if highlight {
+                    Circle().fill(dotColor).frame(width: 7, height: 7)
+                }
+                Text(leftText)
+                    .font(.qingYu(.caption, weight: highlight ? .semibold : .medium))
+                    .foregroundStyle(highlight ? QingYuTheme.ink : QingYuTheme.inkSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: 4)
+                Text(rightText)
+                    .font(.qingYu(.caption, weight: highlight ? .semibold : .regular))
+                    .foregroundStyle(rightColor)
+                    .fixedSize()
+            }
+            .padding(.horizontal, 11)
+            .padding(.vertical, 7)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(fillColor))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(borderColor, lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(viewModel.checkingForUpdates && !highlight)
     }
 
     private func navRow(_ section: NavSection) -> some View {

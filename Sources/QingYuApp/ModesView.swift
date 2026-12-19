@@ -27,62 +27,6 @@ struct ModesView: View {
                         .foregroundStyle(QingYuTheme.inkSecondary)
                 }
 
-                // TaroBird palette selector
-                SectionCard {
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            Text(uiText("外观配色（TaroBird 系列）"))
-                                .font(.qingYu(.section, weight: .semibold))
-                            Spacer()
-                            Text(uiText("默认跟随 TaroBird 黑白 · 浅暖灰，深浅色随系统"))
-                                .font(.qingYu(.note))
-                                .foregroundStyle(QingYuTheme.inkTertiary)
-                        }
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10),
-                                                 count: QingYuTheme.largeText ? 2 : 4), spacing: 10) {
-                            ForEach(AppPalette.allCases) { p in
-                                let sw = QingYuTheme.swatchPair(for: p)
-                                let active = viewModel.settings.palette == p
-                                Button {
-                                    viewModel.settings.palette = p
-                                    viewModel.persistSettings()
-                                } label: {
-                                    HStack(spacing: 10) {
-                                        ZStack {
-                                            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                                .fill(sw.rail)
-                                                .frame(width: 30, height: 26)
-                                                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(QingYuTheme.border, lineWidth: 0.8))
-                                            Circle()
-                                                .fill(sw.accent)
-                                                .frame(width: 12, height: 12)
-                                        }
-                                        VStack(alignment: .leading, spacing: 1) {
-                                            Text(p == .monoWarmGray ? uiText("浅暖灰") : p.title)
-                                                .font(.qingYu(.action, weight: .semibold))
-                                                .foregroundStyle(QingYuTheme.ink)
-                                            Text(p == .monoWarmGray ? uiText("默认") : p.subtitle)
-                                                .font(.qingYu(.caption))
-                                                .foregroundStyle(QingYuTheme.inkTertiary)
-                                        }
-                                        Spacer(minLength: 0)
-                                        if active {
-                                            Image(systemName: "checkmark.circle.fill")
-                                                .font(.qingYu(.body))
-                                                .foregroundStyle(QingYuTheme.accent)
-                                        }
-                                    }
-                                    .padding(10)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .background(RoundedRectangle(cornerRadius: 10).fill(active ? QingYuTheme.accentSoft : QingYuTheme.surfaceSubtle.opacity(0.6)))
-                                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(active ? QingYuTheme.accentBorder : QingYuTheme.border, lineWidth: 1))
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
-                }
-
                 // Scene cards
                 SectionCard {
                     VStack(alignment: .leading, spacing: 12) {

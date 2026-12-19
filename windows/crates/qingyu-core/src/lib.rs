@@ -42,7 +42,7 @@ pub use local_install::{
 pub use models::{
     default_private_apps, endpoint_origin, is_bundle_identifier, normalize_private_app_entry,
     private_app_display_order, redact_secrets, ASREngineMode, ASRError,
-    ASRProviderKind, ASRResult, AppPalette, AppSettings, AppliedReplacement, AssociationItem,
+    ASRProviderKind, ASRResult, AppPalette, AppSettings, AppearanceMode, AppliedReplacement, AssociationItem,
     AssociationRule, AssociationSource, CandidateItem, CandidateSession, CandidateStyle,
     CloudASRConfig, CommitStyle, ConflictSeverity, CorrectionHint, CorrectionReason,
     CredentialStorageMode, EditKind, EditRisk, EditSuggestion, EngineEndpoint, EngineHealth,
@@ -73,8 +73,10 @@ pub use store::{
     ImportApplyResult, JsonImportResult, LexiconStore, PendingDraft, StoreSnapshot, HISTORY_CAP,
 };
 pub use update_check::{
-    check_latest_release, should_auto_check, ReleaseAsset, ReleaseInfo, SemVer, UpdateCheckError,
-    AUTO_CHECK_INTERVAL_SECS, DEFAULT_GITHUB_API_BASE, RELEASE_PAGE_URL, RELEASE_REPOSITORY,
+    check_latest_release, download_and_verify_asset, env_update_api_base, format_byte_size,
+    is_loopback_http, parse_sha256_sums, sha256_hex, should_auto_check, ReleaseAsset, ReleaseInfo,
+    SemVer, Sha256Hasher, UpdateCheckError, AUTO_CHECK_INTERVAL_SECS, DEFAULT_GITHUB_API_BASE,
+    RELEASE_PAGE_URL, RELEASE_REPOSITORY,
 };
 
 #[cfg(test)]

@@ -340,6 +340,7 @@ pub fn choice_card(
             .max_rect(rect.shrink(PAD))
             .layout(Layout::top_down(Align::LEFT)),
     );
+    content.style_mut().interaction.selectable_labels = false;
     content.spacing_mut().item_spacing = vec2(8.0, 5.0);
     add_contents(&mut content);
     resp
@@ -1160,6 +1161,7 @@ pub fn paint_horizontal_gradient_rect(
     painter.add(egui::Shape::mesh(mesh));
 }
 
+#[allow(dead_code)]
 pub fn draw_dashed_rounded_rect(
     painter: &Painter,
     rect: Rect,
@@ -1214,6 +1216,7 @@ pub fn draw_dashed_rounded_rect(
     }
 }
 
+#[allow(dead_code)]
 pub fn dashed_frame<R>(
     ui: &mut Ui,
     theme: &Theme,

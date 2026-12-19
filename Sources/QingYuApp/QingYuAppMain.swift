@@ -340,7 +340,7 @@ private enum PreviewSnapshotRenderer {
             guard saveOffscreenWindow(shot, size: NSSize(width: 1040, height: 650), dark: vm === vmSandbox,
                   to: dirURL.appendingPathComponent("large-\(vm.selectedSection.rawValue).png")) else { return false }
         }
-        for section in [NavSection.associations, .modes, .permissions] {
+        for section in [NavSection.associations, .modes, .theme, .permissions] {
             vmPanel.selectedSection = section
             let shot = MainWindowView(viewModel: vmPanel).frame(width: 1040, height: 640)
             guard saveOffscreenWindow(shot, size: NSSize(width: 1040, height: 640), dark: false,

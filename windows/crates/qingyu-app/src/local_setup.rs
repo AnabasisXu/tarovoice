@@ -253,6 +253,7 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
             ui.spacing_mut().item_spacing = vec2(18.0, 6.0);
             let link_btn = |ui: &mut Ui, text: &str, icon: Option<Icon>| -> bool {
                 ui.horizontal(|ui| {
+                    ui.style_mut().interaction.selectable_labels = false;
                     ui.spacing_mut().item_spacing.x = 4.0;
                     if let Some(ic) = icon {
                         draw_icon(ui, ic, 13.0, theme.accent);

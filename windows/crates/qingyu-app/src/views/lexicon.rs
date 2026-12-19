@@ -760,13 +760,31 @@ pub fn render_editor_modal(ctx: &egui::Context, theme: &Theme, state: &mut AppSt
 }
 
 pub fn render_import_modal(ctx: &egui::Context, theme: &Theme, state: &mut AppState) {
-    let Some(mut modal) = state.lexicon_import.clone() else {
+    let Some(mut modal) = state.lexicon_import.take() else {
         return;
     };
-    let preview = {
-        let guard = state.store.lock().expect("store lock");
-        guard.preview_import(&modal.raw_text, modal.category, modal.file_extension.as_deref())
-    };
+    let entries_len = state.entries.len();
+    let cache_valid = modal.preview_cache.as_ref().is_some_and(|c| {
+        c.text_version == modal.text_version
+            && c.file_extension == modal.file_extension
+            && c.category == modal.category
+            && c.entries_len == entries_len
+    });
+    if !cache_valid {
+        let preview = {
+            let guard = state.store.lock().expect("store lock");
+            guard.preview_import(&modal.raw_text, modal.category, modal.file_extension.as_deref())
+        };
+        modal.preview_cache = Some(std::sync::Arc::new(crate::state::LexiconImportCache {
+            text_version: modal.text_version,
+            file_extension: modal.file_extension.clone(),
+            category: modal.category,
+            entries_len,
+            preview,
+        }));
+    }
+    let cached = std::sync::Arc::clone(modal.preview_cache.as_ref().expect("preview cache"));
+    let preview = &cached.preview;
     let effective_count = preview.add_count()
         + if modal.merge_existing { preview.merge_count() } else { 0 }
         + if modal.skip_conflicts { 0 } else { preview.conflict_count() };
@@ -802,11 +820,13 @@ pub fn render_import_modal(ctx: &egui::Context, theme: &Theme, state: &mut AppSt
                             match std::fs::read_to_string(&path) {
                                 Ok(text) => {
                                     modal.raw_text = text;
+                                    modal.text_version = modal.text_version.wrapping_add(1);
                                     modal.file_extension = path.extension().and_then(|e| e.to_str()).map(str::to_string);
                                     modal.read_error = None;
                                 }
                                 Err(_) => {
                                     modal.raw_text.clear();
+                                    modal.text_version = modal.text_version.wrapping_add(1);
                                     modal.file_extension = None;
                                     modal.read_error = Some(ui_text("无法读取文件，请检查 UTF-8 编码"));
                                 }
@@ -844,7 +864,7 @@ pub fn render_import_modal(ctx: &egui::Context, theme: &Theme, state: &mut AppSt
                         if let Some(ref err) = modal.read_error {
                             ui.label(RichText::new(err).font(theme.font(TypeScale::Caption)).color(theme.danger));
                         }
-                        styled_multiline_edit(
+                        if styled_multiline_edit(
                             ui,
                             theme,
                             "lex_import_raw",
@@ -854,7 +874,11 @@ pub fn render_import_modal(ctx: &egui::Context, theme: &Theme, state: &mut AppSt
                             theme.surface,
                             TypeScale::Action,
                             true,
-                        );
+                        )
+                        .changed()
+                        {
+                            modal.text_version = modal.text_version.wrapping_add(1);
+                        }
                     });
                 });
 
@@ -938,7 +962,17 @@ pub fn render_import_modal(ctx: &egui::Context, theme: &Theme, state: &mut AppSt
     });
 
     if do_apply {
-        state.apply_import_preview(&preview, modal.skip_conflicts, modal.merge_existing);
+        let apply_preview = if cached.text_version == modal.text_version
+            && cached.file_extension == modal.file_extension
+            && cached.category == modal.category
+            && cached.entries_len == entries_len
+        {
+            cached.preview.clone()
+        } else {
+            let guard = state.store.lock().expect("store lock");
+            guard.preview_import(&modal.raw_text, modal.category, modal.file_extension.as_deref())
+        };
+        state.apply_import_preview(&apply_preview, modal.skip_conflicts, modal.merge_existing);
         state.lexicon_import = None;
     } else if do_cancel || backdrop {
         state.lexicon_import = None;

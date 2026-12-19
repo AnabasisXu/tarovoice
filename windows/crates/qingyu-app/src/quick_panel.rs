@@ -375,6 +375,7 @@ pub fn render_quick_panel(
         ui.allocate_ui_with_layout(vec2(inner_w, 32.0), Layout::left_to_right(Align::Center), |ui| {
             let open_resp = ui
                 .horizontal(|ui| {
+                    ui.style_mut().interaction.selectable_labels = false;
                     draw_icon(ui, Icon::Sidebar, 15.0, theme.ink);
                     ui.label(
                         RichText::new(ui_text("打开主窗口"))
@@ -395,6 +396,7 @@ pub fn render_quick_panel(
                 } else {
                     let quit_resp = ui
                         .horizontal(|ui| {
+                            ui.style_mut().interaction.selectable_labels = false;
                             ui.label(
                                 RichText::new(ui_text("退出"))
                                     .font(theme.font(TypeScale::Action))
@@ -428,6 +430,7 @@ fn render_engine_dropdown(
     let popup_id = Id::new((id_prefix, "engine_menu"));
     let btn = ui
         .horizontal(|ui| {
+            ui.style_mut().interaction.selectable_labels = false;
             ui.spacing_mut().item_spacing.x = 5.0;
             ui.label(
                 RichText::new(state.settings.asr_mode.short_title())
@@ -503,6 +506,7 @@ fn render_recent_dictations(
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let all_resp = ui
                     .horizontal(|ui| {
+                        ui.style_mut().interaction.selectable_labels = false;
                         draw_icon(ui, Icon::ChevronRight, 11.0, theme.accent);
                         ui.label(
                             RichText::new(ui_text("查看全部"))

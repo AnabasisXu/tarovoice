@@ -11,8 +11,9 @@ use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use uuid::Uuid;
 
 use qingyu_core::{
-    check_latest_release, is_valid_model_dir, set_interface_language, should_auto_check, ui_text,
-    ui_text_fmt, ASREngineMode, ASRError, AppPalette, AppSettings, AssociationItem,
+    check_latest_release, download_and_verify_asset, env_update_api_base, is_valid_model_dir,
+    set_interface_language, should_auto_check, ui_text,
+    ui_text_fmt, ASREngineMode, ASRError, AppPalette, AppSettings, AppearanceMode, AssociationItem,
     AssociationRule, CandidateItem, CandidateSession, CandidateStyle, ChineseFormatter,
     CloudASRConfig, CommitStyle, CredentialStorageMode, DictationPipeline, EditKind,
     EngineEndpoint, EngineHealth, EngineLocation, FocusGuard, FocusTarget, HUDPosition,
@@ -21,12 +22,13 @@ use qingyu_core::{
     LocalQwenASRClient, OpenAICompatibleLLMRewriteProvider, PendingDraft, ProcessTextRequest,
     ReleaseInfo, RewriteError, RewritePresetCatalog, RewriteProviderConfig, RewriteResult,
     RewriteTestOutcome, RewriteTriggerMode, RuleSessionOptions, SceneMode, SecretSlot, SecretStore,
-    StoreSnapshot, TextDiff, UiPreferences, VolcengineAuthMode, RELEASE_PAGE_URL,
+    StoreSnapshot, TextDiff, UiPreferences, UpdateCheckError, VolcengineAuthMode, RELEASE_PAGE_URL,
 };
 use qingyu_platform::{
-    all_monitors, clear_tray_captured_window, current_monitor_work_area, default_secret_store,
-    is_app_autostart_enabled, is_persistent_store_available, is_shell_taskbar_window,
-    last_external_foreground_window, open_folder, open_system_mic_settings, open_url,
+    all_monitors, clear_tray_captured_window, current_monitor_work_area, current_process_id,
+    default_secret_store, detect_windows_install_dir, is_app_autostart_enabled,
+    is_persistent_store_available, is_shell_taskbar_window, last_external_foreground_window,
+    launch_windows_silent_installer, open_folder, open_system_mic_settings, open_url,
     request_show_main_window, set_app_autostart, system_prefers_dark, take_tray_captured_window,
     wake_window_paint, AudioRecorder, CaretRange, FocusSnapshot, HotkeyEvent,
     HotkeyManager, InjectionOutcome, LocalServiceController, MicPermissionStatus, MonitorInfo,
@@ -49,17 +51,19 @@ pub enum AppTab {
     Associations,
     Modes,
     Engines,
+    Theme,
     History,
     Permissions,
 }
 
 impl AppTab {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Sandbox,
         Self::Lexicon,
         Self::Associations,
         Self::Modes,
         Self::Engines,
+        Self::Theme,
         Self::History,
         Self::Permissions,
     ];
@@ -71,6 +75,7 @@ impl AppTab {
             Self::Associations => ui_text("联想与短语"),
             Self::Modes => ui_text("场景与排版"),
             Self::Engines => ui_text("识别与润色"),
+            Self::Theme => ui_text("主题"),
             Self::History => ui_text("历史记录"),
             Self::Permissions => ui_text("权限与快捷键"),
         }
@@ -83,6 +88,7 @@ impl AppTab {
             Self::Associations => Icon::Associations,
             Self::Modes => Icon::Modes,
             Self::Engines => Icon::Engines,
+            Self::Theme => Icon::Theme,
             Self::History => Icon::History,
             Self::Permissions => Icon::Permissions,
         }
@@ -326,25 +332,59 @@ impl LexiconEditorModal {
 }
 
 #[derive(Clone, Debug)]
+pub struct LexiconImportCache {
+    pub text_version: u64,
+    pub file_extension: Option<String>,
+    pub category: LexiconCategory,
+    pub entries_len: usize,
+    pub preview: ImportPreviewResult,
+}
+
+#[derive(Clone, Debug)]
 pub struct LexiconImportModal {
     pub raw_text: String,
+    pub text_version: u64,
     pub file_extension: Option<String>,
     pub read_error: Option<String>,
     pub category: LexiconCategory,
     pub skip_conflicts: bool,
     pub merge_existing: bool,
+    pub preview_cache: Option<Arc<LexiconImportCache>>,
 }
 
 impl Default for LexiconImportModal {
     fn default() -> Self {
         Self {
             raw_text: String::new(),
+            text_version: 0,
             file_extension: None,
             read_error: None,
             category: LexiconCategory::Custom,
             skip_conflicts: true,
             merge_existing: true,
+            preview_cache: None,
         }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum UpdateDownloadState {
+    #[default]
+    Idle,
+    Downloading { downloaded: u64, total: u64 },
+    Verifying,
+    ReadyToInstall(PathBuf),
+    Installing,
+    Failed(String),
+}
+
+impl UpdateDownloadState {
+    pub fn is_active(&self) -> bool {
+        matches!(self, Self::Downloading { .. } | Self::Verifying | Self::Installing)
+    }
+
+    pub fn is_ready(&self) -> bool {
+        matches!(self, Self::ReadyToInstall(_))
     }
 }
 
@@ -420,6 +460,16 @@ pub enum AppMsg {
         manual: bool,
         result: Result<Option<ReleaseInfo>, String>,
     },
+    UpdateDownloadProgress {
+        id: Uuid,
+        downloaded: u64,
+        total: u64,
+    },
+    UpdateDownloadFinished {
+        id: Uuid,
+        installer_path: PathBuf,
+        result: Result<(), String>,
+    },
     Hotkey(HotkeyEvent),
     Tray(TrayEvent),
 }
@@ -459,6 +509,7 @@ impl PreviewRunner {
             "panels_showcase",
             "permissions",
             "modes",
+            "theme",
             "associations",
             "history",
         ];
@@ -568,6 +619,8 @@ pub struct AppState {
     pub preserved_audio_delete_on_success: bool,
     pub preserved_audio_destination: Option<AudioDestination>,
     pub in_flight_owned_audio: std::collections::HashSet<PathBuf>,
+    pub recovered_audio_files: Vec<PathBuf>,
+    theme_preview_cache: Option<(InterfaceLanguage, CandidateSession)>,
     pub active_transcription_audio: Option<(PathBuf, i64, bool, AudioDestination)>,
     pub last_saved_draft: Option<PendingDraft>,
     pub last_draft_save_failed_at: Option<Instant>,
@@ -650,10 +703,17 @@ pub struct AppState {
     pub health_request_id: Uuid,
     pub last_health_poll: Instant,
 
-    // Update check
+    // Update check & in-app downloader
     pub checking_updates: bool,
     pub available_release: Option<ReleaseInfo>,
     pub show_update_dialog: bool,
+    pub dismissed_update_tag: Option<String>,
+    pub update_state: UpdateDownloadState,
+    pub update_download_id: Uuid,
+    pub update_download_task: Option<tokio::task::JoinHandle<()>>,
+    pub update_work_dir: Option<PathBuf>,
+    pub windows_install_dir: Option<PathBuf>,
+    pub launching_updater: bool,
 
     // Floating status banner
     pub status_banner: Option<(String, bool, Instant)>,
@@ -795,6 +855,8 @@ impl AppState {
             preserved_audio_delete_on_success: false,
             preserved_audio_destination: None,
             in_flight_owned_audio: std::collections::HashSet::new(),
+            recovered_audio_files: Vec::new(),
+            theme_preview_cache: None,
             active_transcription_audio: None,
             last_saved_draft: None,
             last_draft_save_failed_at: None,
@@ -863,6 +925,13 @@ impl AppState {
             checking_updates: false,
             available_release: None,
             show_update_dialog: false,
+            dismissed_update_tag: None,
+            update_state: UpdateDownloadState::Idle,
+            update_download_id: Uuid::nil(),
+            update_download_task: None,
+            update_work_dir: None,
+            windows_install_dir: detect_windows_install_dir(),
+            launching_updater: false,
             status_banner: None,
             preview: preview_dir.map(|dir| {
                 let mut runner = PreviewRunner::new(dir);
@@ -876,11 +945,13 @@ impl AppState {
             state.seed_preview_showcase();
         } else {
             AudioRecorder::sweep_stale_temp_files();
+            state.recovered_audio_files = AudioRecorder::list_recovered_files();
             state.recover_pending_draft();
             state.refresh_permissions();
             state.refresh_all_llm_secret_presence();
             state.init_system_hooks();
             state.refresh_engine_health();
+            state.restore_cached_release();
             state.maybe_auto_check_updates();
         }
 
@@ -951,7 +1022,25 @@ impl AppState {
     }
 
     pub fn is_dark(&self) -> bool {
-        self.dark_override.unwrap_or(self.system_dark)
+        self.dark_override.unwrap_or(match self.settings.appearance_mode {
+            AppearanceMode::System => self.system_dark,
+            AppearanceMode::Light => false,
+            AppearanceMode::Dark => true,
+        })
+    }
+
+    pub fn theme_preview_session(&mut self) -> &CandidateSession {
+        let lang = self.ui_preferences.interface_language.resolved();
+        let needs_build = self
+            .theme_preview_cache
+            .as_ref()
+            .is_none_or(|(cached, _)| *cached != lang);
+        if needs_build {
+            let raw = ui_text("嗯，产品评审会定在明天上午。不对，是明天下午三点半。我会提前把 A P I 文档发到群里。");
+            let session = self.build_showcase_session(&raw, SceneMode::General, &ui_text("微信"), 637);
+            self.theme_preview_cache = Some((lang, session));
+        }
+        &self.theme_preview_cache.as_ref().expect("theme preview cache").1
     }
 
     pub fn theme(&self) -> Theme {
@@ -1223,6 +1312,7 @@ impl AppState {
                 );
             }
             "modes" => self.selected_tab = AppTab::Modes,
+            "theme" => self.selected_tab = AppTab::Theme,
             "associations" => self.selected_tab = AppTab::Associations,
             "history" => self.selected_tab = AppTab::History,
             _ => {}
@@ -1888,16 +1978,40 @@ impl AppState {
                 }
                 AppMsg::UpdateChecked { manual, result } => {
                     self.checking_updates = false;
+                    let persist_cache = env_update_api_base().is_none();
                     match result {
                         Ok(Some(release)) if release.is_newer_than(APP_VERSION) => {
-                            self.ui_preferences.last_release_check = Some(Utc::now());
-                            self.persist_ui_preferences();
-                            self.available_release = Some(release);
-                            self.show_update_dialog = true;
+                            if persist_cache {
+                                self.ui_preferences.last_release_check = Some(Utc::now());
+                                self.ui_preferences.cached_release = Some(release.clone());
+                                self.persist_ui_preferences();
+                            }
+                            let tag_changed = self
+                                .available_release
+                                .as_ref()
+                                .map(|r| r.tag_name.as_str())
+                                != Some(release.tag_name.as_str());
+                            let already_dismissed =
+                                self.dismissed_update_tag.as_deref() == Some(release.tag_name.as_str());
+                            if !self.update_state.is_active() && !self.update_state.is_ready() {
+                                if tag_changed {
+                                    self.update_state = UpdateDownloadState::Idle;
+                                }
+                                self.available_release = Some(release);
+                            }
+                            if manual || !already_dismissed {
+                                self.show_update_dialog = true;
+                            }
                         }
                         Ok(_) => {
-                            self.ui_preferences.last_release_check = Some(Utc::now());
-                            self.persist_ui_preferences();
+                            if persist_cache {
+                                self.ui_preferences.last_release_check = Some(Utc::now());
+                                self.ui_preferences.cached_release = None;
+                                self.persist_ui_preferences();
+                            }
+                            if !self.update_state.is_active() && !self.update_state.is_ready() {
+                                self.available_release = None;
+                            }
                             if manual {
                                 self.show_banner(
                                     ui_text_fmt("清语 {0} 已是最新正式版", &[APP_VERSION]),
@@ -1909,6 +2023,45 @@ impl AppState {
                             if manual {
                                 self.show_banner(ui_text("暂时无法检查更新，请稍后重试"), false);
                             }
+                        }
+                    }
+                }
+                AppMsg::UpdateDownloadProgress { id, downloaded, total } => {
+                    if id == self.update_download_id && self.update_state.is_active() {
+                        self.update_state = if total > 0 && downloaded >= total {
+                            UpdateDownloadState::Verifying
+                        } else {
+                            UpdateDownloadState::Downloading { downloaded, total }
+                        };
+                    }
+                }
+                AppMsg::UpdateDownloadFinished { id, installer_path, result } => {
+                    if id != self.update_download_id {
+                        continue;
+                    }
+                    self.update_download_task = None;
+                    match result {
+                        Ok(()) => {
+                            if self.windows_install_dir.is_none() {
+                                self.update_state = UpdateDownloadState::Failed(ui_text(
+                                    "当前为便携版，暂不支持自动覆盖升级。请前往 GitHub 页面下载新版压缩包并解压替换。",
+                                ));
+                                self.cleanup_update_work_dir();
+                                continue;
+                            }
+                            if self.is_dictation_busy() {
+                                self.update_state = UpdateDownloadState::ReadyToInstall(installer_path);
+                                continue;
+                            }
+                            self.install_downloaded_update(installer_path);
+                            if self.is_quitting {
+                                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                            }
+                        }
+                        Err(msg) => {
+                            self.update_state = UpdateDownloadState::Failed(msg);
+                            self.show_update_dialog = true;
+                            self.cleanup_update_work_dir();
                         }
                     }
                 }
@@ -4414,6 +4567,25 @@ impl AppState {
         }
     }
 
+    pub fn open_recovered_audio_folder(&mut self) {
+        let dir = AudioRecorder::audio_temp_dir();
+        if let Err(err) = open_folder(&dir) {
+            self.show_banner(err, false);
+        }
+    }
+
+    pub fn delete_recovered_audio_files(&mut self) {
+        let paths = std::mem::take(&mut self.recovered_audio_files);
+        let removed = AudioRecorder::delete_recovered_files(&paths);
+        if removed > 0 {
+            self.show_banner(ui_text("已删除恢复的录音文件"), false);
+        }
+    }
+
+    pub fn dismiss_recovered_audio_notice(&mut self) {
+        self.recovered_audio_files.clear();
+    }
+
     pub fn open_data_folder(&mut self) {
         let path: &Path = &self.data_directory;
         if let Err(err) = open_folder(path) {
@@ -4436,6 +4608,62 @@ impl AppState {
         self.open_external_url(&url);
     }
 
+    pub fn is_dictation_busy(&self) -> bool {
+        self.recorder.is_recording()
+            || matches!(
+                self.hud_mode,
+                HUDMode::Recording { .. }
+                    | HUDMode::Transcribing { .. }
+                    | HUDMode::Candidates { .. }
+                    | HUDMode::FocusMismatch(_)
+            )
+    }
+
+    pub fn restore_cached_release(&mut self) {
+        if let Some(rel) = self.ui_preferences.cached_release.clone() {
+            if rel.is_newer_than(APP_VERSION) {
+                self.available_release = Some(rel);
+            } else {
+                self.ui_preferences.cached_release = None;
+                self.persist_ui_preferences();
+            }
+        }
+    }
+
+    pub fn apply_ready_update(&mut self) {
+        if let UpdateDownloadState::ReadyToInstall(path) = self.update_state.clone() {
+            self.install_downloaded_update(path);
+        }
+    }
+
+    fn install_downloaded_update(&mut self, installer_path: PathBuf) {
+        let Some(install_dir) = self.windows_install_dir.clone() else {
+            self.update_state = UpdateDownloadState::Failed(ui_text(
+                "当前为便携版，暂不支持自动覆盖升级。请前往 GitHub 页面下载新版压缩包并解压替换。",
+            ));
+            self.cleanup_update_work_dir();
+            return;
+        };
+        if !installer_path.is_file() {
+            self.update_state = UpdateDownloadState::Idle;
+            self.start_update_download();
+            return;
+        }
+        self.update_state = UpdateDownloadState::Installing;
+        self.show_update_dialog = true;
+        match launch_windows_silent_installer(&installer_path, &install_dir, current_process_id()) {
+            Ok(()) => {
+                self.launching_updater = true;
+                self.is_quitting = true;
+            }
+            Err(err) => {
+                self.update_state =
+                    UpdateDownloadState::Failed(ui_text_fmt("无法启动更新程序：{0}", &[&err]));
+                self.cleanup_update_work_dir();
+            }
+        }
+    }
+
     pub fn maybe_auto_check_updates(&mut self) {
         if !self.system_hooks_enabled || !self.ui_preferences.automatically_check_for_updates {
             return;
@@ -4446,15 +4674,24 @@ impl AppState {
     }
 
     pub fn check_updates(&mut self, manual: bool) {
+        if self.update_state.is_active() || self.update_state.is_ready() {
+            if manual {
+                self.show_update_dialog = true;
+            }
+            return;
+        }
         if self.checking_updates {
             return;
         }
         self.checking_updates = true;
+        let api_base = env_update_api_base();
         let tx = self.tx.clone();
         let repaint = Arc::clone(&self.repaint_ctx);
         let hwnd_shared = Arc::clone(&self.main_hwnd_shared);
         self.runtime.spawn(async move {
-            let res = check_latest_release(None).await.map_err(|e| e.to_string());
+            let res = check_latest_release(api_base.as_deref())
+                .await
+                .map_err(|e| e.to_string());
             let _ = tx.send(AppMsg::UpdateChecked { manual, result: res });
             if let Ok(g) = repaint.lock() {
                 if let Some(c) = g.as_ref() {
@@ -4463,6 +4700,128 @@ impl AppState {
             }
             wake_window_paint(hwnd_shared.load(Ordering::SeqCst));
         });
+    }
+
+    pub fn dismiss_update_dialog(&mut self) {
+        if let Some(ref rel) = self.available_release {
+            self.dismissed_update_tag = Some(rel.tag_name.clone());
+        }
+        self.show_update_dialog = false;
+    }
+
+    pub fn start_update_download(&mut self) {
+        if self.update_state.is_active() {
+            return;
+        }
+        if self.update_state.is_ready() {
+            self.apply_ready_update();
+            return;
+        }
+        let Some(release) = self.available_release.clone() else {
+            return;
+        };
+        if self.windows_install_dir.is_none() {
+            self.update_state = UpdateDownloadState::Failed(ui_text(
+                "当前为便携版，暂不支持自动覆盖升级。请前往 GitHub 页面下载新版压缩包并解压替换。",
+            ));
+            return;
+        }
+        let Some(asset) = release.preferred_windows_setup_asset().cloned() else {
+            self.update_state = UpdateDownloadState::Failed(ui_text(
+                "未找到适用于当前系统的安装包，请前往 GitHub 页面手动下载。",
+            ));
+            return;
+        };
+        let Some(checksums) = release.checksums_asset().cloned() else {
+            self.update_state = UpdateDownloadState::Failed(ui_text(
+                "发布包缺少 SHA-256 校验文件，请前往 GitHub 页面手动下载。",
+            ));
+            return;
+        };
+
+        self.cleanup_update_work_dir();
+        let id = Uuid::new_v4();
+        let work_dir = std::env::temp_dir().join(format!("qingyu-update-{id}"));
+        let safe_name = Path::new(&asset.name)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .filter(|n| !n.is_empty() && *n != "." && *n != "..")
+            .unwrap_or("QingYu-setup.exe")
+            .to_string();
+        let dest_path = work_dir.join(safe_name);
+        let allow_loopback = env_update_api_base().is_some();
+
+        self.update_download_id = id;
+        self.update_work_dir = Some(work_dir);
+        self.update_state = UpdateDownloadState::Downloading {
+            downloaded: 0,
+            total: asset.size,
+        };
+        self.show_update_dialog = true;
+
+        let tx = self.tx.clone();
+        let repaint = Arc::clone(&self.repaint_ctx);
+        let hwnd_shared = Arc::clone(&self.main_hwnd_shared);
+        let msg_missing = ui_text("发布包缺少 SHA-256 校验文件，请前往 GitHub 页面手动下载。");
+        let msg_mismatch = ui_text("安装包 SHA-256 校验失败，请重试或前往 GitHub 页面下载。");
+        let handle = self.runtime.spawn(async move {
+            let tx_p = tx.clone();
+            let repaint_p = Arc::clone(&repaint);
+            let hwnd_p = Arc::clone(&hwnd_shared);
+            let res = download_and_verify_asset(
+                &asset.browser_download_url,
+                &asset.name,
+                &checksums.browser_download_url,
+                &dest_path,
+                allow_loopback,
+                move |downloaded, total| {
+                    let _ = tx_p.send(AppMsg::UpdateDownloadProgress {
+                        id,
+                        downloaded,
+                        total: if total > 0 { total } else { asset.size },
+                    });
+                    if let Ok(g) = repaint_p.lock() {
+                        if let Some(c) = g.as_ref() {
+                            c.request_repaint();
+                        }
+                    }
+                    wake_window_paint(hwnd_p.load(Ordering::SeqCst));
+                },
+            )
+            .await
+            .map_err(|err| match err {
+                UpdateCheckError::MissingChecksum(_) => msg_missing,
+                UpdateCheckError::ChecksumMismatch => msg_mismatch,
+                other => ui_text_fmt("下载失败：{0}", &[&other.to_string()]),
+            });
+            let _ = tx.send(AppMsg::UpdateDownloadFinished {
+                id,
+                installer_path: dest_path,
+                result: res,
+            });
+            if let Ok(g) = repaint.lock() {
+                if let Some(c) = g.as_ref() {
+                    c.request_repaint();
+                }
+            }
+            wake_window_paint(hwnd_shared.load(Ordering::SeqCst));
+        });
+        self.update_download_task = Some(handle);
+    }
+
+    pub fn cancel_update_download(&mut self) {
+        self.update_download_id = Uuid::nil();
+        if let Some(h) = self.update_download_task.take() {
+            h.abort();
+        }
+        self.update_state = UpdateDownloadState::Idle;
+        self.cleanup_update_work_dir();
+    }
+
+    fn cleanup_update_work_dir(&mut self) {
+        if let Some(dir) = self.update_work_dir.take() {
+            let _ = std::fs::remove_dir_all(dir);
+        }
     }
 
     pub fn set_launcher(&mut self, next: LauncherState) {
@@ -4501,6 +4860,12 @@ impl AppState {
         if let Some(h) = self.local_llm_probe_task.take() {
             h.abort();
         }
+        if let Some(h) = self.update_download_task.take() {
+            h.abort();
+        }
+        if !self.launching_updater {
+            self.cleanup_update_work_dir();
+        }
         if self.recorder.is_recording() {
             self.recorder.cancel();
         }
@@ -4522,6 +4887,22 @@ impl AppState {
         }
         if let Some(ref dir) = self.temp_preview_dir {
             let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+}
+
+impl Drop for AppState {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            return;
+        }
+        if self.preserved_audio_delete_on_success {
+            if let Some(path) = self.preserved_audio_path.as_ref() {
+                let _ = AudioRecorder::preserve_recording(path);
+            }
+        }
+        for path in &self.in_flight_owned_audio {
+            let _ = AudioRecorder::preserve_recording(path);
         }
     }
 }

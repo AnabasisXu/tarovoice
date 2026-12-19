@@ -10,6 +10,7 @@ enum NavSection: String, CaseIterable, Identifiable {
     case associations
     case modes
     case engines
+    case theme
     case history
     case permissions
 
@@ -22,6 +23,7 @@ enum NavSection: String, CaseIterable, Identifiable {
         case .associations: return uiText("联想与短语")
         case .modes: return uiText("场景与排版")
         case .engines: return uiText("识别与润色")
+        case .theme: return uiText("主题")
         case .history: return uiText("历史记录")
         case .permissions: return uiText("权限与快捷键")
         }
@@ -34,6 +36,7 @@ enum NavSection: String, CaseIterable, Identifiable {
         case .associations: return "sparkles.rectangle.stack"
         case .modes: return "slider.horizontal.3"
         case .engines: return "waveform.badge.magnifyingglass"
+        case .theme: return "paintpalette"
         case .history: return "clock.arrow.circlepath"
         case .permissions: return "hand.raised"
         }
@@ -196,7 +199,16 @@ final class AppViewModel: ObservableObject {
     @Published var hotkeyRegistrationFailed = false
     @Published var showOnboarding = false
     @Published var updateNotice: ReleaseNotice?
+    @Published var showUpdateSheet = false
     @Published var checkingForUpdates = false
+    @Published var updateDownloadState: UpdateDownloadState = .idle
+    var dismissedUpdateTag: String?
+    var updateDownloadID = UUID()
+    var updateDownloadTask: Task<Void, Never>?
+    var updateWorkDir: URL?
+    var readyUpdateDMG: URL?
+    var readyUpdateTargetApp: URL?
+    var launchingUpdater = false
     @Published var recorder = AudioRecorder()
     @Published private var secretPresenceCache: [SecretCacheKey: Bool] = [:]
     @Published private var llmSecretPresenceCache: [LLMSecretCacheKey: Bool] = [:]
@@ -309,6 +321,10 @@ final class AppViewModel: ObservableObject {
         if let problem = store.lastPersistenceError { showBanner(problem) }
         if enableSystemHooks {
             syncLocalAgent()
+            restoreCachedRelease()
+            if CommandLine.arguments.contains("--update-failed") {
+                showBanner(uiText("自动更新未完成，已恢复原版本，请前往 GitHub 页面手动下载。"))
+            }
             if !settings.hasCompletedOnboarding {
                 showOnboarding = true
             }
@@ -354,6 +370,9 @@ final class AppViewModel: ObservableObject {
         rewriteTestTask = nil
         localLLMProbeTask?.cancel()
         localLLMProbeTask = nil
+        updateDownloadTask?.cancel()
+        updateDownloadTask = nil
+        if !launchingUpdater { cleanupUpdateWorkDir() }
         hotkeyManager.unregisterAll()
         bannerDismissTask?.cancel()
         if let localKeyMonitor {
@@ -589,6 +608,9 @@ final class AppViewModel: ObservableObject {
         isTestingRewrite = false
         localLLMProbeTask?.cancel()
         localLLMProbeTask = nil
+        updateDownloadTask?.cancel()
+        updateDownloadTask = nil
+        if !launchingUpdater { cleanupUpdateWorkDir() }
         localLLMProbeRequestID = UUID()
         isProbingLocalLLM = false
         settings.selectRewritePreset(presetID)
@@ -838,6 +860,16 @@ final class AppViewModel: ObservableObject {
         settings = store.settings
         QingYuTheme.currentPalette = settings.palette
         QingYuTheme.largeText = settings.prefersLargeText
+        applyAppearance()
+    }
+
+    func applyAppearance() {
+        guard systemHooksEnabled else { return }
+        switch settings.appearanceMode {
+        case .system: NSApp?.appearance = nil
+        case .light: NSApp?.appearance = NSAppearance(named: .aqua)
+        case .dark: NSApp?.appearance = NSAppearance(named: .darkAqua)
+        }
     }
 
     func persistSettings() {
@@ -859,6 +891,7 @@ final class AppViewModel: ObservableObject {
         }
         QingYuTheme.currentPalette = settings.palette
         QingYuTheme.largeText = settings.prefersLargeText
+        applyAppearance()
         if settings.prefersLargeText != store.settings.prefersLargeText {
             refreshFloatingPanelSizeIfVisible()
         }

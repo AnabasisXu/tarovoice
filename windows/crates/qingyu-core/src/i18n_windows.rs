@@ -128,9 +128,6 @@ pub(crate) const WINDOWS_TEXT: &[(&str, &str, &str)] = &[
     ("开机自启（登录 Windows 后自动在系统托盘运行）", "Start at sign-in and run in the system tray", "サインイン時に起動し、システムトレイで待機"),
     ("词库、联想、设置和历史记录保存在本机独立目录，API 密钥不写入配置文件。", "Your dictionary, predictions, settings and history stay in this folder. API keys are never written to it.", "辞書、予測、設定、履歴はこのフォルダーに保存します。API キーは書き込みません。"),
     ("打开文件夹", "Open folder", "フォルダーを開く"),
-    ("版本与更新", "Version and updates", "バージョンと更新"),
-    ("检查中…", "Checking…", "確認中…"),
-    ("检查更新", "Check for updates", "更新を確認"),
     ("隐私与安全承诺", "Privacy and security", "プライバシーとセキュリティ"),
     (
         "• 默认全部离线运行，所有云端引擎均需逐项显式授权。\n• API 密钥仅存于系统凭据管理器、当前进程内存或环境变量，绝不写入 JSON。\n• 密码管理器、终端等隐私应用强制本机处理，不记录历史。",
@@ -168,4 +165,7 @@ pub(crate) const WINDOWS_TEXT: &[(&str, &str, &str)] = &[
     ("无法创建托盘窗口：{0}", "Can’t create the tray window: {0}", "トレイ用のウィンドウを作成できません：{0}"),
     ("无法启动托盘线程：{0}", "Can’t start the tray icon: {0}", "トレイアイコンを開始できません：{0}"),
     ("托盘线程意外退出", "The tray icon stopped unexpectedly", "トレイアイコンが予期せず終了しました"),
+    ("检测到 {0} 个上次中断保存的录音文件（保留 7 天）", "{0} recording(s) saved from a previous interruption (kept for 7 days)", "前回の中断時に保存された録音が {0} 件あります（7 日間保持）"),
+    ("已删除恢复的录音文件", "Deleted recovered recordings", "復元用の録音を削除しました"),
+    ("忽略", "Dismiss", "閉じる"),
 ];
