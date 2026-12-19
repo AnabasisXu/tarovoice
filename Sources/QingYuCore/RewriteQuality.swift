@@ -232,8 +232,12 @@ extension ChineseFormatter {
 
         let reqNums = required.allNumbers
         let outNums = out.allNumbers
+        var outNumsCover = outNums
+        if isContiguousEnumeration(out.listNumbers) {
+            outNumsCover.insert(String(out.listNumbers.count))
+        }
         let allowNums = allowed.allNumbers
-        if !reqNums.isSubset(of: outNums) || !outNums.isSubset(of: allowNums) {
+        if !reqNums.isSubset(of: outNumsCover) || !outNums.isSubset(of: allowNums) {
             return uiText("涉及数字或时间变化，请核对原意")
         }
 
@@ -247,7 +251,11 @@ extension ChineseFormatter {
             return uiText("涉及数字或时间变化，请核对原意")
         }
 
-        let reqTemp = required.temporals.allTagged
+        var reqTemp = required.temporals.allTagged
+        if toneStyle != .none {
+            // In stylistic rewrites, omitting redundant "今天" (day:today) is natural when time/context remains clear.
+            reqTemp.remove("day:today")
+        }
         let outTemp = out.temporals.allTagged
         let allowTemp = allowed.temporals.allTagged
         if !reqTemp.isSubset(of: outTemp) || !outTemp.isSubset(of: allowTemp) {
@@ -734,9 +742,9 @@ extension ChineseFormatter {
 
         // 1. Compound day + period (e.g. "今晚" == "今天晚上").
         let compounds: [(String, String, String)] = [
-            ("昨天晚上|昨晚|昨夜", "day:prev", "period:evening"),
-            ("今天晚上|今晚|今夜", "day:today", "period:evening"),
-            ("明天晚上|明晚|明夜", "day:next", "period:evening"),
+            ("昨天晚上|昨晚|昨夜|昨宵", "day:prev", "period:evening"),
+            ("今天晚上|今晚|今夜|今宵|今夕", "day:today", "period:evening"),
+            ("明天晚上|明晚|明夜|明宵", "day:next", "period:evening"),
             ("昨天早上|昨早", "day:prev", "period:morning"),
             ("今天早上|今早|今晨", "day:today", "period:morning"),
             ("明天早上|明早|明晨", "day:next", "period:morning"),
@@ -818,7 +826,7 @@ extension ChineseFormatter {
             ("早上|早晨|上午|清晨|一早|早间", "period:morning"),
             ("中午|正午|午间", "period:noon"),
             ("下午|午后", "period:afternoon"),
-            ("晚上|晚间|夜里|夜晚|傍晚", "period:evening"),
+            ("晚上|晚间|夜里|夜晚|夜间|傍晚|暮色|夜色|入夜|薄暮|向晚|日暮", "period:evening"),
         ]
         for (pat, tag) in periodPats {
             s = replaceMatches(of: pat, in: s) { _ in t.periods.insert(tag); return " " }
@@ -876,8 +884,9 @@ extension ChineseFormatter {
             return lead + " "
         }
 
-        // 3. Extract remaining true ordinals ("第三章", "第十一章", "第 11 章", "第二个方案").
-        s = replaceMatches(of: #"第\s*(?:\d+|[一二三四五六七八九十百]+)"#, in: s) { raw in
+        // 3. Extract remaining true ordinals ("第三章", "第十一章", "第 11 章", "第二个方案"),
+        //    leaving quarter expressions ("第二季度" == "二季度") as regular numbers.
+        s = replaceMatches(of: #"第\s*(?:\d+|[一二三四五六七八九十百]+)(?!\s*季度)"#, in: s) { raw in
             let numPart = raw.filter { ($0.isASCII && $0.isNumber) || "一二三四五六七八九十百".contains($0) }
             if let v = parseSmallInt(numPart), v >= 1 { ordinals.insert(v) }
             return " "
@@ -893,11 +902,13 @@ extension ChineseFormatter {
         "可不可以", "要不要", "是不是", "能不能", "会不会", "好不好", "对不对", "行不行", "有没有",
         "不仅如此", "不仅", "不但", "不只", "不光",
         "不管", "不论", "不好意思", "不客气", "不错",
-        "差不多吧", "差不多", "不可思议", "不得不", "免不了",
+        "差不多吧", "差不多", "不可思议", "不可避免", "不可开交", "不得不", "不得了", "恨不得", "免不了",
         "不至于", "一不小心", "不妨", "不禁", "不时", "不像话",
+        "脚不沾地", "迫不及待", "不亦乐乎", "爱不释手", "赞不绝口", "不胜感激", "不胜荣幸", "络绎不绝", "美不胜收", "目不暇接", "乐不可支", "毫不犹豫",
         "非得", "除非", "非但",
         "特别", "别的", "区别", "分别", "级别", "个别", "告别", "识别", "辨别", "差别", "性别", "类别",
-        "未知", "无论", "无所谓", "无聊", "无缝", "无奈", "无敌", "无比", "无尽"
+        "未知", "无论", "无所谓", "无聊", "无缝", "无奈", "无敌", "无比", "无尽",
+        "莫名", "莫非", "莫过于", "莫大", "莫测", "莫逆", "莫衷", "约莫", "莫斯科", "沙漠", "冷漠", "淡漠", "寂漠", "落漠", "漠视", "漠然"
     ]
 
     private static func extractNegationCategories(_ text: String) -> Set<String> {
@@ -913,14 +924,14 @@ extension ChineseFormatter {
             in: s,
             with: " "
         )
-        let pattern = #"千万别|不可以|不需要|切勿|请勿|不要|尚未|从未|没有|不能|不可|无法|禁止|不用|不必|无需|无须|并非|不是|不会|别|勿|没|未|无|不|非"#
+        let pattern = #"千万别|不可以|不需要|不可行|切勿|请勿|切莫|不要|不许|不准|不得|避免|杜绝|尚未|从未|没有|不能|不可|无法|禁止|不用|不必|无需|无须|并非|不是|不会|别|勿|莫|没|未|无|不|非"#
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
         let ns = s as NSString
         var cats: Set<String> = []
         for match in regex.matches(in: s, range: NSRange(location: 0, length: ns.length)) {
             let tok = ns.substring(with: match.range)
             switch tok {
-            case "不要", "千万别", "别", "勿", "切勿", "请勿":
+            case "不要", "千万别", "别", "勿", "切勿", "请勿", "切莫", "莫", "不许", "不准", "不得", "避免", "杜绝":
                 cats.insert("prohibit")
             case "没有", "没", "未", "尚未", "从未", "无":
                 cats.insert("absent")
@@ -948,14 +959,14 @@ extension ChineseFormatter {
         var clocks: Set<String> = []
         // Strip non-quantity "一" idioms (safe after "点", e.g. "八点一起") and classifiers (guarded against "点一版").
         s = replacingRegex(
-            #"(?<![0-9零〇一二两三四五六七八九十百千万亿])一(?:不小心|方面|会儿|会|下子|下|些|般|直|起|样|边|点儿|共|定|致|旦|切|遍|件事)|(?<![0-9零〇一二两三四五六七八九十百千万亿点])一(?:种|位|处|版|次)"#,
+            #"(?<![0-9零〇一二两三四五六七八九十百千万亿])一(?:不小心|方面|会儿|会|下子|下|些|般|直|起|同|样|边|点儿|共|定|致|旦|切|遍|件事|想到|看到|听到|说起|提起)|(?<![0-9零〇一二两三四五六七八九十百千万亿点])一(?:种|位|处|版|次)"#,
             in: s,
             with: " "
         )
         if stripLiteraryYi {
             // Strip strictly figurative literary "一" phrases used by expressive tones (never clock times, money, or countable facts).
             s = replacingRegex(
-                #"(?<![0-9零〇一二两三四五六七八九十百千万亿月年点第])(?:一(?:抹|缕|丝|盏|弯|袭|纸|腔|隅|瞬|念|叶|卷|泓|汪|庭|窗|帘|枕|阕|脉|川|尘|生|世|如|往|帧|瓯|壶)|一份(?:心意|温暖|温柔|思念|牵挂|欢喜|浪漫|默契|问候|祝福|宁静|从容|惬意|安稳|甜蜜)|一(?:场|段)(?:梦|雨|雪|风|花事|烟火|旅途|时光|岁月|清欢|好梦|温柔|缘分|邂逅)|一日(?:疲惫|忙碌|奔波|喧嚣|清欢|安好|欢喜|温柔|辛劳|风尘)|一夜(?:星河|月色|微风|烟火|相思|良辰|好梦|安眠|清欢))"#,
+                #"(?<![0-9零〇一二两三四五六七八九十百千万亿月年点第])(?:一(?:抹|缕|丝|盏|弯|袭|纸|腔|隅|瞬|念|叶|卷|泓|汪|庭|窗|帘|枕|阕|脉|川|尘|生|世|如|往|帧|瓯|壶|炉|席|桌|觉|顿)|一份(?:心意|温暖|温柔|思念|牵挂|欢喜|浪漫|默契|问候|祝福|宁静|从容|惬意|安稳|甜蜜)|一(?:场|段)(?:梦|雨|雪|风|花事|烟火|旅途|时光|岁月|清欢|好梦|温柔|缘分|邂逅)|一日(?:疲惫|忙碌|奔波|喧嚣|清欢|安好|欢喜|温柔|辛劳|风尘)|一夜(?:星河|月色|微风|烟火|相思|良辰|好梦|安眠|清欢))"#,
                 in: s,
                 with: " "
             )
@@ -973,6 +984,8 @@ extension ChineseFormatter {
             in: s,
             with: " "
         )
+        // Strip conversational/literary non-factual whole-day expressions ("一整天", "忙了一天", "奔波一整日").
+        s = replacingRegex(#"一整[天日]|(?:忙(?:碌)?|累|折腾|奔波|辛苦|劳碌)了?一[天日]"#, in: s, with: " ")
         // Strip comparative "一点" (e.g., 好一点/快一点) while preserving "一点开会".
         s = replacingRegex(#"[好快慢多少小大早晚轻重长短高低远近]一点"#, in: s, with: " ")
 
@@ -1019,6 +1032,13 @@ extension ChineseFormatter {
         extractClock(#"(?<![这那看有说提0-9零〇一二两三四五六七八九十百千万亿点])([0-9]{1,2}|[零〇一二两三四五六七八九十]{1,3})\s*点(?:\s*[钟整])?(?![0-9零〇一二三四五六七八九十百千万点儿])"#) { m, ns in
             let hr = ns.substring(with: m.range(at: 1))
             if let v = parseSmallInt(hr) {
+                clocks.insert(String(v))
+            }
+        }
+        // Literary Chinese clock hours (e.g. "三时", "七时", "十时") while avoiding "时代/时间/时候/时光/时机/时刻/时长/时差/时效/时速".
+        extractClock(#"(?<![0-9零〇一二两三四五六七八九十百千万亿点小])([零〇一二两三四五六七八九十]{1,3})\s*时(?![代间候光机刻长差效速])"#) { m, ns in
+            let hr = ns.substring(with: m.range(at: 1))
+            if let v = parseSmallInt(hr), v >= 1 && v <= 24 {
                 clocks.insert(String(v))
             }
         }

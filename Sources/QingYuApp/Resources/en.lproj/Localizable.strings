@@ -1118,7 +1118,7 @@
 "可选，最多 200 字（用于中文整理，不用于整段翻译）" = "Optional, up to 200 chars (for cleanup style, not full translation)";
 "例如：偏要点列表、保留英文原词…" = "e.g. prefer bullet points, keep English terms…";
 "自动触发与等待" = "Trigger & Wait";
-"关闭 AI 时 100% 保持本机规则；代码与超 1500 字不触发，超时先上规则版" = "100% local rules when AI is off; skipped in code or >1,500 chars; falls back cleanly on timeout";
+"关闭 AI 时 100% 保持本机规则；代码与超 1500 字不触发，超时先上规则版，晚到可一键换润色版" = "100% local rules when AI is off; skipped in code or >1,500 chars; inserts local rules on timeout and offers a late polish swap";
 "全部（每句都润色）" = "All sentences";
 "满 {0} 字触发（推荐）" = "≥ {0} chars (Recommended)";
 "满 {0} 字触发" = "≥ {0} chars";
@@ -1126,4 +1126,5 @@
 "最多等 {0} 秒（推荐）" = "Wait {0}s (Recommended)";
 "最多等 {0} 秒" = "Wait {0}s";
 "{0} · 仅聊天场景" = "{0} · Chat only";
+"{0} · 除代码外均生效" = "{0} · All except code";
 "前往「识别与润色」调整" = "Adjust in Speech & Style";

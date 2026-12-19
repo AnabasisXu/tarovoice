@@ -11,11 +11,13 @@ use crate::pinyin::PinyinHelper;
 const NEGATION_IDIOMS: &[&str] = &[
     "不然的话", "要不然", "不然", "不过", "可不可以", "要不要", "是不是", "能不能", "会不会",
     "好不好", "对不对", "行不行", "有没有", "不仅如此", "不仅", "不但", "不只", "不光",
-    "不管", "不论", "不好意思", "不客气", "不错", "差不多吧", "差不多", "不可思议", "不得不",
-    "免不了", "不至于", "一不小心", "不妨", "不禁", "不时", "不像话",
+    "不管", "不论", "不好意思", "不客气", "不错", "差不多吧", "差不多", "不可思议", "不可避免", "不可开交", "不得不",
+    "不得了", "恨不得", "免不了", "不至于", "一不小心", "不妨", "不禁", "不时", "不像话",
+    "脚不沾地", "迫不及待", "不亦乐乎", "爱不释手", "赞不绝口", "不胜感激", "不胜荣幸", "络绎不绝", "美不胜收", "目不暇接", "乐不可支", "毫不犹豫",
     "非得", "除非", "非但",
     "特别", "别的", "区别", "分别", "级别", "个别", "告别", "识别", "辨别", "差别", "性别", "类别",
     "未知", "无论", "无所谓", "无聊", "无缝", "无奈", "无敌", "无比", "无尽",
+    "莫名", "莫非", "莫过于", "莫大", "莫测", "莫逆", "莫衷", "约莫", "莫斯科", "沙漠", "冷漠", "淡漠", "寂漠", "落漠", "漠视", "漠然",
 ];
 
 fn compile_once<'a>(slot: &'a OnceLock<Regex>, pattern: &str) -> &'a Regex {
@@ -303,8 +305,12 @@ impl ChineseFormatter {
 
         let req_nums = required.all_numbers();
         let out_nums = out.all_numbers();
+        let mut out_nums_cover = out_nums.clone();
+        if is_contiguous_enumeration(&out.list_numbers) {
+            out_nums_cover.insert(out.list_numbers.len().to_string());
+        }
         let allow_nums = allowed.all_numbers();
-        if !req_nums.is_subset(&out_nums) || !out_nums.is_subset(&allow_nums) {
+        if !req_nums.is_subset(&out_nums_cover) || !out_nums.is_subset(&allow_nums) {
             return Some(ui_text("涉及数字或时间变化，请核对原意"));
         }
 
@@ -326,7 +332,10 @@ impl ChineseFormatter {
             return Some(ui_text("涉及数字或时间变化，请核对原意"));
         }
 
-        let req_temp = required.temporals.all_tagged();
+        let mut req_temp = required.temporals.all_tagged();
+        if tone_style != RewriteToneStyle::None {
+            req_temp.remove("day:today");
+        }
         let out_temp = out.temporals.all_tagged();
         let allow_temp = allowed.temporals.all_tagged();
         if !req_temp.is_subset(&out_temp) || !out_temp.is_subset(&allow_temp) {
@@ -1030,9 +1039,9 @@ fn extract_temporals_and_strip(text: &str) -> (String, TemporalFeatures) {
     let mut t = TemporalFeatures::default();
 
     let compounds: [(&OnceLock<Regex>, &str, &str, &str); 6] = [
-        (&C1, r"昨天晚上|昨晚|昨夜", "day:prev", "period:evening"),
-        (&C2, r"今天晚上|今晚|今夜", "day:today", "period:evening"),
-        (&C3, r"明天晚上|明晚|明夜", "day:next", "period:evening"),
+        (&C1, r"昨天晚上|昨晚|昨夜|昨宵", "day:prev", "period:evening"),
+        (&C2, r"今天晚上|今晚|今夜|今宵|今夕", "day:today", "period:evening"),
+        (&C3, r"明天晚上|明晚|明夜|明宵", "day:next", "period:evening"),
         (&C4, r"昨天早上|昨早", "day:prev", "period:morning"),
         (&C5, r"今天早上|今早|今晨", "day:today", "period:morning"),
         (&C6, r"明天早上|明早|明晨", "day:next", "period:morning"),
@@ -1137,7 +1146,7 @@ fn extract_temporals_and_strip(text: &str) -> (String, TemporalFeatures) {
         (&P_MORN, "早上|早晨|上午|清晨|一早|早间", "period:morning"),
         (&P_NOON, "中午|正午|午间", "period:noon"),
         (&P_AFT, "下午|午后", "period:afternoon"),
-        (&P_EVE, "晚上|晚间|夜里|夜晚|傍晚", "period:evening"),
+        (&P_EVE, "晚上|晚间|夜里|夜晚|夜间|傍晚|暮色|夜色|入夜|薄暮|向晚|日暮", "period:evening"),
     ] {
         s = replace_matches_with(slot, pat, &s, |_| { t.periods.insert(tag); " ".to_string() });
     }
@@ -1232,7 +1241,7 @@ fn extract_ordinals_and_strip(text: &str) -> (String, BTreeSet<i64>, BTreeSet<i6
     );
     s = replace_matches_with(
         &DI_ORD,
-        r"第\s*(?:\d+|[一二三四五六七八九十百]+)",
+        r"第\s*(?:\d+|[一二三四五六七八九十百]+)(?!\s*季度)",
         &s,
         |raw| {
             let num_part: String = raw.chars().filter(|&c| c.is_ascii_digit() || "一二三四五六七八九十百".contains(c)).collect();
@@ -1269,12 +1278,12 @@ fn extract_negation_categories(text: &str) -> BTreeSet<&'static str> {
 
     let re = compile_once(
         &NEG_TOKENS,
-        r"千万别|不可以|不需要|切勿|请勿|不要|尚未|从未|没有|不能|不可|无法|禁止|不用|不必|无需|无须|并非|不是|不会|别|勿|没|未|无|不|非",
+        r"千万别|不可以|不需要|不可行|切勿|请勿|切莫|不要|不许|不准|不得|避免|杜绝|尚未|从未|没有|不能|不可|无法|禁止|不用|不必|无需|无须|并非|不是|不会|别|勿|莫|没|未|无|不|非",
     );
     let mut cats = BTreeSet::new();
     for m in re.find_iter(&s).flatten() {
         let cat = match m.as_str() {
-            "不要" | "千万别" | "别" | "勿" | "切勿" | "请勿" => "prohibit",
+            "不要" | "千万别" | "别" | "勿" | "切勿" | "请勿" | "切莫" | "莫" | "不许" | "不准" | "不得" | "避免" | "杜绝" => "prohibit",
             "没有" | "没" | "未" | "尚未" | "从未" | "无" => "absent",
             "不能" | "不可" | "不可以" | "无法" | "禁止" => "forbid",
             "不用" | "不必" | "无需" | "无须" | "不需要" => "unneeded",
@@ -1321,6 +1330,7 @@ fn extract_normalized_number_sets(
     static YI_GE: OnceLock<Regex> = OnceLock::new();
     static YOU_YIDIAN: OnceLock<Regex> = OnceLock::new();
     static NUM_IDIOMS: OnceLock<Regex> = OnceLock::new();
+    static CONV_DAY: OnceLock<Regex> = OnceLock::new();
     static COMP_YIDIAN: OnceLock<Regex> = OnceLock::new();
     static CLOCK_00: OnceLock<Regex> = OnceLock::new();
     static CLOCK_HHMM: OnceLock<Regex> = OnceLock::new();
@@ -1330,6 +1340,7 @@ fn extract_normalized_number_sets(
     static DIAN_FEN: OnceLock<Regex> = OnceLock::new();
     static DIAN_SHI: OnceLock<Regex> = OnceLock::new();
     static DIAN_BARE: OnceLock<Regex> = OnceLock::new();
+    static LITERARY_SHI: OnceLock<Regex> = OnceLock::new();
     static PERCENT_ZH: OnceLock<Regex> = OnceLock::new();
     static ZH_DOT: OnceLock<Regex> = OnceLock::new();
     static TOKENS: OnceLock<Regex> = OnceLock::new();
@@ -1337,14 +1348,14 @@ fn extract_normalized_number_sets(
     let mut clocks = BTreeSet::new();
     let mut s = replace_all(
         &YI_IDIOMS,
-        r"(?<![0-9零〇一二两三四五六七八九十百千万亿])一(?:不小心|方面|会儿|会|下子|下|些|般|直|起|样|边|点儿|共|定|致|旦|切|遍|件事)|(?<![0-9零〇一二两三四五六七八九十百千万亿点])一(?:种|位|处|版|次)",
+        r"(?<![0-9零〇一二两三四五六七八九十百千万亿])一(?:不小心|方面|会儿|会|下子|下|些|般|直|起|同|样|边|点儿|共|定|致|旦|切|遍|件事|想到|看到|听到|说起|提起)|(?<![0-9零〇一二两三四五六七八九十百千万亿点])一(?:种|位|处|版|次)",
         text,
         " ",
     );
     if strip_literary_yi {
         s = replace_all(
             &LITERARY_YI,
-            r"(?<![0-9零〇一二两三四五六七八九十百千万亿月年点第])(?:一(?:抹|缕|丝|盏|弯|袭|纸|腔|隅|瞬|念|叶|卷|泓|汪|庭|窗|帘|枕|阕|脉|川|尘|生|世|如|往|帧|瓯|壶)|一份(?:心意|温暖|温柔|思念|牵挂|欢喜|浪漫|默契|问候|祝福|宁静|从容|惬意|安稳|甜蜜)|一(?:场|段)(?:梦|雨|雪|风|花事|烟火|旅途|时光|岁月|清欢|好梦|温柔|缘分|邂逅)|一日(?:疲惫|忙碌|奔波|喧嚣|清欢|安好|欢喜|温柔|辛劳|风尘)|一夜(?:星河|月色|微风|烟火|相思|良辰|好梦|安眠|清欢))",
+            r"(?<![0-9零〇一二两三四五六七八九十百千万亿月年点第])(?:一(?:抹|缕|丝|盏|弯|袭|纸|腔|隅|瞬|念|叶|卷|泓|汪|庭|窗|帘|枕|阕|脉|川|尘|生|世|如|往|帧|瓯|壶|炉|席|桌|觉|顿)|一份(?:心意|温暖|温柔|思念|牵挂|欢喜|浪漫|默契|问候|祝福|宁静|从容|惬意|安稳|甜蜜)|一(?:场|段)(?:梦|雨|雪|风|花事|烟火|旅途|时光|岁月|清欢|好梦|温柔|缘分|邂逅)|一日(?:疲惫|忙碌|奔波|喧嚣|清欢|安好|欢喜|温柔|辛劳|风尘)|一夜(?:星河|月色|微风|烟火|相思|良辰|好梦|安眠|清欢))",
             &s,
             " ",
         );
@@ -1367,6 +1378,7 @@ fn extract_normalized_number_sets(
         &s,
         " ",
     );
+    s = replace_all(&CONV_DAY, r"一整[天日]|(?:忙(?:碌)?|累|折腾|奔波|辛苦|劳碌)了?一[天日]", &s, " ");
     s = replace_all(&COMP_YIDIAN, r"[好快慢多少小大早晚轻重长短高低远近]一点", &s, " ");
 
     s = strip_clock_pattern(&CLOCK_00, r"(?<!:)\b(\d{1,2}):00\b(?!:)", &s, |c| {
@@ -1414,6 +1426,20 @@ fn extract_normalized_number_sets(
             if let Some(m) = c.get(1) {
                 if let Some(v) = parse_small_int(m.as_str()) {
                     clocks.insert(v.to_string());
+                }
+            }
+        },
+    );
+    s = strip_clock_pattern(
+        &LITERARY_SHI,
+        r"(?<![0-9零〇一二两三四五六七八九十百千万亿点小])([零〇一二两三四五六七八九十]{1,3})\s*时(?![代间候光机刻长差效速])",
+        &s,
+        |c| {
+            if let Some(m) = c.get(1) {
+                if let Some(v) = parse_small_int(m.as_str()) {
+                    if (1..=24).contains(&v) {
+                        clocks.insert(v.to_string());
+                    }
                 }
             }
         },

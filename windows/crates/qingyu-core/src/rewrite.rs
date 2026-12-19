@@ -285,12 +285,20 @@ pub fn build_rewrite_messages_full(
     }
     let extra_rule: String = custom_instruction.trim().chars().take(200).collect();
     if !extra_rule.is_empty() {
-        user_lines.push(format!("用户补充整理要求：{extra_rule}"));
+        user_lines.push(format!(
+            "用户补充整理要求：{extra_rule}（执行时务必在标题或正文中保留原句的日期、时间、数字与关键主体，如「明天」「三点」不可省去）"
+        ));
     }
     user_lines.push(format!("<transcript>{prepared_text}</transcript>"));
 
+    let mut sys = rewrite_system_prompt(intensity).to_string();
+    if let Some(guidance) = tone_style.prompt_guidance() {
+        sys.push_str(&format!(
+            "\n7. {guidance} 请确保最终输出明显体现该语气风格，不要直接原样照抄；但不得遗漏原句中的时间、数字与否定含义（如「别/不要」请用「别/勿/莫/不要」保留否定表述），也不得凭空新增原文没有的否定句（如原文未说「别/不要」，润色后不要新增「别……」），不得夸大时间跨度。"
+        ));
+    }
     let mut msgs = vec![
-        json!({ "role": "system", "content": rewrite_system_prompt(intensity) }),
+        json!({ "role": "system", "content": sys }),
         json!({ "role": "user", "content": "场景：日常通用\n<transcript>帮我，嗯，看看那个 anti gravity 和 deep seek 的最新版本怎么样</transcript>" }),
         json!({ "role": "assistant", "content": "帮我看看 Antigravity 和 DeepSeek 的最新版本怎么样。" }),
         json!({ "role": "user", "content": "场景：聊天沟通\n<transcript>我们下午三点先在二楼开会，把旧方案过一遍，不是这样，改到四点半在三楼会议室直接评审新方案</transcript>" }),
@@ -299,6 +307,15 @@ pub fn build_rewrite_messages_full(
     if intensity == crate::rewrite_presets::RewriteIntensity::Concise {
         msgs.push(json!({ "role": "user", "content": "场景：日常通用\n<transcript>嗯我刚才想了一下啊，就是咱们那个页面上面按钮太多了显得有点挤，然后我又对比了几个方案，觉得还是左右分栏看着最顺眼，对了顺便把标点空格那个选项也加上吧，大概就是这么个意思</transcript>" }));
         msgs.push(json!({ "role": "assistant", "content": "页面改为左右分栏，顺便加上标点空格选项。" }));
+    }
+    if let (Some((ex_in, ex_out)), Some(guidance)) =
+        (tone_style.few_shot_example(), tone_style.prompt_guidance())
+    {
+        msgs.push(json!({
+            "role": "user",
+            "content": format!("场景：聊天沟通\n{guidance}\n<transcript>{ex_in}</transcript>")
+        }));
+        msgs.push(json!({ "role": "assistant", "content": ex_out }));
     }
     msgs.push(json!({ "role": "user", "content": user_lines.join("\n") }));
     Value::Array(msgs)

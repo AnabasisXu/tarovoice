@@ -113,9 +113,11 @@ struct ModesView: View {
                                             .font(.qingYu(.body, weight: .medium))
                                             .foregroundStyle(QingYuTheme.ink)
                                         Text(
-                                            viewModel.settings.punctuationStyle != .standard && viewModel.settings.punctuationChatOnly
-                                            ? uiText("\(viewModel.settings.punctuationStyle.title) · 仅聊天场景")
-                                            : "\(viewModel.settings.punctuationStyle.title) · \(viewModel.settings.punctuationStyle.badge)"
+                                            viewModel.settings.punctuationStyle == .standard
+                                            ? "\(viewModel.settings.punctuationStyle.title) · \(viewModel.settings.punctuationStyle.badge)"
+                                            : (viewModel.settings.punctuationChatOnly
+                                               ? uiText("\(viewModel.settings.punctuationStyle.title) · 仅聊天场景")
+                                               : uiText("\(viewModel.settings.punctuationStyle.title) · 除代码外均生效"))
                                         )
                                         .font(.qingYu(.caption))
                                         .foregroundStyle(QingYuTheme.inkSecondary)

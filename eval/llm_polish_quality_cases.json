@@ -165,6 +165,21 @@
     {"id": "bad_warm_concise_corrupt_money_to_one", "original": "这次预算三元。", "replacement": "这次预算一元。", "intensity": "concise", "toneStyle": "warm", "expectPass": false},
     {"id": "bad_warm_natural_hallucinate_clock_one", "original": "我们找个时间开会吧。", "replacement": "我们一点开会吧。", "intensity": "natural", "toneStyle": "warm", "expectPass": false},
     {"id": "ok_poetic_idioms_wubi_wanqian", "original": "今天真的很开心。", "replacement": "今日满心欢喜，眼前仿佛铺开万千星光，心里无比明朗。", "intensity": "natural", "toneStyle": "poetic", "expectPass": true},
-    {"id": "ok_romantic_idiom_buxianghua_yimor", "original": "我很想你，早点回来。", "replacement": "思念你到不像话，盼着一抹晚风把你早些吹回我身旁。", "intensity": "natural", "toneStyle": "romantic", "expectPass": true}
+    {"id": "ok_romantic_idiom_buxianghua_yimor", "original": "我很想你，早点回来。", "replacement": "思念你到不像话，盼着一抹晚风把你早些吹回我身旁。", "intensity": "natural", "toneStyle": "romantic", "expectPass": true},
+    {"id": "ok_poetic_jinxiao_qishi_mo", "original": "今天忙了一整天，晚上七点我们一起去吃火锅吧，记得早点下班别加班了。", "replacement": "今日奔波一整日，今宵七时不妨同赴火锅之约，切莫恋案牍劳形，早些散值。", "intensity": "natural", "toneStyle": "poetic", "expectPass": true},
+    {"id": "ok_poetic_jinxi_drop_today", "original": "今天忙了一整天，晚上七点我们一起去吃火锅吧，记得早点下班别加班了。", "replacement": "忙碌一整日，今夕七时共赴火锅之约，早归莫加班。", "intensity": "natural", "toneStyle": "poetic", "expectPass": true},
+    {"id": "bad_poetic_drop_prohibition_mo", "original": "今天忙了一整天，晚上七点我们一起去吃火锅吧，记得早点下班别加班了。", "replacement": "今日忙碌一整日，今宵七时共赴火锅之约，记得加班。", "intensity": "natural", "toneStyle": "poetic", "expectPass": false},
+    {"id": "ok_warm_busy_whole_day_omit_today", "original": "今天忙了一整天，晚上七点我们一起去吃火锅吧，记得早点下班别加班了。", "replacement": "忙了一整天辛苦啦，晚上 7 点咱们一起去吃顿热腾腾的火锅吧，早点下班别加班咯！", "intensity": "natural", "toneStyle": "warm", "expectPass": true},
+    {"id": "ok_numbered_list_covers_summary_count", "original": "明天主要做三件事，先检查 deep seek 接口延迟，再测一下 anti gravity 词库替换，最后整理发版说明。", "replacement": "明天主要工作安排：\n1. 检查 DeepSeek 接口延迟\n2. 测试 Antigravity 词库替换\n3. 整理发版说明", "intensity": "natural", "toneStyle": "none", "expectPass": true},
+    {"id": "bad_numbered_list_missing_third_item", "original": "明天主要做三件事，先检查 deep seek 接口延迟，再测一下 anti gravity 词库替换，最后整理发版说明。", "replacement": "明天主要工作安排：\n1. 检查 DeepSeek 接口延迟\n2. 测试 Antigravity 词库替换", "intensity": "natural", "toneStyle": "none", "expectPass": false},
+    {"id": "ok_cold_butaixing_to_bukexing", "original": "那个不好意思啊，我觉得这个方案可能不太行，我们明天上午十点再重新讨论一下吧。", "replacement": "方案不可行，明天上午十点重新讨论。", "intensity": "natural", "toneStyle": "cold", "expectPass": true},
+    {"id": "ok_strict_bie_to_bimian", "original": "今天忙了一整天，晚上七点我们一起去吃火锅吧，记得早点下班别加班了。", "replacement": "今日工作已收尾，拟于今晚七点聚餐吃火锅，请按时下班，避免加班。", "intensity": "natural", "toneStyle": "strict", "expectPass": true},
+    {"id": "ok_humorous_bie_to_buxu", "original": "今天忙了一整天，晚上七点我们一起去吃火锅吧，记得早点下班别加班了。", "replacement": "今天忙了一整天，晚上七点一起去吃火锅回血，早点下班不许再卷了！", "intensity": "natural", "toneStyle": "humorous", "expectPass": true},
+    {"id": "ok_romantic_yixiangdao", "original": "外面下雨了记得带伞，晚上七点我去接你一起吃饭。", "replacement": "外面下雨了记得带伞，晚上七点我去接你一起吃饭，一想到能陪着你心里就甜。", "intensity": "natural", "toneStyle": "romantic", "expectPass": true},
+    {"id": "ok_poetic_muse_evening", "original": "今天忙了一整天，晚上七点我们一起去吃火锅吧，记得早点下班别加班了。", "replacement": "今日忙碌终日，暮色七时共赴火锅之约，切莫恋栈案牍，早归为盼。", "intensity": "natural", "toneStyle": "poetic", "expectPass": true},
+    {"id": "ok_strict_quarter_di_er", "original": "咱们明天下午三点开个会，把二季度的二十万预算和三个风险点对齐一下。", "replacement": "您好，我们计划于明日下午三点召开会议，就第二季度二十万元预算及三个风险点进行对齐。", "intensity": "natural", "toneStyle": "strict", "expectPass": true},
+    {"id": "ok_strict_yitong_go", "original": "今天忙了一整天，晚上七点我们一起去吃火锅吧，记得早点下班别加班了。", "replacement": "今日工作已较为繁忙，建议晚上七点一同前往吃火锅，请尽量提前下班，勿再加班。", "intensity": "natural", "toneStyle": "strict", "expectPass": true},
+    {"id": "ok_humorous_jiaobuzhandi_and_yizhengtian", "original": "今天忙了一整天，晚上七点我们一起去吃火锅吧，记得早点下班别加班了。", "replacement": "今天忙得脚不沾地，连轴转了一整天，晚上七点咱们一起去涮火锅，记得早点下班别加班啦！", "intensity": "natural", "toneStyle": "humorous", "expectPass": true},
+    {"id": "ok_poetic_yilu_huoguo", "original": "今天忙了一整天，晚上七点我们一起去吃火锅吧，记得早点下班别加班了。", "replacement": "白日奔忙劳心，待到今宵七时，共赴一炉火锅氤氲，愿君早拂衣袖，莫惹案牍缠身。", "intensity": "natural", "toneStyle": "poetic", "expectPass": true}
   ]
 }

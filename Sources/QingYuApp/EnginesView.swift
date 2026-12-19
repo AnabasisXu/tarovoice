@@ -96,12 +96,15 @@ struct EnginesView: View {
             }
             viewModel.refreshAllLLMSecretPresence()
             if viewModel.scrollToRewriteTrigger > 0 {
+                viewModel.scrollToRewriteTrigger = 0
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
                     withAnimation { proxy.scrollTo("rewrite-section", anchor: .top) }
                 }
             }
         }
-        .onChange(of: viewModel.scrollToRewriteTrigger) { _, _ in
+        .onChange(of: viewModel.scrollToRewriteTrigger) { _, newValue in
+            guard newValue > 0 else { return }
+            viewModel.scrollToRewriteTrigger = 0
             withAnimation { proxy.scrollTo("rewrite-section", anchor: .top) }
         }
         .onChange(of: viewModel.cloudConfig(for: activeMode).credentialMode) { _, _ in
@@ -805,32 +808,38 @@ struct EnginesView: View {
 
                         Divider().padding(.horizontal, 14)
 
-                        // Row 3: Custom Instruction (always-visible inline field)
+                        // Row 3: Custom Instruction (always-visible inline field; overlay Clear avoids focus loss & aligns flush right)
                         formRowLayout(
                             title: uiText("补充要求"),
                             subtitle: uiText("可选，最多 200 字（用于中文整理，不用于整段翻译）")
                         ) {
-                            HStack(spacing: 8) {
-                                TextField(
-                                    uiText("例如：偏要点列表、保留英文原词…"),
-                                    text: Binding(
-                                        get: { viewModel.settings.rewriteCustomInstruction },
-                                        set: { val in
-                                            viewModel.settings.rewriteCustomInstruction = String(val.prefix(200))
-                                            viewModel.persistSettings()
-                                        }
-                                    )
-                                )
-                                .textFieldStyle(.roundedBorder)
-                                .frame(minWidth: 220, idealWidth: 320, maxWidth: 380)
-                                if hasCustomRule {
-                                    Button(uiText("清空")) {
-                                        viewModel.settings.rewriteCustomInstruction = ""
+                            TextField(
+                                uiText("例如：偏要点列表、保留英文原词…"),
+                                text: Binding(
+                                    get: { viewModel.settings.rewriteCustomInstruction },
+                                    set: { val in
+                                        viewModel.settings.rewriteCustomInstruction = String(val.prefix(200))
                                         viewModel.persistSettings()
                                     }
-                                    .font(.qingYu(.caption, weight: .medium))
-                                    .buttonStyle(.bordered)
+                                )
+                            )
+                            .textFieldStyle(.roundedBorder)
+                            .frame(minWidth: 220, idealWidth: 300, maxWidth: 340)
+                            .overlay(alignment: .trailing) {
+                                Button {
+                                    viewModel.settings.rewriteCustomInstruction = ""
+                                    viewModel.persistSettings()
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .font(.system(size: 13))
+                                        .foregroundStyle(QingYuTheme.inkSecondary)
                                 }
+                                .buttonStyle(.plain)
+                                .padding(.trailing, 6)
+                                .help(uiText("清空"))
+                                .accessibilityLabel(uiText("清空"))
+                                .opacity(hasCustomRule ? 1 : 0)
+                                .disabled(!hasCustomRule)
                             }
                         }
                         .padding(.horizontal, 14)
@@ -838,12 +847,12 @@ struct EnginesView: View {
 
                         Divider().padding(.horizontal, 14)
 
-                        // Row 4: Auto-Trigger & Wait Budget (two crisp side-by-side popups)
+                        // Row 4: Auto-Trigger & Wait Budget (two crisp side-by-side popups, right-aligned)
                         formRowLayout(
                             title: uiText("自动触发与等待"),
-                            subtitle: uiText("关闭 AI 时 100% 保持本机规则；代码与超 1500 字不触发，超时先上规则版")
+                            subtitle: uiText("关闭 AI 时 100% 保持本机规则；代码与超 1500 字不触发，超时先上规则版，晚到可一键换润色版")
                         ) {
-                            FlowLayout(spacing: 8, lineSpacing: 6) {
+                            HStack(spacing: 8) {
                                 Menu {
                                     Button {
                                         viewModel.settings.rewriteTriggerMode = .always
@@ -894,7 +903,7 @@ struct EnginesView: View {
                                         icon: nil,
                                         iconColor: QingYuTheme.inkSecondary,
                                         text: currentTriggerLabel,
-                                        minWidth: 164
+                                        minWidth: 158
                                     )
                                 }
                                 .menuStyle(.button)
@@ -925,7 +934,7 @@ struct EnginesView: View {
                                         icon: nil,
                                         iconColor: QingYuTheme.inkSecondary,
                                         text: uiText("最多等 \(String(format: "%.1f", viewModel.settings.rewriteDirectTimeoutSeconds)) 秒"),
-                                        minWidth: 126
+                                        minWidth: 118
                                     )
                                 }
                                 .menuStyle(.button)
@@ -933,6 +942,7 @@ struct EnginesView: View {
                                 .menuIndicator(.hidden)
                                 .fixedSize()
                             }
+                            .fixedSize()
                         }
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
@@ -1128,54 +1138,31 @@ struct EnginesView: View {
         subtitle: String,
         @ViewBuilder control: () -> Control
     ) -> some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .center, spacing: 14) {
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(title)
-                            .font(.qingYu(.action, weight: .semibold))
-                            .foregroundStyle(QingYuTheme.ink)
-                        if let badge {
-                            Text(badge)
-                                .font(.qingYu(.caption, weight: .medium))
-                                .foregroundStyle(QingYuTheme.accent)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 1.5)
-                                .background(Capsule().fill(QingYuTheme.accentSoft))
-                        }
+        // Stable two-column layout where the left column wraps cleanly instead of jumping between HStack/VStack.
+        HStack(alignment: .center, spacing: 14) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(title)
+                        .font(.qingYu(.action, weight: .semibold))
+                        .foregroundStyle(QingYuTheme.ink)
+                    if let badge {
+                        Text(badge)
+                            .font(.qingYu(.caption, weight: .medium))
+                            .foregroundStyle(QingYuTheme.accent)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1.5)
+                            .background(Capsule().fill(QingYuTheme.accentSoft))
                     }
-                    Text(subtitle)
-                        .font(.qingYu(.caption))
-                        .foregroundStyle(QingYuTheme.inkTertiary)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .layoutPriority(1)
-                Spacer(minLength: 10)
-                control()
+                Text(subtitle)
+                    .font(.qingYu(.caption))
+                    .foregroundStyle(QingYuTheme.inkTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            VStack(alignment: .leading, spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(title)
-                            .font(.qingYu(.action, weight: .semibold))
-                            .foregroundStyle(QingYuTheme.ink)
-                        if let badge {
-                            Text(badge)
-                                .font(.qingYu(.caption, weight: .medium))
-                                .foregroundStyle(QingYuTheme.accent)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 1.5)
-                                .background(Capsule().fill(QingYuTheme.accentSoft))
-                        }
-                    }
-                    Text(subtitle)
-                        .font(.qingYu(.caption))
-                        .foregroundStyle(QingYuTheme.inkTertiary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                control()
-            }
+            .frame(minWidth: 160, maxWidth: .infinity, alignment: .leading)
+            control()
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func rewriteRailHeader(_ title: String) -> some View {

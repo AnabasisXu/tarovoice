@@ -145,30 +145,59 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                                     let row_w = (ui.available_width() - 2.0).max(160.0);
                                     ui.set_width(row_w);
                                     let punct_desc = if state.settings.punctuation_style
-                                        != PunctuationStyle::Standard
-                                        && state.settings.punctuation_chat_only
+                                        == PunctuationStyle::Standard
                                     {
-                                        ui_text_fmt(
-                                            "{0} · 仅聊天场景",
-                                            &[&state.settings.punctuation_style.title()],
-                                        )
-                                    } else {
                                         format!(
                                             "{} · {}",
                                             state.settings.punctuation_style.title(),
                                             state.settings.punctuation_style.badge()
                                         )
+                                    } else if state.settings.punctuation_chat_only {
+                                        ui_text_fmt(
+                                            "{0} · 仅聊天场景",
+                                            &[&state.settings.punctuation_style.title()],
+                                        )
+                                    } else {
+                                        ui_text_fmt(
+                                            "{0} · 除代码外均生效",
+                                            &[&state.settings.punctuation_style.title()],
+                                        )
                                     };
-                                    let btn_lbl = ui_text("前往「识别与润色」调整");
+                                    let btn_lbl = format!("{} →", ui_text("前往「识别与润色」调整"));
                                     let mut st = ButtonStyle::subtle(theme);
                                     st.radius = 255;
                                     st.scale = TypeScale::Caption;
                                     st.min_height = 26.0;
                                     st.pad_x = 10.0;
-                                    ui.horizontal_wrapped(|ui| {
-                                        ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
+                                    let btn_w = text_width(ui, &btn_lbl, theme.font(TypeScale::Caption)) + 24.0;
+                                    if row_w >= btn_w + 150.0 {
+                                        ui.horizontal(|ui| {
+                                            let lw = (row_w - btn_w - 8.0).max(120.0);
+                                            ui.vertical(|ui| {
+                                                ui.set_width(lw);
+                                                ui.spacing_mut().item_spacing.y = 2.0;
+                                                ui.label(
+                                                    RichText::new(ui_text("标点风格"))
+                                                        .font(theme.font_bold(TypeScale::Body))
+                                                        .color(theme.ink),
+                                                );
+                                                ui.label(
+                                                    RichText::new(&punct_desc)
+                                                        .font(theme.font(TypeScale::Caption))
+                                                        .color(theme.ink_secondary),
+                                                );
+                                            });
+                                            ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                                                if styled_button(ui, theme, &btn_lbl, None, None, st, true)
+                                                    .clicked()
+                                                {
+                                                    state.open_rewrite_settings();
+                                                }
+                                            });
+                                        });
+                                    } else {
                                         ui.vertical(|ui| {
-                                            ui.spacing_mut().item_spacing.y = 2.0;
+                                            ui.spacing_mut().item_spacing.y = 4.0;
                                             ui.label(
                                                 RichText::new(ui_text("标点风格"))
                                                     .font(theme.font_bold(TypeScale::Body))
@@ -179,13 +208,13 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                                                     .font(theme.font(TypeScale::Caption))
                                                     .color(theme.ink_secondary),
                                             );
+                                            if styled_button(ui, theme, &btn_lbl, None, None, st, true)
+                                                .clicked()
+                                            {
+                                                state.open_rewrite_settings();
+                                            }
                                         });
-                                        if styled_button(ui, theme, &btn_lbl, None, None, st, true)
-                                            .clicked()
-                                        {
-                                            state.open_rewrite_settings();
-                                        }
-                                    });
+                                    }
                                 });
 
                             changed |= rule_toggle(ui, theme, "cjk_sp", &ui_text("中英文之间自动加空格"), &ui_text("在 Mac 上用 Swift 开发（盘古之白）"), &mut state.settings.auto_space_cjk);

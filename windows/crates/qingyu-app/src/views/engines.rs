@@ -1011,7 +1011,11 @@ fn render_rewrite_section(ui: &mut Ui, theme: &Theme, state: &mut AppState, _wid
                             state.persist_settings();
                         }
                     };
-                    let tone_ctrl_w = if theme.large_text { 190.0 } else { 172.0_f32 };
+                    let tone_ctrl_w = RewriteToneStyle::ALL
+                        .iter()
+                        .map(|s| text_width(ui, &s.title(), theme.font(TypeScale::Caption)))
+                        .fold(130.0_f32, f32::max)
+                        + 42.0;
                     if wide {
                         form_two_col(
                             ui,
@@ -1079,7 +1083,14 @@ fn render_rewrite_section(ui: &mut Ui, theme: &Theme, state: &mut AppState, _wid
                 // Row 2: Punctuation Style (shared across local rules & AI polish)
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 6.0;
-                    let punct_ctrl_w = if theme.large_text { 210.0 } else { 190.0_f32 };
+                    let punct_ctrl_w = PunctuationStyle::ALL
+                        .iter()
+                        .map(|s| {
+                            let lbl = format!("{} · {}", s.title(), s.badge());
+                            text_width(ui, &lbl, theme.font(TypeScale::Caption))
+                        })
+                        .fold(150.0_f32, f32::max)
+                        + 42.0;
                     let render_punct_picker = |ui: &mut Ui, state: &mut AppState, ctrl_w: f32| {
                         let prev = state.settings.punctuation_style;
                         let sel_txt = format!(
@@ -1255,13 +1266,30 @@ fn render_rewrite_section(ui: &mut Ui, theme: &Theme, state: &mut AppState, _wid
 
                 hairline_divider(ui, theme.border);
 
-                // Row 4: Auto-Trigger & Wait Budget (two side-by-side ComboBoxes)
-                let trig_w = if theme.large_text { 184.0 } else { 166.0_f32 };
-                let wait_w = if theme.large_text { 146.0 } else { 130.0_f32 };
+                // Row 4: Auto-Trigger & Wait Budget (dynamically sized ComboBoxes so EN/JA never overflow)
+                let trig_labels = [
+                    ui_text("全部（每句都润色）"),
+                    ui_text_fmt("满 {0} 字触发（推荐）", &["60"]),
+                    ui_text_fmt("满 {0} 字触发", &["100"]),
+                    ui_text_fmt("满 {0} 秒语音触发", &["15"]),
+                ];
+                let trig_w = trig_labels
+                    .iter()
+                    .map(|s| text_width(ui, s, theme.font(TypeScale::Caption)))
+                    .fold(130.0_f32, f32::max)
+                    + 42.0;
+                let wait_labels = [
+                    ui_text_fmt("最多等 {0} 秒（推荐）", &["2.5"]),
+                    ui_text_fmt("最多等 {0} 秒", &["4.0"]),
+                ];
+                let wait_w = wait_labels
+                    .iter()
+                    .map(|s| text_width(ui, s, theme.font(TypeScale::Caption)))
+                    .fold(100.0_f32, f32::max)
+                    + 42.0;
                 let pair_w = trig_w + wait_w + 8.0;
-                let render_trigger_pair = |ui: &mut Ui, state: &mut AppState| {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
+                let render_trigger_pair = |ui: &mut Ui, state: &mut AppState, avail_w: f32| {
+                    let render_trig = |ui: &mut Ui, state: &mut AppState, w: f32| {
                         let cur_trig_label = match state.settings.rewrite_trigger_mode {
                             RewriteTriggerMode::Always => ui_text("全部（每句都润色）"),
                             RewriteTriggerMode::Chars => {
@@ -1279,7 +1307,7 @@ fn render_rewrite_section(ui: &mut Ui, theme: &Theme, state: &mut AppState, _wid
                         };
                         egui::ComboBox::from_id_salt("engines_rewrite_trigger_combo")
                             .icon(combo_chevron)
-                            .width(trig_w)
+                            .width(w)
                             .selected_text(
                                 RichText::new(cur_trig_label)
                                     .font(theme.font(TypeScale::Caption))
@@ -1328,14 +1356,15 @@ fn render_rewrite_section(ui: &mut Ui, theme: &Theme, state: &mut AppState, _wid
                                     }
                                 }
                             });
-
+                    };
+                    let render_wait = |ui: &mut Ui, state: &mut AppState, w: f32| {
                         let cur_wait_txt = ui_text_fmt(
                             "最多等 {0} 秒",
                             &[&format!("{:.1}", state.settings.rewrite_direct_timeout_seconds)],
                         );
                         egui::ComboBox::from_id_salt("engines_rewrite_wait_combo")
                             .icon(combo_chevron)
-                            .width(wait_w)
+                            .width(w)
                             .selected_text(
                                 RichText::new(cur_wait_txt)
                                     .font(theme.font(TypeScale::Caption))
@@ -1359,9 +1388,25 @@ fn render_rewrite_section(ui: &mut Ui, theme: &Theme, state: &mut AppState, _wid
                                     }
                                 }
                             });
-                    });
+                    };
+                    if avail_w >= pair_w {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 8.0;
+                            render_trig(ui, state, trig_w);
+                            render_wait(ui, state, wait_w);
+                        });
+                    } else {
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 6.0;
+                            render_trig(ui, state, trig_w.min(avail_w));
+                            render_wait(ui, state, wait_w.min(avail_w));
+                        });
+                    }
                 };
 
+                let trigger_subtitle = ui_text(
+                    "关闭 AI 时 100% 保持本机规则；代码与超 1500 字不触发，超时先上规则版，晚到可一键换润色版",
+                );
                 if fw >= pair_w + 220.0 {
                     form_two_col(
                         ui,
@@ -1375,16 +1420,14 @@ fn render_rewrite_section(ui: &mut Ui, theme: &Theme, state: &mut AppState, _wid
                             );
                             ui.add(
                                 egui::Label::new(
-                                    RichText::new(ui_text(
-                                        "关闭 AI 时 100% 保持本机规则；代码与超 1500 字不触发，超时先上规则版",
-                                    ))
-                                    .font(theme.font(TypeScale::Caption))
-                                    .color(theme.ink_tertiary),
+                                    RichText::new(&trigger_subtitle)
+                                        .font(theme.font(TypeScale::Caption))
+                                        .color(theme.ink_tertiary),
                                 )
                                 .wrap(),
                             );
                         },
-                        |ui| render_trigger_pair(ui, state),
+                        |ui| render_trigger_pair(ui, state, pair_w),
                     );
                 } else {
                     ui.label(
@@ -1394,15 +1437,13 @@ fn render_rewrite_section(ui: &mut Ui, theme: &Theme, state: &mut AppState, _wid
                     );
                     ui.add(
                         egui::Label::new(
-                            RichText::new(ui_text(
-                                "关闭 AI 时 100% 保持本机规则；代码与超 1500 字不触发，超时先上规则版",
-                            ))
-                            .font(theme.font(TypeScale::Caption))
-                            .color(theme.ink_tertiary),
+                            RichText::new(&trigger_subtitle)
+                                .font(theme.font(TypeScale::Caption))
+                                .color(theme.ink_tertiary),
                         )
                         .wrap(),
                     );
-                    render_trigger_pair(ui, state);
+                    render_trigger_pair(ui, state, fw);
                 }
             });
 
@@ -1559,16 +1600,19 @@ fn form_two_col(
 ) {
     let gap = 14.0_f32;
     let left_w = (total_w - right_w - gap).max(120.0);
+    let saved_x = ui.spacing().item_spacing.x;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
         ui.vertical(|ui| {
             ui.set_width(left_w);
+            ui.spacing_mut().item_spacing.x = saved_x;
             ui.spacing_mut().item_spacing.y = 2.0;
             left(ui);
         });
         ui.add_space(gap);
         ui.vertical(|ui| {
             ui.set_width(right_w);
+            ui.spacing_mut().item_spacing.x = saved_x;
             right(ui);
         });
     });

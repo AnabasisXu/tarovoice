@@ -225,12 +225,20 @@ public enum RewritePromptBuilder {
         }
         let extraRule = String(customInstruction.trimmingCharacters(in: .whitespacesAndNewlines).prefix(200))
         if !extraRule.isEmpty {
-            userLines.append("用户补充整理要求：\(extraRule)")
+            userLines.append("用户补充整理要求：\(extraRule)（执行时务必在标题或正文中保留原句的日期、时间、数字与关键主体，如「明天」「三点」不可省去）")
         }
         userLines.append("<transcript>\(preparedText)</transcript>")
 
-        var messages: [[String: String]] = [["role": "system", "content": systemPrompt(for: intensity)]]
+        var sys = systemPrompt(for: intensity)
+        if let guidance = toneStyle.promptGuidance {
+            sys += "\n7. \(guidance) 请确保最终输出明显体现该语气风格，不要直接原样照抄；但不得遗漏原句中的时间、数字与否定含义（如「别/不要」请用「别/勿/莫/不要」保留否定表述），也不得凭空新增原文没有的否定句（如原文未说「别/不要」，润色后不要新增「别……」），不得夸大时间跨度。"
+        }
+        var messages: [[String: String]] = [["role": "system", "content": sys]]
         messages.append(contentsOf: fewShotMessages(for: intensity))
+        if let ex = toneStyle.fewShotExample, let guidance = toneStyle.promptGuidance {
+            messages.append(["role": "user", "content": "场景：聊天沟通\n\(guidance)\n<transcript>\(ex.input)</transcript>"])
+            messages.append(["role": "assistant", "content": ex.output])
+        }
         messages.append(["role": "user", "content": userLines.joined(separator: "\n")])
         return messages
     }
