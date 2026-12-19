@@ -612,7 +612,6 @@ impl eframe::App for QingYuEframeApp {
         if self.state.open_main_for_rewrite_requested {
             self.state.open_main_for_rewrite_requested = false;
             self.state.selected_tab = crate::state::AppTab::Engines;
-            self.state.scroll_to_rewrite_pending = true;
             if self.state.launcher == LauncherState::Expanded {
                 self.state.launcher = LauncherState::Compact;
             }

@@ -1,4 +1,6 @@
 import SwiftUI
+import AppKit
+import UniformTypeIdentifiers
 import QingYuCore
 
 struct PermissionsView: View {
@@ -94,6 +96,12 @@ struct PermissionsView: View {
                         ))
                         .font(.qingYu(.action, weight: .medium))
 
+                        Toggle(uiText("自动上屏粘贴后恢复原剪贴板内容"), isOn: Binding(
+                            get: { viewModel.settings.restoreClipboard },
+                            set: { viewModel.settings.restoreClipboard = $0; viewModel.persistSettings() }
+                        ))
+                        .font(.qingYu(.action))
+
                         Toggle(uiText("手动上屏前也检测前台应用变化（自动上屏始终检测）"), isOn: Binding(
                             get: { viewModel.settings.guardFocusChange },
                             set: { viewModel.settings.guardFocusChange = $0; viewModel.persistSettings() }
@@ -107,6 +115,8 @@ struct PermissionsView: View {
                         .font(.qingYu(.action))
                     }
                 }
+
+                privateAppsCard
 
                 // Data directory & Version/Update (2 columns, aligned with Windows)
                 HStack(alignment: .top, spacing: 14) {
@@ -135,6 +145,75 @@ struct PermissionsView: View {
             .padding(24)
         }
         .onAppear { viewModel.refreshPermissions() }
+    }
+
+    private var privateAppsCard: some View {
+        SectionCard {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(uiText("隐私应用"))
+                            .font(.qingYu(.section, weight: .semibold))
+                        Text(uiText("在这些应用里只用本机识别和规则整理，也不记录历史。"))
+                            .font(.qingYu(.note))
+                            .foregroundStyle(QingYuTheme.inkSecondary)
+                    }
+                    Spacer()
+                    Button(uiText("添加应用…")) { addPrivateApp() }
+                        .buttonStyle(.bordered)
+                }
+                FlowLayout(spacing: 8, lineSpacing: 8) {
+                    ForEach(viewModel.settings.privateAppBundleIDs, id: \.self) { privateAppChip($0) }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func privateAppChip(_ bundleID: String) -> some View {
+        let app = PrivateAppInfo.resolve(bundleID)
+        return HStack(spacing: 7) {
+            if let icon = app.icon {
+                Image(nsImage: icon).resizable().frame(width: 18, height: 18)
+            } else {
+                Image(systemName: "app.dashed").frame(width: 18, height: 18)
+                    .foregroundStyle(QingYuTheme.inkTertiary)
+            }
+            Text(app.name)
+                .font(.qingYu(.action, weight: .medium))
+                .foregroundStyle(QingYuTheme.ink)
+                .lineLimit(1)
+            Button {
+                viewModel.settings.privateAppBundleIDs.removeAll { $0 == bundleID }
+                viewModel.persistSettings()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(QingYuTheme.inkTertiary)
+                    .frame(width: 18, height: 18)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(uiText("移除 \(app.name)"))
+        }
+        .padding(.leading, 9)
+        .padding(.trailing, 5)
+        .padding(.vertical, 5)
+        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(QingYuTheme.surfaceSubtle))
+        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(QingYuTheme.border, lineWidth: 1))
+        .help(bundleID)
+    }
+
+    private func addPrivateApp() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.application]
+        panel.directoryURL = URL(fileURLWithPath: "/Applications", isDirectory: true)
+        guard panel.runModal() == .OK, let url = panel.url,
+              let bundleID = Bundle(url: url)?.bundleIdentifier,
+              !viewModel.settings.privateAppBundleIDs.contains(where: { $0.caseInsensitiveCompare(bundleID) == .orderedSame })
+        else { return }
+        viewModel.settings.privateAppBundleIDs.append(bundleID)
+        viewModel.persistSettings()
     }
 
     private var versionUpdateCard: some View {
@@ -260,5 +339,29 @@ struct PermissionsView: View {
             }
         }
         .frame(maxWidth: .infinity)
+    }
+}
+
+/// Shows a private app by name instead of its bundle ID. Apps that are not installed fall back to known names.
+private struct PrivateAppInfo {
+    let name: String
+    let icon: NSImage?
+
+    private static let knownNames = [
+        "com.agilebits.onepassword7": "1Password 7",
+        "com.1password.1password": "1Password",
+        "com.googlecode.iterm2": "iTerm2",
+        "com.mitchellh.ghostty": "Ghostty"
+    ]
+
+    @MainActor static func resolve(_ bundleID: String) -> PrivateAppInfo {
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else {
+            return PrivateAppInfo(name: knownNames[bundleID.lowercased()] ?? bundleID, icon: nil)
+        }
+        let name = FileManager.default.displayName(atPath: url.path)
+        return PrivateAppInfo(
+            name: name.hasSuffix(".app") ? String(name.dropLast(4)) : name,
+            icon: NSWorkspace.shared.icon(forFile: url.path)
+        )
     }
 }

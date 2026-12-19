@@ -1,0 +1,135 @@
+import SwiftUI
+
+/// One setting: name and a short note on the left, its control on the right.
+struct SettingRow<Control: View>: View {
+    let title: String
+    let subtitle: String
+    @ViewBuilder let control: () -> Control
+
+    init(_ title: String, _ subtitle: String, @ViewBuilder control: @escaping () -> Control) {
+        self.title = title
+        self.subtitle = subtitle
+        self.control = control
+    }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 16) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.qingYu(.body, weight: .semibold))
+                    .foregroundStyle(QingYuTheme.ink)
+                Text(subtitle)
+                    .font(.qingYu(.caption))
+                    .foregroundStyle(QingYuTheme.inkTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            control()
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+    }
+}
+
+struct SettingRowDivider: View {
+    var body: some View {
+        Divider().overlay(QingYuTheme.border).padding(.horizontal, 16)
+    }
+}
+
+struct SettingSwitch: View {
+    let title: String
+    let subtitle: String
+    @Binding var isOn: Bool
+
+    init(_ title: String, _ subtitle: String, isOn: Binding<Bool>) {
+        self.title = title
+        self.subtitle = subtitle
+        _isOn = isOn
+    }
+
+    var body: some View {
+        SettingRow(title, subtitle) {
+            Toggle("", isOn: $isOn)
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .accessibilityLabel(title)
+        }
+    }
+}
+
+struct SegmentedPicker<Item: Hashable>: View {
+    let items: [Item]
+    let selection: Item
+    let minWidth: CGFloat
+    let title: (Item) -> String
+    var icon: ((Item) -> String)?
+    let onSelect: (Item) -> Void
+
+    init(_ items: [Item], selection: Item, minWidth: CGFloat, title: @escaping (Item) -> String,
+         icon: ((Item) -> String)? = nil, onSelect: @escaping (Item) -> Void) {
+        self.items = items
+        self.selection = selection
+        self.minWidth = minWidth
+        self.title = title
+        self.icon = icon
+        self.onSelect = onSelect
+    }
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(items, id: \.self) { item in
+                let selected = item == selection
+                Button { onSelect(item) } label: {
+                    HStack(spacing: 6) {
+                        if let icon { Image(systemName: icon(item)) }
+                        Text(title(item)).lineLimit(1)
+                    }
+                    .font(.qingYu(.action, weight: selected ? .semibold : .medium))
+                    .foregroundStyle(selected ? QingYuTheme.ink : QingYuTheme.inkSecondary)
+                    .padding(.horizontal, 12)
+                    .frame(minWidth: minWidth, minHeight: QingYuTheme.largeText ? 32 : 28)
+                    .background(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(selected ? QingYuTheme.surface : Color.clear)
+                            .shadow(color: selected ? Color.black.opacity(0.10) : .clear, radius: 1.5, y: 1)
+                    )
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .padding(3)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(QingYuTheme.accentSoft))
+        .fixedSize()
+    }
+}
+
+/// A labelled line inside a before/after example. Use inside a `Grid`, so the labels share one column.
+struct SampleLine: View {
+    let label: String
+    let text: String
+    let strong: Bool
+
+    init(_ label: String, _ text: String, strong: Bool) {
+        self.label = label
+        self.text = text
+        self.strong = strong
+    }
+
+    var body: some View {
+        GridRow {
+            Text(label)
+                .font(.qingYu(.caption))
+                .foregroundStyle(QingYuTheme.inkTertiary)
+                .fixedSize()
+                .frame(minWidth: 62, alignment: .leading)
+            Text(text)
+                .font(.qingYu(.action, weight: strong ? .semibold : .regular))
+                .foregroundStyle(strong ? QingYuTheme.ink : QingYuTheme.inkSecondary)
+                .lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}

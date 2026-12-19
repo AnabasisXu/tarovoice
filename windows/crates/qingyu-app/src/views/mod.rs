@@ -8,3 +8,6 @@ pub mod permissions;
 pub mod sandbox;
 pub mod showcase;
 pub mod theme;
+
+#[cfg(test)]
+mod interaction_tests;

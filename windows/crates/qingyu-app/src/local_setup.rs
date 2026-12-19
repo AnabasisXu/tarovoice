@@ -11,7 +11,8 @@ use crate::state::{local_is_default_address, AppState};
 use crate::theme::{lerp_color, Theme, TypeScale};
 use crate::widgets::{compact_switch, pill_tag, styled_button, ButtonStyle};
 
-pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, compact: bool) {
+/// `quiet_when_ready` drops the headline once the service works and aligns everything to the left.
+pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, compact: bool, quiet_when_ready: bool) {
     let standard = local_is_default_address(&state.settings.local_qwen_url);
     let local_state = state.engine_health.local_state;
     let offline = local_state == Some(LocalServiceState::Offline);
@@ -88,11 +89,13 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
     };
 
     let avail_w = ui.available_width().max(260.0);
-    ui.vertical_centered(|ui| {
+    let quiet = quiet_when_ready && ready && !warning;
+    let align = if quiet { Align::LEFT } else { Align::Center };
+    ui.with_layout(Layout::top_down(align), |ui| {
         ui.spacing_mut().item_spacing.y = if compact { 11.0 } else { 14.0 };
 
         // Status badge when ready or conflict/loading/failed
-        if let Some(st) = local_state {
+        if let Some(st) = local_state.filter(|_| !quiet) {
             match st {
                 LocalServiceState::Shared => {
                     pill_tag(ui, theme, &ui_text("共用 TaroBird"), theme.success, theme.success_soft, Color32::TRANSPARENT, Some(Icon::CheckCircle));
@@ -113,11 +116,13 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
             }
         }
 
-        ui.label(
-            RichText::new(title)
-                .font(theme.font_bold(if compact { TypeScale::Editor } else { TypeScale::Title }))
-                .color(theme.ink),
-        );
+        if !quiet {
+            ui.label(
+                RichText::new(title)
+                    .font(theme.font_bold(if compact { TypeScale::Editor } else { TypeScale::Title }))
+                    .color(theme.ink),
+            );
+        }
         ui.label(
             RichText::new(description)
                 .font(theme.font(TypeScale::Action))
@@ -131,7 +136,7 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
                         .font(theme.font(TypeScale::Body))
                         .color(if warning {
                             theme.warning
-                        } else if ready {
+                        } else if ready && !quiet {
                             theme.success
                         } else {
                             theme.ink_secondary

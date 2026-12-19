@@ -4,6 +4,7 @@ import QingYuCore
 struct HistoryView: View {
     @ObservedObject var viewModel: AppViewModel
     @State private var query = ""
+    @State private var confirmsClear = false
 
     private var filtered: [HistoryRecord] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -35,7 +36,7 @@ struct HistoryView: View {
                 Spacer()
                 if !viewModel.history.isEmpty {
                     Button {
-                        viewModel.clearHistory()
+                        confirmsClear = true
                     } label: {
                         Label(uiText("清空历史"), systemImage: "trash")
                             .font(.qingYu(.action, weight: .medium))
@@ -45,6 +46,12 @@ struct HistoryView: View {
                             .background(RoundedRectangle(cornerRadius: 8).fill(QingYuTheme.dangerSoft))
                     }
                     .buttonStyle(.plain)
+                    .alert(uiText("清空全部 \(viewModel.history.count) 条历史记录？"), isPresented: $confirmsClear) {
+                        Button(uiText("清空历史"), role: .destructive) { viewModel.clearHistory() }
+                        Button(uiText("取消"), role: .cancel) {}
+                    } message: {
+                        Text(uiText("清空后无法恢复。"))
+                    }
                 }
             }
 

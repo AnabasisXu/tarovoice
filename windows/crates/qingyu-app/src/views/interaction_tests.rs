@@ -1,0 +1,298 @@
+//! Clicks through the settings pages headlessly: text is located in the painted output, then
+//! pointer events are sent to it. Uses preview state, so no files, keys or network are touched.
+
+use egui::{pos2, vec2, Event, Modifiers, PointerButton, Pos2, RawInput, Rect, Shape};
+use qingyu_core::{
+    AppPalette, AppSettings, ASREngineMode, CredentialStorageMode, InterfaceLanguage, PunctuationStyle,
+    RewriteIntensity, SceneMode, SecretSlot,
+};
+
+use crate::state::{AppState, AppTab, EnginesPage, PreviewConfig};
+use crate::theme::Theme;
+
+const SCREEN: egui::Vec2 = vec2(1180.0, 1500.0);
+
+struct Page {
+    ctx: egui::Context,
+    theme: Theme,
+    state: AppState,
+    time: f64,
+    texts: Vec<(String, Rect)>,
+}
+
+impl Page {
+    fn open(tab: AppTab) -> Self {
+        let dir = std::env::temp_dir().join(format!("qingyu-ui-test-{}", uuid::Uuid::new_v4().simple()));
+        let cfg = PreviewConfig {
+            dark: false,
+            language: InterfaceLanguage::ZhHans,
+            palette: AppPalette::MonoWarmGray,
+            large_text: false,
+            page_height: None,
+        };
+        let mut state = AppState::new(Some(dir), Some(cfg), false);
+        state.selected_tab = tab;
+        state.settings.asr_mode = ASREngineMode::LocalQwenHTTP;
+        state.persist_settings();
+        let ctx = egui::Context::default();
+        let mut fonts = egui::FontDefinitions::default();
+        let prop = fonts.families[&egui::FontFamily::Proportional].clone();
+        fonts
+            .families
+            .insert(egui::FontFamily::Name(crate::theme::FONT_BOLD.into()), prop);
+        ctx.set_fonts(fonts);
+        let theme = Theme::new(AppPalette::MonoWarmGray, false, false);
+        let mut page = Self { ctx, theme, state, time: 0.0, texts: Vec::new() };
+        page.frame(Vec::new());
+        page.frame(Vec::new());
+        page
+    }
+
+    fn frame(&mut self, events: Vec<Event>) {
+        self.time += 0.2;
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SCREEN)),
+            time: Some(self.time),
+            events,
+            ..Default::default()
+        };
+        let (theme, state) = (&self.theme, &mut self.state);
+        let output = self.ctx.run(input, |ctx| super::main_window::render_main_window(ctx, theme, state));
+        self.texts.clear();
+        for clipped in output.shapes {
+            collect_text(&clipped.shape, &mut self.texts);
+        }
+    }
+
+    /// Text right of the sidebar, in reading order.
+    fn find(&self, text: &str) -> Vec<Rect> {
+        let mut found: Vec<Rect> = self
+            .texts
+            .iter()
+            .filter(|(t, r)| t == text && r.left() > self.theme.sidebar_width())
+            .map(|(_, r)| *r)
+            .collect();
+        found.sort_by(|a, b| a.top().total_cmp(&b.top()).then(a.left().total_cmp(&b.left())));
+        found
+    }
+
+    fn shows(&self, text: &str) -> bool {
+        !self.find(text).is_empty()
+    }
+
+    fn click_at(&mut self, pos: Pos2) {
+        let button = |pressed| Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        self.frame(vec![Event::PointerMoved(pos)]);
+        self.frame(vec![button(true)]);
+        self.frame(vec![button(false)]);
+        self.frame(vec![Event::PointerGone]);
+        self.frame(Vec::new());
+    }
+
+    #[track_caller]
+    fn rect(&self, text: &str) -> Rect {
+        *self.find(text).first().unwrap_or_else(|| {
+            let shown: Vec<_> = self.texts.iter().map(|(t, _)| t.as_str()).collect();
+            panic!("“{text}” is not on the page. Shown: {shown:?}")
+        })
+    }
+
+    #[track_caller]
+    fn click(&mut self, text: &str) {
+        let pos = self.rect(text).center();
+        self.click_at(pos);
+    }
+
+    /// Entry in the list of services, left of the details.
+    #[track_caller]
+    fn click_rail(&mut self, text: &str) {
+        let edge = self.theme.sidebar_width() + 24.0 + 120.0;
+        let rect = self.find(text).into_iter().find(|r| r.left() < edge).expect(text);
+        self.click_at(rect.center());
+    }
+
+    /// The switch at the right end of the row with this title.
+    #[track_caller]
+    fn flip(&mut self, title: &str) {
+        let left = self.theme.sidebar_width() + 24.0 + 60.0;
+        let row = self.find(title).into_iter().find(|r| r.left() < left).expect(title);
+        self.click_at(pos2(SCREEN.x - 24.0 - 16.0 - 20.0, row.bottom() + 1.0));
+    }
+
+    fn stored(&self) -> AppSettings {
+        self.state.store.lock().unwrap().settings.clone()
+    }
+}
+
+fn collect_text(shape: &Shape, out: &mut Vec<(String, Rect)>) {
+    match shape {
+        Shape::Vec(shapes) => shapes.iter().for_each(|s| collect_text(s, out)),
+        Shape::Text(text) => {
+            out.push((text.galley.job.text.clone(), text.galley.rect.translate(text.pos.to_vec2())));
+        }
+        _ => {}
+    }
+}
+
+#[test]
+fn browsing_a_speech_service_does_not_switch_to_it() {
+    let mut page = Page::open(AppTab::Engines);
+    let mode = ASREngineMode::AliyunQwen;
+    let mut cfg = page.state.settings.cloud_config(mode);
+    cfg.credential_mode = CredentialStorageMode::SessionOnly;
+    page.state.settings.set_cloud_config(mode, cfg);
+
+    page.click_rail("阿里千问");
+    assert_eq!(page.state.viewed_asr(), mode);
+    assert_eq!(page.state.settings.asr_mode, ASREngineMode::LocalQwenHTTP);
+
+    // Not set up yet: the button is there but must not switch.
+    page.click("切换到阿里千问");
+    assert_eq!(page.state.settings.asr_mode, ASREngineMode::LocalQwenHTTP);
+
+    let recipient = page.state.upload_recipient(mode);
+    page.click(&format!("允许向「{recipient}」上传音频"));
+    assert!(page.state.settings.is_upload_consented(mode));
+    assert!(page.state.save_secret("test-key", mode, SecretSlot::Primary));
+    page.frame(Vec::new());
+    assert_eq!(page.state.settings.asr_mode, ASREngineMode::LocalQwenHTTP);
+
+    page.click("切换到阿里千问");
+    assert_eq!(page.state.settings.asr_mode, mode);
+    assert_eq!(page.state.engines_ui.viewed_asr, None);
+    assert_eq!(page.stored().asr_mode, mode);
+
+    page.click_rail("本机千问");
+    assert_eq!(page.state.settings.asr_mode, mode);
+    page.click("切换到本机千问");
+    assert_eq!(page.state.settings.asr_mode, ASREngineMode::LocalQwenHTTP);
+}
+
+#[test]
+fn polish_page_separates_switching_from_browsing() {
+    let mut page = Page::open(AppTab::Engines);
+    for id in ["googleGemini", "deepseek"] {
+        let mut cfg = page.state.settings.rewrite_config(Some(id));
+        cfg.credential_mode = CredentialStorageMode::SessionOnly;
+        cfg.reuse_asr_key = false;
+        page.state.settings.set_rewrite_config(cfg, Some(id));
+        assert!(page.state.save_llm_secret("test-key", id));
+    }
+    page.state.select_rewrite_preset("googleGemini");
+
+    page.click("AI 润色");
+    assert_eq!(page.state.engines_ui.page, EnginesPage::Polish);
+    assert!(!page.shows("更换"), "the model is hidden while AI polish is off");
+
+    page.flip("AI 润色");
+    assert!(page.state.settings.ai_polish_enabled);
+    assert!(!page.state.engines_ui.model_picker_open);
+
+    page.click("更换");
+    page.click_rail("DeepSeek");
+    assert_eq!(page.state.viewed_rewrite_preset_id(), "deepseek");
+    assert_eq!(page.state.settings.rewrite_preset_id, "googleGemini");
+    page.click("切换到DeepSeek");
+    assert_eq!(page.state.settings.rewrite_preset_id, "deepseek");
+    assert_eq!(page.stored().rewrite_preset_id, "deepseek");
+
+    for tier in [RewriteIntensity::Concise, RewriteIntensity::Light, RewriteIntensity::Natural] {
+        page.click(&tier.title());
+        assert_eq!(page.state.settings.rewrite_intensity, tier);
+    }
+    page.click("展开");
+    let guarded = page.state.settings.rewrite_strict_guard;
+    page.flip("防跑偏拦截");
+    assert_eq!(page.state.settings.rewrite_strict_guard, !guarded);
+
+    page.flip("AI 润色");
+    assert!(!page.state.settings.ai_polish_enabled);
+    assert_eq!(page.stored().rewrite_preset_id, "deepseek", "turning it off keeps the setup");
+}
+
+#[test]
+fn turning_on_polish_without_a_key_opens_the_model_setup() {
+    let mut page = Page::open(AppTab::Engines);
+    page.state.select_rewrite_preset("deepseek");
+    page.click("AI 润色");
+    page.flip("AI 润色");
+    assert!(!page.state.settings.ai_polish_enabled);
+    assert!(page.state.engines_ui.model_picker_open);
+}
+
+#[test]
+fn modes_page_saves_every_control() {
+    let mut page = Page::open(AppTab::Modes);
+    for (title, scene) in [
+        ("笔记", SceneMode::Notes),
+        ("邮件", SceneMode::Email),
+        ("代码", SceneMode::Coding),
+        ("聊天", SceneMode::Chat),
+        ("通用", SceneMode::General),
+        ("自动", SceneMode::Auto),
+    ] {
+        page.click(title);
+        assert_eq!(page.state.settings.default_scene, scene, "{title}");
+        assert_eq!(page.stored().default_scene, scene, "{title}");
+    }
+
+    let chat_only = "只在聊天时用这种标点";
+    for style in [PunctuationStyle::Spaced, PunctuationStyle::Minimal, PunctuationStyle::Standard] {
+        page.click(&style.title());
+        assert_eq!(page.state.settings.punctuation_style, style);
+        assert_eq!(page.shows(chat_only), style != PunctuationStyle::Standard);
+    }
+
+    let switches: [(&str, fn(&AppSettings) -> bool); 4] = [
+        ("中英文之间加空格", |s| s.auto_space_cjk),
+        ("统一成中文标点", |s| s.normalize_punctuation),
+        ("去掉口水词", |s| s.remove_fillers),
+        ("自动分点", |s| s.auto_bulleted_list),
+    ];
+    for (title, read) in switches {
+        let before = read(&page.state.settings);
+        page.flip(title);
+        assert_eq!(read(&page.state.settings), !before, "{title}");
+        assert_eq!(read(&page.stored()), !before, "{title}");
+    }
+
+    for (title, detects, applies) in [("自动改", true, true), ("只提示", true, false), ("关", false, false)] {
+        page.click(title);
+        assert_eq!(page.state.settings.apply_self_correction, detects, "{title}");
+        assert_eq!(page.state.settings.auto_apply_high_risk_edits, applies, "{title}");
+    }
+}
+
+#[test]
+fn clearing_history_asks_first() {
+    let mut page = Page::open(AppTab::History);
+    let count = page.state.history.len();
+    assert!(count > 0);
+    page.click("清空历史");
+    assert_eq!(page.state.history.len(), count);
+    page.click("取消");
+    assert!(page.shows("清空历史"));
+    page.click("清空历史");
+    assert_eq!(page.state.history.len(), count);
+    page.click("确认清空");
+    assert!(page.state.history.is_empty());
+}
+
+#[test]
+fn quick_engine_panel_lands_on_the_speech_page() {
+    let mut page = Page::open(AppTab::Sandbox);
+    page.state.engines_ui.page = EnginesPage::Polish;
+    page.state.engines_ui.viewed_asr = Some(ASREngineMode::Groq);
+    assert!(page.state.select_quick_engine(ASREngineMode::AliyunQwen));
+    assert_eq!(page.state.engines_ui.page, EnginesPage::Speech);
+    assert_eq!(page.state.engines_ui.viewed_asr, None);
+
+    page.state.open_rewrite_settings();
+    assert_eq!(page.state.engines_ui.page, EnginesPage::Polish);
+    assert!(page.state.engines_ui.model_picker_open);
+}
