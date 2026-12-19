@@ -158,7 +158,17 @@ pub struct CommittedToast {
     pub polish_pending: bool,
     pub late_polished_text: Option<String>,
     pub late_polish_label: Option<String>,
+    pub history_record_id: Option<Uuid>,
     pub committed_at: Instant,
+}
+
+fn append_sandbox_text(previous: &str, text: &str) -> String {
+    let separate = !previous.is_empty() && !previous.ends_with('\n') && text.contains('\n');
+    if separate {
+        format!("{previous}\n{text}")
+    } else {
+        format!("{previous}{text}")
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -234,6 +244,7 @@ impl AudioDestination {
 pub struct LastInjection {
     pub inserted_into_sandbox: bool,
     pub previous_sandbox_text: Option<String>,
+    pub committed_sandbox_text: Option<String>,
     pub raw_text: String,
     #[allow(dead_code)]
     pub final_text: String,
@@ -2365,7 +2376,7 @@ impl AppState {
                 session.audio_duration_ms,
             );
 
-        let commit_style = self.recording_commit_style.unwrap_or(self.settings.commit_style);
+        let commit_style = self.recording_commit_style.take().unwrap_or(self.settings.commit_style);
         if commit_style == CommitStyle::DirectWithUndo && !session.is_private_app {
             if will_polish {
                 self.start_direct_polish(session, in_sandbox);
@@ -2600,23 +2611,22 @@ impl AppState {
     ) {
         if in_sandbox {
             let prev = self.sandbox_text.clone();
-            if self.sandbox_text.is_empty() {
-                self.sandbox_text = text.clone();
-            } else {
-                self.sandbox_text = text.clone();
-            }
+            self.sandbox_text = append_sandbox_text(&prev, &text);
+            let committed_sandbox = self.sandbox_text.clone();
             self.update_sandbox_live_associations();
             self.record_commit_history(&session, &raw_text, &text, style);
+            let hid = self.last_history_record_id;
             self.last_injection = Some(LastInjection {
                 inserted_into_sandbox: true,
                 previous_sandbox_text: Some(prev),
+                committed_sandbox_text: Some(committed_sandbox),
                 raw_text: raw_text.clone(),
                 final_text: text.clone(),
                 target: None,
                 expected_after_caret: None,
                 can_undo: true,
                 location: session.engine_location,
-                history_record_id: self.last_history_record_id,
+                history_record_id: hid,
             });
             self.hud_mode = HUDMode::Committed(CommittedToast {
                 text,
@@ -2629,8 +2639,10 @@ impl AppState {
                 polish_pending: false,
                 late_polished_text: None,
                 late_polish_label: None,
+                history_record_id: hid,
                 committed_at: Instant::now(),
             });
+            self.sync_pending_draft();
             return;
         }
 
@@ -2702,8 +2714,10 @@ impl AppState {
         style: CandidateStyle,
         note: String,
     ) {
+        self.last_injection = None;
         if !self.copy_text(&text) {
             self.show_clipboard_failure(session.engine_location, text);
+            self.sync_pending_draft();
             return;
         }
         self.record_commit_history(session, &raw_text, &text, style);
@@ -2718,8 +2732,10 @@ impl AppState {
             polish_pending: false,
             late_polished_text: None,
             late_polish_label: None,
+            history_record_id: self.last_history_record_id,
             committed_at: Instant::now(),
         });
+        self.sync_pending_draft();
         if self.settings.show_floating_hud {
             self.is_floating_panel_visible = true;
         }
@@ -2756,17 +2772,19 @@ impl AppState {
                 ..
             } => {
                 self.record_commit_history(&session, &raw_text, &text, style);
+                let hid = self.last_history_record_id;
                 let note = ui_text_fmt("已向{0}发送粘贴", &[&target.target.app_name]);
                 self.last_injection = Some(LastInjection {
                     inserted_into_sandbox: false,
                     previous_sandbox_text: None,
+                    committed_sandbox_text: None,
                     raw_text: raw_text.clone(),
                     final_text: text.clone(),
                     target: Some(target),
                     expected_after_caret,
                     can_undo,
                     location: session.engine_location,
-                    history_record_id: self.last_history_record_id,
+                    history_record_id: hid,
                 });
                 self.hud_mode = HUDMode::Committed(CommittedToast {
                     text,
@@ -2779,13 +2797,16 @@ impl AppState {
                     polish_pending: false,
                     late_polished_text: None,
                     late_polish_label: None,
+                    history_record_id: hid,
                     committed_at: Instant::now(),
                 });
+                self.sync_pending_draft();
                 if self.settings.show_floating_hud {
                     self.is_floating_panel_visible = true;
                 }
             }
             InjectionOutcome::CopiedOnly(reason) => {
+                self.last_injection = None;
                 self.record_commit_history(&session, &raw_text, &text, style);
                 self.hud_mode = HUDMode::Committed(CommittedToast {
                     text,
@@ -2802,13 +2823,16 @@ impl AppState {
                     polish_pending: false,
                     late_polished_text: None,
                     late_polish_label: None,
+                    history_record_id: self.last_history_record_id,
                     committed_at: Instant::now(),
                 });
+                self.sync_pending_draft();
                 if self.settings.show_floating_hud {
                     self.is_floating_panel_visible = true;
                 }
             }
             InjectionOutcome::FocusMismatch => {
+                self.last_injection = None;
                 let actual = TextInjector::capture_focus().filter(|f| !is_own_or_shell_window(f));
                 if let (Some(exp), Some(act)) = (self.locked_focus.clone(), actual) {
                     self.hud_mode = HUDMode::FocusMismatch(FocusMismatchPrompt {
@@ -2819,13 +2843,15 @@ impl AppState {
                         expected: exp,
                         actual: act,
                     });
+                    self.sync_pending_draft();
                     self.is_floating_panel_visible = true;
                 } else {
-                    let note = ui_text("文本已保存到剪贴板，请按 ⌘V 粘贴。");
+                    let note = ui_text("已复制到剪贴板，按 Ctrl+V 粘贴");
                     self.commit_to_clipboard(&session, text, raw_text, style, note);
                 }
             }
             InjectionOutcome::PasswordField => {
+                self.last_injection = None;
                 if !self.copy_text(&text) {
                     self.show_clipboard_failure(session.engine_location, text);
                     return;
@@ -2844,6 +2870,7 @@ impl AppState {
                 self.is_floating_panel_visible = true;
             }
             InjectionOutcome::NoPermission(msg) | InjectionOutcome::Failed(msg) => {
+                self.last_injection = None;
                 // `msg` tells the user the text is on the clipboard, so make sure that is true.
                 if !self.copy_text(&text) {
                     self.show_clipboard_failure(session.engine_location, text);
@@ -2915,6 +2942,14 @@ impl AppState {
     }
 
     pub fn undo_last_commit(&mut self) {
+        if let Some(ref last) = self.last_injection {
+            if last.inserted_into_sandbox
+                && last.committed_sandbox_text.as_deref() != Some(self.sandbox_text.as_str())
+            {
+                self.show_banner(ui_text("试写区已修改，未覆盖后续输入"), false);
+                return;
+            }
+        }
         let Some(last) = self.last_injection.take() else {
             return;
         };
@@ -2942,12 +2977,28 @@ impl AppState {
     }
 
     pub fn revert_last_commit_to_raw(&mut self) {
-        let Some(last) = self.last_injection.clone() else {
-            if let HUDMode::Committed(ref t) = self.hud_mode {
-                let raw = t.raw_text.clone();
+        let toast_info = match &self.hud_mode {
+            HUDMode::Committed(t) => Some((t.is_clipboard_fallback, t.raw_text.clone(), t.history_record_id)),
+            _ => None,
+        };
+        if let Some((is_cb, raw, hid)) = toast_info {
+            let matching_last = if is_cb {
+                None
+            } else {
+                self.last_injection.clone().filter(|l| l.history_record_id == hid)
+            };
+            if let Some(last) = matching_last {
+                self.replace_last_commit(last, &raw, CandidateStyle::Raw, &ui_text("已复制原文"));
+            } else {
                 let _ = self.copy_text(&raw);
+                if let Some(id) = hid {
+                    self.update_history_record(id, &raw, CandidateStyle::Raw);
+                }
                 self.show_banner(ui_text("已复制原文"), false);
             }
+            return;
+        }
+        let Some(last) = self.last_injection.clone() else {
             return;
         };
         let replacement = last.raw_text.clone();
@@ -2955,17 +3006,25 @@ impl AppState {
     }
 
     pub fn apply_late_polished_commit(&mut self) {
-        let polished = match &self.hud_mode {
-            HUDMode::Committed(t) => t.late_polished_text.clone(),
+        let toast_info = match &self.hud_mode {
+            HUDMode::Committed(t) => t
+                .late_polished_text
+                .clone()
+                .map(|p| (t.is_clipboard_fallback, p, t.history_record_id)),
             _ => None,
         };
-        let Some(replacement) = polished else {
+        let Some((is_cb, replacement, hid)) = toast_info else {
             return;
         };
-        let Some(last) = self.last_injection.clone() else {
+        let matching_last = if is_cb {
+            None
+        } else {
+            self.last_injection.clone().filter(|l| l.history_record_id == hid)
+        };
+        let Some(last) = matching_last else {
             let _ = self.copy_text(&replacement);
-            if let Some(hid) = self.last_history_record_id {
-                self.update_history_record(hid, &replacement, CandidateStyle::AiPolished);
+            if let Some(id) = hid {
+                self.update_history_record(id, &replacement, CandidateStyle::AiPolished);
             }
             self.show_banner(ui_text("原窗口已变化，已复制润色版到剪贴板"), false);
             self.dismiss_hud();
@@ -2986,9 +3045,19 @@ impl AppState {
         history_style: CandidateStyle,
         fallback_banner: &str,
     ) {
-        self.abort_polish_task();
         if last.inserted_into_sandbox {
-            self.sandbox_text = replacement.to_string();
+            if last.committed_sandbox_text.as_deref() != Some(self.sandbox_text.as_str()) {
+                if history_style == CandidateStyle::AiPolished {
+                    let _ = self.copy_text(replacement);
+                    self.show_banner(ui_text("试写区已修改，未覆盖后续输入（已复制到剪贴板）"), false);
+                } else {
+                    self.show_banner(ui_text("试写区已修改，未覆盖后续输入"), false);
+                }
+                return;
+            }
+            self.abort_polish_task();
+            let prev = last.previous_sandbox_text.as_deref().unwrap_or("");
+            self.sandbox_text = append_sandbox_text(prev, replacement);
             self.update_sandbox_live_associations();
             if let Some(hid) = last.history_record_id {
                 self.update_history_record(hid, replacement, history_style);
@@ -2996,6 +3065,7 @@ impl AppState {
             self.dismiss_hud();
             return;
         }
+        self.abort_polish_task();
         if last.can_undo {
             if let Some(ref target) = last.target {
                 if TextInjector::undo_last(target, last.expected_after_caret).unwrap_or(false) {
@@ -3104,6 +3174,7 @@ impl AppState {
         self.active_request_id = Uuid::new_v4();
         self.abort_active_task();
         self.abort_polish_task();
+        self.recording_commit_style = None;
         self.clear_preserved_audio();
         self.hud_mode = HUDMode::Hidden;
         self.is_floating_panel_visible = false;
@@ -3148,6 +3219,27 @@ impl AppState {
                     asr_engine_label: prompt.session.asr_engine_label.clone(),
                     engine_location: prompt.session.engine_location,
                     asr_latency_ms: prompt.session.asr_latency_ms,
+                })
+            }
+            HUDMode::Transcribing { is_polishing: true, .. } => {
+                self.pending_direct_polish.as_ref().and_then(|(session, in_sandbox)| {
+                    if (*in_sandbox && session.target.is_none())
+                        || session.is_private_app
+                        || session.edited_text.trim().is_empty()
+                    {
+                        None
+                    } else {
+                        Some(PendingDraft {
+                            text: session.edited_text.clone(),
+                            raw_text: session.raw_text.clone(),
+                            active_app_name: session.active_app_name.clone(),
+                            scene: session.scene,
+                            style: session.primary_style,
+                            asr_engine_label: session.asr_engine_label.clone(),
+                            engine_location: session.engine_location,
+                            asr_latency_ms: session.asr_latency_ms,
+                        })
+                    }
                 })
             }
             _ => None,
@@ -3677,9 +3769,18 @@ impl AppState {
         preset_id: &str,
         mutate: impl FnOnce(&mut RewriteProviderConfig),
     ) {
-        let mut cfg = self.settings.rewrite_config(Some(preset_id));
+        let old = self.settings.rewrite_config(Some(preset_id));
+        let mut cfg = old.clone();
         mutate(&mut cfg);
-        self.settings.set_rewrite_config(cfg, Some(preset_id));
+        self.settings.set_rewrite_config(cfg.clone(), Some(preset_id));
+        if cfg != old && self.settings.rewrite_preset_id == preset_id {
+            if let Some(handle) = self.rewrite_test_task.take() {
+                handle.abort();
+            }
+            self.rewrite_test_request_id = Uuid::new_v4();
+            self.is_testing_rewrite = false;
+            self.rewrite_test_outcome = None;
+        }
         self.persist_settings();
     }
 
@@ -3871,6 +3972,7 @@ impl AppState {
         if !in_sandbox && self.settings.show_floating_hud {
             self.is_floating_panel_visible = true;
         }
+        self.sync_pending_draft();
         self.wake_ui();
 
         let pipeline = Arc::clone(&self.pipeline);

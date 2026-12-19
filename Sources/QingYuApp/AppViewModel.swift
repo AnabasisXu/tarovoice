@@ -601,9 +601,17 @@ final class AppViewModel: ObservableObject {
     }
 
     func updateRewriteConfig(for presetID: String, mutate: (inout RewriteProviderConfig) -> Void) {
-        var cfg = settings.rewriteConfig(for: presetID)
+        let old = settings.rewriteConfig(for: presetID)
+        var cfg = old
         mutate(&cfg)
         settings.setRewriteConfig(cfg, for: presetID)
+        if cfg != old && settings.rewritePresetID == presetID {
+            rewriteTestTask?.cancel()
+            rewriteTestTask = nil
+            rewriteTestRequestID = UUID()
+            isTestingRewrite = false
+            rewriteTestOutcome = nil
+        }
         persistSettings()
     }
 
@@ -1448,7 +1456,9 @@ final class AppViewModel: ObservableObject {
     }
 
     private func handleSessionReady(_ session: CandidateSession, inSandbox: Bool, openPanel: Bool) {
-        if Self.allowsDirectInsert(current: settings.commitStyle, atStart: recordingCommitStyle,
+        let atStart = recordingCommitStyle
+        recordingCommitStyle = nil
+        if Self.allowsDirectInsert(current: settings.commitStyle, atStart: atStart,
                                    privateApp: session.isPrivateApp, secureField: recordingFocus?.secure == true) {
             commitText(session.editedText, from: session, style: session.primaryStyle,
                        inSandbox: inSandbox, showToast: true, automatic: true)
@@ -1458,9 +1468,11 @@ final class AppViewModel: ObservableObject {
     }
 
     private func deliverSessionWithPolish(_ ruleSession: CandidateSession, inSandbox: Bool, openPanel: Bool) {
+        let atStart = recordingCommitStyle
+        recordingCommitStyle = nil
         let isDirect = Self.allowsDirectInsert(
             current: settings.commitStyle,
-            atStart: recordingCommitStyle,
+            atStart: atStart,
             privateApp: ruleSession.isPrivateApp,
             secureField: recordingFocus?.secure == true
         )
@@ -2315,18 +2327,21 @@ final class AppViewModel: ObservableObject {
 
     func undoLastCommit() {
         guard case .committed(let toast) = hudMode, pasteTask == nil else { return }
-        cancelPolishTasks()
         if toast.insertedIntoSandbox, let prev = toast.previousSandboxText {
             guard sandboxText == toast.committedSandboxText else {
                 showBanner(uiText("试写区已修改，未覆盖后续输入"))
                 return
             }
+            cancelPolishTasks()
             sandboxText = prev
             updateSandboxLiveAssociations()
             showBanner(uiText("已撤销上次上屏"))
-        } else if let target = toast.target, !injector.sendUndo(to: target) {
-            preserveForManualEdit(toast.rawText, location: toast.location)
-            return
+        } else {
+            cancelPolishTasks()
+            if let target = toast.target, !injector.sendUndo(to: target) {
+                preserveForManualEdit(toast.rawText, location: toast.location)
+                return
+            }
         }
         setHUDMode(.hidden, openPanel: false)
     }
@@ -2361,6 +2376,15 @@ final class AppViewModel: ObservableObject {
         copyOnFailure: Bool
     ) {
         guard pasteTask == nil else { return }
+        if toast.insertedIntoSandbox, toast.previousSandboxText != nil, sandboxText != toast.committedSandboxText {
+            if copyOnFailure {
+                _ = injector.copyToClipboard(replacement)
+                showBanner(uiText("试写区已修改，未覆盖后续输入（已复制到剪贴板）"))
+            } else {
+                showBanner(uiText("试写区已修改，未覆盖后续输入"))
+            }
+            return
+        }
         cancelPolishTasks()
         let historyID = lastHistoryRecordID
         let recordUpdated: () -> Void = {
