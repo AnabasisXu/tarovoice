@@ -20,7 +20,7 @@ Mac と Windows で多言語の音声入力。ローカルの Qwen またはお�
 
 <a href="https://github.com/cloveric/tarobird-voice/releases/latest"><img src="docs/assets/hero-banner-ja.png" width="100%" alt="清語で録音を始め、話した内容を入力するまで" /></a>
 
-<a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.7.1/QingYu-v0.7.1-arm64.dmg"><img src="docs/assets/badges/download-ja.svg" width="244" height="56" alt="清語 Mac 版をダウンロード · Apple シリコン · 4.7 MB DMG" /></a>&nbsp;&nbsp;<a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.7.1/QingYu-v0.7.1-win-x64-setup.exe"><img src="docs/assets/badges/download-win-ja.svg" width="244" height="56" alt="清語 Windows 版をダウンロード · Windows x64 · 5.7 MB EXE" /></a>
+<a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.7.1/QingYu-v0.7.1-arm64.dmg"><img src="docs/assets/badges/download-ja.svg" width="244" height="56" alt="清語 Mac 版をダウンロード · Apple シリコン · 4.8 MB DMG" /></a>&nbsp;&nbsp;<a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.7.1/QingYu-v0.7.1-win-x64-setup.exe"><img src="docs/assets/badges/download-win-ja.svg" width="244" height="56" alt="清語 Windows 版をダウンロード · Windows x64 · 5.7 MB EXE" /></a>
 
 [使い方](#使い方) &nbsp; &nbsp; [AI&nbsp;仕上げ](#ai-文章仕上げオプション) &nbsp; &nbsp; [Windows](windows/README.md) &nbsp; &nbsp; [画面紹介](#画面紹介) &nbsp; &nbsp; [ローカル設定](docs/LOCAL_ASR.md) &nbsp; &nbsp; [クラウド&nbsp;API](docs/PROVIDERS.md) &nbsp; &nbsp; [チェックサム](https://github.com/cloveric/tarobird-voice/releases/tag/v0.7.1) &nbsp; &nbsp; [更新履歴](CHANGELOG.md)
 

@@ -20,7 +20,7 @@ Mac 和 Windows 上的多语言语音输入法。支持本机千问离线识别�
 
 <a href="https://github.com/cloveric/tarobird-voice/releases/latest"><img src="docs/assets/hero-banner.png" width="100%" alt="清语输入法，按快捷键听写，识别完成后直接上屏" /></a>
 
-<a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.7.1/QingYu-v0.7.1-arm64.dmg"><img src="docs/assets/badges/download-zh.svg" width="244" height="56" alt="下载清语 Mac 版 · Apple 芯片 · 4.7 MB DMG" /></a>&nbsp;&nbsp;<a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.7.1/QingYu-v0.7.1-win-x64-setup.exe"><img src="docs/assets/badges/download-win-zh.svg" width="244" height="56" alt="下载清语 Windows 版 · Windows x64 · 5.7 MB EXE" /></a>
+<a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.7.1/QingYu-v0.7.1-arm64.dmg"><img src="docs/assets/badges/download-zh.svg" width="244" height="56" alt="下载清语 Mac 版 · Apple 芯片 · 4.8 MB DMG" /></a>&nbsp;&nbsp;<a href="https://github.com/cloveric/tarobird-voice/releases/download/v0.7.1/QingYu-v0.7.1-win-x64-setup.exe"><img src="docs/assets/badges/download-win-zh.svg" width="244" height="56" alt="下载清语 Windows 版 · Windows x64 · 5.7 MB EXE" /></a>
 
 [快速上手](#快速上手) &nbsp; &nbsp; [AI&nbsp;后端润色](#ai-后端润色可选) &nbsp; &nbsp; [Windows&nbsp;版](windows/README.md) &nbsp; &nbsp; [界面一览](#界面一览) &nbsp; &nbsp; [本机配置](docs/LOCAL_ASR.md) &nbsp; &nbsp; [在线接口](docs/PROVIDERS.md) &nbsp; &nbsp; [校验文件](https://github.com/cloveric/tarobird-voice/releases/tag/v0.7.1) &nbsp; &nbsp; [更新日志](CHANGELOG.md)
 
