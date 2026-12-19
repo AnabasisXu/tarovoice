@@ -311,11 +311,13 @@ pub struct ResolvedLLMCredentials {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RewriteTestOutcome {
     pub ok: bool,
+    pub model: String,
     pub latency_ms: i64,
     pub sample_input: String,
     pub sample_output: String,
     pub thinking_detected: bool,
     pub thinking_patch_dropped: bool,
+    pub quality_note: Option<String>,
     pub error_message: Option<String>,
 }
 

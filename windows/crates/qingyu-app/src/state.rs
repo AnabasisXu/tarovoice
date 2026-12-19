@@ -1596,7 +1596,6 @@ impl AppState {
                         self.pending_direct_polish = None;
                         match result {
                             Ok(Some(res)) if !res.text.trim().is_empty() && !res.bypassed_for_privacy => {
-                                self.record_polish_success(&res);
                                 let formatted = ChineseFormatter::format(
                                     &session.raw_text,
                                     session.scene,
@@ -1604,6 +1603,12 @@ impl AppState {
                                     &self.entries,
                                     Some(&res.text),
                                 );
+                                if formatted.primary_style == CandidateStyle::AiPolished {
+                                    self.record_polish_success(&res);
+                                } else {
+                                    self.last_polish_failed = true;
+                                    self.last_polish_status = Some(ui_text("AI 改动较大，已用规则版"));
+                                }
                                 let text = formatted.primary_text.clone();
                                 let style = formatted.primary_style;
                                 let raw = session.raw_text.clone();
@@ -1635,17 +1640,23 @@ impl AppState {
                                     &self.entries,
                                     Some(&res.text),
                                 );
-                                if formatted.primary_text != toast.text {
+                                let accepted = formatted.primary_style == CandidateStyle::AiPolished;
+                                if accepted && formatted.primary_text != toast.text {
                                     toast.late_polished_text = Some(formatted.primary_text);
                                     toast.late_polish_label = Some(res.engine_label.clone());
                                 }
-                                let engine_label = res.engine_label;
-                                let latency_ms = res.latency_ms;
-                                self.last_polish_failed = false;
-                                self.last_polish_status = Some(format!(
-                                    "{engine_label} · {:.1}s",
-                                    latency_ms as f64 / 1000.0
-                                ));
+                                if accepted {
+                                    let engine_label = res.engine_label;
+                                    let latency_ms = res.latency_ms;
+                                    self.last_polish_failed = false;
+                                    self.last_polish_status = Some(format!(
+                                        "{engine_label} · {:.1}s",
+                                        latency_ms as f64 / 1000.0
+                                    ));
+                                } else {
+                                    self.last_polish_failed = true;
+                                    self.last_polish_status = Some(ui_text("AI 改动较大，已用规则版"));
+                                }
                             }
                             Err(err) => {
                                 let short = err.short_label();
@@ -1792,11 +1803,16 @@ impl AppState {
                     self.rewrite_test_task = None;
                     let name = self.settings.active_rewrite_preset().localized_short_title();
                     if outcome.ok {
-                        self.last_polish_failed = false;
-                        self.last_polish_status = Some(format!(
-                            "{name} · {:.1}s",
-                            outcome.latency_ms as f64 / 1000.0
-                        ));
+                        if outcome.quality_note.is_some() {
+                            self.last_polish_failed = true;
+                            self.last_polish_status = Some(ui_text("AI 改动较大，已用规则版"));
+                        } else {
+                            self.last_polish_failed = false;
+                            self.last_polish_status = Some(format!(
+                                "{name} · {:.1}s",
+                                outcome.latency_ms as f64 / 1000.0
+                            ));
+                        }
                     } else {
                         self.last_polish_failed = true;
                         self.last_polish_status = Some(ui_text("测试失败"));

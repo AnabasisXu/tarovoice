@@ -291,12 +291,18 @@ final class AIPolishTests: XCTestCase {
         XCTAssertTrue(pipeline.shouldAutoPolish(rawText: String(repeating: "你", count: 45), scene: .general, activeBundleID: "com.tencent.xinWeChat", audioDurationMs: 0))
     }
 
+    private final class RecordedBodies: @unchecked Sendable {
+        private let lock = NSLock()
+        private var items: [String] = []
+        func append(_ body: String) { lock.withLock { items.append(body) } }
+        var count: Int { lock.withLock { items.count } }
+    }
+
     func testProgressive400RetryAndWallClockTimeout() async throws {
         let cache = ThinkingPatchDropCache()
-        let lock = NSLock()
-        var bodies: [String] = []
+        let bodies = RecordedBodies()
         let server = try LocalMockServer { body, fd in
-            lock.lock(); bodies.append(body); lock.unlock()
+            bodies.append(body)
             if body.contains("\"thinking\"") {
                 let msg = "{\"error\":\"no thinking\"}"
                 LocalMockServer.write(fd, "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: \(msg.utf8.count)\r\nConnection: close\r\n\r\n\(msg)")
@@ -317,12 +323,12 @@ final class AIPolishTests: XCTestCase {
         XCTAssertEqual(res?.text, "整理完成")
         XCTAssertTrue(cache.shouldDrop(endpoint: cfg.endpoint, model: cfg.model))
         XCTAssertTrue(cache.shouldDropTemperature(endpoint: cfg.endpoint, model: cfg.model))
-        let count1 = lock.withLock { bodies.count }
+        let count1 = bodies.count
         XCTAssertEqual(count1, 3)
 
         // Subsequent call sends only 1 request with both dropped.
         _ = try await rewriter.rewrite(preparedText: "你好", scene: .general, matchedTerms: [], activeBundleID: "app")
-        let count2 = lock.withLock { bodies.count }
+        let count2 = bodies.count
         XCTAssertEqual(count2, 4)
 
         // When HTTP 400 specifically mentions `temperature`, drop temperature FIRST without dropping the thinking patch.

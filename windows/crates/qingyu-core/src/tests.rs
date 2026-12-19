@@ -198,8 +198,8 @@ async fn unused_loopback_url() -> String {
 
 #[test]
 fn test_i18n_counts_and_lookups() {
-    assert_eq!(translation_count(InterfaceLanguage::En), 996);
-    assert_eq!(translation_count(InterfaceLanguage::Ja), 996);
+    assert_eq!(translation_count(InterfaceLanguage::En), 999);
+    assert_eq!(translation_count(InterfaceLanguage::Ja), 999);
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::ZhHans, false), "AI 润色");
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::En, false), "AI edit");
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::Ja, false), "AI 整形");
@@ -1900,6 +1900,46 @@ async fn ai_polish_mock_server_retry_errors_probe_and_ddc() {
     assert!(should_drop_temperature(&temp_ep, "deepseek-flash"));
     assert!(!should_drop_thinking_patch(&temp_ep, "deepseek-flash"));
     assert_eq!(temp_reqs.lock().unwrap().len(), 2);
+
+    // 1c. 400 mentioning `temperature` AFTER byte 180 still drops temperature first (P2-3),
+    // and unclosed `<think>` after Unicode characters whose lowercase changes UTF-8 length never panics.
+    let (cleaned_i, stripped_i) = clean_model_output("İstanbul \u{212A} <THINK>unclosed");
+    assert!(stripped_i);
+    assert_eq!(cleaned_i, "İstanbul \u{212A}");
+    let deepseek = RewritePresetCatalog::shared().preset("deepseek");
+    let long_temp_reqs = Arc::new(Mutex::new(Vec::<serde_json::Value>::new()));
+    let long_temp_c = Arc::clone(&long_temp_reqs);
+    let (long_url, _) = spawn_mock_server(move |req| {
+        let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap_or(json!({}));
+        long_temp_c.lock().unwrap().push(body.clone());
+        if body.get("temperature").is_some() {
+            let pad = "x".repeat(220);
+            MockResponse::json(400, json!({"error": format!("{pad} unsupported temperature")}))
+        } else {
+            MockResponse::json(200, json!({"choices": [{"finish_reason": "stop", "message": {"content": "去温度长响应"}}]}))
+        }
+    })
+    .await;
+    let long_ep = format!("{long_url}/v1/chat/completions");
+    let mut lcfg = deepseek.default_config();
+    lcfg.endpoint = long_ep.clone();
+    let lrw = OpenAICompatibleLLMRewriteProvider::from_resolved(
+        deepseek.clone(),
+        lcfg,
+        Some("k".to_string()),
+        true,
+        vec![],
+        std::time::Duration::from_secs(3),
+    );
+    let lr = lrw.rewrite("你好", SceneMode::General, &[], "app").await.unwrap().unwrap();
+    assert_eq!(lr.text, "去温度长响应");
+    assert!(!lr.thinking_patch_dropped);
+    assert!(should_drop_temperature(&long_ep, "deepseek-flash"));
+    assert!(!should_drop_thinking_patch(&long_ep, "deepseek-flash"));
+    let test_out = lrw.test_connection().await;
+    assert!(test_out.ok);
+    assert_eq!(test_out.model, "deepseek-flash");
+    assert!(test_out.quality_note.is_some());
 
     // 2. Truncated (finish_reason = length), 401, 404.
     let (err_url, _) = spawn_mock_server(|req| match req.target.as_str() {

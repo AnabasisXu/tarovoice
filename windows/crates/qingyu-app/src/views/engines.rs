@@ -1497,14 +1497,28 @@ fn render_rewrite_config_panel(
                 }
                 if let Some(ref outcome) = state.rewrite_test_outcome {
                     let txt = if outcome.ok {
-                        ui_text_fmt("成功 · {0} ms", &[&outcome.latency_ms.to_string()])
+                        if outcome.model.is_empty() {
+                            ui_text_fmt("成功 · {0} ms", &[&outcome.latency_ms.to_string()])
+                        } else {
+                            ui_text_fmt(
+                                "成功 · {0} · {1} ms",
+                                &[&outcome.model, &outcome.latency_ms.to_string()],
+                            )
+                        }
                     } else {
                         outcome.error_message.clone().unwrap_or_else(|| ui_text("测试失败"))
+                    };
+                    let color = if !outcome.ok {
+                        theme.danger
+                    } else if outcome.quality_note.is_some() {
+                        theme.warning
+                    } else {
+                        theme.success
                     };
                     ui.label(
                         RichText::new(txt)
                             .font(theme.font_bold(TypeScale::Caption))
-                            .color(if outcome.ok { theme.success } else { theme.danger }),
+                            .color(color),
                     );
                 }
             });
@@ -1519,6 +1533,19 @@ fn render_rewrite_config_panel(
                         .show(ui, |ui| {
                             ui.set_width((iw - 20.0).max(160.0));
                             ui.spacing_mut().item_spacing.y = 6.0;
+                            if let Some(ref note) = outcome.quality_note {
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(ui_text_fmt(
+                                            "提示：连接成功，但结果会被退回规则版（{0}）。",
+                                            &[note],
+                                        ))
+                                        .font(theme.font_bold(TypeScale::Caption))
+                                        .color(theme.warning),
+                                    )
+                                    .wrap(),
+                                );
+                            }
                             if outcome.thinking_detected {
                                 ui.add(
                                     egui::Label::new(

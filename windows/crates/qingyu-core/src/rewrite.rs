@@ -14,6 +14,7 @@ use crate::i18n::{ui_text, ui_text_fmt};
 use crate::models::{
     redact_secrets, AppSettings, CredentialStorageMode, EngineEndpoint, SceneMode,
 };
+use crate::formatter::ChineseFormatter;
 use crate::rewrite_presets::{
     LocalLLMProbeResult, RewritePreset, RewritePresetCatalog, RewriteProviderConfig,
     RewriteTestOutcome,
@@ -232,13 +233,15 @@ pub fn build_rewrite_messages(
 
 pub fn clean_model_output(raw: &str) -> (String, bool) {
     static THINK_RE: OnceLock<Regex> = OnceLock::new();
+    static OPEN_THINK_RE: OnceLock<Regex> = OnceLock::new();
     static TAG_RE: OnceLock<Regex> = OnceLock::new();
     let think_re = THINK_RE.get_or_init(|| Regex::new(r"(?is)<think>.*?</think>").unwrap());
     let mut stripped = think_re.is_match(raw);
     let mut s = think_re.replace_all(raw, "").into_owned();
-    if let Some(pos) = s.to_lowercase().find("<think>") {
+    let open_think_re = OPEN_THINK_RE.get_or_init(|| Regex::new(r"(?i)<think>").unwrap());
+    if let Some(m) = open_think_re.find(&s) {
         stripped = true;
-        s.truncate(pos);
+        s.truncate(m.start());
     }
     let trimmed = s.trim();
     let tag_re = TAG_RE.get_or_init(|| Regex::new(r"(?is)^<transcript>\s*(.*?)\s*</transcript>$").unwrap());
@@ -544,8 +547,7 @@ impl OpenAICompatibleLLMRewriteProvider {
                     }
                     return Ok(Some(res));
                 }
-                Err(RewriteError::ServerError(400, msg)) => {
-                    let mentions_temp = msg.to_ascii_lowercase().contains("temperature");
+                Err((RewriteError::ServerError(400, msg), mentions_temp)) => {
                     if mentions_temp && applied_temp {
                         include_temp = false;
                         newly_dropped_temp = true;
@@ -563,7 +565,7 @@ impl OpenAICompatibleLLMRewriteProvider {
                     }
                     return Err(RewriteError::ServerError(400, msg));
                 }
-                Err(e) => return Err(e),
+                Err((e, _)) => return Err(e),
             }
         }
     }
@@ -580,9 +582,9 @@ impl OpenAICompatibleLLMRewriteProvider {
         timeout: Duration,
         start: Instant,
         thinking_patch_dropped: bool,
-    ) -> Result<RewriteResult, RewriteError> {
+    ) -> Result<RewriteResult, (RewriteError, bool)> {
         let secrets: Vec<&str> = if key.is_empty() { vec![] } else { vec![key] };
-        let client = shared_http_client(url)?;
+        let client = shared_http_client(url).map_err(|e| (e, false))?;
         let mut req = client
             .post(url.clone())
             .timeout(timeout)
@@ -590,63 +592,66 @@ impl OpenAICompatibleLLMRewriteProvider {
             .json(body);
         if !key.is_empty() {
             let auth = HeaderValue::from_str(&format!("Bearer {key}"))
-                .map_err(|_| RewriteError::MissingAPIKey(ui_text("API Key 包含非法字符")))?;
+                .map_err(|_| (RewriteError::MissingAPIKey(ui_text("API Key 包含非法字符")), false))?;
             req = req.header(reqwest::header::AUTHORIZATION, auth);
         }
 
         let resp = req.send().await.map_err(|e| {
-            if e.is_timeout() {
+            let err = if e.is_timeout() {
                 RewriteError::Timeout
             } else if is_loopback && e.is_connect() {
                 RewriteError::LocalServiceOffline(endpoint.to_string())
             } else {
                 RewriteError::ServerError(0, redact_secrets(&e.to_string(), &secrets))
-            }
+            };
+            (err, false)
         })?;
         let latency = (start.elapsed().as_millis() as i64).max(1);
         let status = resp.status().as_u16();
         let bytes = resp.bytes().await.map_err(|e| {
-            if e.is_timeout() {
+            let err = if e.is_timeout() {
                 RewriteError::Timeout
             } else {
                 RewriteError::ServerError(status, redact_secrets(&e.to_string(), &secrets))
-            }
+            };
+            (err, false)
         })?;
 
         match status {
             200..=299 => {}
-            401 | 403 => return Err(RewriteError::Unauthorized),
-            404 => return Err(RewriteError::ModelNotFound(model.to_string())),
-            408 | 504 => return Err(RewriteError::Timeout),
+            401 | 403 => return Err((RewriteError::Unauthorized, false)),
+            404 => return Err((RewriteError::ModelNotFound(model.to_string()), false)),
+            408 | 504 => return Err((RewriteError::Timeout, false)),
             _ => {
                 let raw_msg = String::from_utf8_lossy(&bytes);
+                let mentions_temp = status == 400 && raw_msg.to_ascii_lowercase().contains("temperature");
                 let clipped: String = raw_msg.chars().take(180).collect();
-                return Err(RewriteError::ServerError(
-                    status,
-                    redact_secrets(&clipped, &secrets),
+                return Err((
+                    RewriteError::ServerError(status, redact_secrets(&clipped, &secrets)),
+                    mentions_temp,
                 ));
             }
         }
 
         let root: Value =
-            serde_json::from_slice(&bytes).map_err(|_| RewriteError::InvalidResponse)?;
+            serde_json::from_slice(&bytes).map_err(|_| (RewriteError::InvalidResponse, false))?;
         let first = root
             .get("choices")
             .and_then(Value::as_array)
             .and_then(|c| c.first())
-            .ok_or(RewriteError::InvalidResponse)?;
+            .ok_or((RewriteError::InvalidResponse, false))?;
         if first
             .get("finish_reason")
             .and_then(Value::as_str)
             .is_some_and(|r| r.eq_ignore_ascii_case("length"))
         {
-            return Err(RewriteError::Truncated);
+            return Err((RewriteError::Truncated, false));
         }
-        let message = first.get("message").ok_or(RewriteError::InvalidResponse)?;
+        let message = first.get("message").ok_or((RewriteError::InvalidResponse, false))?;
         let content = message
             .get("content")
             .and_then(Value::as_str)
-            .ok_or(RewriteError::InvalidResponse)?;
+            .ok_or((RewriteError::InvalidResponse, false))?;
         let reasoning = message
             .get("reasoning_content")
             .and_then(Value::as_str)
@@ -666,6 +671,7 @@ impl OpenAICompatibleLLMRewriteProvider {
 
     pub async fn test_connection(&self) -> RewriteTestOutcome {
         let sample = &RewritePresetCatalog::shared().test_sample;
+        let model_name = self.config.model.trim().to_string();
         let scene: SceneMode = serde_json::from_value(json!(sample.scene))
             .unwrap_or(SceneMode::General);
         let start = Instant::now();
@@ -681,13 +687,20 @@ impl OpenAICompatibleLLMRewriteProvider {
         {
             Ok(Some(res)) => {
                 let empty = res.text.is_empty();
+                let quality_note = if empty {
+                    None
+                } else {
+                    ChineseFormatter::llm_rewrite_quality_note(&sample.input, &res.text)
+                };
                 RewriteTestOutcome {
                     ok: !empty,
+                    model: model_name,
                     latency_ms: res.latency_ms,
                     sample_input: sample.input.clone(),
                     sample_output: res.text,
                     thinking_detected: res.thinking_detected,
                     thinking_patch_dropped: res.thinking_patch_dropped,
+                    quality_note,
                     error_message: if empty {
                         Some(ui_text("模型返回了空文本"))
                     } else {
@@ -697,20 +710,24 @@ impl OpenAICompatibleLLMRewriteProvider {
             }
             Ok(None) => RewriteTestOutcome {
                 ok: false,
+                model: model_name,
                 latency_ms: (start.elapsed().as_millis() as i64).max(1),
                 sample_input: sample.input.clone(),
                 sample_output: String::new(),
                 thinking_detected: false,
                 thinking_patch_dropped: false,
+                quality_note: None,
                 error_message: Some(ui_text("未返回润色结果")),
             },
             Err(err) => RewriteTestOutcome {
                 ok: false,
+                model: model_name,
                 latency_ms: (start.elapsed().as_millis() as i64).max(1),
                 sample_input: sample.input.clone(),
                 sample_output: String::new(),
                 thinking_detected: false,
                 thinking_patch_dropped: false,
+                quality_note: None,
                 error_message: Some(err.to_string()),
             },
         }

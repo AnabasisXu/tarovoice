@@ -1036,17 +1036,31 @@ struct EnginesView: View {
                 .disabled(viewModel.isTestingRewrite || !isConfigured)
 
                 if let outcome = viewModel.rewriteTestOutcome {
-                    Text(outcome.ok
-                         ? uiText("成功 · \(outcome.latencyMs) ms")
-                         : (outcome.errorMessage ?? uiText("测试失败")))
+                    let okLabel: String = {
+                        if outcome.model.isEmpty {
+                            return uiText("成功 · \(outcome.latencyMs) ms")
+                        }
+                        return uiText("成功 · \(outcome.model) · \(outcome.latencyMs) ms")
+                    }()
+                    Text(outcome.ok ? okLabel : (outcome.errorMessage ?? uiText("测试失败")))
                         .font(.qingYu(.caption, weight: .semibold))
-                        .foregroundStyle(outcome.ok ? QingYuTheme.success : QingYuTheme.danger)
+                        .foregroundStyle(
+                            outcome.ok
+                                ? (outcome.qualityNote == nil ? QingYuTheme.success : QingYuTheme.warning)
+                                : QingYuTheme.danger
+                        )
                         .lineLimit(2)
                 }
             }
 
             if let outcome = viewModel.rewriteTestOutcome, outcome.ok {
                 VStack(alignment: .leading, spacing: 6) {
+                    if let note = outcome.qualityNote {
+                        Text(uiText("提示：连接成功，但结果会被退回规则版（\(note)）。"))
+                            .font(.qingYu(.caption, weight: .medium))
+                            .foregroundStyle(QingYuTheme.warning)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     if outcome.thinkingDetected {
                         Text(uiText("提示：检测到模型仍返回了思考内容，建议在高级参数中核对关思考字段。"))
                             .font(.qingYu(.caption))

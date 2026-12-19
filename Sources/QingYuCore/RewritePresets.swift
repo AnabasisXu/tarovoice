@@ -282,28 +282,34 @@ public struct ResolvedLLMCredentials: Equatable, Sendable {
 
 public struct RewriteTestOutcome: Equatable, Sendable {
     public let ok: Bool
+    public let model: String
     public let latencyMs: Int
     public let sampleInput: String
     public let sampleOutput: String
     public let thinkingDetected: Bool
     public let thinkingPatchDropped: Bool
+    public let qualityNote: String?
     public let errorMessage: String?
 
     public init(
         ok: Bool,
+        model: String = "",
         latencyMs: Int,
         sampleInput: String,
         sampleOutput: String = "",
         thinkingDetected: Bool = false,
         thinkingPatchDropped: Bool = false,
+        qualityNote: String? = nil,
         errorMessage: String? = nil
     ) {
         self.ok = ok
+        self.model = model
         self.latencyMs = latencyMs
         self.sampleInput = sampleInput
         self.sampleOutput = sampleOutput
         self.thinkingDetected = thinkingDetected
         self.thinkingPatchDropped = thinkingPatchDropped
+        self.qualityNote = qualityNote
         self.errorMessage = errorMessage
     }
 }

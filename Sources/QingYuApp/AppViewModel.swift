@@ -701,8 +701,13 @@ final class AppViewModel: ObservableObject {
             self.rewriteTestTask = nil
             self.rewriteTestOutcome = outcome
             if outcome.ok {
-                self.lastPolishFailed = false
-                self.lastPolishStatus = String(format: "%@ · %.1fs", presetTitle, Double(outcome.latencyMs) / 1000.0)
+                if outcome.qualityNote != nil {
+                    self.lastPolishFailed = true
+                    self.lastPolishStatus = uiText("AI 改动较大，已用规则版")
+                } else {
+                    self.lastPolishFailed = false
+                    self.lastPolishStatus = String(format: "%@ · %.1fs", presetTitle, Double(outcome.latencyMs) / 1000.0)
+                }
             } else {
                 self.lastPolishFailed = true
                 self.lastPolishStatus = uiText("测试失败")
@@ -1506,7 +1511,6 @@ final class AppViewModel: ObservableObject {
             if !self.directPolishCommitted {
                 switch llmResult {
                 case .success(let res?) where !res.text.isEmpty && !res.bypassedForPrivacy:
-                    self.recordPolishSuccess(res)
                     let polishedSession = await self.pipeline.buildRuleSession(
                         rawText: ruleSession.rawText,
                         audioDurationMs: ruleSession.audioDurationMs,
@@ -1523,6 +1527,12 @@ final class AppViewModel: ObservableObject {
                         sessionID: ruleSession.id
                     )
                     guard !Task.isCancelled, self.polishRequestID == reqID, !self.directPolishCommitted else { return }
+                    if polishedSession.primaryStyle == .aiPolished {
+                        self.recordPolishSuccess(res)
+                    } else {
+                        self.lastPolishFailed = true
+                        self.lastPolishStatus = uiText("AI 改动较大，已用规则版")
+                    }
                     self.directPolishCommitted = true
                     self.pendingDirectPolish = nil
                     self.commitText(polishedSession.editedText, from: polishedSession, style: polishedSession.primaryStyle,
@@ -1546,7 +1556,6 @@ final class AppViewModel: ObservableObject {
                 toast.polishPending = false
                 switch llmResult {
                 case .success(let res?) where !res.text.isEmpty && !res.bypassedForPrivacy:
-                    self.recordPolishSuccess(res)
                     let formatted = ChineseFormatter.format(
                         rawText: ruleSession.rawText,
                         scene: ruleSession.scene,
@@ -1554,9 +1563,15 @@ final class AppViewModel: ObservableObject {
                         entries: self.store.entries,
                         externalPolishedText: res.text
                     )
-                    if formatted.primaryText != toast.text {
-                        toast.latePolishedText = formatted.primaryText
-                        toast.latePolishLabel = res.engineLabel
+                    if formatted.primaryStyle == .aiPolished {
+                        self.recordPolishSuccess(res)
+                        if formatted.primaryText != toast.text {
+                            toast.latePolishedText = formatted.primaryText
+                            toast.latePolishLabel = res.engineLabel
+                        }
+                    } else {
+                        self.lastPolishFailed = true
+                        self.lastPolishStatus = uiText("AI 改动较大，已用规则版")
                     }
                     self.hudMode = .committed(toast)
                     self.refreshFloatingPanelSizeIfVisible(editable: false)

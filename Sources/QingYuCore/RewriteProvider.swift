@@ -580,6 +580,7 @@ public final class OpenAICompatibleRewriter: TextRewriting {
     /// Runs the catalog's real ~100-char spoken Chinese sample to verify latency, output, and thinking-off status.
     public func testConnection() async -> RewriteTestOutcome {
         let sample = RewritePresetCatalog.shared.testSample
+        let modelName = config.model.trimmingCharacters(in: .whitespacesAndNewlines)
         let start = Date()
         do {
             guard let res = try await rewrite(
@@ -591,23 +592,28 @@ public final class OpenAICompatibleRewriter: TextRewriting {
             ) else {
                 return RewriteTestOutcome(
                     ok: false,
+                    model: modelName,
                     latencyMs: max(1, Int(Date().timeIntervalSince(start) * 1000)),
                     sampleInput: sample.input,
                     errorMessage: uiText("未返回润色结果")
                 )
             }
+            let qualityNote = res.text.isEmpty ? nil : ChineseFormatter.llmRewriteQualityNote(from: sample.input, to: res.text)
             return RewriteTestOutcome(
                 ok: !res.text.isEmpty,
+                model: modelName,
                 latencyMs: res.latencyMs,
                 sampleInput: sample.input,
                 sampleOutput: res.text,
                 thinkingDetected: res.thinkingDetected,
                 thinkingPatchDropped: res.thinkingPatchDropped,
+                qualityNote: qualityNote,
                 errorMessage: res.text.isEmpty ? uiText("模型返回了空文本") : nil
             )
         } catch {
             return RewriteTestOutcome(
                 ok: false,
+                model: modelName,
                 latencyMs: max(1, Int(Date().timeIntervalSince(start) * 1000)),
                 sampleInput: sample.input,
                 errorMessage: error.localizedDescription
