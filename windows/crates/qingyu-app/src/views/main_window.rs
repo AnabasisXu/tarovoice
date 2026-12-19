@@ -15,6 +15,8 @@ use crate::widgets::{
 };
 
 pub fn render_main_window(ctx: &egui::Context, theme: &Theme, state: &mut AppState) {
+    // Snapshot popup state before any ComboBox/menu closes itself on Escape earlier in the frame.
+    state.frame_had_popup = ctx.memory(|m| m.any_popup_open());
     let sidebar_w = theme.sidebar_width();
 
     egui::SidePanel::left("qingyu_sidebar")

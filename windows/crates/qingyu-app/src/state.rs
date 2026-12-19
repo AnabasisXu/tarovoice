@@ -549,6 +549,7 @@ pub struct AppState {
     pub hud_drag_offset_phys: Option<(i32, i32)>,
     pub hud_last_editable: Option<bool>,
     pub hud_last_size: egui::Vec2,
+    pub frame_had_popup: bool,
     pub candidate_warning: Option<(String, Instant)>,
     pub locked_focus: Option<FocusSnapshot>,
     pub recording_destination: Option<AudioDestination>,
@@ -775,6 +776,7 @@ impl AppState {
             hud_drag_offset_phys: None,
             hud_last_editable: None,
             hud_last_size: egui::vec2(522.0, 200.0),
+            frame_had_popup: false,
             candidate_warning: None,
             locked_focus: None,
             recording_destination: None,
@@ -3830,6 +3832,8 @@ impl AppState {
             self.rewrite_test_request_id = Uuid::new_v4();
             self.is_testing_rewrite = false;
             self.rewrite_test_outcome = None;
+            self.last_polish_status = None;
+            self.last_polish_failed = false;
         }
         self.persist_settings();
     }

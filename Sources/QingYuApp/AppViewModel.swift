@@ -611,6 +611,8 @@ final class AppViewModel: ObservableObject {
             rewriteTestRequestID = UUID()
             isTestingRewrite = false
             rewriteTestOutcome = nil
+            lastPolishStatus = nil
+            lastPolishFailed = false
         }
         persistSettings()
     }

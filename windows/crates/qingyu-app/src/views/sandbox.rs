@@ -497,6 +497,7 @@ fn render_candidate_stage(ui: &mut Ui, theme: &Theme, state: &mut AppState, _wid
 
     if matches!(state.hud_mode, HUDMode::Recording { .. } | HUDMode::Transcribing { .. })
         && !state.show_onboarding
+        && !state.frame_had_popup
         && !ui.memory(|m| m.any_popup_open())
         && ui.input_mut(|i| i.modifiers.is_none() && i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         && !actions.iter().any(|a| matches!(a, HudAction::Cancel))
