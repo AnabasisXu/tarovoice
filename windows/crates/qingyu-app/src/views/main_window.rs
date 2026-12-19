@@ -337,7 +337,7 @@ fn render_sidebar_footer(ui: &mut Ui, theme: &Theme, state: &mut AppState, width
     let ai_summary = state.ai_polish_status_summary();
     let ai_dot = if !ai_on {
         with_alpha(theme.ink_tertiary, 0.45)
-    } else if state.last_polish_failed {
+    } else if !state.is_rewrite_configured_cached(None, None) || state.last_polish_failed {
         theme.warning
     } else {
         theme.success

@@ -43,7 +43,10 @@ final class AIPolishTests: XCTestCase {
         XCTAssertTrue(gemini.modelNote?.contains("gemini-4-helium") == true)
         XCTAssertEqual(gemini.resolvedBodyPatch(for: "gemini-3.5-flash-lite"), ["reasoning_effort": .string("minimal")])
         XCTAssertEqual(gemini.resolvedBodyPatch(for: "gemini-3.8-flash-001"), ["reasoning_effort": .string("low")])
-        XCTAssertEqual(gemini.resolvedBodyPatch(for: "gemini-2.5-flash"), ["reasoning_effort": .string("none")])
+        XCTAssertEqual(gemini.resolvedBodyPatch(for: "gemini-4-neon"), ["reasoning_effort": .string("low")])
+        XCTAssertEqual(gemini.resolvedBodyPatch(for: "gemini-4-helium"), ["reasoning_effort": .string("low")])
+        XCTAssertEqual(gemini.resolvedBodyPatch(for: "gemini-2.5-flash"), ["reasoning_effort": .string("minimal")])
+        XCTAssertEqual(gemini.resolvedBodyPatch(for: "gemini-2.5-flash-lite"), ["reasoning_effort": .string("none")])
 
         let doubao = catalog.preset(id: "volcengineDoubao")
         XCTAssertNil(doubao.reusableASR)

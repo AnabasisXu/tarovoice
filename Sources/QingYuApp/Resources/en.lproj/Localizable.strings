@@ -763,7 +763,7 @@
 "复用 127.0.0.1:8412 本机服务，免费离线、音频不出电脑" = "Reuse a local service. Audio stays on this Mac.";
 "阿里云百炼 qwen3-asr-flash，中文与方言准确度高，国内直连" = "Alibaba Cloud qwen3-asr-flash for Chinese and regional dialects";
 "字节跳动豆包大模型极速识别，中文口语与中英混排表现优秀" = "Fast recognition of spoken Chinese and mixed Chinese and English";
-"Gemini 2.5 Flash 原生多模态音频理解，中英混排与技术词强" = "Gemini 2.5 Flash audio for mixed languages and technical terms";
+"Gemini 原生多模态音频理解，中英混排与技术词强" = "Gemini native multimodal audio for mixed languages and technical terms";
 "Google Cloud 标准语音转写 v1，稳定支持普通话与英文混说" = "Google Cloud Speech v1 for Mandarin and English";
 "gpt-4o-mini-transcribe / gpt-4o-transcribe，全球多语言高精度" = "Multilingual gpt-4o-mini-transcribe and gpt-4o-transcribe";
 "LPU 加速 Whisper Large v3 Turbo，响应极快、性价比高" = "Whisper Large v3 Turbo with LPU acceleration";
@@ -967,7 +967,7 @@
 "请先填写或选择一个润色模型" = "Enter or pick a polish model first";
 "请在「识别与润色」粘贴并保存 {0} API Key" = "Paste and save your {0} API key in Engines & Polish";
 "豆包" = "Doubao";
-"豆包 · 火山方舟" = "Doubao · Volcengine Ark";
+"豆包 · 火山方舟" = "Doubao · Ark";
 "超时" = "Timed out";
 "输出被截断" = "Truncated";
 "通义千问" = "Qwen";
@@ -993,7 +993,7 @@
 "原窗口撤销后未能完成粘贴，已将文本复制到剪贴板，请手动 Ctrl+V。" = "Could not paste after undoing in the target window; copied to clipboard — press Ctrl+V.";
 "正在润色" = "Polishing";
 " · 正在润色" = " · Polishing";
-"默认推荐 gemini-3.5-flash-lite：目前唯一支持最低思考档（minimal）且 1 秒内返回的模型，最适合语音实时润色。可选 gemini-4-helium 质量更细，但强制思考（最低 low）约需 5–6 秒，直出时会先出规则版再提示切换。未默认选更新的 3.7/3.8-flash 与 4-hydrogen，因暂不支持关闭思考且响应偏慢；2.5-flash-lite 与 4-argon 已不对新用户开放。" = "Recommended default: gemini-3.5-flash-lite — the only current Gemini model supporting minimal thinking and sub-second latency, ideal for live voice polish. gemini-4-helium is optional for finer edits, but requires at least low thinking (~5–6 s), so direct insert shows local rules first and offers a swap button. Newer 3.7/3.8-flash and 4-hydrogen cannot disable thinking and are slower; 2.5-flash-lite and 4-argon are no longer available to new users.";
+"默认推荐 gemini-3.5-flash-lite（支持 minimal 最低思考档，约 0.7–0.8 秒响应）。可选 gemini-4-helium（低档思考约 5–6 秒，直出会先出规则版再提示切换）；其他新模型通常会先思考，响应偏慢。" = "Default: gemini-3.5-flash-lite (minimal thinking, ~0.7–0.8 s). Optional: gemini-4-helium (low thinking, ~5–6 s; direct insert shows rules first and offers a swap). Other newer models usually think first and respond slower.";
 "默认推荐最新一代 qwen3.8-flash；如需更快更省钱，可选旧代纯文本模型 qwen-flash（Qwen 3，2025-07-28）；qwen-plus 适合长段复杂整理。" = "Default: latest qwen3.8-flash. For faster, lower-cost edits, pick the older text-only qwen-flash (Qwen 3, 2025-07-28); qwen-plus suits longer, complex text.";
 "AI 改动较大，已用规则版" = "AI edit too large; used rules";
 "成功 · {0} · {1} ms" = "OK · {0} · {1} ms";
@@ -1001,3 +1001,4 @@
 "试写区已修改，未覆盖后续输入（已复制到剪贴板）" = "Practice text changed; later edits kept (copied to clipboard).";
 "已取消识别" = "Transcription cancelled";
 "已取消识别，录音已暂存，可点击「重试识别」重新转写。" = "Transcription cancelled. Audio is saved; click Retry to transcribe again.";
+"取消当前润色" = "Cancel current polish";

@@ -155,7 +155,7 @@ struct MainWindowView: View {
                 }
                 HStack(spacing: 7) {
                     Circle().fill(viewModel.settings.aiPolishEnabled
-                                  ? (viewModel.lastPolishFailed ? QingYuTheme.warning : QingYuTheme.success)
+                                  ? ((!viewModel.isRewriteConfiguredCached() || viewModel.lastPolishFailed) ? QingYuTheme.warning : QingYuTheme.success)
                                   : QingYuTheme.inkTertiary.opacity(0.45))
                         .frame(width: 8, height: 8)
                     Button { viewModel.openRewriteSettings() } label: {

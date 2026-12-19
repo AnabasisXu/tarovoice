@@ -133,6 +133,7 @@ pub fn render_quick_panel(
     let width = theme.quick_panel_width();
     let recording = state.recorder.is_recording();
     let busy = matches!(state.hud_mode, crate::state::HUDMode::Transcribing { .. });
+    let polishing = matches!(state.hud_mode, crate::state::HUDMode::Transcribing { is_polishing: true, .. });
 
     let frame = Frame::new()
         .fill(theme.hud_background)
@@ -238,7 +239,9 @@ pub fn render_quick_panel(
                 ic,
                 btn_fg,
             );
-            let label = ui_text(if busy {
+            let label = ui_text(if polishing {
+                "取消润色"
+            } else if busy {
                 "取消识别"
             } else if recording {
                 "结束听写"

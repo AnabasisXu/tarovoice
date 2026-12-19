@@ -1522,7 +1522,9 @@ final class AppViewModel: ObservableObject {
         directPolishCommitted = false
         directPolishToastID = nil
         pendingDirectPolish = (ruleSession, inSandbox)
-        setHUDMode(.transcribing(engineLabel: settings.activeRewritePreset.localizedShortTitle, location: ruleSession.engineLocation, isPolishing: true), openPanel: openPanel)
+        let activeEP = settings.effectiveRewriteEndpoint(for: settings.rewritePresetID)
+        let polishLocation: EngineLocation = (URL(string: activeEP).map(EngineEndpoint.loopback) == true) ? .local : .cloud
+        setHUDMode(.transcribing(engineLabel: settings.activeRewritePreset.localizedShortTitle, location: polishLocation, isPolishing: true), openPanel: openPanel)
 
         polishTimerTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(budget * 1_000_000_000))

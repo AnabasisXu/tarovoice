@@ -1208,7 +1208,10 @@ fn render_rewrite_config_panel(
     outer_w: f32,
 ) {
     let pid = preset.id.clone();
-    let is_local = preset.is_local || cfg.is_loopback_endpoint();
+    let effective_ep = state.settings.effective_rewrite_endpoint(Some(&pid), Some(cfg));
+    let is_local = qingyu_core::EngineEndpoint::parse_allowed(&effective_ep)
+        .map(|u| qingyu_core::EngineEndpoint::loopback(&u))
+        .unwrap_or_else(|| preset.is_local && cfg.endpoint.trim().is_empty());
     let has_own_key = state.has_configured_llm_secret(&pid);
 
     Frame::new()

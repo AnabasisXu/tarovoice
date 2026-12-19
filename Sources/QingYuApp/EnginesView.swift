@@ -824,7 +824,9 @@ struct EnginesView: View {
 
     @ViewBuilder
     private func rewriteConfigPanel(for preset: RewritePreset, config cfg: RewriteProviderConfig, isConfigured: Bool) -> some View {
-        let isLocal = preset.isLocal || cfg.isLoopbackEndpoint
+        let effectiveEP = viewModel.settings.effectiveRewriteEndpoint(for: preset.id, config: cfg)
+        let isLocal = URL(string: effectiveEP).map(EngineEndpoint.loopback)
+            ?? (preset.isLocal && cfg.endpoint.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         let hasOwnKey = viewModel.hasConfiguredLLMSecret(for: preset.id)
         VStack(alignment: .leading, spacing: 11) {
             HStack(spacing: 8) {

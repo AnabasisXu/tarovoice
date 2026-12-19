@@ -209,7 +209,7 @@ public final class DictationPipeline {
 
         let ep = s.effectiveRewriteEndpoint(for: id, config: cfg)
         let isEffectiveLoopback = URL(string: ep).map(EngineEndpoint.loopback) ?? cfg.isLoopbackEndpoint
-        if isEffectiveLoopback || preset.isLocal {
+        if isEffectiveLoopback {
             return ResolvedLLMCredentials(apiKey: nil, hasKey: true, sourceLabel: uiText("本机免密钥"))
         }
 

@@ -198,8 +198,8 @@ async fn unused_loopback_url() -> String {
 
 #[test]
 fn test_i18n_counts_and_lookups() {
-    assert_eq!(translation_count(InterfaceLanguage::En), 1002);
-    assert_eq!(translation_count(InterfaceLanguage::Ja), 1002);
+    assert_eq!(translation_count(InterfaceLanguage::En), 1003);
+    assert_eq!(translation_count(InterfaceLanguage::Ja), 1003);
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::ZhHans, false), "AI 润色");
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::En, false), "AI edit");
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::Ja, false), "AI 整形");
@@ -1701,7 +1701,19 @@ fn ai_polish_presets_migration_and_eval_cases() {
         Some(&json!("low"))
     );
     assert_eq!(
+        gemini.resolved_body_patch("gemini-4-neon").get("reasoning_effort"),
+        Some(&json!("low"))
+    );
+    assert_eq!(
+        gemini.resolved_body_patch("gemini-4-helium").get("reasoning_effort"),
+        Some(&json!("low"))
+    );
+    assert_eq!(
         gemini.resolved_body_patch("gemini-2.5-flash").get("reasoning_effort"),
+        Some(&json!("minimal"))
+    );
+    assert_eq!(
+        gemini.resolved_body_patch("gemini-2.5-flash-lite").get("reasoning_effort"),
         Some(&json!("none"))
     );
     assert_eq!(catalog.preset("volcengineDoubao").reusable_asr(), None);

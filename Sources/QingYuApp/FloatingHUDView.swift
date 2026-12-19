@@ -267,7 +267,7 @@ struct TranscribingCapsuleView: View {
                 .font(.qingYu(.note, weight: .medium))
                 .foregroundStyle(QingYuTheme.inkTertiary)
                 .buttonStyle(HUDTextStyle())
-                .accessibilityLabel(uiText("取消当前识别"))
+                .accessibilityLabel(isPolishing ? uiText("取消当前润色") : uiText("取消当前识别"))
         }
         .padding(.horizontal, 13)
         .padding(.vertical, 8)

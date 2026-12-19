@@ -927,7 +927,7 @@ public enum ASREngineMode: String, CaseIterable, Codable, Identifiable, Sendable
         case .localQwenHTTP: return uiText("复用 127.0.0.1:8412 本机服务，免费离线、音频不出电脑")
         case .aliyunQwen: return uiText("阿里云百炼 qwen3-asr-flash，中文与方言准确度高，国内直连")
         case .volcengineDoubao: return uiText("字节跳动豆包大模型极速识别，中文口语与中英混排表现优秀")
-        case .googleGemini: return uiText("Gemini 2.5 Flash 原生多模态音频理解，中英混排与技术词强")
+        case .googleGemini: return uiText("Gemini 原生多模态音频理解，中英混排与技术词强")
         case .googleCloudSTT: return uiText("Google Cloud 标准语音转写 v1，稳定支持普通话与英文混说")
         case .openai: return uiText("gpt-4o-mini-transcribe / gpt-4o-transcribe，全球多语言高精度")
         case .groq: return uiText("LPU 加速 Whisper Large v3 Turbo，响应极快、性价比高")
@@ -996,7 +996,7 @@ public enum ASREngineMode: String, CaseIterable, Codable, Identifiable, Sendable
         case .localQwenHTTP: return ["Qwen3-ASR-0.6B"]
         case .aliyunQwen: return ["qwen3-asr-flash", "qwen-audio-3.1-asr-flash", "qwen3-asr-flash-2025-09-08"]
         case .volcengineDoubao: return ["bigmodel"]
-        case .googleGemini: return ["gemini-3.5-flash-lite", "gemini-2.5-flash-lite"]
+        case .googleGemini: return ["gemini-3.5-flash-lite"]
         case .googleCloudSTT: return ["default", "latest_long", "latest_short"]
         case .openai: return ["gpt-4o-mini-transcribe", "gpt-4o-transcribe", "whisper-1"]
         case .groq: return ["whisper-large-v3-turbo", "whisper-large-v3"]

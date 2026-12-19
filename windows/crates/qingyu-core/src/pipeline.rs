@@ -334,7 +334,7 @@ impl DictationPipeline {
             EngineEndpoint::parse_allowed(ep)
                 .map(|u| EngineEndpoint::loopback(&u))
                 .unwrap_or_else(|| cfg.is_loopback_endpoint())
-        } || preset.is_local {
+        } {
             return ResolvedLLMCredentials {
                 api_key: None,
                 has_key: true,

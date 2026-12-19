@@ -122,6 +122,7 @@ struct QuickPanel: View {
     var floating = false
     @Environment(\.openWindow) private var openWindow
     private var busy: Bool { if case .transcribing = viewModel.hudMode { return true }; return false }
+    private var polishing: Bool { if case .transcribing(_, _, true) = viewModel.hudMode { return true }; return false }
     private var recording: Bool { viewModel.recorder.isRecording }
 
     var body: some View {
@@ -157,7 +158,7 @@ struct QuickPanel: View {
                 HStack(spacing: 10) {
                     Image(systemName: busy ? "xmark.circle" : (recording ? "stop.circle.fill" : "mic.fill"))
                         .font(.qingYu(.heading, weight: .medium))
-                    Text(busy ? uiText("取消识别") : (recording ? uiText("结束听写") : uiText("开始听写")))
+                    Text(polishing ? uiText("取消润色") : (busy ? uiText("取消识别") : (recording ? uiText("结束听写") : uiText("开始听写"))))
                         .font(.qingYu(.section, weight: .semibold))
                     Spacer(minLength: 4)
                     if !busy {

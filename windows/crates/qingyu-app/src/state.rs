@@ -4014,9 +4014,17 @@ impl AppState {
         self.direct_polish_committed = false;
         self.pending_direct_polish = Some((session.clone(), in_sandbox));
         let budget = Duration::from_secs_f64(self.settings.rewrite_direct_timeout_seconds.clamp(0.5, 10.0));
+        let active_ep = self.settings.effective_rewrite_endpoint(None, None);
+        let polish_location = if EngineEndpoint::parse_allowed(&active_ep)
+            .is_some_and(|u| EngineEndpoint::loopback(&u))
+        {
+            EngineLocation::Local
+        } else {
+            EngineLocation::Cloud
+        };
         self.hud_mode = HUDMode::Transcribing {
             engine_label: self.settings.active_rewrite_preset().localized_short_title(),
-            location: session.engine_location,
+            location: polish_location,
             is_polishing: true,
         };
         if !in_sandbox && self.settings.show_floating_hud {
