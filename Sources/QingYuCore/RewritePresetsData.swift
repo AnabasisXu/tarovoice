@@ -96,7 +96,7 @@ enum RewritePresetsData {
       "defaultModel": "gemini-3.5-flash-lite",
       "suggestedModels": [
         "gemini-3.5-flash-lite",
-        "gemini-2.5-flash-lite"
+        "gemini-4-helium"
       ],
       "envVar": "GEMINI_API_KEY",
       "reusableASRMode": "googleGemini",
@@ -106,13 +106,19 @@ enum RewritePresetsData {
         "reasoning_effort": "minimal"
       },
       "modelOverrides": {
+        "gemini-3.7-flash": {
+          "reasoning_effort": "low"
+        },
         "gemini-3.8-flash": {
           "reasoning_effort": "low"
         },
-        "gemini-2.5-flash": {
-          "reasoning_effort": "none"
+        "gemini-4-hydrogen": {
+          "reasoning_effort": "low"
         },
-        "gemini-2.5-flash-lite": {
+        "gemini-4-helium": {
+          "reasoning_effort": "low"
+        },
+        "gemini-2.5-flash": {
           "reasoning_effort": "none"
         }
       },

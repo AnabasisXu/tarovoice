@@ -117,7 +117,7 @@ struct CommittedToast: Equatable {
 enum HUDMode: Equatable {
     case hidden
     case recording(appName: String, scene: SceneMode, location: EngineLocation)
-    case transcribing(engineLabel: String, location: EngineLocation)
+    case transcribing(engineLabel: String, location: EngineLocation, isPolishing: Bool = false)
     case candidates(CandidateSession)
     case focusMismatch(FocusMismatchPrompt)
     case committed(CommittedToast)
@@ -366,14 +366,15 @@ final class AppViewModel: ObservableObject {
     var engineStatusLine: String {
         switch hudMode {
         case .recording(_, _, let location): return location.label + uiText(" · 正在听写")
-        case .transcribing(let engine, _): return engine + uiText(" · 正在识别")
+        case .transcribing(let engine, _, let isPolishing):
+            return engine + (isPolishing ? uiText(" · 正在润色") : uiText(" · 正在识别"))
         default: return settings.asrMode.shortTitle + " · " + engineHealth.title
         }
     }
 
     var currentEngineLocation: EngineLocation {
         switch hudMode {
-        case .recording(_, _, let location), .transcribing(_, let location): return location
+        case .recording(_, _, let location), .transcribing(_, let location, _): return location
         default: break
         }
         let mode = settings.asrMode
@@ -1476,7 +1477,7 @@ final class AppViewModel: ObservableObject {
         directPolishCommitted = false
         directPolishToastID = nil
         pendingDirectPolish = (ruleSession, inSandbox)
-        setHUDMode(.transcribing(engineLabel: uiText("AI 润色中…"), location: ruleSession.engineLocation), openPanel: openPanel)
+        setHUDMode(.transcribing(engineLabel: settings.activeRewritePreset.localizedShortTitle, location: ruleSession.engineLocation, isPolishing: true), openPanel: openPanel)
 
         polishTimerTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(budget * 1_000_000_000))
@@ -1851,10 +1852,12 @@ final class AppViewModel: ObservableObject {
         session.polishRejected = (candidate.style != .aiPolished)
         if candidate.style == .aiPolished {
             session.rewriteEngineLabel = settings.activeRewritePreset.localizedShortTitle
-        } else if candidate.style == .raw {
-            session.appliedReplacements = []
-            for i in session.edits.indices { session.edits[i].applied = false }
+        } else {
             session.rewriteEngineLabel = uiText("本地安全规则")
+            if candidate.style == .raw {
+                session.appliedReplacements = []
+                for i in session.edits.indices { session.edits[i].applied = false }
+            }
         }
         session.diffSegments = TextDiff.diff(from: session.rawText, to: candidate.text)
         if settings.enableAssociations {
@@ -2555,10 +2558,17 @@ final class AppViewModel: ObservableObject {
         localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
             let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
-            guard self.hudController?.isKeyWindow == true,
-                  let window = event.window, window === NSApp.keyWindow else { return event }
+            let isHUDKey = self.hudController?.isKeyWindow == true
+            guard let window = event.window, window === NSApp.keyWindow else { return event }
             let responder = window.firstResponder
             if let editor = responder as? NSTextInputClient, editor.hasMarkedText() { return event }
+            if !isHUDKey {
+                if event.keyCode == 53, case .transcribing = self.hudMode {
+                    self.dismissHUD()
+                    return nil
+                }
+                return event
+            }
             let isEditingText = (responder is NSTextView)
 
             switch self.hudMode {

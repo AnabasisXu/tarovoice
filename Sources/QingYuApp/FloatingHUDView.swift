@@ -37,10 +37,11 @@ struct FloatingHUDView: View {
                 onStop: { viewModel.stopRecordingAndTranscribe() },
                 onCancel: { viewModel.dismissHUD() }
             )
-        case .transcribing(let engineLabel, let location):
+        case .transcribing(let engineLabel, let location, let isPolishing):
             TranscribingCapsuleView(
                 engineLabel: engineLabel,
                 location: location,
+                isPolishing: isPolishing,
                 onCancel: { viewModel.dismissHUD() }
             )
         case .candidates(let session):
@@ -228,6 +229,7 @@ struct RecordingCapsuleView: View {
 struct TranscribingCapsuleView: View {
     let engineLabel: String
     let location: EngineLocation
+    var isPolishing: Bool = false
     let onCancel: () -> Void
 
     private var locationColor: Color {
@@ -245,7 +247,7 @@ struct TranscribingCapsuleView: View {
                 ProgressView()
                     .controlSize(.regular)
                     .scaleEffect(0.8)
-                Text(uiText("识别中…"))
+                Text(uiText(isPolishing ? "AI 润色中…" : "识别中…"))
                     .font(.qingYu(.action, weight: .medium))
                     .foregroundStyle(QingYuTheme.ink)
                     .fixedSize()

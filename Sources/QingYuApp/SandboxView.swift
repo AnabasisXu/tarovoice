@@ -64,6 +64,7 @@ struct SandboxView: View {
         let status: String
         switch viewModel.hudMode {
         case .recording: status = uiText("正在听写")
+        case .transcribing(_, _, true): status = uiText("正在润色")
         case .transcribing: status = uiText("正在识别")
         default: status = viewModel.settings.asrMode.shortTitle
         }

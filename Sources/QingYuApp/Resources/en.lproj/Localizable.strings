@@ -991,3 +991,5 @@
 "替换粘贴失败，已复制" = "Replace paste failed; copied";
 "替换粘贴和复制均失败" = "Replace paste and copy failed";
 "原窗口撤销后未能完成粘贴，已将文本复制到剪贴板，请手动 Ctrl+V。" = "Could not paste after undoing in the target window; copied to clipboard — press Ctrl+V.";
+"正在润色" = "Polishing";
+" · 正在润色" = " · Polishing";

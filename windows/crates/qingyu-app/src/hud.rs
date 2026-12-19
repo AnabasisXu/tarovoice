@@ -234,7 +234,7 @@ pub fn render_hud_mode(
         HUDMode::Transcribing {
             engine_label,
             location,
-            ..
+            is_polishing,
         } => {
             render_transcribing_capsule(
                 ui,
@@ -242,6 +242,7 @@ pub fn render_hud_mode(
                 logo,
                 engine_label,
                 *location,
+                *is_polishing,
                 is_desktop,
                 interactive,
                 &mut actions,
@@ -397,6 +398,7 @@ pub fn render_transcribing_capsule(
     logo: Option<&TextureHandle>,
     engine_label: &str,
     location: EngineLocation,
+    is_polishing: bool,
     is_desktop: bool,
     interactive: bool,
     actions: &mut Vec<HudAction>,
@@ -420,7 +422,7 @@ pub fn render_transcribing_capsule(
                     let t = ui.input(|i| i.time);
                     paint_spinner(ui.painter(), sp_rect, theme.ink_secondary, t);
                     ui.label(
-                        RichText::new(ui_text("识别中…"))
+                        RichText::new(ui_text(if is_polishing { "AI 润色中…" } else { "识别中…" }))
                             .font(theme.font(TypeScale::Action))
                             .color(theme.ink),
                     );

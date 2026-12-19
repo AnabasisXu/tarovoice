@@ -172,6 +172,7 @@ pub enum HUDMode {
     Transcribing {
         engine_label: String,
         location: EngineLocation,
+        is_polishing: bool,
     },
     Candidates {
         session: CandidateSession,
@@ -961,8 +962,16 @@ impl AppState {
     pub fn engine_status_line(&self) -> String {
         if self.recorder.is_recording() {
             format!("{}{}", self.settings.asr_mode.short_title(), ui_text(" · 正在听写"))
-        } else if matches!(self.hud_mode, HUDMode::Transcribing { .. }) {
-            format!("{}{}", self.settings.asr_mode.short_title(), ui_text(" · 正在识别"))
+        } else if let HUDMode::Transcribing { is_polishing, .. } = self.hud_mode {
+            if is_polishing {
+                format!(
+                    "{}{}",
+                    self.settings.active_rewrite_preset().localized_short_title(),
+                    ui_text(" · 正在润色")
+                )
+            } else {
+                format!("{}{}", self.settings.asr_mode.short_title(), ui_text(" · 正在识别"))
+            }
         } else {
             format!("{} · {}", self.settings.asr_mode.short_title(), self.engine_health.title)
         }
@@ -2173,6 +2182,7 @@ impl AppState {
         self.hud_mode = HUDMode::Transcribing {
             engine_label: current_dest.mode.short_title(),
             location: current_dest.location,
+            is_polishing: false,
         };
         if !in_sandbox && self.settings.show_floating_hud {
             self.is_floating_panel_visible = true;
@@ -2520,12 +2530,14 @@ impl AppState {
             if item.style == CandidateStyle::AiPolished {
                 session.rewrite_engine_label =
                     self.settings.active_rewrite_preset().localized_short_title();
-            } else if item.style == CandidateStyle::Raw {
-                session.applied_replacements.clear();
-                for e in &mut session.edits {
-                    e.applied = false;
-                }
+            } else {
                 session.rewrite_engine_label = ui_text("本地安全规则");
+                if item.style == CandidateStyle::Raw {
+                    session.applied_replacements.clear();
+                    for e in &mut session.edits {
+                        e.applied = false;
+                    }
+                }
             }
             session.diff_segments = TextDiff::diff(&session.raw_text, &session.edited_text);
             session.associations = self
@@ -3836,8 +3848,9 @@ impl AppState {
         self.pending_direct_polish = Some((session.clone(), in_sandbox));
         let budget = Duration::from_secs_f64(self.settings.rewrite_direct_timeout_seconds.clamp(0.5, 10.0));
         self.hud_mode = HUDMode::Transcribing {
-            engine_label: ui_text("AI 润色中…"),
+            engine_label: self.settings.active_rewrite_preset().localized_short_title(),
             location: session.engine_location,
+            is_polishing: true,
         };
         if !in_sandbox && self.settings.show_floating_hud {
             self.is_floating_panel_visible = true;

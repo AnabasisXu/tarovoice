@@ -1352,7 +1352,7 @@ impl ASREngineMode {
     pub fn console_url(self) -> Option<&'static str> {
         match self {
             Self::LocalQwenHTTP | Self::OpenAICompatibleCloud => None,
-            Self::AliyunQwen => Some("https://bailian.console.aliyun.com/?apiKey=1"),
+            Self::AliyunQwen => Some("https://bailian.console.aliyun.com/cn-beijing/model/settings/api-key"),
             Self::VolcengineDoubao => Some("https://console.volcengine.com/speech/app"),
             Self::GoogleGemini => Some("https://aistudio.google.com/apikey"),
             Self::GoogleCloudSTT => Some("https://console.cloud.google.com/apis/credentials"),

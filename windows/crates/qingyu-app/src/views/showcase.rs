@@ -119,6 +119,7 @@ pub fn render_hud_showcase(ctx: &egui::Context, theme: &Theme, state: &AppState)
                             EngineLocation::Local,
                             false,
                             false,
+                            false,
                             &mut dummy,
                         );
 

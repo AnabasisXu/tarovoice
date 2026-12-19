@@ -77,6 +77,7 @@ fn render_voice_strip(ui: &mut Ui, theme: &Theme, state: &mut AppState, width: f
     let recording = state.recorder.is_recording();
     let status = match state.hud_mode {
         HUDMode::Recording { .. } => ui_text("正在听写"),
+        HUDMode::Transcribing { is_polishing: true, .. } => ui_text("正在润色"),
         HUDMode::Transcribing { .. } => ui_text("正在识别"),
         _ => state.settings.asr_mode.short_title(),
     };
@@ -494,6 +495,12 @@ fn render_candidate_stage(ui: &mut Ui, theme: &Theme, state: &mut AppState, _wid
         });
     });
 
+    if matches!(state.hud_mode, HUDMode::Recording { .. } | HUDMode::Transcribing { .. })
+        && ui.input(|i| i.key_pressed(egui::Key::Escape))
+        && !actions.iter().any(|a| matches!(a, HudAction::Cancel))
+    {
+        actions.push(HudAction::Cancel);
+    }
     if load_default {
         let raw = state.sandbox_raw_input.clone();
         state.simulate_raw_text(&raw, state.sandbox_scene, true);

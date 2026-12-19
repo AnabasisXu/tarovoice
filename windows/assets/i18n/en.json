@@ -1,5 +1,6 @@
 {
   " · 正在听写": " · Listening",
+  " · 正在润色": " · Polishing",
   " · 正在识别": " · Transcribing",
   "100 字": "100 chars",
   "18412 端口正在使用，清语未启动第二份服务。请核对后重新检测。": "Port 18412 is in use. No second service was started. Check the port and try again.",
@@ -672,6 +673,7 @@
   "正在复用已有服务，无需重复安装。": "Using the existing service. No installation needed.",
   "正在检测…": "Checking…",
   "正在检测本机千问": "Looking for local Qwen",
+  "正在润色": "Polishing",
   "正在自动检测。若长时间未连接，请检查运行环境和登录项。": "Checking automatically. If this takes a while, check the runtime and Login Items.",
   "正在识别": "Transcribing",
   "沙盒试写区": "Practice area",

@@ -967,7 +967,7 @@ public enum ASREngineMode: String, CaseIterable, Codable, Identifiable, Sendable
     public var consoleURLString: String? {
         switch self {
         case .localQwenHTTP: return nil
-        case .aliyunQwen: return "https://bailian.console.aliyun.com/?apiKey=1"
+        case .aliyunQwen: return "https://bailian.console.aliyun.com/cn-beijing/model/settings/api-key"
         case .volcengineDoubao: return "https://console.volcengine.com/speech/app"
         case .googleGemini: return "https://aistudio.google.com/apikey"
         case .googleCloudSTT: return "https://console.cloud.google.com/apis/credentials"
