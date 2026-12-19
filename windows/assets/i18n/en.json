@@ -992,5 +992,6 @@
   "默认分类：": "Default category",
   "默认场景模式": "Default writing mode",
   "默认态（收起抽屉 · 单个可编辑结果）": "Edit the transcript",
+  "默认推荐 gemini-3.5-flash-lite：目前唯一支持最低思考档（minimal）且 1 秒内返回的模型，最适合语音实时润色。可选 gemini-4-helium 质量更细，但强制思考（最低 low）约需 5–6 秒，直出时会先出规则版再提示切换。未默认选更新的 3.7/3.8-flash 与 4-hydrogen，因暂不支持关闭思考且响应偏慢；2.5-flash-lite 与 4-argon 已不对新用户开放。": "Recommended default: gemini-3.5-flash-lite — the only current Gemini model supporting minimal thinking and sub-second latency, ideal for live voice polish. gemini-4-helium is optional for finer edits, but requires at least low thinking (~5–6 s), so direct insert shows local rules first and offers a swap button. Newer 3.7/3.8-flash and 4-hydrogen cannot disable thinking and are slower; 2.5-flash-lite and 4-argon are no longer available to new users.",
   "默认跟随 TaroBird 黑白 · 浅暖灰，深浅色随系统": "TaroBird’s warm gray by default. Light and dark modes follow macOS."
 }

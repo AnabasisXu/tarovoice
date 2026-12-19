@@ -92,6 +92,7 @@
         "gemini-3.5-flash-lite",
         "gemini-4-helium"
       ],
+      "modelNote": "默认推荐 gemini-3.5-flash-lite：目前唯一支持最低思考档（minimal）且 1 秒内返回的模型，最适合语音实时润色。可选 gemini-4-helium 质量更细，但强制思考（最低 low）约需 5–6 秒，直出时会先出规则版再提示切换。未默认选更新的 3.7/3.8-flash 与 4-hydrogen，因暂不支持关闭思考且响应偏慢；2.5-flash-lite 与 4-argon 已不对新用户开放。",
       "envVar": "GEMINI_API_KEY",
       "reusableASRMode": "googleGemini",
       "consoleURL": "https://aistudio.google.com/apikey",

@@ -198,8 +198,8 @@ async fn unused_loopback_url() -> String {
 
 #[test]
 fn test_i18n_counts_and_lookups() {
-    assert_eq!(translation_count(InterfaceLanguage::En), 994);
-    assert_eq!(translation_count(InterfaceLanguage::Ja), 994);
+    assert_eq!(translation_count(InterfaceLanguage::En), 995);
+    assert_eq!(translation_count(InterfaceLanguage::Ja), 995);
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::ZhHans, false), "AI 润色");
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::En, false), "AI edit");
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::Ja, false), "AI 整形");
@@ -1681,6 +1681,9 @@ fn ai_polish_presets_migration_and_eval_cases() {
 
     let gemini = catalog.preset("googleGemini");
     assert_eq!(gemini.reusable_asr(), Some(ASREngineMode::GoogleGemini));
+    let gemini_note = gemini.model_note.as_deref().unwrap_or("");
+    assert!(gemini_note.contains("gemini-3.5-flash-lite"));
+    assert!(gemini_note.contains("gemini-4-helium"));
     assert_eq!(
         gemini.resolved_body_patch("gemini-3.5-flash-lite").get("reasoning_effort"),
         Some(&json!("minimal"))

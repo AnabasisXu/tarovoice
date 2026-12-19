@@ -43,6 +43,8 @@ pub struct RewritePreset {
     #[serde(default)]
     pub suggested_models: Vec<String>,
     #[serde(default)]
+    pub model_note: Option<String>,
+    #[serde(default)]
     pub env_var: String,
     #[serde(default, rename = "reusableASRMode")]
     pub reusable_asr_mode: Option<String>,
@@ -108,6 +110,10 @@ impl RewritePreset {
 
     pub fn localized_subtitle(&self) -> String {
         ui_text(&self.subtitle)
+    }
+
+    pub fn localized_model_note(&self) -> Option<String> {
+        self.model_note.as_deref().map(ui_text)
     }
 
     pub fn localized_console_label(&self) -> Option<String> {

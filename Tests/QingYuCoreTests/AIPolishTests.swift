@@ -33,6 +33,9 @@ final class AIPolishTests: XCTestCase {
 
         let gemini = catalog.preset(id: "googleGemini")
         XCTAssertEqual(gemini.reusableASR, .googleGemini)
+        XCTAssertNotNil(gemini.modelNote)
+        XCTAssertTrue(gemini.modelNote?.contains("gemini-3.5-flash-lite") == true)
+        XCTAssertTrue(gemini.modelNote?.contains("gemini-4-helium") == true)
         XCTAssertEqual(gemini.resolvedBodyPatch(for: "gemini-3.5-flash-lite"), ["reasoning_effort": .string("minimal")])
         XCTAssertEqual(gemini.resolvedBodyPatch(for: "gemini-3.8-flash-001"), ["reasoning_effort": .string("low")])
         XCTAssertEqual(gemini.resolvedBodyPatch(for: "gemini-2.5-flash"), ["reasoning_effort": .string("none")])

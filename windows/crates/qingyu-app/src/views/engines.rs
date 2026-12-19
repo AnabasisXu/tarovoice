@@ -1312,6 +1312,32 @@ fn render_rewrite_config_panel(
                     }
                 });
             }
+            if let Some(note) = preset.localized_model_note().filter(|s| !s.is_empty()) {
+                Frame::new()
+                    .fill(with_alpha(theme.surface, 0.72))
+                    .stroke(Stroke::new(1.0_f32, theme.border))
+                    .corner_radius(CornerRadius::same(8))
+                    .inner_margin(Margin::symmetric(10, 7))
+                    .show(ui, |ui| {
+                        let note_w = (iw - 20.0).max(120.0);
+                        ui.set_width(note_w);
+                        ui.horizontal_top(|ui| {
+                            ui.spacing_mut().item_spacing.x = 6.0;
+                            ui.vertical(|ui| {
+                                ui.add_space(1.5);
+                                draw_icon(ui, Icon::Info, 13.0, theme.accent);
+                            });
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(note)
+                                        .font(theme.font(TypeScale::Caption))
+                                        .color(theme.ink_secondary),
+                                )
+                                .wrap(),
+                            );
+                        });
+                    });
+            }
 
             // Online credentials
             if !is_local {

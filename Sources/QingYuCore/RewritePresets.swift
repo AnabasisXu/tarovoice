@@ -80,6 +80,7 @@ public struct RewritePreset: Codable, Equatable, Identifiable, Sendable {
     public let endpoint: String
     public let defaultModel: String
     public let suggestedModels: [String]
+    public let modelNote: String?
     public let envVar: String
     public let reusableASRMode: String?
     public let consoleURL: String?
@@ -126,6 +127,7 @@ public struct RewritePreset: Codable, Equatable, Identifiable, Sendable {
     public var localizedTitle: String { uiText(InterfaceMessage(stringLiteral: title)) }
     public var localizedShortTitle: String { uiText(InterfaceMessage(stringLiteral: shortTitle)) }
     public var localizedSubtitle: String { uiText(InterfaceMessage(stringLiteral: subtitle)) }
+    public var localizedModelNote: String? { modelNote.map { uiText(InterfaceMessage(stringLiteral: $0)) } }
     public var localizedConsoleLabel: String? { consoleLabel.map { uiText(InterfaceMessage(stringLiteral: $0)) } }
 }
 

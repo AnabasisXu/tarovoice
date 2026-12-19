@@ -897,6 +897,29 @@ struct EnginesView: View {
                     }
                 }
             }
+            if let note = preset.localizedModelNote, !note.isEmpty {
+                HStack(alignment: .top, spacing: 6) {
+                    Image(systemName: "info.circle")
+                        .font(.qingYu(.caption))
+                        .foregroundStyle(QingYuTheme.accent)
+                        .padding(.top, 1.5)
+                    Text(note)
+                        .font(.qingYu(.caption))
+                        .foregroundStyle(QingYuTheme.inkSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(QingYuTheme.surface.opacity(0.72))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(QingYuTheme.border, lineWidth: 1)
+                )
+            }
 
             // Credentials for online / non-loopback custom
             if !isLocal {
