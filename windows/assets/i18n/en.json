@@ -384,6 +384,8 @@
   "已发送": "Paste sent",
   "已发送原文粘贴请求": "Sent the original text for pasting",
   "已取消润色": "Polish cancelled",
+  "已取消识别": "Transcription cancelled",
+  "已取消识别，录音已暂存，可点击「重试识别」重新转写。": "Transcription cancelled. Audio is saved; click Retry to transcribe again.",
   "已向 {0} 发送粘贴": "Sent paste command to {0}",
   "已向微信发送粘贴": "Paste sent to WeChat",
   "已启用": "On",

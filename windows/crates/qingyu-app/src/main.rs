@@ -728,7 +728,9 @@ impl QingYuEframeApp {
         ctx.show_viewport_immediate(vp_id, builder, |vctx, _class| {
             hud_theme.apply_to_egui_context(vctx);
             pointer_primary_down = vctx.input(|i| i.pointer.primary_down());
-            if vctx.input(|i| i.key_pressed(Key::Escape)) {
+            if !vctx.memory(|m| m.any_popup_open())
+                && vctx.input_mut(|i| i.modifiers.is_none() && i.consume_key(egui::Modifiers::NONE, Key::Escape))
+            {
                 if show_live_hud {
                     hud_actions.push(crate::hud::HudAction::Cancel);
                 } else if self.state.launcher == LauncherState::Expanded {
@@ -995,7 +997,7 @@ impl QingYuEframeApp {
                     self.state.toggle_recording_into(target);
                 }
                 QuickPanelAction::CancelTranscribing => {
-                    self.state.dismiss_hud();
+                    self.state.cancel_transcription();
                 }
                 QuickPanelAction::SetLauncher(next) => {
                     self.state.set_launcher(next);

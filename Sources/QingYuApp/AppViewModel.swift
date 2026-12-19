@@ -1085,6 +1085,34 @@ final class AppViewModel: ObservableObject {
         setHUDMode(.hidden, openPanel: false)
     }
 
+    func cancelTranscription() {
+        if case .transcribing(_, let location, let isPolishing) = hudMode,
+           !isPolishing,
+           let url = preservedAudioURL,
+           FileManager.default.fileExists(atPath: url.path) {
+            startTask?.cancel()
+            startTask = nil
+            transcriptionTask?.cancel()
+            transcriptionTask = nil
+            cancelPolishTasks()
+            let info = HUDErrorInfo(
+                kind: .generic,
+                title: uiText("已取消识别"),
+                message: uiText("已取消识别，录音已暂存，可点击「重试识别」重新转写。"),
+                location: location,
+                canRetryAudio: true,
+                canRetryRecording: true,
+                canOpenMicSettings: false,
+                canOpenAccessibilitySettings: false,
+                canRecheckEngine: false,
+                preservedText: nil
+            )
+            setHUDMode(.error(info), openPanel: !preservedAudioSandbox || isFloatingPanelVisible)
+            return
+        }
+        dismissHUD()
+    }
+
     private func clearPreservedAudio() {
         if let url = preservedAudioURL {
             try? FileManager.default.removeItem(at: url)
@@ -2602,8 +2630,17 @@ final class AppViewModel: ObservableObject {
             let responder = window.firstResponder
             if let editor = responder as? NSTextInputClient, editor.hasMarkedText() { return event }
             if !isHUDKey {
-                if event.keyCode == 53, case .transcribing = self.hudMode {
-                    self.dismissHUD()
+                let isMainWin = (window === NSApp.mainWindow)
+                    && window.attachedSheet == nil
+                    && window.sheetParent == nil
+                    && !self.showOnboarding
+                let isActiveSession: Bool
+                switch self.hudMode {
+                case .recording, .transcribing: isActiveSession = true
+                default: isActiveSession = false
+                }
+                if event.keyCode == 53, mods.isEmpty, isMainWin, self.selectedSection == .sandbox, isActiveSession {
+                    self.cancelTranscription()
                     return nil
                 }
                 return event
@@ -2612,8 +2649,8 @@ final class AppViewModel: ObservableObject {
 
             switch self.hudMode {
             case .recording, .transcribing:
-                if event.keyCode == 53 { // Escape
-                    self.dismissHUD()
+                if event.keyCode == 53, mods.isEmpty { // Escape
+                    self.cancelTranscription()
                     return nil
                 }
             case .candidates:

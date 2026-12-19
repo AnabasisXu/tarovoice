@@ -999,3 +999,5 @@
 "成功 · {0} · {1} ms" = "OK · {0} · {1} ms";
 "提示：连接成功，但结果会被退回规则版（{0}）。" = "Note: Connected, but this output will fall back to local rules ({0}).";
 "试写区已修改，未覆盖后续输入（已复制到剪贴板）" = "Practice text changed; later edits kept (copied to clipboard).";
+"已取消识别" = "Transcription cancelled";
+"已取消识别，录音已暂存，可点击「重试识别」重新转写。" = "Transcription cancelled. Audio is saved; click Retry to transcribe again.";

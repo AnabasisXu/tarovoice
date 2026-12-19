@@ -567,6 +567,7 @@ pub struct AppState {
     pub preserved_audio_delete_on_success: bool,
     pub preserved_audio_destination: Option<AudioDestination>,
     pub in_flight_owned_audio: std::collections::HashSet<PathBuf>,
+    pub active_transcription_audio: Option<(PathBuf, i64, bool, AudioDestination)>,
     pub last_saved_draft: Option<PendingDraft>,
     pub last_draft_save_failed_at: Option<Instant>,
     pub last_injection: Option<LastInjection>,
@@ -792,6 +793,7 @@ impl AppState {
             preserved_audio_delete_on_success: false,
             preserved_audio_destination: None,
             in_flight_owned_audio: std::collections::HashSet::new(),
+            active_transcription_audio: None,
             last_saved_draft: None,
             last_draft_save_failed_at: None,
             last_injection: None,
@@ -1412,11 +1414,18 @@ impl AppState {
                         self.in_flight_owned_audio.remove(&audio_path);
                     }
                     if request_id != self.active_request_id {
-                        if delete_on_success {
+                        if delete_on_success
+                            && self.preserved_audio_path.as_ref() != Some(&audio_path)
+                            && self
+                                .active_transcription_audio
+                                .as_ref()
+                                .is_none_or(|(p, _, _, _)| p != &audio_path)
+                        {
                             AudioRecorder::cleanup_file(&audio_path);
                         }
                         continue;
                     }
+                    self.active_transcription_audio = None;
                     match result {
                         Ok((session, asr_changed)) => {
                             if delete_on_success {
@@ -2084,6 +2093,7 @@ impl AppState {
         self.recording_commit_style = Some(self.settings.commit_style);
         self.recording_destination = Some(destination);
         self.active_request_id = Uuid::new_v4();
+        self.active_transcription_audio = None;
         self.abort_active_task();
         self.abort_polish_task();
         self.hud_mode = HUDMode::Recording {
@@ -2203,6 +2213,10 @@ impl AppState {
         self.abort_polish_task();
         if delete_on_success {
             self.in_flight_owned_audio.insert(audio_path.clone());
+            self.active_transcription_audio =
+                Some((audio_path.clone(), duration_ms, in_sandbox, dest.clone()));
+        } else {
+            self.active_transcription_audio = None;
         }
         // Report the engine that will really run: local for private apps even when a cloud provider
         // is selected, and the current one if the user moved to a local engine while recording.
@@ -3155,6 +3169,41 @@ impl AppState {
         self.show_banner(ui_text("已保留上一段规则版到历史与剪贴板"), false);
     }
 
+    pub fn cancel_transcription(&mut self) {
+        if let HUDMode::Transcribing { location, is_polishing: false, .. } = self.hud_mode {
+            if let Some((path, duration_ms, in_sandbox, dest)) = self.active_transcription_audio.take() {
+                let was_owned = self.in_flight_owned_audio.remove(&path);
+                if was_owned && path.exists() {
+                    self.active_request_id = Uuid::new_v4();
+                    self.abort_active_task();
+                    self.abort_polish_task();
+                    self.preserved_audio_path = Some(path);
+                    self.preserved_audio_duration_ms = duration_ms;
+                    self.preserved_audio_sandbox = in_sandbox;
+                    self.preserved_audio_delete_on_success = true;
+                    self.preserved_audio_destination = Some(dest);
+                    self.hud_mode = HUDMode::Error(HUDErrorInfo {
+                        kind: HUDErrorKind::Generic,
+                        title: ui_text("已取消识别"),
+                        message: ui_text("已取消识别，录音已暂存，可点击「重试识别」重新转写。"),
+                        location,
+                        can_retry_audio: true,
+                        can_retry_recording: true,
+                        can_open_mic_settings: false,
+                        can_recheck_engine: false,
+                        preserved_text: None,
+                    });
+                    if !in_sandbox && self.settings.show_floating_hud {
+                        self.is_floating_panel_visible = true;
+                    }
+                    self.sync_pending_draft();
+                    return;
+                }
+            }
+        }
+        self.dismiss_hud();
+    }
+
     pub fn dismiss_hud(&mut self) {
         if let Some((session, in_sandbox)) = self.pending_direct_polish.take() {
             self.direct_polish_committed = true;
@@ -3172,6 +3221,7 @@ impl AppState {
             self.update_tray_labels();
         }
         self.active_request_id = Uuid::new_v4();
+        self.active_transcription_audio = None;
         self.abort_active_task();
         self.abort_polish_task();
         self.recording_commit_style = None;

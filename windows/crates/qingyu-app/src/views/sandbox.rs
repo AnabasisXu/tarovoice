@@ -496,7 +496,9 @@ fn render_candidate_stage(ui: &mut Ui, theme: &Theme, state: &mut AppState, _wid
     });
 
     if matches!(state.hud_mode, HUDMode::Recording { .. } | HUDMode::Transcribing { .. })
-        && ui.input(|i| i.key_pressed(egui::Key::Escape))
+        && !state.show_onboarding
+        && !ui.memory(|m| m.any_popup_open())
+        && ui.input_mut(|i| i.modifiers.is_none() && i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         && !actions.iter().any(|a| matches!(a, HudAction::Cancel))
     {
         actions.push(HudAction::Cancel);
@@ -512,7 +514,7 @@ pub fn apply_hud_actions(state: &mut AppState, actions: Vec<HudAction>, ctx: Opt
     for action in actions {
         match action {
             HudAction::StopRecording => state.stop_recording_and_transcribe(),
-            HudAction::Cancel => state.dismiss_hud(),
+            HudAction::Cancel => state.cancel_transcription(),
             HudAction::ToggleDrawer(d) => state.toggle_drawer(d),
             HudAction::EditText(t) => state.update_edited_text(t),
             HudAction::SwitchScene(s) => state.switch_candidate_scene(s),

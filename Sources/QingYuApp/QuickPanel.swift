@@ -151,7 +151,7 @@ struct QuickPanel: View {
             }
 
             Button {
-                if busy { viewModel.dismissHUD() }
+                if busy { viewModel.cancelTranscription() }
                 else { viewModel.toggleRecording(inSandbox: false) }
             } label: {
                 HStack(spacing: 10) {

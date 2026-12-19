@@ -42,7 +42,7 @@ struct FloatingHUDView: View {
                 engineLabel: engineLabel,
                 location: location,
                 isPolishing: isPolishing,
-                onCancel: { viewModel.dismissHUD() }
+                onCancel: { viewModel.cancelTranscription() }
             )
         case .candidates(let session):
             CompactCandidateHUD(
