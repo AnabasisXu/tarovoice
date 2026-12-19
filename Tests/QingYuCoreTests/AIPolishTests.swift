@@ -31,6 +31,11 @@ final class AIPolishTests: XCTestCase {
         XCTAssertEqual(deepseek.defaultModel, "deepseek-flash")
         XCTAssertEqual(deepseek.resolvedBodyPatch(for: "deepseek-flash"), ["thinking": .object(["type": .string("disabled")])])
 
+        let qwen = catalog.preset(id: "aliyunQwen")
+        XCTAssertEqual(qwen.defaultModel, "qwen3.8-flash")
+        XCTAssertEqual(qwen.suggestedModels, ["qwen3.8-flash", "qwen-flash", "qwen-plus"])
+        XCTAssertTrue(qwen.modelNote?.contains("qwen-flash") == true)
+
         let gemini = catalog.preset(id: "googleGemini")
         XCTAssertEqual(gemini.reusableASR, .googleGemini)
         XCTAssertNotNil(gemini.modelNote)

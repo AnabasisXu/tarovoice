@@ -48,8 +48,10 @@ enum RewritePresetsData {
       "defaultModel": "qwen3.8-flash",
       "suggestedModels": [
         "qwen3.8-flash",
+        "qwen-flash",
         "qwen-plus"
       ],
+      "modelNote": "默认推荐最新一代 qwen3.8-flash；如需更快更省钱，可选旧代纯文本模型 qwen-flash（Qwen 3，2025-07-28）；qwen-plus 适合长段复杂整理。",
       "envVar": "DASHSCOPE_API_KEY",
       "reusableASRMode": "aliyunQwen",
       "consoleURL": "https://bailian.console.aliyun.com/cn-beijing/model/settings/api-key",

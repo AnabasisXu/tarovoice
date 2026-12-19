@@ -198,8 +198,8 @@ async fn unused_loopback_url() -> String {
 
 #[test]
 fn test_i18n_counts_and_lookups() {
-    assert_eq!(translation_count(InterfaceLanguage::En), 995);
-    assert_eq!(translation_count(InterfaceLanguage::Ja), 995);
+    assert_eq!(translation_count(InterfaceLanguage::En), 996);
+    assert_eq!(translation_count(InterfaceLanguage::Ja), 996);
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::ZhHans, false), "AI 润色");
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::En, false), "AI edit");
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::Ja, false), "AI 整形");
@@ -1678,6 +1678,14 @@ fn ai_polish_presets_migration_and_eval_cases() {
     assert_eq!(catalog.online_presets().len(), 6);
     assert_eq!(catalog.local_presets().len(), 4);
     assert_eq!(catalog.custom_preset().id, "custom");
+
+    let qwen = catalog.preset("aliyunQwen");
+    assert_eq!(qwen.default_model, "qwen3.8-flash");
+    assert_eq!(
+        qwen.suggested_models,
+        vec!["qwen3.8-flash", "qwen-flash", "qwen-plus"]
+    );
+    assert!(qwen.model_note.as_deref().unwrap_or("").contains("qwen-flash"));
 
     let gemini = catalog.preset("googleGemini");
     assert_eq!(gemini.reusable_asr(), Some(ASREngineMode::GoogleGemini));
