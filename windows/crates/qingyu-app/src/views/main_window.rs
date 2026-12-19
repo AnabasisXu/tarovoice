@@ -90,7 +90,7 @@ pub fn render_main_window(ctx: &egui::Context, theme: &Theme, state: &mut AppSta
                 .show(ui, |ui| {
                     Frame::new().inner_margin(Margin::symmetric(12, 0)).show(ui, |ui| {
                         ui.set_width(sidebar_w - 24.0);
-                        ui.spacing_mut().item_spacing.y = 3.0;
+                        ui.spacing_mut().item_spacing.y = 2.0;
                         for tab in AppTab::ALL {
                             if tab == AppTab::Engines {
                                 Frame::new().inner_margin(Margin::symmetric(10, 4)).show(ui, |ui| {
@@ -193,7 +193,18 @@ pub fn render_main_window(ctx: &egui::Context, theme: &Theme, state: &mut AppSta
 }
 
 fn render_recovered_audio_strip(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
-    let count = state.recovered_audio_files.len();
+    let (open_clicked, delete_clicked, dismiss_clicked) =
+        render_recovered_audio_strip_ui(ui, theme, state.recovered_audio_files.len());
+    if open_clicked {
+        state.open_recovered_audio_folder();
+    } else if delete_clicked {
+        state.delete_recovered_audio_files();
+    } else if dismiss_clicked {
+        state.dismiss_recovered_audio_notice();
+    }
+}
+
+fn render_recovered_audio_strip_ui(ui: &mut Ui, theme: &Theme, count: usize) -> (bool, bool, bool) {
     let msg = ui_text_fmt("检测到 {0} 个上次中断保存的录音文件（保留 7 天）", &[&count.to_string()]);
     let mut open_clicked = false;
     let mut delete_clicked = false;
@@ -240,32 +251,47 @@ fn render_recovered_audio_strip(ui: &mut Ui, theme: &Theme, state: &mut AppState
                 + 28.0;
             let avail = ui.available_width();
             if text_w + btns_w <= avail {
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
-                    if styled_button(ui, theme, &lbl_dismiss, None, None, ghost, true).clicked() {
-                        dismiss_clicked = true;
-                    }
-                    if styled_button(ui, theme, &lbl_del, None, None, del, true).clicked() {
-                        delete_clicked = true;
-                    }
-                    if styled_button(ui, theme, &lbl_open, Some(Icon::Folder), None, ghost, true)
+                let btn_h = (theme.font(TypeScale::Note).size + 14.0).max(26.0);
+                let row_h = (theme.font(TypeScale::Action).size + 14.0).max(btn_h + 2.0);
+                ui.allocate_ui_with_layout(
+                    vec2(avail, row_h),
+                    Layout::right_to_left(Align::Center),
+                    |ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        if styled_button(ui, theme, &lbl_dismiss, None, None, ghost, true).clicked()
+                        {
+                            dismiss_clicked = true;
+                        }
+                        if styled_button(ui, theme, &lbl_del, None, None, del, true).clicked() {
+                            delete_clicked = true;
+                        }
+                        if styled_button(
+                            ui,
+                            theme,
+                            &lbl_open,
+                            Some(Icon::Folder),
+                            None,
+                            ghost,
+                            true,
+                        )
                         .clicked()
-                    {
-                        open_clicked = true;
-                    }
-                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                        ui.spacing_mut().item_spacing.x = 8.0;
-                        draw_icon(ui, Icon::AlertCircle, 15.0, theme.warning);
-                        ui.add(
-                            egui::Label::new(
-                                RichText::new(&msg)
-                                    .font(theme.font(TypeScale::Action))
-                                    .color(theme.ink),
-                            )
-                            .truncate(),
-                        );
-                    });
-                });
+                        {
+                            open_clicked = true;
+                        }
+                        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                            ui.spacing_mut().item_spacing.x = 8.0;
+                            draw_icon(ui, Icon::AlertCircle, 15.0, theme.warning);
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(&msg)
+                                        .font(theme.font(TypeScale::Action))
+                                        .color(theme.ink),
+                                )
+                                .truncate(),
+                            );
+                        });
+                    },
+                );
             } else {
                 ui.spacing_mut().item_spacing.y = 6.0;
                 ui.horizontal_top(|ui| {
@@ -296,13 +322,7 @@ fn render_recovered_audio_strip(ui: &mut Ui, theme: &Theme, state: &mut AppState
                 });
             }
         });
-    if open_clicked {
-        state.open_recovered_audio_folder();
-    } else if delete_clicked {
-        state.delete_recovered_audio_files();
-    } else if dismiss_clicked {
-        state.dismiss_recovered_audio_notice();
-    }
+    (open_clicked, delete_clicked, dismiss_clicked)
 }
 
 fn nav_row(
@@ -313,7 +333,7 @@ fn nav_row(
     count: Option<usize>,
     width: f32,
 ) -> bool {
-    let h = 42.0;
+    let h = 38.0;
     let (rect, resp) = ui.allocate_exact_size(vec2(width, h), Sense::click());
     let resp = resp.on_hover_cursor(CursorIcon::PointingHand);
     if ui.is_rect_visible(rect) {
@@ -596,40 +616,46 @@ fn render_sidebar_version_badge(ui: &mut Ui, theme: &Theme, state: &mut AppState
         .corner_radius(CornerRadius::same(10))
         .inner_margin(Margin::symmetric(11, 7))
         .show(ui, |ui| {
-            ui.set_width((width - 24.0).max(80.0));
+            let inner_w = (width - 24.0).max(80.0);
+            let row_h = (theme.font(TypeScale::Caption).size + 6.0).max(18.0);
+            ui.set_width(inner_w);
             ui.style_mut().interaction.selectable_labels = false;
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                ui.label(
-                    RichText::new(&right_text)
-                        .font(if has_update || is_active {
-                            theme.font_bold(TypeScale::Caption)
-                        } else {
-                            theme.font(TypeScale::Caption)
-                        })
-                        .color(right_color),
-                );
-                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+            ui.allocate_ui_with_layout(
+                vec2(inner_w, row_h),
+                Layout::right_to_left(Align::Center),
+                |ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
-                    if has_update || is_active {
-                        let (dr, _) = ui.allocate_exact_size(vec2(7.0, 7.0), Sense::hover());
-                        ui.painter().circle_filled(dr.center(), 3.5, dot_color);
-                    }
-                    ui.add(
-                        egui::Label::new(
-                            RichText::new(&left_text)
-                                .font(if has_update || is_active {
-                                    theme.font_bold(TypeScale::Caption)
-                                } else {
-                                    theme.font(TypeScale::Caption)
-                                })
-                                .color(left_color),
-                        )
-                        .truncate()
-                        .selectable(false),
+                    ui.label(
+                        RichText::new(&right_text)
+                            .font(if has_update || is_active {
+                                theme.font_bold(TypeScale::Caption)
+                            } else {
+                                theme.font(TypeScale::Caption)
+                            })
+                            .color(right_color),
                     );
-                });
-            });
+                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        if has_update || is_active {
+                            let (dr, _) = ui.allocate_exact_size(vec2(7.0, 7.0), Sense::hover());
+                            ui.painter().circle_filled(dr.center(), 3.5, dot_color);
+                        }
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(&left_text)
+                                    .font(if has_update || is_active {
+                                        theme.font_bold(TypeScale::Caption)
+                                    } else {
+                                        theme.font(TypeScale::Caption)
+                                    })
+                                    .color(left_color),
+                            )
+                            .truncate()
+                            .selectable(false),
+                        );
+                    });
+                },
+            );
         })
         .response
         .interact(Sense::click())
@@ -972,6 +998,60 @@ fn render_update_dialog(ctx: &egui::Context, theme: &Theme, state: &mut AppState
             state.show_update_dialog = false;
         } else {
             state.dismiss_update_dialog();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use qingyu_core::AppPalette;
+
+    fn test_ctx() -> egui::Context {
+        let ctx = egui::Context::default();
+        let mut fonts = egui::FontDefinitions::default();
+        let prop = fonts
+            .families
+            .get(&egui::FontFamily::Proportional)
+            .cloned()
+            .unwrap_or_default();
+        fonts
+            .families
+            .insert(egui::FontFamily::Name(crate::theme::FONT_BOLD.into()), prop);
+        ctx.set_fonts(fonts);
+        ctx
+    }
+
+    #[test]
+    fn recovered_audio_strip_stays_compact_inside_central_panel() {
+        for &(w, large) in &[(1200.0_f32, false), (1200.0, true), (640.0, true)] {
+            let ctx = test_ctx();
+            let theme = Theme::new(AppPalette::MonoWarmGray, false, large);
+            let mut strip_h = 0.0_f32;
+            let mut below_top = 0.0_f32;
+            let raw = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(w, 800.0))),
+                ..Default::default()
+            };
+            let _ = ctx.run(raw, |ctx| {
+                egui::CentralPanel::default()
+                    .frame(Frame::new().fill(theme.canvas).inner_margin(Margin::ZERO))
+                    .show(ctx, |ui| {
+                        let before_y = ui.cursor().top();
+                        let _ = render_recovered_audio_strip_ui(ui, &theme, 1);
+                        let after_y = ui.cursor().top();
+                        strip_h = after_y - before_y;
+                        below_top = after_y;
+                    });
+            });
+            assert!(
+                strip_h > 24.0 && strip_h < 120.0,
+                "w={w} large={large}: strip height {strip_h} must stay compact, not fill panel"
+            );
+            assert!(
+                below_top < 140.0,
+                "w={w} large={large}: main content starts too low at {below_top}"
+            );
         }
     }
 }

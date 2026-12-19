@@ -1702,6 +1702,24 @@ pub fn clamp_physical_rect(
     (x_phys, y_phys, w_phys, h_phys)
 }
 
+/// Clamps a logical rect to `work_area` in physical pixels and returns both the logical
+/// `(pos, size)` that `egui-winit` multiplies back to the exact same integer physical pixels
+/// on `round()` and the physical `(x, y, w, h)` tuple for `SetWindowPos`.
+pub fn clamp_viewport_rect(
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    work_area: ScreenRect,
+    scale: f64,
+) -> (Pos2, egui::Vec2, (i32, i32, i32, i32)) {
+    let s = scale.max(1.0);
+    let (px, py, pw, ph) = clamp_physical_rect(x, y, width, height, work_area, s);
+    let pos = pos2((px as f64 / s) as f32, (py as f64 / s) as f32);
+    let size = vec2((pw as f64 / s) as f32, (ph as f64 / s) as f32);
+    (pos, size, (px, py, pw, ph))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1805,8 +1823,8 @@ mod tests {
     #[test]
     fn clamp_physical_rect_never_exceeds_scaled_right_or_bottom_edge() {
         let wa = ScreenRect::new(0.0, 0.0, 2560.0 / 1.5, 1392.0 / 1.5);
-        for w in [120.0_f64, 155.3, 213.7, 522.0] {
-            for h in [48.0_f64, 67.3, 200.0] {
+        for w in [120.0_f64, 155.3, 161.0, 213.7, 522.0] {
+            for h in [48.0_f64, 54.0, 67.3, 200.0] {
                 let x = wa.right() - w;
                 let y = wa.bottom() - h;
                 let (px, py, pw, ph) = clamp_physical_rect(x, y, w, h, wa, 1.5);
@@ -1819,6 +1837,48 @@ mod tests {
         let (px, py, pw, ph) = clamp_physical_rect(-2000.0, -50.0, 300.0, 120.0, left_wa, 1.25);
         assert_eq!((px, py), (-1920, 0));
         assert!(px + pw <= 0 && py + ph <= 1032);
+    }
+
+    #[test]
+    fn clamp_viewport_rect_roundtrips_through_winit_rounding_without_overflow() {
+        for &scale in &[1.0_f64, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 3.0] {
+            let wa_w_px = 2560;
+            let wa_h_px = 1528;
+            let wa = ScreenRect::new(0.0, 0.0, wa_w_px as f64 / scale, wa_h_px as f64 / scale);
+            for w in [159.0_f64, 160.5, 161.0, 161.3, 308.0, 522.0] {
+                for h in [48.0_f64, 54.0, 67.3, 200.0] {
+                    // Simulate dragging past bottom-right corner (`HUDPosition { 1.0, 1.0 }`).
+                    let rect = HUDPosition::frame_for(
+                        w,
+                        h,
+                        wa,
+                        Some(&HUDPosition {
+                            display_id: None,
+                            x_frac: 1.0,
+                            y_frac: 1.0,
+                        }),
+                    );
+                    let (pos, size, (px, py, pw, ph)) =
+                        clamp_viewport_rect(rect.x, rect.y, rect.width, rect.height, wa, scale);
+                    let s = scale as f32;
+                    let winit_x = (pos.x * s).round() as i32;
+                    let winit_y = (pos.y * s).round() as i32;
+                    let winit_w = (size.x * s).round() as i32;
+                    let winit_h = (size.y * s).round() as i32;
+                    assert_eq!((winit_x, winit_y, winit_w, winit_h), (px, py, pw, ph));
+                    assert!(
+                        winit_x >= 0 && winit_x + winit_w <= wa_w_px,
+                        "scale={scale} w={w}: x={winit_x}, w={winit_w}, right={}",
+                        winit_x + winit_w
+                    );
+                    assert!(
+                        winit_y >= 0 && winit_y + winit_h <= wa_h_px,
+                        "scale={scale} h={h}: y={winit_y}, h={winit_h}, bottom={}",
+                        winit_y + winit_h
+                    );
+                }
+            }
+        }
     }
 
     fn run(frames: &[(bool, bool, f32)]) -> Vec<DragSignal> {
