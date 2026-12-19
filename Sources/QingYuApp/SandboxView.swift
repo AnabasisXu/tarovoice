@@ -7,41 +7,34 @@ struct SandboxView: View {
     @ObservedObject var viewModel: AppViewModel
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                headerRow
-                voiceStrip
+        VStack(spacing: 0) {
+            titleBar
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    PageSubtitle(uiText("在这里练习听写和整理文字，无需辅助功能权限。"))
+                    voiceStrip
 
-                HStack(alignment: .top, spacing: 16) {
-                    leftInputColumn
-                        .frame(maxWidth: .infinity)
-                    rightEditorColumn
-                        .frame(maxWidth: .infinity)
-                }
+                    HStack(alignment: .top, spacing: 16) {
+                        leftInputColumn
+                            .frame(maxWidth: .infinity)
+                        rightEditorColumn
+                            .frame(maxWidth: .infinity)
+                    }
 
-                if viewModel.hudMode != .hidden {
-                    candidateStage
+                    if viewModel.hudMode != .hidden {
+                        candidateStage
+                    }
                 }
+                .pageMargins()
             }
-            .padding(24)
         }
         .onChange(of: viewModel.sandboxText) { _, _ in
             viewModel.updateSandboxLiveAssociations()
         }
     }
 
-    private var headerRow: some View {
-        HStack(alignment: .center) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(uiText("试写与浮窗"))
-                    .font(.qingYu(.title, weight: .bold))
-                    .foregroundStyle(QingYuTheme.ink)
-                Text(uiText("在这里练习听写和整理文字，无需辅助功能权限。"))
-                    .font(.qingYu(.body))
-                    .foregroundStyle(QingYuTheme.inkSecondary)
-            }
-            Spacer()
-
+    private var titleBar: some View {
+        PageTitleBar(uiText("试写与浮窗")) {
             Picker(uiText("上屏模式"), selection: Binding(
                 get: { viewModel.settings.commitStyle },
                 set: { viewModel.settings.commitStyle = $0; viewModel.persistSettings() }

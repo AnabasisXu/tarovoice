@@ -20,8 +20,7 @@ use qingyu_core::{
     set_system_languages, ui_text, ui_text_fmt, AppPalette, CommitStyle, InterfaceLanguage, LocalASRInstallation,
 };
 use qingyu_platform::{
-    apply_hud_window_style, apply_native_rounded_corners, apply_native_titlebar_dark,
-    confirm_error_dialog, current_monitor_work_area, disable_dwm_blur_behind,
+    apply_hud_window_style, apply_native_rounded_corners, confirm_error_dialog, current_monitor_work_area, disable_dwm_blur_behind,
     enable_per_pixel_transparency, find_own_window_by_title, focus_existing_window_by_title,
     install_main_window_subclass, last_external_foreground_window, request_hide_main_window,
     request_show_main_window, set_window_position_no_activate, show_error_dialog,
@@ -250,6 +249,8 @@ fn main() {
 
     let mut viewport = ViewportBuilder::default()
         .with_title(MAIN_WINDOW_TITLE)
+        // The window buttons are part of the page, see `widgets::window_buttons`.
+        .with_decorations(false)
         .with_inner_size(initial_size)
         .with_min_inner_size(min_size);
     let transparent_root = cfg!(windows) && choice == RendererChoice::GlowTransparent;
@@ -481,9 +482,9 @@ pub(crate) const MAIN_WINDOW_SIZE: egui::Vec2 = vec2(1180.0, 840.0);
 const MIN_WINDOW_SIZE: egui::Vec2 = vec2(1040.0, 640.0);
 
 /// Initial and minimum inner size of the main window for a monitor with `work_area` (in points).
-/// Leaves room for the title bar and a small margin so nothing starts out below the taskbar.
+/// Leaves a small margin so the edges stay within reach.
 fn fit_main_window(work_area: egui::Vec2) -> (egui::Vec2, egui::Vec2) {
-    let room = (work_area - vec2(24.0, 72.0)).max(vec2(480.0, 360.0));
+    let room = (work_area - vec2(24.0, 40.0)).max(vec2(480.0, 360.0));
     (MAIN_WINDOW_SIZE.min(room), MIN_WINDOW_SIZE.min(room))
 }
 
@@ -538,7 +539,6 @@ impl eframe::App for QingYuEframeApp {
                     if self.transparent_root {
                         disable_dwm_blur_behind(hwnd);
                     }
-                    apply_native_titlebar_dark(hwnd, self.state.is_dark());
                     self.main_initialized = true;
                 }
             }
@@ -580,9 +580,11 @@ impl eframe::App for QingYuEframeApp {
             self.state.settings.prefers_large_text,
         );
         if self.last_theme_key != Some(key) {
-            self.state.theme().apply_to_egui_context(ctx);
+            let theme = self.state.theme();
+            theme.apply_to_egui_context(ctx);
             if let Some(hwnd) = self.main_hwnd {
-                apply_native_titlebar_dark(hwnd, key.1);
+                let border = theme.border;
+                apply_native_rounded_corners(hwnd, key.1, (border.r(), border.g(), border.b()));
             }
             self.hud_hwnd_styled = false;
             self.tray_hwnd_styled = false;

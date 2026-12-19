@@ -2,8 +2,23 @@ import SwiftUI
 import AppKit
 import QingYuCore
 
+/// Brings the main window back when the Dock icon is clicked.
+@MainActor
+final class QingYuAppDelegate: NSObject, NSApplicationDelegate {
+    weak var viewModel: AppViewModel?
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        // Left to the default, a closed main window stays closed. When it is still open,
+        // this only brings it to the front.
+        guard let reopen = viewModel?.reopenMainWindow else { return true }
+        reopen()
+        return false
+    }
+}
+
 @main
 struct QingYuAppMain: App {
+    @NSApplicationDelegateAdaptor private var appDelegate: QingYuAppDelegate
     @StateObject private var viewModel = AppViewModel()
     @AppStorage("automaticallyCheckForUpdates") private var automaticUpdates = true
 
@@ -47,7 +62,9 @@ struct QingYuAppMain: App {
             MainWindowView(viewModel: viewModel)
                 .modifier(UpdatePrompt(viewModel: viewModel))
                 .environment(\.locale, viewModel.interfaceLanguage.locale)
+                .onAppear { appDelegate.viewModel = viewModel }
         }
+        .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1220, height: 808)
         .windowResizability(.contentMinSize)
         .commands {
@@ -77,6 +94,12 @@ struct QingYuAppMain: App {
 private final class PreviewWindow: NSWindow {
     override var isKeyWindow: Bool { true }
     override var isMainWindow: Bool { true }
+    /// Keeps titled windows off screen too.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+    #if !MAC_APP_STORE
+    /// Colors the window buttons, which otherwise look inactive in the screenshots.
+    @objc(_hasKeyAppearance) func hasKeyAppearance() -> Bool { true }
+    #endif
 }
 
 @MainActor
@@ -148,9 +171,6 @@ private enum PreviewSnapshotRenderer {
         vmSandbox.updateSandboxLiveAssociations()
         vmSandbox.hudMode = .candidates(session)
 
-        let sandboxView = MainWindowView(viewModel: vmSandbox)
-            .frame(width: 1180, height: 800)
-
         let vmLex = AppViewModel(dataDirectory: tempData.appendingPathComponent("dictionary"), enableSystemHooks: false)
         if InterfaceLanguage.active.resolved() != .chinese {
             // Keep the dictionary screenshot independent of the default Chinese vocabulary.
@@ -163,19 +183,17 @@ private enum PreviewSnapshotRenderer {
         vmLex.engineHealth = vmSandbox.engineHealth
         vmLex.selectedSection = .lexicon
         vmLex.lexiconUndoStack.append(LexiconUndoItem(label: uiText("新增「清语测试」"), previousEntries: vmLex.entries))
-        let lexView = MainWindowView(viewModel: vmLex)
-            .frame(width: 1180, height: 740)
 
         let r1 = saveOffscreenWindow(hudLight, size: NSSize(width: 1190, height: 1140), dark: false, to: dirURL.appendingPathComponent("v03-hud-light.png"))
         let r2 = saveOffscreenWindow(hudDark, size: NSSize(width: 1190, height: 1140), dark: true, to: dirURL.appendingPathComponent("v03-hud-dark.png"))
-        let r3 = saveOffscreenWindow(sandboxView, size: NSSize(width: 1180, height: 800), dark: false, to: dirURL.appendingPathComponent("v03-sandbox-light.png"))
+        let r3 = saveMainWindow(vmSandbox, width: 1180, height: 800, to: dirURL.appendingPathComponent("v03-sandbox-light.png"))
         vmSandbox.activeDrawer = .changes
         let editView = FloatingHUDView(viewModel: vmSandbox)
             .frame(width: 620, height: 480).background(QingYuTheme.sidebar)
         guard saveOffscreenWindow(editView, size: NSSize(width: 620, height: 480), dark: false,
                                   to: dirURL.appendingPathComponent("edit.png")) else { return false }
         vmSandbox.activeDrawer = nil
-        let r4 = saveOffscreenWindow(lexView, size: NSSize(width: 1180, height: 740), dark: false, to: dirURL.appendingPathComponent("v03-lexicon-light.png"))
+        let r4 = saveMainWindow(vmLex, width: 1180, height: 740, to: dirURL.appendingPathComponent("v03-lexicon-light.png"))
 
         // Multi-provider EnginesView (empty key field, zero secrets, Aliyun Qwen selected)
         let vmEngines = AppViewModel(dataDirectory: tempData, enableSystemHooks: false)
@@ -183,9 +201,7 @@ private enum PreviewSnapshotRenderer {
         vmEngines.store.settings = vmEngines.settings
         vmEngines.engineHealth = EngineHealth(isHealthy: false, location: .cloud, title: uiText("外发已锁定"), detail: uiText("请开启「允许向阿里千问上传音频」"))
         vmEngines.selectedSection = .engines
-        let enginesView = MainWindowView(viewModel: vmEngines)
-            .frame(width: 1180, height: 800)
-        let r5 = saveOffscreenWindow(enginesView, size: NSSize(width: 1180, height: 800), dark: false, to: dirURL.appendingPathComponent("v03-engines-light.png"))
+        let r5 = saveMainWindow(vmEngines, width: 1180, height: 800, to: dirURL.appendingPathComponent("v03-engines-light.png"))
 
         // Settings pages that open in more than one state, with an in-memory demo key.
         let demoSecrets = InMemorySecretStore()
@@ -202,9 +218,8 @@ private enum PreviewSnapshotRenderer {
             vm.refreshAllLLMSecretPresence()
             vm.selectedSection = section
             setup(vm)
-            return saveOffscreenWindow(MainWindowView(viewModel: vm).frame(width: 1220, height: height),
-                                       size: NSSize(width: 1220, height: height), dark: dark,
-                                       to: dirURL.appendingPathComponent(name + ".png"))
+            return saveMainWindow(vm, width: 1220, height: height, dark: dark,
+                                  to: dirURL.appendingPathComponent(name + ".png"))
         }
         func showPolish(_ vm: AppViewModel) {
             vm.settings.aiPolishEnabled = true
@@ -291,9 +306,8 @@ private enum PreviewSnapshotRenderer {
             detail: "TaroBird · Qwen3-ASR · 127.0.0.1:8412", localState: .shared)
         guard localWelcome("welcome-tarobird") else { return false }
         vmOnboard.selectedSection = .engines
-        let sharedView = MainWindowView(viewModel: vmOnboard).frame(width: 1220, height: 808)
-        guard saveOffscreenWindow(sharedView, size: NSSize(width: 1220, height: 808), dark: false,
-                                  to: dirURL.appendingPathComponent("engines-tarobird.png")) else { return false }
+        guard saveMainWindow(vmOnboard, width: 1220, height: 808,
+                             to: dirURL.appendingPathComponent("engines-tarobird.png")) else { return false }
 
         // Standalone transparent HUD card & recording capsule for README hero banner compositing
         let heroHUD = CompactCandidateHUD(
@@ -377,8 +391,7 @@ private enum PreviewSnapshotRenderer {
         }
         guard panels(false) else { return false }
         for vm in [vmSandbox, vmLex, vmEngines] {
-            let shot = MainWindowView(viewModel: vm).frame(width: 1280, height: 800)
-            guard saveOffscreenWindow(shot, size: NSSize(width: 1280, height: 800), dark: false,
+            guard saveMainWindow(vm, width: 1280, height: 800,
                   to: dirURL.appendingPathComponent("store-draft-\(vm.selectedSection.rawValue).png")) else { return false }
         }
         QingYuTheme.largeText = true
@@ -387,14 +400,12 @@ private enum PreviewSnapshotRenderer {
         guard panels(true) else { return false }
         vmPanel.selectedSection = .history
         for vm in [vmSandbox, vmLex, vmEngines, vmPanel] {
-            let shot = MainWindowView(viewModel: vm).frame(width: 1040, height: 650)
-            guard saveOffscreenWindow(shot, size: NSSize(width: 1040, height: 650), dark: vm === vmSandbox,
+            guard saveMainWindow(vm, width: 1040, height: 650, dark: vm === vmSandbox,
                   to: dirURL.appendingPathComponent("large-\(vm.selectedSection.rawValue).png")) else { return false }
         }
         for section in [NavSection.associations, .modes, .theme, .permissions] {
             vmPanel.selectedSection = section
-            let shot = MainWindowView(viewModel: vmPanel).frame(width: 1040, height: 640)
-            guard saveOffscreenWindow(shot, size: NSSize(width: 1040, height: 640), dark: false,
+            guard saveMainWindow(vmPanel, width: 1040, height: 640,
                   to: dirURL.appendingPathComponent("large-\(section.rawValue).png")) else { return false }
         }
         let largeHUD = FloatingHUDView(viewModel: vmSandbox)
@@ -582,7 +593,15 @@ private enum PreviewSnapshotRenderer {
         return true
     }
 
-    private static func saveOffscreenWindow<V: View>(_ view: V, size: NSSize, dark: Bool, transparent: Bool = false, to url: URL) -> Bool {
+    /// The main window as it looks on screen, window buttons included.
+    private static func saveMainWindow(_ vm: AppViewModel, width: CGFloat, height: CGFloat, dark: Bool = false, to url: URL) -> Bool {
+        // No fixed frame here: it would be laid out below the title bar and stick out at the top.
+        saveOffscreenWindow(MainWindowView(viewModel: vm), size: NSSize(width: width, height: height),
+                            dark: dark, titled: true, to: url)
+    }
+
+    private static func saveOffscreenWindow<V: View>(_ view: V, size: NSSize, dark: Bool, transparent: Bool = false,
+                                                     titled: Bool = false, to url: URL) -> Bool {
         let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         let hosting = NSHostingView(rootView: view.environment(\.colorScheme, dark ? .dark : .light)
             .environment(\.locale, InterfaceLanguage.active.locale)
@@ -592,10 +611,11 @@ private enum PreviewSnapshotRenderer {
 
         let win = PreviewWindow(
             contentRect: NSRect(x: -10000, y: -10000, width: size.width, height: size.height),
-            styleMask: [.borderless],
+            styleMask: titled ? [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView] : [.borderless],
             backing: .buffered,
             defer: false
         )
+        win.isReleasedWhenClosed = false
         win.appearance = appearance
         if transparent {
             win.isOpaque = false
@@ -604,6 +624,14 @@ private enum PreviewSnapshotRenderer {
             hosting.layer?.backgroundColor = NSColor.clear.cgColor
         }
         win.contentView = hosting
+        if titled {
+            // The title bar that `MainWindowChrome` sets up would otherwise be added to the height.
+            win.setFrame(NSRect(origin: win.frame.origin, size: size), display: false)
+            // The window buttons only get their colors in a window that is on screen, here unseen.
+            win.alphaValue = 0
+            win.orderFrontRegardless()
+        }
+        defer { win.orderOut(nil) }
         hosting.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.08))
         hosting.layoutSubtreeIfNeeded()
@@ -623,7 +651,8 @@ private enum PreviewSnapshotRenderer {
             return false
         }
         rep.size = size
-        hosting.cacheDisplay(in: hosting.bounds, to: rep)
+        let root = titled ? hosting.superview ?? hosting : hosting
+        root.cacheDisplay(in: root.bounds, to: rep)
         guard let png = rep.representation(using: .png, properties: [:]) else {
             return false
         }

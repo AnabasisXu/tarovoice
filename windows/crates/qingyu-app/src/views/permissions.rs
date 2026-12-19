@@ -1,4 +1,4 @@
-use egui::{vec2, Align, Color32, Frame, Layout, Margin, RichText, ScrollArea, Ui};
+use egui::{vec2, Align, Color32, Frame, Layout, RichText, ScrollArea, Ui};
 use qingyu_core::{
     default_private_apps, is_bundle_identifier, normalize_private_app_entry,
     private_app_display_order, ui_text, ui_text_fmt, CommitStyle, HotkeyPreset,
@@ -10,9 +10,9 @@ use crate::state::{mic_permission_label, AppState, UpdateDownloadState, APP_VERS
 use crate::theme::{Theme, TypeScale};
 use crate::widgets::{
     centered_row, checkbox_row, choice_card, compact_switch, keycap_badge, matched_card,
-    page_header, pill_size, pill_tag, primary_button, radio_mark, removable_chip,
+    page_subtitle, page_title_bar, pill_size, pill_tag, primary_button, radio_mark, removable_chip,
     secondary_button, section_card, setting_row, styled_button, styled_text_edit, text_width,
-    title_row, wrapped_height, ButtonStyle,
+    title_row, wrapped_height, ButtonStyle, PAGE_MARGIN,
 };
 
 const PRESET_ORDER: [HotkeyPreset; 3] = [
@@ -21,27 +21,25 @@ const PRESET_ORDER: [HotkeyPreset; 3] = [
     HotkeyPreset::ControlShiftSpace,
 ];
 
+pub fn title_bar(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
+    page_title_bar(ui, theme, &ui_text("权限与快捷键"), |ui| {
+        if secondary_button(ui, theme, &ui_text("刷新状态"), Some(Icon::Refresh)).clicked() {
+            state.refresh_permissions();
+        }
+    });
+}
+
 pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
     ScrollArea::vertical()
         .id_salt("permissions_scroll")
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            Frame::new().inner_margin(Margin::same(24)).show(ui, |ui| {
+            Frame::new().inner_margin(PAGE_MARGIN).show(ui, |ui| {
                 let w = ui.available_width().max(560.0);
                 ui.set_width(w);
                 ui.spacing_mut().item_spacing.y = 18.0;
 
-                page_header(
-                    ui,
-                    theme,
-                    &ui_text("权限与快捷键"),
-                    &ui_text("管理语音触发快捷键、麦克风权限、焦点保护与本机数据目录。"),
-                    |ui| {
-                        if secondary_button(ui, theme, &ui_text("刷新状态"), Some(Icon::Refresh)).clicked() {
-                            state.refresh_permissions();
-                        }
-                    },
-                );
+                page_subtitle(ui, theme, &ui_text("管理语音触发快捷键、麦克风权限、焦点保护与本机数据目录。"));
 
                 // Permission cards (2 columns)
                 let half = ((w - 14.0) * 0.5).max(260.0);

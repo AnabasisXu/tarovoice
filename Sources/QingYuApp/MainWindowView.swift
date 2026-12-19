@@ -4,6 +4,7 @@ import QingYuCore
 struct MainWindowView: View {
     @ObservedObject var viewModel: AppViewModel
     @Environment(\.openWindow) private var openWindow
+    @State private var isFullScreen = false
 
     var body: some View {
         HStack(spacing: 0) {
@@ -67,7 +68,10 @@ struct MainWindowView: View {
             }
             .animation(.easeOut(duration: 0.2), value: viewModel.statusBanner)
         }
-        .frame(minWidth: 1040, minHeight: 640)
+        .background(MainWindowChrome(isFullScreen: $isFullScreen))
+        .ignoresSafeArea(.container, edges: .top)
+        // Counted below the title bar, so the whole window can get as low as 640.
+        .frame(minWidth: 1040, minHeight: 640 - MainWindowChrome.nativeBarHeight)
         .font(.qingYu(.body))
         .tint(QingYuTheme.accent)
         .onAppear {
@@ -83,19 +87,19 @@ struct MainWindowView: View {
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 11) {
-                QingYuLogoMark(size: 44)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(uiText("清语输入法")).font(.qingYu(.heading, weight: .semibold))
-                        .foregroundStyle(QingYuTheme.ink)
-                    Text("TaroVoice").font(.qingYu(.caption, weight: .medium, design: .rounded))
-                        .foregroundStyle(QingYuTheme.inkTertiary)
-                }
+            HStack(spacing: 6) {
+                QingYuLogoMark(size: 24)
+                Text(uiText("清语输入法")).font(.qingYu(.body, weight: .semibold))
+                    .foregroundStyle(QingYuTheme.ink)
+                    .fixedSize()
                 Spacer(minLength: 0)
                 InterfaceLanguageMenu(viewModel: viewModel, compact: true)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 14)
+            .padding(.leading, isFullScreen ? 18 : MainWindowChrome.buttonsWidth)
+            .padding(.trailing, 6)
+            .frame(height: MainWindowChrome.barHeight)
+            .background(WindowDragArea())
+            .padding(.bottom, 6)
 
             ScrollView {
                 VStack(spacing: 3) {
@@ -108,83 +112,114 @@ struct MainWindowView: View {
             }
             .scrollBounceBehavior(.basedOnSize)
 
-            VStack(spacing: 9) {
-                HStack(spacing: 8) {
-                    Button {
-                        viewModel.setLauncher(viewModel.launcher == .closed ? .compact : .closed)
-                    } label: {
-                        Label(viewModel.launcher == .closed ? uiText("打开桌面浮标") : uiText("关闭桌面浮标"), systemImage: "macwindow")
-                            .font(.qingYu(.action, weight: .medium))
-                            .frame(maxWidth: .infinity, minHeight: 39)
-                            .background(QingYuTheme.surface, in: RoundedRectangle(cornerRadius: 11))
-                    }
-                    .buttonStyle(.plain)
-                    Button { viewModel.showOnboarding = true } label: {
-                        Image(systemName: "questionmark.circle").font(.qingYu(.editor))
-                            .frame(width: 39, height: 39)
-                            .background(QingYuTheme.surface, in: RoundedRectangle(cornerRadius: 11))
-                    }
-                    .buttonStyle(.plain)
-                    .help(uiText("快速上手向导"))
-                    .accessibilityLabel(uiText("快速上手向导"))
-                }
-                .foregroundStyle(QingYuTheme.ink)
-                HStack(spacing: 7) {
-                    Circle().fill(viewModel.settings.aiPolishEnabled
-                                  ? ((!viewModel.isRewriteConfiguredCached() || viewModel.lastPolishFailed) ? QingYuTheme.warning : QingYuTheme.success)
-                                  : QingYuTheme.inkTertiary.opacity(0.45))
-                        .frame(width: 8, height: 8)
-                    Button { viewModel.openRewriteSettings() } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(uiText("AI 润色")).font(.qingYu(.action, weight: .semibold))
-                                .foregroundStyle(QingYuTheme.ink).lineLimit(1)
-                            Text(viewModel.aiPolishStatusSummary).lineLimit(1)
-                                .font(.qingYu(.caption)).foregroundStyle(QingYuTheme.inkSecondary)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    Toggle("", isOn: Binding(
-                        get: { viewModel.settings.aiPolishEnabled },
-                        set: { viewModel.toggleAIPolish($0) }
-                    ))
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .controlSize(.mini)
-                    .accessibilityLabel(uiText("开关 AI 润色"))
-                }
-                .padding(.horizontal, 12).padding(.vertical, 9)
-                .background(QingYuTheme.surface, in: RoundedRectangle(cornerRadius: 13))
-
-                HStack(spacing: 7) {
-                    Circle().fill(viewModel.engineHealth.isHealthy ? QingYuTheme.success : QingYuTheme.warning)
-                        .frame(width: 8, height: 8)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(viewModel.settings.asrMode.shortTitle).font(.qingYu(.action, weight: .semibold))
-                            .foregroundStyle(QingYuTheme.ink).lineLimit(1)
-                        Text(viewModel.engineHealth.title).lineLimit(1)
-                            .font(.qingYu(.caption)).foregroundStyle(QingYuTheme.inkSecondary)
-                    }
-                    Spacer(minLength: 2)
-                    Button { Task { await viewModel.refreshEngineHealth() } } label: {
-                        Image(systemName: "arrow.clockwise").font(.qingYu(.action, weight: .medium))
-                            .foregroundStyle(QingYuTheme.accent)
-                            .frame(width: 32, height: 32)
-                            .background(QingYuTheme.surfaceSubtle, in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .help(uiText("重新检测识别引擎"))
-                    .accessibilityLabel(uiText("重新检测识别引擎"))
-                }
-                .padding(12)
-                .background(QingYuTheme.surface, in: RoundedRectangle(cornerRadius: 13))
-                .help(viewModel.engineHealth.detail)
-
-                versionBadge
-            }
-            .padding(.horizontal, 16).padding(.bottom, 16)
+            sidebarFooter
         }
+    }
+
+    /// Same columns as the navigation above, so it reads as one list instead of a stack of cards.
+    private var sidebarFooter: some View {
+        VStack(spacing: 2) {
+            Divider().overlay(QingYuTheme.border).padding(.horizontal, 10).padding(.bottom, 5)
+
+            footerRow {
+                Image(systemName: "macwindow").font(.qingYu(.section))
+            } text: {
+                footerText(uiText("桌面浮标"), note: nil)
+            } control: {
+                Toggle("", isOn: Binding(
+                    get: { viewModel.launcher != .closed },
+                    set: { viewModel.setLauncher($0 ? .compact : .closed) }
+                ))
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+                .accessibilityLabel(uiText("桌面浮标"))
+            }
+
+            footerRow {
+                statusDot(viewModel.settings.aiPolishEnabled
+                          ? ((!viewModel.isRewriteConfiguredCached() || viewModel.lastPolishFailed) ? QingYuTheme.warning : QingYuTheme.success)
+                          : QingYuTheme.inkTertiary.opacity(0.45))
+            } text: {
+                Button { viewModel.openRewriteSettings() } label: {
+                    footerText(uiText("AI 润色"), note: viewModel.aiPolishStatusSummary)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            } control: {
+                Toggle("", isOn: Binding(
+                    get: { viewModel.settings.aiPolishEnabled },
+                    set: { viewModel.toggleAIPolish($0) }
+                ))
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+                .accessibilityLabel(uiText("开关 AI 润色"))
+            }
+
+            footerRow {
+                statusDot(viewModel.engineHealth.isHealthy ? QingYuTheme.success : QingYuTheme.warning)
+            } text: {
+                footerText(viewModel.settings.asrMode.shortTitle, note: viewModel.engineHealth.title)
+            } control: {
+                Button { Task { await viewModel.refreshEngineHealth() } } label: {
+                    Image(systemName: "arrow.clockwise").font(.qingYu(.action, weight: .medium))
+                        .foregroundStyle(QingYuTheme.inkTertiary)
+                        .frame(width: 26, height: 32)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(uiText("重新检测识别引擎"))
+                .accessibilityLabel(uiText("重新检测识别引擎"))
+            }
+            .help(viewModel.engineHealth.detail)
+
+            HStack(spacing: 4) {
+                versionBadge
+                Button { viewModel.showOnboarding = true } label: {
+                    Image(systemName: "questionmark.circle").font(.qingYu(.body))
+                        .foregroundStyle(QingYuTheme.inkTertiary)
+                        .frame(width: 26, height: 30)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(uiText("快速上手向导"))
+                .accessibilityLabel(uiText("快速上手向导"))
+                .padding(.trailing, 6)
+            }
+            .padding(.top, 2)
+        }
+        .padding(.horizontal, 12)
+        .padding(.bottom, 12)
+    }
+
+    private func footerRow<Mark: View, Label: View, Control: View>(
+        @ViewBuilder mark: () -> Mark, @ViewBuilder text: () -> Label, @ViewBuilder control: () -> Control
+    ) -> some View {
+        HStack(spacing: 11) {
+            mark().foregroundStyle(QingYuTheme.inkSecondary).frame(width: 23)
+            text().frame(maxWidth: .infinity, alignment: .leading)
+            control()
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, 10)
+        .frame(minHeight: 38)
+    }
+
+    private func footerText(_ title: String, note: String?) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.qingYu(.action, weight: .medium)).foregroundStyle(QingYuTheme.ink)
+            if let note {
+                Text(note).font(.qingYu(.caption)).foregroundStyle(QingYuTheme.inkTertiary)
+            }
+        }
+        .lineLimit(1)
+        .padding(.vertical, note == nil ? 0 : 5)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func statusDot(_ color: Color) -> some View {
+        Circle().fill(color).frame(width: 8, height: 8)
     }
 
     private var versionBadge: some View {
@@ -216,8 +251,8 @@ struct MainWindowView: View {
             }
         }
         let dotColor = isReady ? QingYuTheme.success : QingYuTheme.accent
-        let fillColor = isReady ? QingYuTheme.successSoft : (highlight ? QingYuTheme.accentSoft : QingYuTheme.surfaceSubtle)
-        let borderColor = isReady ? QingYuTheme.successBorder : (highlight ? QingYuTheme.accentBorder : QingYuTheme.border)
+        let fillColor = isReady ? QingYuTheme.successSoft : (highlight ? QingYuTheme.accentSoft : Color.clear)
+        let borderColor = isReady ? QingYuTheme.successBorder : (highlight ? QingYuTheme.accentBorder : Color.clear)
         let rightColor = isReady ? QingYuTheme.success : (highlight ? QingYuTheme.accent : QingYuTheme.inkTertiary)
         return Button {
             if highlight {
@@ -226,22 +261,23 @@ struct MainWindowView: View {
                 Task { await viewModel.checkForUpdates(manual: true) }
             }
         } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: 0) {
                 if highlight {
-                    Circle().fill(dotColor).frame(width: 7, height: 7)
+                    Circle().fill(dotColor).frame(width: 7, height: 7).padding(.trailing, 6)
                 }
                 Text(leftText)
                     .font(.qingYu(.caption, weight: highlight ? .semibold : .medium))
                     .foregroundStyle(highlight ? QingYuTheme.ink : QingYuTheme.inkSecondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                Spacer(minLength: 4)
+                Spacer(minLength: 8)
                 Text(rightText)
                     .font(.qingYu(.caption, weight: highlight ? .semibold : .regular))
                     .foregroundStyle(rightColor)
                     .fixedSize()
             }
-            .padding(.horizontal, 11)
+            .padding(.leading, highlight ? 10 : 12)
+            .padding(.trailing, highlight ? 10 : 2)
             .padding(.vertical, 7)
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(fillColor))
             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(borderColor, lineWidth: 1))

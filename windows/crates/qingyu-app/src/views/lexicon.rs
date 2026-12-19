@@ -14,11 +14,39 @@ use crate::icons::{draw_icon, paint_icon, Icon};
 use crate::state::{AppState, LexiconEditorModal, LexiconImportModal};
 use crate::theme::{lerp_color, with_alpha, Theme, TypeScale};
 use crate::widgets::{
-    page_header, wrapped_height,
-    combo_chevron,
-    checkbox_row, hairline_divider, modal_card, pill_tag, primary_button, primary_button_enabled,
-    secondary_button, styled_button, styled_multiline_edit, styled_text_edit, ButtonStyle,
+    checkbox_row, combo_chevron, hairline_divider, modal_card, page_subtitle, page_title_bar,
+    pill_tag, primary_button, primary_button_enabled, secondary_button, styled_button,
+    styled_multiline_edit, styled_text_edit, wrapped_height, ButtonStyle, PAGE_MARGIN,
 };
+
+pub fn title_bar(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
+    page_title_bar(ui, theme, &ui_text("词库管理"), |ui| {
+        if primary_button(ui, theme, &ui_text("新建词条"), Some(Icon::Plus))
+            .on_hover_text(ui_text("新建词条 (⌘N)"))
+            .clicked()
+        {
+            state.lexicon_editor = Some(LexiconEditorModal::new_empty());
+        }
+        if secondary_button(ui, theme, &ui_text("导出 JSON"), Some(Icon::Upload)).clicked() {
+            export_json(state);
+        }
+        if secondary_button(ui, theme, &ui_text("导入词库"), Some(Icon::Download))
+            .on_hover_text(ui_text("支持粘贴或读取 TXT、TSV、CSV 和清语 JSON，导入前先预览新增、合并与冲突"))
+            .clicked()
+        {
+            state.lexicon_import = Some(LexiconImportModal::default());
+        }
+        if let Some(undo_lbl) = state.latest_undo_label().map(str::to_string) {
+            let st = ButtonStyle::accent_soft(theme);
+            if styled_button(ui, theme, &ui_text("撤销"), Some(Icon::Undo), None, st, true)
+                .on_hover_text(ui_text_fmt("撤销：{0} (⌘Z)", &[&undo_lbl]))
+                .clicked()
+            {
+                state.undo_lexicon_action();
+            }
+        }
+    });
+}
 
 pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
     let search_id = Id::new("lexicon_search_input");
@@ -87,44 +115,13 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
     }
 
     let full_h = ui.available_height();
-    Frame::new().inner_margin(Margin::same(24)).show(ui, |ui| {
+    Frame::new().inner_margin(PAGE_MARGIN).show(ui, |ui| {
         let w = ui.available_width().max(640.0);
         ui.set_width(w);
-        ui.set_min_height((full_h - 48.0).max(400.0));
+        ui.set_min_height((full_h - PAGE_MARGIN.sum().y).max(400.0));
         ui.spacing_mut().item_spacing.y = 14.0;
 
-        page_header(
-            ui,
-            theme,
-            &ui_text("词库管理"),
-            &ui_text("管理常用词和别名，高风险替换只作建议。"),
-            |ui| {
-                if primary_button(ui, theme, &ui_text("新建词条"), Some(Icon::Plus))
-                    .on_hover_text(ui_text("新建词条 (⌘N)"))
-                    .clicked()
-                {
-                    state.lexicon_editor = Some(LexiconEditorModal::new_empty());
-                }
-                if secondary_button(ui, theme, &ui_text("导出 JSON"), Some(Icon::Upload)).clicked() {
-                    export_json(state);
-                }
-                if secondary_button(ui, theme, &ui_text("导入词库"), Some(Icon::Download))
-                    .on_hover_text(ui_text("支持粘贴或读取 TXT、TSV、CSV 和清语 JSON，导入前先预览新增、合并与冲突"))
-                    .clicked()
-                {
-                    state.lexicon_import = Some(LexiconImportModal::default());
-                }
-                if let Some(undo_lbl) = state.latest_undo_label().map(str::to_string) {
-                    let st = ButtonStyle::accent_soft(theme);
-                    if styled_button(ui, theme, &ui_text("撤销"), Some(Icon::Undo), None, st, true)
-                        .on_hover_text(ui_text_fmt("撤销：{0} (⌘Z)", &[&undo_lbl]))
-                        .clicked()
-                    {
-                        state.undo_lexicon_action();
-                    }
-                }
-            },
-        );
+        page_subtitle(ui, theme, &ui_text("管理常用词和别名，高风险替换只作建议。"));
 
         // 2. Conflict banner
         if !all_conflicts.is_empty() {

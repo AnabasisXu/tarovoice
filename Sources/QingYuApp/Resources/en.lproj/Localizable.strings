@@ -234,6 +234,9 @@
 "复制原文" = "Copy original";
 "切回原文" = "Use original";
 "关闭" = "Close";
+"最小化" = "Minimize";
+"最大化" = "Maximize";
+"还原" = "Restore";
 "操作未完成" = "Action incomplete";
 "检测服务" = "Check service";
 "打开麦克风设置" = "Microphone settings";
@@ -366,7 +369,6 @@
 "关闭清语常驻" = "Stop service";
 "重新检测" = "Check again";
 "清语输入法" = "QingYu";
-"打开桌面浮标" = "Show widget";
 "关闭桌面浮标" = "Hide widget";
 "配色" = "Color";
 "重新检测识别引擎" = "Check speech engine again";
@@ -868,7 +870,6 @@
 "mlx-lm 项目" = "mlx-lm project";
 "qwen3.8-flash，国内直连快，可一键复用阿里 ASR Key" = "qwen3.8-flash, fast direct access in CN; one-click Aliyun ASR key reuse";
 "{0} · 就绪" = "{0} · Ready";
-"{0} · 待配置" = "{0} · Setup needed";
 "{0} 秒" = "{0} s";
 "上次{0}" = "Last: {0}";
 "上次失败" = "Last: failed";
@@ -1020,7 +1021,7 @@
 "版本与更新" = "Version and updates";
 "从 GitHub Releases 检查并下载校验后的新版安装包。" = "Checks GitHub Releases and verifies downloads with SHA-256.";
 "检查中…" = "Checking…";
-"检查更新" = "Check for updates";
+"检查更新" = "Check updates";
 "开发版" = "Dev";
 "发现新版 {0}" = "New {0}";
 "发现新版本 {0}" = "Update available: {0}";
@@ -1196,3 +1197,5 @@
 "尚未检测到环境变量 {0}。也可以在「高级参数」里改成「钥匙串保存」。" = "{0} not found. You can also switch to Keychain under Advanced.";
 "清空全部 {0} 条历史记录？" = "Clear all {0} history entries?";
 "清空后无法恢复。" = "This can’t be undone.";
+"无需密钥" = "No key";
+"需要密钥" = "Needs a key";

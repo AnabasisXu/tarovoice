@@ -34,19 +34,8 @@ struct LexiconView: View {
 
     var body: some View {
         let conflicts = conflictIDs
-        VStack(alignment: .leading, spacing: 14) {
-            // Header
-            HStack(alignment: .center, spacing: 8) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(uiText("词库管理"))
-                        .font(.qingYu(.title, weight: .bold))
-                        .foregroundStyle(QingYuTheme.ink)
-                    Text(uiText("管理常用词和别名，高风险替换只作建议。"))
-                        .font(.qingYu(.body))
-                        .foregroundStyle(QingYuTheme.inkSecondary)
-                }
-                Spacer()
-
+        VStack(spacing: 0) {
+            PageTitleBar(uiText("词库管理")) {
                 if let undo = viewModel.latestLexiconUndo {
                     Button {
                         viewModel.undoLexiconAction()
@@ -107,170 +96,174 @@ struct LexiconView: View {
                 .help(uiText("新建词条 (⌘N)"))
             }
 
-            // Global conflict banner (when any duplicate/alias collision exists)
-            if !allConflicts.isEmpty {
-                HStack(spacing: 10) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(QingYuTheme.warning)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(uiText("检测到 \(allConflicts.count) 处词条重复或别名冲突"))
-                            .font(.qingYu(.action, weight: .semibold))
-                            .foregroundStyle(QingYuTheme.ink)
-                        Text(allConflicts.prefix(2).map(\.message).joined(separator: "；"))
-                            .font(.qingYu(.note))
-                            .foregroundStyle(QingYuTheme.inkSecondary)
-                            .lineLimit(2)
-                    }
-                    Spacer()
-                    Button(showConflictsOnly ? uiText("显示全部词条") : uiText("仅看冲突词条")) {
-                        showConflictsOnly.toggle()
-                    }
-                    .font(.qingYu(.action, weight: .semibold))
-                    .foregroundStyle(QingYuTheme.warning)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(Capsule().fill(QingYuTheme.surface))
-                    .overlay(Capsule().strokeBorder(QingYuTheme.warningBorder, lineWidth: 1))
-                    .buttonStyle(.plain)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .background(RoundedRectangle(cornerRadius: 10).fill(QingYuTheme.warningSoft))
-                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(QingYuTheme.warningBorder, lineWidth: 1))
-            }
+            VStack(alignment: .leading, spacing: 14) {
+                PageSubtitle(uiText("管理常用词和别名，高风险替换只作建议。"))
 
-            // Search & category filter strip
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundStyle(QingYuTheme.inkTertiary)
-                    TextField(uiText("搜索词条、拼音、首字母或别名  ⌘F"), text: $searchText)
-                        .textFieldStyle(.plain)
-                        .font(.qingYu(.body))
-                        .focused($searchFocused)
-                        .onSubmit {
-                            selectedEntryID = filteredEntries.first?.id
-                            listFocused = true
-                        }
-                        .accessibilityLabel(uiText("搜索词库词条"))
-                    if !searchText.isEmpty {
-                        Button {
-                            searchText = ""
-                        } label: {
-                            Label(uiText("清除"), systemImage: "xmark.circle.fill")
-                                .labelStyle(.iconOnly)
-                                .foregroundStyle(QingYuTheme.inkTertiary)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(uiText("清除搜索词"))
-                    }
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(QingYuTheme.surface))
-                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(searchFocused ? QingYuTheme.accent : QingYuTheme.border, lineWidth: 1))
-
-                // Hidden shortcut helper for ⌘F
-                Button("") { searchFocused = true }
-                    .keyboardShortcut("f", modifiers: [.command])
-                    .frame(width: 0, height: 0)
-                    .opacity(0)
-                    .accessibilityHidden(true)
-
-                FlowLayout(spacing: 6, lineSpacing: 6) {
-                    categoryChip(nil, title: uiText("全部 (\(viewModel.entries.count))"))
-                    ForEach(LexiconCategory.allCases) { cat in
-                        let cnt = viewModel.entries.filter { $0.category == cat }.count
-                        categoryChip(cat, title: "\(cat.title) (\(cnt))")
-                    }
-                }
-            }
-
-            // Entry list
-            SectionCard(padding: 0) {
-                VStack(spacing: 0) {
-                    HStack(spacing: 8) {
-                        Text(uiText("词条 / 拼音 / 状态")).frame(width: 162, alignment: .leading)
-                        Text(uiText("分类")).frame(width: 84, alignment: .leading)
-                        Text(uiText("别名与备注")).frame(maxWidth: .infinity, alignment: .leading)
-                        Text(uiText("词频")).frame(width: 46, alignment: .trailing)
-                        Text(uiText("操作")).frame(width: QingYuTheme.largeText ? 302 : 276, alignment: .trailing)
-                    }
-                    .font(.qingYu(.note, weight: .semibold))
-                    .foregroundStyle(QingYuTheme.inkSecondary)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    .background(QingYuTheme.surfaceSubtle)
-
-                    Divider().overlay(QingYuTheme.border)
-
-                    if filteredEntries.isEmpty {
-                        VStack(spacing: 8) {
-                            Text(showConflictsOnly ? uiText("当前没有冲突词条") : uiText("没有匹配的词条"))
-                                .font(.qingYu(.section, weight: .medium))
+                // Global conflict banner (when any duplicate/alias collision exists)
+                if !allConflicts.isEmpty {
+                    HStack(spacing: 10) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(QingYuTheme.warning)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(uiText("检测到 \(allConflicts.count) 处词条重复或别名冲突"))
+                                .font(.qingYu(.action, weight: .semibold))
+                                .foregroundStyle(QingYuTheme.ink)
+                            Text(allConflicts.prefix(2).map(\.message).joined(separator: "；"))
+                                .font(.qingYu(.note))
                                 .foregroundStyle(QingYuTheme.inkSecondary)
-                            Text(uiText("可尝试按拼音首字母搜索，或点击右上角「新建词条」。"))
-                                .font(.qingYu(.action))
-                                .foregroundStyle(QingYuTheme.inkTertiary)
+                                .lineLimit(2)
                         }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .padding(40)
-                    } else {
-                        ScrollViewReader { proxy in
-                            ScrollView {
-                                LazyVStack(spacing: 0) {
-                                    ForEach(filteredEntries) { entry in
-                                        lexiconRow(entry, hasConflict: conflicts.contains(entry.id)).id(entry.id)
-                                        Divider().overlay(QingYuTheme.border.opacity(0.7))
+                        Spacer()
+                        Button(showConflictsOnly ? uiText("显示全部词条") : uiText("仅看冲突词条")) {
+                            showConflictsOnly.toggle()
+                        }
+                        .font(.qingYu(.action, weight: .semibold))
+                        .foregroundStyle(QingYuTheme.warning)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Capsule().fill(QingYuTheme.surface))
+                        .overlay(Capsule().strokeBorder(QingYuTheme.warningBorder, lineWidth: 1))
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(QingYuTheme.warningSoft))
+                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(QingYuTheme.warningBorder, lineWidth: 1))
+                }
+
+                // Search & category filter strip
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass")
+                            .foregroundStyle(QingYuTheme.inkTertiary)
+                        TextField(uiText("搜索词条、拼音、首字母或别名  ⌘F"), text: $searchText)
+                            .textFieldStyle(.plain)
+                            .font(.qingYu(.body))
+                            .focused($searchFocused)
+                            .onSubmit {
+                                selectedEntryID = filteredEntries.first?.id
+                                listFocused = true
+                            }
+                            .accessibilityLabel(uiText("搜索词库词条"))
+                        if !searchText.isEmpty {
+                            Button {
+                                searchText = ""
+                            } label: {
+                                Label(uiText("清除"), systemImage: "xmark.circle.fill")
+                                    .labelStyle(.iconOnly)
+                                    .foregroundStyle(QingYuTheme.inkTertiary)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(uiText("清除搜索词"))
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(QingYuTheme.surface))
+                    .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(searchFocused ? QingYuTheme.accent : QingYuTheme.border, lineWidth: 1))
+
+                    // Hidden shortcut helper for ⌘F
+                    Button("") { searchFocused = true }
+                        .keyboardShortcut("f", modifiers: [.command])
+                        .frame(width: 0, height: 0)
+                        .opacity(0)
+                        .accessibilityHidden(true)
+
+                    FlowLayout(spacing: 6, lineSpacing: 6) {
+                        categoryChip(nil, title: uiText("全部 (\(viewModel.entries.count))"))
+                        ForEach(LexiconCategory.allCases) { cat in
+                            let cnt = viewModel.entries.filter { $0.category == cat }.count
+                            categoryChip(cat, title: "\(cat.title) (\(cnt))")
+                        }
+                    }
+                }
+
+                // Entry list
+                SectionCard(padding: 0) {
+                    VStack(spacing: 0) {
+                        HStack(spacing: 8) {
+                            Text(uiText("词条 / 拼音 / 状态")).frame(width: 162, alignment: .leading)
+                            Text(uiText("分类")).frame(width: 84, alignment: .leading)
+                            Text(uiText("别名与备注")).frame(maxWidth: .infinity, alignment: .leading)
+                            Text(uiText("词频")).frame(width: 46, alignment: .trailing)
+                            Text(uiText("操作")).frame(width: QingYuTheme.largeText ? 302 : 276, alignment: .trailing)
+                        }
+                        .font(.qingYu(.note, weight: .semibold))
+                        .foregroundStyle(QingYuTheme.inkSecondary)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .background(QingYuTheme.surfaceSubtle)
+
+                        Divider().overlay(QingYuTheme.border)
+
+                        if filteredEntries.isEmpty {
+                            VStack(spacing: 8) {
+                                Text(showConflictsOnly ? uiText("当前没有冲突词条") : uiText("没有匹配的词条"))
+                                    .font(.qingYu(.section, weight: .medium))
+                                    .foregroundStyle(QingYuTheme.inkSecondary)
+                                Text(uiText("可尝试按拼音首字母搜索，或点击右上角「新建词条」。"))
+                                    .font(.qingYu(.action))
+                                    .foregroundStyle(QingYuTheme.inkTertiary)
+                            }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .padding(40)
+                        } else {
+                            ScrollViewReader { proxy in
+                                ScrollView {
+                                    LazyVStack(spacing: 0) {
+                                        ForEach(filteredEntries) { entry in
+                                            lexiconRow(entry, hasConflict: conflicts.contains(entry.id)).id(entry.id)
+                                            Divider().overlay(QingYuTheme.border.opacity(0.7))
+                                        }
                                     }
                                 }
-                            }
-                            .focusable()
-                            .focused($listFocused)
-                            .onChange(of: selectedEntryID) { _, id in
-                                if let id { proxy.scrollTo(id) }
-                            }
-                            .onKeyPress(.downArrow) {
-                                moveRowSelection(delta: 1)
-                                return .handled
-                            }
-                            .onKeyPress(.upArrow) {
-                                moveRowSelection(delta: -1)
-                                return .handled
-                            }
-                            .onKeyPress(.return) {
-                                if listFocused, let id = selectedEntryID, let entry = filteredEntries.first(where: { $0.id == id }) {
-                                    editingEntry = entry
+                                .focusable()
+                                .focused($listFocused)
+                                .onChange(of: selectedEntryID) { _, id in
+                                    if let id { proxy.scrollTo(id) }
+                                }
+                                .onKeyPress(.downArrow) {
+                                    moveRowSelection(delta: 1)
                                     return .handled
                                 }
-                                return .ignored
+                                .onKeyPress(.upArrow) {
+                                    moveRowSelection(delta: -1)
+                                    return .handled
+                                }
+                                .onKeyPress(.return) {
+                                    if listFocused, let id = selectedEntryID, let entry = filteredEntries.first(where: { $0.id == id }) {
+                                        editingEntry = entry
+                                        return .handled
+                                    }
+                                    return .ignored
+                                }
                             }
                         }
-                    }
 
-                    // Subtle keyboard accessibility footer
-                    Divider().overlay(QingYuTheme.border)
-                    HStack(spacing: 12) {
-                        Image(systemName: "keyboard")
-                            .font(.qingYu(.caption))
-                            .foregroundStyle(QingYuTheme.inkTertiary)
-                        Text(uiText("快捷键：⌘F 搜索 · ⌘N 新建 · ⌘Z 撤销 · ↑↓ 选择行 · 回车编辑（所有按钮均支持 Tab 聚焦）"))
-                            .font(.qingYu(.caption))
-                            .foregroundStyle(QingYuTheme.inkTertiary)
-                        Spacer()
-                        Text(uiText("共显示 \(filteredEntries.count) 条"))
-                            .font(.qingYu(.caption, weight: .medium))
-                            .monospacedDigit()
-                            .foregroundStyle(QingYuTheme.inkSecondary)
+                        // Subtle keyboard accessibility footer
+                        Divider().overlay(QingYuTheme.border)
+                        HStack(spacing: 12) {
+                            Image(systemName: "keyboard")
+                                .font(.qingYu(.caption))
+                                .foregroundStyle(QingYuTheme.inkTertiary)
+                            Text(uiText("快捷键：⌘F 搜索 · ⌘N 新建 · ⌘Z 撤销 · ↑↓ 选择行 · 回车编辑（所有按钮均支持 Tab 聚焦）"))
+                                .font(.qingYu(.caption))
+                                .foregroundStyle(QingYuTheme.inkTertiary)
+                            Spacer()
+                            Text(uiText("共显示 \(filteredEntries.count) 条"))
+                                .font(.qingYu(.caption, weight: .medium))
+                                .monospacedDigit()
+                                .foregroundStyle(QingYuTheme.inkSecondary)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 7)
+                        .background(QingYuTheme.surfaceSubtle.opacity(0.6))
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 7)
-                    .background(QingYuTheme.surfaceSubtle.opacity(0.6))
                 }
+                .frame(maxHeight: .infinity)
             }
-            .frame(maxHeight: .infinity)
+            .pageMargins()
         }
-        .padding(24)
         .onAppear { listFocused = true }
         .sheet(isPresented: $isAddingNew) {
             LexiconEditorSheet(entry: nil, store: viewModel.store) { saved in

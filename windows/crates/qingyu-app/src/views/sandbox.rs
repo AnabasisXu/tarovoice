@@ -1,5 +1,5 @@
 use egui::{
-    vec2, Align, Color32, CornerRadius, CursorIcon, Frame, Id, Layout, Margin, RichText,
+    vec2, Align, Color32, CornerRadius, CursorIcon, Frame, Id, Layout, RichText,
     ScrollArea, Sense, Stroke, StrokeKind, Ui,
 };
 use qingyu_core::{ui_text, CommitStyle, EngineLocation, HotkeyPreset, SceneMode};
@@ -9,9 +9,24 @@ use crate::icons::{draw_icon, icon_for_location, Icon};
 use crate::state::{AppState, HUDMode};
 use crate::theme::{with_alpha, Theme, TypeScale};
 use crate::widgets::{
-    combo_chevron, keycap_badge, matched_card, page_header, paint_horizontal_gradient_rect, segmented_control,
-    sound_ribbon, styled_button, styled_multiline_edit, suggestion_chip, ButtonStyle,
+    combo_chevron, keycap_badge, matched_card, page_subtitle, page_title_bar,
+    paint_horizontal_gradient_rect, segmented_control, sound_ribbon, styled_button,
+    styled_multiline_edit, suggestion_chip, ButtonStyle, PAGE_MARGIN,
 };
+
+pub fn title_bar(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
+    page_title_bar(ui, theme, &ui_text("试写与浮窗"), |ui| {
+        let mut cs = state.settings.commit_style;
+        let items = [
+            (CommitStyle::DirectWithUndo, ui_text("直接上屏")),
+            (CommitStyle::CandidateBar, ui_text("浮窗确认")),
+        ];
+        if segmented_control(ui, theme, &mut cs, &items, 236.0, 36.0) {
+            state.settings.commit_style = cs;
+            state.persist_settings();
+        }
+    });
+}
 
 pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
 
@@ -19,28 +34,12 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
         .id_salt("sandbox_scroll")
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            Frame::new().inner_margin(Margin::same(24)).show(ui, |ui| {
+            Frame::new().inner_margin(PAGE_MARGIN).show(ui, |ui| {
                 let content_w = ui.available_width().max(520.0);
                 ui.set_width(content_w);
                 ui.spacing_mut().item_spacing.y = 16.0;
 
-                page_header(
-                    ui,
-                    theme,
-                    &ui_text("试写与浮窗"),
-                    &ui_text("在这里练习听写和整理文字，无需辅助功能权限。"),
-                    |ui| {
-                        let mut cs = state.settings.commit_style;
-                        let items = [
-                            (CommitStyle::DirectWithUndo, ui_text("直接上屏")),
-                            (CommitStyle::CandidateBar, ui_text("浮窗确认")),
-                        ];
-                        if segmented_control(ui, theme, &mut cs, &items, 236.0, 36.0) {
-                            state.settings.commit_style = cs;
-                            state.persist_settings();
-                        }
-                    },
-                );
+                page_subtitle(ui, theme, &ui_text("在这里练习听写和整理文字，无需辅助功能权限。"));
 
                 // 2. Full-width voice strip with horizontal gradient
                 render_voice_strip(ui, theme, state, content_w);

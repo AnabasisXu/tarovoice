@@ -8,8 +8,8 @@ use crate::hud::{render_candidate_hud, render_recording_capsule};
 use crate::state::AppState;
 use crate::theme::{with_alpha, Theme, TypeScale};
 use crate::widgets::{
-    centered_row, choice_card, matched_card, page_header, radio_mark, section_card,
-    segmented_control, text_width, title_row, wrapped_height,
+    centered_row, choice_card, matched_card, page_subtitle, page_title_bar, radio_mark,
+    section_card, segmented_control, text_width, title_row, wrapped_height, PAGE_MARGIN,
 };
 
 const SAMPLE_LEVELS: [f32; 24] = [
@@ -18,6 +18,10 @@ const SAMPLE_LEVELS: [f32; 24] = [
     0.28, 0.22, 0.46, 0.68, 0.52, 0.30, 0.18, 0.14,
 ];
 
+pub fn title_bar(ui: &mut Ui, theme: &Theme, _state: &mut AppState) {
+    page_title_bar(ui, theme, &ui_text("主题"), |_| {});
+}
+
 pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
     let preview_session = state.theme_preview_session().clone();
 
@@ -25,18 +29,12 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
         .id_salt("theme_scroll")
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            Frame::new().inner_margin(Margin::same(24)).show(ui, |ui| {
+            Frame::new().inner_margin(PAGE_MARGIN).show(ui, |ui| {
                 let w = ui.available_width().max(560.0);
                 ui.set_width(w);
                 ui.spacing_mut().item_spacing.y = 18.0;
 
-                page_header(
-                    ui,
-                    theme,
-                    &ui_text("主题"),
-                    &ui_text("统一调整字号、配色与深浅外观，并在下方实时预览浮窗样式。"),
-                    |_| {},
-                );
+                page_subtitle(ui, theme, &ui_text("统一调整字号、配色与深浅外观，并在下方实时预览浮窗样式。"));
 
                 // 1. Palette selector
                 section_card(ui, theme, 18, |ui| {

@@ -7,10 +7,10 @@
 Mac 和 Windows 上的多语言语音输入法。支持本机千问离线识别或自备密钥在线识别，内置毫秒级本机排版规则与可选低延迟 AI 后端润色。
 
 <p>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.7.4"><img src="docs/assets/badges/tag.svg" height="22" alt="清语 v0.7.4" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.7.5"><img src="docs/assets/badges/tag.svg" height="22" alt="清语 v0.7.5" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14 及以上" /></a>
   <a href="docs/PROVIDERS.md"><img src="docs/assets/badges/asr-zh.svg" height="22" alt="本机识别和 8 种 API 接入方式" /></a>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.7.4"><img src="docs/assets/badges/verified-zh.svg" height="22" alt="Apple 已公证" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.7.5"><img src="docs/assets/badges/verified-zh.svg" height="22" alt="Apple 已公证" /></a>
   <br />
   <a href="Package.swift"><img src="docs/assets/badges/swift.svg" height="22" alt="Swift 5 和 6" /></a>
   <a href="Package.swift"><img src="docs/assets/badges/deps-zh.svg" height="22" alt="无第三方 Swift 包依赖" /></a>
@@ -20,13 +20,13 @@ Mac 和 Windows 上的多语言语音输入法。支持本机千问离线识别�
 
 <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/hero-banner.png" width="100%" alt="清语输入法，按快捷键听写，识别完成后直接上屏" /></a>
 
-<a href="https://github.com/cloveric/tarovoice/releases/download/v0.7.4/QingYu-v0.7.4-arm64.dmg"><img src="docs/assets/badges/download-zh.svg" width="244" height="56" alt="下载清语 Mac 版 · Apple 芯片 · 4.8 MB DMG" /></a>&nbsp;&nbsp;<a href="https://github.com/cloveric/tarovoice/releases/download/v0.7.4/QingYu-v0.7.4-win-x64-setup.exe"><img src="docs/assets/badges/download-win-zh.svg" width="244" height="56" alt="下载清语 Windows 版 · Windows x64 · 5.7 MB EXE" /></a>
+<a href="https://github.com/cloveric/tarovoice/releases/download/v0.7.5/QingYu-v0.7.5-arm64.dmg"><img src="docs/assets/badges/download-zh.svg" width="244" height="56" alt="下载清语 Mac 版 · Apple 芯片 · 4.8 MB DMG" /></a>&nbsp;&nbsp;<a href="https://github.com/cloveric/tarovoice/releases/download/v0.7.5/QingYu-v0.7.5-win-x64-setup.exe"><img src="docs/assets/badges/download-win-zh.svg" width="244" height="56" alt="下载清语 Windows 版 · Windows x64 · 5.7 MB EXE" /></a>
 
-[快速上手](#快速上手) &nbsp; &nbsp; [AI&nbsp;后端润色](#ai-后端润色可选) &nbsp; &nbsp; [Windows&nbsp;版](windows/README.md) &nbsp; &nbsp; [界面一览](#界面一览) &nbsp; &nbsp; [本机配置](docs/LOCAL_ASR.md) &nbsp; &nbsp; [在线接口](docs/PROVIDERS.md) &nbsp; &nbsp; [校验文件](https://github.com/cloveric/tarovoice/releases/tag/v0.7.4) &nbsp; &nbsp; [更新日志](CHANGELOG.md)
+[快速上手](#快速上手) &nbsp; &nbsp; [AI&nbsp;后端润色](#ai-后端润色可选) &nbsp; &nbsp; [Windows&nbsp;版](windows/README.md) &nbsp; &nbsp; [界面一览](#界面一览) &nbsp; &nbsp; [本机配置](docs/LOCAL_ASR.md) &nbsp; &nbsp; [在线接口](docs/PROVIDERS.md) &nbsp; &nbsp; [校验文件](https://github.com/cloveric/tarovoice/releases/tag/v0.7.5) &nbsp; &nbsp; [更新日志](CHANGELOG.md)
 
 </div>
 
-> **v0.7.4 更新** · Mac 和 Windows 的设置页重新整理。「识别与润色」分成「语音识别」「AI 润色」两页，点开某个服务只是查看，按「切换到…」才会真正更换。「场景与排版」按场景、排版、口语整理分组，写明哪些设置对 AI 润色也有效，并附实时示例。Mac 版清空历史前会先确认。
+> **v0.7.5 更新** · 修正 Mac 版关闭主界面后点 Dock 图标打不开的问题。标题栏不再单独占一行：Mac 的窗口按钮与应用名称同排，Windows 的窗口按钮与页面标题同排。侧栏底部去掉白色气泡，桌面浮标改成开关。服务列表里的「本机」「在线」用颜色和图标区分，并写明是否需要密钥。
 
 ## 快速上手
 
@@ -124,7 +124,7 @@ swift test
 ./scripts/run.sh
 ```
 
-v0.7.4 通过 100 项 Swift 测试、11 项 Python 测试和 97 项 Windows Rust 测试（含 158 条双端共用 AI 润色质量评测用例）。云端协议使用离线模拟，16 条合成语音用于回归对比。第三方编辑器对自动粘贴的支持会有差异。
+v0.7.5 通过 102 项 Swift 测试、11 项 Python 测试和 102 项 Windows Rust 测试（含 158 条双端共用 AI 润色质量评测用例）。云端协议使用离线模拟，16 条合成语音用于回归对比。第三方编辑器对自动粘贴的支持会有差异。
 
 [构建、CLI 与实测记录](docs/DEVELOPMENT.md) · [架构设计](docs/DESIGN.md) · [复现评测](eval/README.md) · [更新日志](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md)
 
