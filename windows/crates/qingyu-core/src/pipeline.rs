@@ -527,6 +527,7 @@ impl DictationPipeline {
             return false;
         }
         let meets = match trigger_mode {
+            RewriteTriggerMode::Always => count >= 1,
             RewriteTriggerMode::Chars => count >= min_chars,
             RewriteTriggerMode::Duration => {
                 if audio_duration_ms > 0 {

@@ -680,7 +680,7 @@ struct EnginesView: View {
                     .font(.qingYu(.body, weight: .semibold))
                 }
 
-                Text(uiText("关闭时 100% 保持本机规则整理（毫秒级）；开启后仅对达到触发阈值的长语音做一次轻量整理，短句依然秒出。每个预设独立保存配置，切换不会丢失。"))
+                Text(uiText("关闭时 100% 保持本机规则整理（毫秒级）；开启后按下方条件自动触发轻量整理（默认仅长语音，也可选「全部」对每句润色）。每个预设独立保存配置，切换不会丢失。"))
                     .font(.qingYu(.note))
                     .foregroundStyle(QingYuTheme.inkSecondary)
 
@@ -691,6 +691,16 @@ struct EnginesView: View {
                             .font(.qingYu(.action, weight: .medium))
                             .foregroundStyle(QingYuTheme.inkSecondary)
                         FlowLayout(spacing: 6, lineSpacing: 6) {
+                            let alwaysSelected = viewModel.settings.rewriteTriggerMode == .always
+                            Button(uiText("全部（每句）")) {
+                                viewModel.settings.rewriteTriggerMode = .always
+                                viewModel.persistSettings()
+                            }
+                            .font(.qingYu(.caption, weight: alwaysSelected ? .semibold : .medium))
+                            .foregroundStyle(alwaysSelected ? QingYuTheme.accentButtonFg : QingYuTheme.ink)
+                            .padding(.horizontal, 10).padding(.vertical, 5)
+                            .background(Capsule().fill(alwaysSelected ? QingYuTheme.accentButtonBg : QingYuTheme.surfaceSubtle))
+                            .buttonStyle(.plain)
                             ForEach([40, 60, 100], id: \.self) { chars in
                                 let selected = viewModel.settings.rewriteTriggerMode == .chars && viewModel.settings.rewriteMinChars == chars
                                 let label = chars == 60 ? uiText("≥ 60 字（默认）") : uiText("≥ \(chars) 字")
@@ -739,7 +749,7 @@ struct EnginesView: View {
                         }
                         Spacer(minLength: 0)
                     }
-                    Text(uiText("可按字数（默认 60 字，约 12–15 秒口语）或按录音时长（10 / 15 秒以上）自动触发；按时长模式至少需 12 字以避开长时间静音，试写区无录音时长时自动按约 4 字/秒换算。代码场景与超过 1500 字不自动触发，直出超时先上规则版，晚到会提示「换成润色版」。"))
+                    Text(uiText("可选「全部（每句）」、按字数（默认 60 字，约 12–15 秒口语）或按录音时长（10 / 15 秒以上）自动触发；按时长模式至少需 12 字以避开长时间静音，试写区无录音时长时自动按约 4 字/秒换算。代码场景与超过 1500 字不自动触发，直出超时先上规则版，晚到会提示「换成润色版」。"))
                         .font(.qingYu(.caption))
                         .foregroundStyle(QingYuTheme.inkTertiary)
                 }

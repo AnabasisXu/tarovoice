@@ -26,7 +26,7 @@ Multilingual dictation for Mac and Windows. Run Qwen locally or use your own API
 
 </div>
 
-> **New in v0.7.0** · Adds optional lightweight AI post-editing for longer dictations on both Mac and Windows (#11, off by default, with 11 low-latency presets including DeepSeek, Qwen, Gemini Flash-Lite, OpenAI, Groq, Ollama/LM Studio, threshold triggers, late-polish apply, and per-edit undo); moves palettes, reading size, appearance mode (System / Light / Dark) and a live static HUD preview into a dedicated Theme page while streamlining the Sandbox (#16); adds a prominent sidebar version/update badge plus SHA-256 verified in-app updates (#14); and ships Windows interaction & high-DPI polish (#13).
+> **New in v0.7.0** · Adds optional lightweight AI post-editing on both Mac and Windows (#11, off by default, with 11 low-latency presets including DeepSeek, Qwen, Gemini Flash-Lite, OpenAI, Groq, Ollama/LM Studio, All-sentence / char / duration triggers, late-polish apply, and per-edit undo); moves palettes, reading size, appearance mode (System / Light / Dark) and a live static HUD preview into a dedicated Theme page while streamlining the Sandbox (#16); adds a prominent sidebar version/update badge plus SHA-256 verified in-app updates (#14); and ships Windows interaction & high-DPI polish (#13).
 
 ## Quick start
 

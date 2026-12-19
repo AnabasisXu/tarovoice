@@ -225,6 +225,7 @@ public struct RewriteProviderConfig: Codable, Equatable, Sendable {
 }
 
 public enum RewriteTriggerMode: String, Codable, CaseIterable, Identifiable, Sendable {
+    case always
     case chars
     case duration
 

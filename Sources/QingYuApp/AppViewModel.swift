@@ -703,9 +703,12 @@ final class AppViewModel: ObservableObject {
             settings.syncLegacyRewriteFields()
             persistSettings()
             let preset = settings.activeRewritePreset
-            if settings.rewriteTriggerMode == .duration {
+            switch settings.rewriteTriggerMode {
+            case .always:
+                showBanner(uiText("已开启 AI 润色（\(preset.localizedShortTitle) · 全部句子自动触发）"))
+            case .duration:
                 showBanner(uiText("已开启 AI 润色（\(preset.localizedShortTitle) · ≥\(settings.rewriteMinDurationSeconds) 秒自动触发）"))
-            } else {
+            case .chars:
                 showBanner(uiText("已开启 AI 润色（\(preset.localizedShortTitle) · ≥\(settings.rewriteMinChars) 字自动触发）"))
             }
         } else {

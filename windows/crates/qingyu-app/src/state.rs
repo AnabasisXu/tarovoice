@@ -4082,12 +4082,18 @@ impl AppState {
             self.settings.sync_legacy_rewrite_fields(None);
             self.persist_settings();
             let title = self.settings.active_rewrite_preset().localized_short_title();
-            let banner = if self.settings.rewrite_trigger_mode == RewriteTriggerMode::Duration {
-                let dur_s = self.settings.rewrite_min_duration_seconds.to_string();
-                ui_text_fmt("已开启 AI 润色（{0} · ≥{1} 秒自动触发）", &[&title, &dur_s])
-            } else {
-                let min_s = self.settings.rewrite_min_chars.to_string();
-                ui_text_fmt("已开启 AI 润色（{0} · ≥{1} 字自动触发）", &[&title, &min_s])
+            let banner = match self.settings.rewrite_trigger_mode {
+                RewriteTriggerMode::Always => {
+                    ui_text_fmt("已开启 AI 润色（{0} · 全部句子自动触发）", &[&title])
+                }
+                RewriteTriggerMode::Duration => {
+                    let dur_s = self.settings.rewrite_min_duration_seconds.to_string();
+                    ui_text_fmt("已开启 AI 润色（{0} · ≥{1} 秒自动触发）", &[&title, &dur_s])
+                }
+                RewriteTriggerMode::Chars => {
+                    let min_s = self.settings.rewrite_min_chars.to_string();
+                    ui_text_fmt("已开启 AI 润色（{0} · ≥{1} 字自动触发）", &[&title, &min_s])
+                }
             };
             self.show_banner(banner, false);
             false

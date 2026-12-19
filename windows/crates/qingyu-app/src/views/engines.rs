@@ -953,7 +953,7 @@ fn render_rewrite_section(ui: &mut Ui, theme: &Theme, state: &mut AppState, _wid
         ui.add(
             egui::Label::new(
                 RichText::new(ui_text(
-                    "关闭时 100% 保持本机规则整理（毫秒级）；开启后仅对达到触发阈值的长语音做一次轻量整理，短句依然秒出。每个预设独立保存配置，切换不会丢失。",
+                    "关闭时 100% 保持本机规则整理（毫秒级）；开启后按下方条件自动触发轻量整理（默认仅长语音，也可选「全部」对每句润色）。每个预设独立保存配置，切换不会丢失。",
                 ))
                 .font(theme.font(TypeScale::Note))
                 .color(theme.ink_secondary),
@@ -970,6 +970,24 @@ fn render_rewrite_section(ui: &mut Ui, theme: &Theme, state: &mut AppState, _wid
                     .font(theme.font(TypeScale::Action))
                     .color(theme.ink_secondary),
             );
+            {
+                let selected = state.settings.rewrite_trigger_mode == RewriteTriggerMode::Always;
+                let lbl = ui_text("全部（每句）");
+                let mut st = if selected {
+                    ButtonStyle::primary(theme)
+                } else {
+                    ButtonStyle::subtle(theme)
+                };
+                st.radius = 255;
+                st.scale = TypeScale::Caption;
+                st.min_height = 26.0;
+                st.pad_x = 10.0;
+                st.border = Color32::TRANSPARENT;
+                if styled_button(ui, theme, &lbl, None, None, st, true).clicked() {
+                    state.settings.rewrite_trigger_mode = RewriteTriggerMode::Always;
+                    state.persist_settings();
+                }
+            }
             for chars in [40_usize, 60, 100] {
                 let selected = state.settings.rewrite_trigger_mode == RewriteTriggerMode::Chars
                     && state.settings.rewrite_min_chars == chars;
@@ -1050,7 +1068,7 @@ fn render_rewrite_section(ui: &mut Ui, theme: &Theme, state: &mut AppState, _wid
         ui.add(
             egui::Label::new(
                 RichText::new(ui_text(
-                    "可按字数（默认 60 字，约 12–15 秒口语）或按录音时长（10 / 15 秒以上）自动触发；按时长模式至少需 12 字以避开长时间静音，试写区无录音时长时自动按约 4 字/秒换算。代码场景与超过 1500 字不自动触发，直出超时先上规则版，晚到会提示「换成润色版」。",
+                    "可选「全部（每句）」、按字数（默认 60 字，约 12–15 秒口语）或按录音时长（10 / 15 秒以上）自动触发；按时长模式至少需 12 字以避开长时间静音，试写区无录音时长时自动按约 4 字/秒换算。代码场景与超过 1500 字不自动触发，直出超时先上规则版，晚到会提示「换成润色版」。",
                 ))
                 .font(theme.font(TypeScale::Caption))
                 .color(theme.ink_tertiary),

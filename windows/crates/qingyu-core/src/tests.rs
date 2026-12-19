@@ -198,8 +198,8 @@ async fn unused_loopback_url() -> String {
 
 #[test]
 fn test_i18n_counts_and_lookups() {
-    assert_eq!(translation_count(InterfaceLanguage::En), 1053);
-    assert_eq!(translation_count(InterfaceLanguage::Ja), 1053);
+    assert_eq!(translation_count(InterfaceLanguage::En), 1055);
+    assert_eq!(translation_count(InterfaceLanguage::Ja), 1055);
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::ZhHans, false), "AI 润色");
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::En, false), "AI edit");
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::Ja, false), "AI 整形");
@@ -2154,6 +2154,73 @@ async fn ai_polish_mock_server_retry_errors_probe_and_ddc() {
     assert!(!pipeline.should_auto_polish_with_duration("好的", SceneMode::General, "wechat.exe", 12_000));
     assert!(!pipeline.should_auto_polish_with_duration(&"你".repeat(30), SceneMode::General, "wechat.exe", 5_000));
     assert!(pipeline.should_auto_polish_with_duration(&"你".repeat(45), SceneMode::General, "wechat.exe", 0));
+
+    // Always trigger mode polishes short utterances (≥1 effective char) while still guarding empty, >1500 chars, coding, and private apps.
+    {
+        let mut g = store.lock().unwrap();
+        g.settings.rewrite_trigger_mode = RewriteTriggerMode::Always;
+    }
+    assert!(pipeline.should_auto_polish_with_duration("好的", SceneMode::General, "wechat.exe", 600));
+    assert!(pipeline.should_auto_polish_with_duration("嗯，今天下雨吗", SceneMode::Chat, "wechat.exe", 0));
+    assert!(!pipeline.should_auto_polish_with_duration("", SceneMode::General, "wechat.exe", 1_000));
+    assert!(!pipeline.should_auto_polish_with_duration("。。！？", SceneMode::General, "wechat.exe", 1_000));
+    assert!(!pipeline.should_auto_polish_with_duration(&"你".repeat(1600), SceneMode::General, "wechat.exe", 0));
+    assert!(!pipeline.should_auto_polish_with_duration("好的", SceneMode::Coding, "code.exe", 0));
+    assert!(!pipeline.should_auto_polish_with_duration("好的", SceneMode::General, "1password.exe", 0));
+    let always_json = serde_json::to_string(&store.lock().unwrap().settings).unwrap();
+    assert!(always_json.contains("\"rewriteTriggerMode\":\"always\""));
+    let roundtripped: AppSettings = serde_json::from_str(&always_json).unwrap();
+    assert_eq!(roundtripped.rewrite_trigger_mode, RewriteTriggerMode::Always);
+
+    // End-to-end short-sentence polish through mock loopback LLM under RewriteTriggerMode::Always.
+    let (short_llm_url, short_llm_reqs) = spawn_mock_server(|_| {
+        MockResponse::json(
+            200,
+            json!({
+                "choices": [{
+                    "message": {"content": "今天下雨吗？"},
+                    "finish_reason": "stop"
+                }]
+            }),
+        )
+    })
+    .await;
+    {
+        let mut g = store.lock().unwrap();
+        g.settings.rewrite_preset_id = "custom_openai".to_string();
+        g.settings.set_rewrite_config(
+            RewriteProviderConfig {
+                endpoint: format!("{short_llm_url}/v1/chat/completions"),
+                model: "mock-fast".to_string(),
+                credential_mode: CredentialStorageMode::Environment,
+                api_key_env_var: String::new(),
+                reuse_asr_key: false,
+                extra_body_json: String::new(),
+                disable_thinking: true,
+            },
+            Some("custom_openai"),
+        );
+        g.settings.ai_polish_enabled = true;
+        g.settings.rewrite_trigger_mode = RewriteTriggerMode::Chars;
+        g.settings.rewrite_min_chars = 60;
+        g.settings.sync_legacy_rewrite_fields(None);
+    }
+    let short_skipped = pipeline
+        .process_text(ProcessTextRequest::new("嗯，那个，今天下雨吗"))
+        .await;
+    assert_eq!(short_llm_reqs.lock().unwrap().len(), 0);
+    assert_ne!(short_skipped.primary_style, CandidateStyle::AiPolished);
+
+    {
+        let mut g = store.lock().unwrap();
+        g.settings.rewrite_trigger_mode = RewriteTriggerMode::Always;
+    }
+    let short_polished = pipeline
+        .process_text(ProcessTextRequest::new("嗯，那个，今天下雨吗"))
+        .await;
+    assert_eq!(short_llm_reqs.lock().unwrap().len(), 1);
+    assert_eq!(short_polished.primary_style, CandidateStyle::AiPolished);
+    assert_eq!(short_polished.edited_text, "今天下雨吗？");
 
     // 5. Doubao enable_ddc serialized when opted in.
     let (ddc_url, ddc_reqs) = spawn_mock_server(|_| {

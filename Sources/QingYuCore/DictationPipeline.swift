@@ -310,6 +310,8 @@ public final class DictationPipeline {
         guard count <= Self.maxAutoPolishChars else { return false }
         let meetsThreshold: Bool
         switch s.rewriteTriggerMode {
+        case .always:
+            meetsThreshold = count >= 1
         case .chars:
             meetsThreshold = count >= s.rewriteMinChars
         case .duration:

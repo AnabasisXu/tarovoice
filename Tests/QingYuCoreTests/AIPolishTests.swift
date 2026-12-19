@@ -233,7 +233,7 @@ final class AIPolishTests: XCTestCase {
     }
 
     @MainActor
-    func testPipelineThresholdKeyReuseAndCachedRebuild() async {
+    func testPipelineThresholdKeyReuseAndCachedRebuild() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("qingyu-ai-polish-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
         let store = LexiconStore(dataDirectory: dir)
@@ -292,6 +292,19 @@ final class AIPolishTests: XCTestCase {
         XCTAssertFalse(pipeline.shouldAutoPolish(rawText: "好的", scene: .general, activeBundleID: "com.tencent.xinWeChat", audioDurationMs: 12_000))
         XCTAssertFalse(pipeline.shouldAutoPolish(rawText: String(repeating: "你", count: 30), scene: .general, activeBundleID: "com.tencent.xinWeChat", audioDurationMs: 5_000))
         XCTAssertTrue(pipeline.shouldAutoPolish(rawText: String(repeating: "你", count: 45), scene: .general, activeBundleID: "com.tencent.xinWeChat", audioDurationMs: 0))
+
+        // Always trigger mode polishes short utterances (≥1 effective char) while still guarding empty, >1500 chars, coding, and private apps.
+        store.settings.rewriteTriggerMode = .always
+        XCTAssertTrue(pipeline.shouldAutoPolish(rawText: "好的", scene: .general, activeBundleID: "com.tencent.xinWeChat", audioDurationMs: 600))
+        XCTAssertTrue(pipeline.shouldAutoPolish(rawText: "嗯，今天下雨吗", scene: .chat, activeBundleID: "com.tencent.xinWeChat", audioDurationMs: 0))
+        XCTAssertFalse(pipeline.shouldAutoPolish(rawText: "", scene: .general, activeBundleID: "com.tencent.xinWeChat", audioDurationMs: 1_000))
+        XCTAssertFalse(pipeline.shouldAutoPolish(rawText: "。。！？", scene: .general, activeBundleID: "com.tencent.xinWeChat", audioDurationMs: 1_000))
+        XCTAssertFalse(pipeline.shouldAutoPolish(rawText: hugeText, scene: .general, activeBundleID: "com.tencent.xinWeChat", audioDurationMs: 0))
+        XCTAssertFalse(pipeline.shouldAutoPolish(rawText: "好的", scene: .coding, activeBundleID: "com.microsoft.VSCode", audioDurationMs: 0))
+        XCTAssertFalse(pipeline.shouldAutoPolish(rawText: "好的", scene: .general, activeBundleID: "com.apple.Terminal", audioDurationMs: 0))
+        let encodedAlways = try JSONEncoder().encode(store.settings)
+        let decodedAlways = try JSONDecoder().decode(AppSettings.self, from: encodedAlways)
+        XCTAssertEqual(decodedAlways.rewriteTriggerMode, .always)
     }
 
     private final class RecordedBodies: @unchecked Sendable {

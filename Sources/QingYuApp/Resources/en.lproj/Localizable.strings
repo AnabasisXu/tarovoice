@@ -880,7 +880,7 @@
 "免 Key 离线；自动探测 8080 与 9931 端口" = "Offline, no key; auto-probes ports 8080 and 9931";
 "免 Key 离线；需在 LM Studio 开启 Local Server（默认 1234）" = "Offline, no key; enable Local Server in LM Studio (default 1234)";
 "关" = "Off";
-"关闭时 100% 保持本机规则整理（毫秒级）；开启后仅对达到触发阈值的长语音做一次轻量整理，短句依然秒出。每个预设独立保存配置，切换不会丢失。" = "When off, only millisecond local rules run. When on, only longer dictations meeting the threshold are polished; short phrases stay instant. Each preset stores its own settings.";
+"关闭时 100% 保持本机规则整理（毫秒级）；开启后按下方条件自动触发轻量整理（默认仅长语音，也可选「全部」对每句润色）。每个预设独立保存配置，切换不会丢失。" = "When off, only millisecond local rules run. When on, auto-polishes by the rule below (longer dictations by default, or All for every sentence). Each preset stores its own settings.";
 "关闭深度思考（推荐，响应更快）" = "Disable thinking mode (recommended, faster)";
 "原窗口已变化，已复制润色版到剪贴板" = "Target window changed; copied AI polish to clipboard";
 "取消润色" = "Cancel polish";
@@ -980,11 +980,13 @@
 "额外请求体 JSON（可选，例如 {\"top_p\": 0.9}）" = "Extra request body JSON (optional, e.g. {\"top_p\": 0.9})";
 "高级参数（接口地址 / extraBody JSON）" = "Advanced (endpoint / extraBody JSON)";
 "默认关闭" = "Off by default";
+"全部（每句）" = "All (every sentence)";
 "≥ 60 字（默认）" = "≥ 60 chars (default)";
 "≥ {0} 字" = "≥ {0} chars";
 "≥ {0} 秒语音" = "≥ {0} s audio";
 "自动触发条件" = "Auto-trigger rule";
-"可按字数（默认 60 字，约 12–15 秒口语）或按录音时长（10 / 15 秒以上）自动触发；按时长模式至少需 12 字以避开长时间静音，试写区无录音时长时自动按约 4 字/秒换算。代码场景与超过 1500 字不自动触发，直出超时先上规则版，晚到会提示「换成润色版」。" = "Trigger by character count (default 60 chars, ~12–15 s spoken) or recording length (≥10 / 15 s). Duration mode requires at least 12 chars to ignore long silence, and estimates ~4 chars/s in the sandbox. Skips coding apps and >1,500 chars; direct-insert timeouts fall back to local rules and offer \"Use AI polish\" when ready.";
+"可选「全部（每句）」、按字数（默认 60 字，约 12–15 秒口语）或按录音时长（10 / 15 秒以上）自动触发；按时长模式至少需 12 字以避开长时间静音，试写区无录音时长时自动按约 4 字/秒换算。代码场景与超过 1500 字不自动触发，直出超时先上规则版，晚到会提示「换成润色版」。" = "Trigger on All (every sentence), by character count (default 60 chars, ~12–15 s spoken), or by recording length (≥10 / 15 s). Duration mode requires at least 12 chars to ignore long silence, and estimates ~4 chars/s in the sandbox. Skips coding apps and >1,500 chars; direct-insert timeouts fall back to local rules and offer \"Use AI polish\" when ready.";
+"已开启 AI 润色（{0} · 全部句子自动触发）" = "AI polish on ({0} · auto for all sentences)";
 "已开启 AI 润色（{0} · ≥{1} 秒自动触发）" = "AI polish on ({0} · auto at ≥{1} s)";
 "已取消润色" = "Polish cancelled";
 "已保留上一段规则版到历史与剪贴板" = "Saved previous rule text to history and clipboard";
