@@ -21,12 +21,13 @@ use qingyu_core::{
 };
 use qingyu_platform::{
     apply_hud_window_style, apply_native_rounded_corners, apply_native_titlebar_dark,
-    current_monitor_work_area, disable_dwm_blur_behind, enable_per_pixel_transparency,
-    find_own_window_by_title, focus_existing_window_by_title, install_main_window_subclass,
-    last_external_foreground_window, request_hide_main_window, request_show_main_window,
-    set_window_position_no_activate, show_error_dialog, system_ui_languages, take_show_main_requested,
-    take_tray_captured_window, window_handle_from_raw, LocalServiceController,
-    NativeWindowId, SingleInstanceGuard, TextInjector,
+    confirm_error_dialog, current_monitor_work_area, disable_dwm_blur_behind,
+    enable_per_pixel_transparency, find_own_window_by_title, focus_existing_window_by_title,
+    install_main_window_subclass, last_external_foreground_window, request_hide_main_window,
+    request_show_main_window, set_window_position_no_activate, show_error_dialog,
+    system_ui_languages, take_show_main_requested, take_tray_captured_window,
+    window_handle_from_raw, LocalServiceController, NativeWindowId, SingleInstanceGuard,
+    TextInjector,
 };
 use raw_window_handle::HasWindowHandle;
 
@@ -185,7 +186,7 @@ fn main() {
 
     set_system_languages(&system_ui_languages());
 
-    let instance_guard = if cli.render_previews.is_none() {
+    let mut instance_guard = if cli.render_previews.is_none() {
         match SingleInstanceGuard::acquire(r"Local\QingYuIME.SingleInstance") {
             Some(guard) => Some(guard),
             None => {
@@ -333,6 +334,8 @@ fn main() {
                 Ok(Box::new(QingYuEframeApp {
                     state,
                     started_ok: started_ok_app,
+                    frames_rendered: 0,
+                    suppress_hud_focus_restore_until: None,
                     transparent_root,
                     dwm_chrome_supported: true,
                     hud_border: None,
@@ -369,13 +372,13 @@ fn main() {
 
     if let Some(msg) = err_msg {
         eprintln!("eframe exited with error ({}): {msg}", choice.as_flag());
-        let _ = &started_ok;
+        let was_running = started_ok.load(Ordering::SeqCst);
         // winit forbids creating a second EventLoop in the same process, so re-exec into the
         // next fallback renderer when startup fails (e.g. missing WGL_TRANSPARENT_ARB or GL 1.1).
         #[cfg(windows)]
-        if !started_ok.load(Ordering::SeqCst) {
+        if !was_running {
             if let Some(next) = choice.next_windows_fallback() {
-                drop(instance_guard);
+                drop(instance_guard.take());
                 if let Ok(exe) = std::env::current_exe() {
                     let mut fwd = Vec::new();
                     let raw_args: Vec<String> = std::env::args().skip(1).collect();
@@ -410,13 +413,32 @@ fn main() {
             }
         }
         if cli.render_previews.is_none() {
-            show_error_dialog(
-                &ui_text("清语输入法 — 启动失败"),
-                &ui_text_fmt(
-                    "图形渲染初始化失败（{0}）：{1}\n\n请确认显卡驱动或 DirectX 12 / OpenGL 2.0 运行环境正常。",
-                    &[choice.as_flag(), &msg],
-                ),
-            );
+            if was_running {
+                let restart = confirm_error_dialog(
+                    &ui_text("清语输入法 — 运行中断"),
+                    &ui_text_fmt(
+                        "图形界面意外中断（{0}）：{1}\n\n您的设置与已保存的历史记录不受影响，未上屏的文字草稿会在重启后自动恢复。是否立即重新启动清语？",
+                        &[choice.as_flag(), &msg],
+                    ),
+                );
+                if restart {
+                    drop(instance_guard.take());
+                    if let Ok(exe) = std::env::current_exe() {
+                        let raw_args: Vec<String> = std::env::args().skip(1).collect();
+                        if std::process::Command::new(exe).args(&raw_args).spawn().is_ok() {
+                            return;
+                        }
+                    }
+                }
+            } else {
+                show_error_dialog(
+                    &ui_text("清语输入法 — 启动失败"),
+                    &ui_text_fmt(
+                        "图形渲染初始化失败（{0}）：{1}\n\n请确认显卡驱动或 DirectX 12 / OpenGL 2.0 运行环境正常。",
+                        &[choice.as_flag(), &msg],
+                    ),
+                );
+            }
         }
         std::process::exit(1);
     }
@@ -437,6 +459,10 @@ fn fit_main_window(work_area: egui::Vec2) -> (egui::Vec2, egui::Vec2) {
 struct QingYuEframeApp {
     state: AppState,
     started_ok: Arc<AtomicBool>,
+    frames_rendered: u8,
+    /// Brief expiry window preventing passive-HUD transitions from yanking focus back away from
+    /// an async `request_show_main_window` activation; expires automatically so it cannot linger.
+    suppress_hud_focus_restore_until: Option<std::time::Instant>,
     transparent_root: bool,
     /// Cleared once DWM turns down rounded corners or border colors (Windows 10).
     dwm_chrome_supported: bool,
@@ -463,7 +489,14 @@ impl eframe::App for QingYuEframeApp {
     }
 
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
-        self.started_ok.store(true, Ordering::SeqCst);
+        // Flip started_ok only after at least one full update + paint pass succeeded, so a
+        // first-frame surface panic still triggers renderer fallback.
+        if self.frames_rendered == 0 {
+            ctx.request_repaint();
+        } else {
+            self.started_ok.store(true, Ordering::SeqCst);
+        }
+        self.frames_rendered = self.frames_rendered.saturating_add(1);
         if !self.main_initialized {
             if let Ok(wh) = frame.window_handle() {
                 if let Some(hwnd) = window_handle_from_raw(wh.as_raw()) {
@@ -482,6 +515,10 @@ impl eframe::App for QingYuEframeApp {
         if take_show_main_requested() {
             self.state.main_window_visible = true;
             self.main_was_cloaked = false;
+            if self.state.hud_last_editable == Some(true) {
+                self.suppress_hud_focus_restore_until =
+                    Some(std::time::Instant::now() + std::time::Duration::from_secs(1));
+            }
         }
 
         self.state.tick(ctx);
@@ -597,10 +634,12 @@ impl QingYuEframeApp {
     }
 
     fn render_hud_viewport(&mut self, ctx: &egui::Context, theme: &crate::theme::Theme) {
+        self.state.sync_pending_draft();
         if !self.state.desktop_hud_should_show() {
             self.state.hud_last_editable = None;
             self.state.is_dragging_hud = false;
             self.state.hud_drag_offset_phys = None;
+            self.suppress_hud_focus_restore_until = None;
             self.last_hud_mode_disc = None;
             self.hud_hwnd_styled = false;
             self.hud_border = None;
@@ -640,6 +679,10 @@ impl QingYuEframeApp {
         );
 
         let vp_id = ViewportId::from_hash_of("qingyu_hud");
+        // Keep `active` constant: in eframe 0.31 / egui-wgpu, mutating `with_active` forces window
+        // recreation and calls `set_window(_, None)` -> `surfaces.clear()`, which wipes the root
+        // surface and panics in `get_current_texture()` whenever the main window is minimized (0x0).
+        // `apply_hud_window_style` toggles `WS_EX_NOACTIVATE` and subclass handling in place instead.
         let builder = ViewportBuilder::default()
             .with_title("QingYuHUD")
             .with_decorations(false)
@@ -647,7 +690,7 @@ impl QingYuEframeApp {
             .with_taskbar(false)
             .with_resizable(false)
             .with_window_level(WindowLevel::AlwaysOnTop)
-            .with_active(editable)
+            .with_active(false)
             .with_inner_size(est_size)
             .with_position(egui::pos2(target_rect.x as f32, target_rect.y as f32));
 
@@ -740,13 +783,30 @@ impl QingYuEframeApp {
                     (measured_size.y as f64 * s).round() as i32,
                     true,
                 );
-                // Focus the expanded desktop launcher immediately so Escape collapses on first press.
-                if !show_live_hud
-                    && self.state.launcher == LauncherState::Expanded
-                    && prev_editable != Some(true)
-                {
+                // Because `with_active(false)` stays constant and the HWND is reused across modes,
+                // explicitly activate when becoming editable and hand focus back when returning to
+                // passive while the HUD still owns the foreground.
+                if editable && prev_editable != Some(true) {
                     let _ = TextInjector::activate_window(hwnd as usize);
-                    ctx.send_viewport_cmd_to(vp_id, ViewportCommand::Focus);
+                    // Call `activate_window` before `Focus` so winit skips its synthetic Alt once
+                    // already foreground. For FocusMismatch, avoid `Focus` in case the user is
+                    // actively typing in another window.
+                    let is_focus_mismatch =
+                        show_live_hud && matches!(self.state.hud_mode, HUDMode::FocusMismatch(_));
+                    if !is_focus_mismatch {
+                        ctx.send_viewport_cmd_to(vp_id, ViewportCommand::Focus);
+                    }
+                    self.suppress_hud_focus_restore_until = None;
+                } else if prev_editable == Some(true) && !editable {
+                    let suppress = self
+                        .suppress_hud_focus_restore_until
+                        .take()
+                        .is_some_and(|until| until > std::time::Instant::now());
+                    if !suppress && TextInjector::foreground_hwnd() == Some(hwnd as usize) {
+                        if let Some(ext) = last_external_foreground_window() {
+                            let _ = TextInjector::activate_window(ext);
+                        }
+                    }
                 }
             } else if cfg!(not(windows)) {
                 self.hud_hwnd_styled = true;
@@ -766,6 +826,7 @@ impl QingYuEframeApp {
             .iter()
             .any(|a| matches!(a, crate::hud::HudAction::DragStarted(_)));
         apply_hud_actions(&mut self.state, hud_actions, Some(ctx));
+        self.state.sync_pending_draft();
         if self.state.is_dragging_hud && !pointer_primary_down && !started_drag {
             self.state.is_dragging_hud = false;
             self.state.hud_drag_offset_phys = None;
@@ -859,6 +920,8 @@ impl QingYuEframeApp {
             if let Some(hwnd) = find_own_window_by_title("QingYuTray") {
                 if !self.tray_hwnd_styled {
                     self.style_floating_window(hwnd, tray_theme.dark, tray_theme.floating_border());
+                    let _ = TextInjector::activate_window(hwnd as usize);
+                    ctx.send_viewport_cmd_to(vp_id, ViewportCommand::Focus);
                     self.tray_hwnd_styled = true;
                 }
                 set_window_position_no_activate(
@@ -929,6 +992,10 @@ impl QingYuEframeApp {
                         self.state.selected_tab = crate::state::AppTab::Engines;
                         self.state.close_tray_popover();
                         self.state.main_window_visible = true;
+                        if self.state.hud_last_editable == Some(true) {
+                            self.suppress_hud_focus_restore_until =
+                                Some(std::time::Instant::now() + std::time::Duration::from_secs(1));
+                        }
                         if cfg!(windows) {
                             if let Some(hwnd) = self.main_hwnd {
                                 request_show_main_window(hwnd);
@@ -949,6 +1016,10 @@ impl QingYuEframeApp {
                     }
                     self.state.close_tray_popover();
                     self.state.main_window_visible = true;
+                    if self.state.hud_last_editable == Some(true) {
+                        self.suppress_hud_focus_restore_until =
+                            Some(std::time::Instant::now() + std::time::Duration::from_secs(1));
+                    }
                     if cfg!(windows) {
                         if let Some(hwnd) = self.main_hwnd {
                             request_show_main_window(hwnd);
@@ -1058,5 +1129,16 @@ mod tests {
             assert!(size.x <= area.x && size.y + 32.0 <= area.y, "{size:?} in {area:?}");
             assert!(min.x <= size.x && min.y <= size.y, "{min:?} vs {size:?}");
         }
+    }
+
+    #[test]
+    fn hud_viewport_never_mutates_with_active() {
+        let src = include_str!("main.rs").replace("\r\n", "\n");
+        let start = src.find("fn render_hud_viewport(").expect("render_hud_viewport");
+        let end = src.find("fn render_tray_viewport(").expect("render_tray_viewport");
+        let body = &src[start..end];
+        assert!(body.contains(".with_active(false)"));
+        assert!(!body.contains(".with_active(editable)"));
+        assert!(!body.contains(".with_active(true)"));
     }
 }

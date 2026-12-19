@@ -304,6 +304,9 @@ mod imp {
                 let ev = (lparam.0 as u32) & 0xFFFF;
                 if ev == WM_LBUTTONUP {
                     capture_tray_target();
+                    // Claim foreground right after snapshotting the target app so Windows grants
+                    // activation permission when opening the popover from the overflow flyout.
+                    let _ = SetForegroundWindow(hwnd);
                     let ident = NOTIFYICONIDENTIFIER {
                         cbSize: std::mem::size_of::<NOTIFYICONIDENTIFIER>() as u32,
                         hWnd: hwnd,

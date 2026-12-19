@@ -152,9 +152,12 @@ pub(crate) const WINDOWS_TEXT: &[(&str, &str, &str)] = &[
     ("写入注册表失败（错误码 {0}）", "Can’t write to the registry (error {0})", "レジストリに書き込めません（エラー {0}）"),
     ("删除注册表项失败（错误码 {0}）", "Can’t delete the registry value (error {0})", "レジストリの値を削除できません（エラー {0}）"),
 
-    // Startup failures
+    // Startup & runtime failures
     ("清语输入法 — 启动失败", "QingYu couldn’t start", "清語を起動できません"),
     ("图形渲染初始化失败（{0}）：{1}\n\n请确认显卡驱动或 DirectX 12 / OpenGL 2.0 运行环境正常。", "Graphics couldn’t be initialized ({0}): {1}\n\nCheck your graphics driver and DirectX 12 or OpenGL 2.0 support.", "グラフィックスを初期化できません（{0}）：{1}\n\nグラフィックスドライバーと DirectX 12 / OpenGL 2.0 の対応を確認してください。"),
+    ("清语输入法 — 运行中断", "QingYu stopped unexpectedly", "清語が予期せず終了しました"),
+    ("图形界面意外中断（{0}）：{1}\n\n您的设置与已保存的历史记录不受影响，未上屏的文字草稿会在重启后自动恢复。是否立即重新启动清语？", "The interface stopped unexpectedly ({0}): {1}\n\nYour settings and saved history are intact, and any uncommitted text draft will be restored when you reopen. Restart QingYu now?", "インターフェースが予期せず終了しました（{0}）：{1}\n\n設定と保存済みの履歴は保持されており、未確定のテキスト下書きは再起動後に自動で復元されます。今すぐ清語を再起動しますか？"),
+    ("已恢复上次中断前未上屏的听写内容，已保存到历史记录与试写区", "Restored your uncommitted dictation from before the interruption to History and Try Dictation", "前回の中断前に未確定だった音声入力を復元し、履歴と試し書きに保存しました"),
     ("无法启动快捷键分发线程：{0}", "Can’t start the shortcut listener: {0}", "ショートカットの監視を開始できません：{0}"),
     ("快捷键状态锁异常", "Shortcut state is unavailable", "ショートカットの状態を取得できません"),
     ("无法注册全局快捷键钩子：{0}", "Can’t register the global shortcut: {0}", "グローバルショートカットを登録できません：{0}"),

@@ -1,5 +1,6 @@
 use std::fs;
 use std::path::Path;
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -111,16 +112,31 @@ impl CloudASRSupport {
         }
     }
 
-    fn build_client(timeout_seconds: f64, no_proxy: bool) -> Result<reqwest::Client, ASRError> {
-        let mut builder = reqwest::Client::builder()
-            .timeout(Duration::from_secs_f64(timeout_seconds))
-            .redirect(Policy::none());
-        if no_proxy {
-            builder = builder.no_proxy();
-        }
-        builder
-            .build()
-            .map_err(|e| ASRError::ServiceUnavailable(e.to_string()))
+    /// `reqwest`'s timeout covers the entire request (upload + inference), unlike macOS
+    /// `URLSession`'s idle timeout. Keep clips up to ~30 s (at 16 kHz mono PCM16, 32 KB/s) at the
+    /// exact configured timeout and add 0.5 s per extra second of audio, capped at 300 s.
+    pub(crate) fn effective_timeout(base_seconds: f64, audio_bytes: u64) -> f64 {
+        let est_secs = audio_bytes as f64 / 32_000.0;
+        let extra = (est_secs - 30.0).max(0.0) * 0.5;
+        (base_seconds + extra).min(300.0).max(base_seconds)
+    }
+
+    fn shared_client(no_proxy: bool) -> Result<&'static reqwest::Client, ASRError> {
+        static WITH_PROXY: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+        static NO_PROXY: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+        let slot = if no_proxy { &NO_PROXY } else { &WITH_PROXY };
+        slot.get_or_init(|| {
+            let mut builder = reqwest::Client::builder()
+                .connect_timeout(Duration::from_secs(10))
+                .pool_idle_timeout(Duration::from_secs(60))
+                .redirect(Policy::none());
+            if no_proxy {
+                builder = builder.no_proxy();
+            }
+            builder.build().map_err(|e| e.to_string())
+        })
+        .as_ref()
+        .map_err(|e| ASRError::ServiceUnavailable(e.clone()))
     }
 
     async fn perform(
@@ -129,9 +145,19 @@ impl CloudASRSupport {
         secrets: &[&str],
     ) -> Result<(Vec<u8>, HeaderMap, i64), ASRError> {
         let start = Instant::now();
-        let resp = match req.send().await {
+        let resp = match req
+            .timeout(Duration::from_secs_f64(timeout_seconds))
+            .send()
+            .await
+        {
             Ok(r) => r,
             Err(err) => {
+                if err.is_connect() {
+                    return Err(ASRError::ServiceUnavailable(redact_secrets(
+                        &err.to_string(),
+                        secrets,
+                    )));
+                }
                 if err.is_timeout() {
                     return Err(ASRError::Timeout(timeout_seconds));
                 }
@@ -352,7 +378,8 @@ impl AliyunQwenASRClient {
         };
 
         let secrets = [key.as_str()];
-        let client = CloudASRSupport::build_client(self.timeout_seconds, no_proxy)?;
+        let timeout = CloudASRSupport::effective_timeout(self.timeout_seconds, audio_data.len() as u64);
+        let client = CloudASRSupport::shared_client(no_proxy)?;
         let auth = make_header_value(&format!("Bearer {key}"), &secrets)?;
         let req = client
             .post(url)
@@ -360,8 +387,7 @@ impl AliyunQwenASRClient {
             .header(reqwest::header::CONTENT_TYPE, "application/json")
             .json(&body);
 
-        let (data, _, latency) =
-            CloudASRSupport::perform(req, self.timeout_seconds, &secrets).await?;
+        let (data, _, latency) = CloudASRSupport::perform(req, timeout, &secrets).await?;
         let root: Value = serde_json::from_slice(&data).map_err(|_| ASRError::InvalidResponse)?;
 
         if native {
@@ -605,7 +631,8 @@ impl VolcengineDoubaoASRClient {
             }
         });
 
-        let client = CloudASRSupport::build_client(self.timeout_seconds, no_proxy)?;
+        let timeout = CloudASRSupport::effective_timeout(self.timeout_seconds, audio_data.len() as u64);
+        let client = CloudASRSupport::shared_client(no_proxy)?;
         let mut req = client
             .post(url)
             .header(reqwest::header::CONTENT_TYPE, "application/json")
@@ -646,7 +673,7 @@ impl VolcengineDoubaoASRClient {
         }
 
         let (data, headers, latency) =
-            CloudASRSupport::perform(req.json(&body), self.timeout_seconds, &secrets).await?;
+            CloudASRSupport::perform(req.json(&body), timeout, &secrets).await?;
         let status_code = CloudASRSupport::header_str(&headers, "x-api-status-code")
             .filter(|s| !s.is_empty())
             .ok_or(ASRError::InvalidResponse)?;
@@ -844,7 +871,8 @@ impl GoogleGeminiASRClient {
         });
 
         let secrets = [key.as_str()];
-        let client = CloudASRSupport::build_client(self.timeout_seconds, no_proxy)?;
+        let timeout = CloudASRSupport::effective_timeout(self.timeout_seconds, audio_data.len() as u64);
+        let client = CloudASRSupport::shared_client(no_proxy)?;
         let req = client
             .post(url)
             .header(reqwest::header::CONTENT_TYPE, "application/json")
@@ -854,8 +882,7 @@ impl GoogleGeminiASRClient {
             )
             .json(&body);
 
-        let (data, _, latency) =
-            CloudASRSupport::perform(req, self.timeout_seconds, &secrets).await?;
+        let (data, _, latency) = CloudASRSupport::perform(req, timeout, &secrets).await?;
         let root: Value = serde_json::from_slice(&data).map_err(|_| ASRError::InvalidResponse)?;
         let parts = root
             .get("candidates")
@@ -1059,7 +1086,8 @@ impl GoogleCloudSTTASRClient {
         });
 
         let secrets = [key.as_str()];
-        let client = CloudASRSupport::build_client(self.timeout_seconds, no_proxy)?;
+        let timeout = CloudASRSupport::effective_timeout(self.timeout_seconds, audio_data.len() as u64);
+        let client = CloudASRSupport::shared_client(no_proxy)?;
         let req = client
             .post(url)
             .header(reqwest::header::CONTENT_TYPE, "application/json")
@@ -1069,8 +1097,7 @@ impl GoogleCloudSTTASRClient {
             )
             .json(&body);
 
-        let (data, _, latency) =
-            CloudASRSupport::perform(req, self.timeout_seconds, &secrets).await?;
+        let (data, _, latency) = CloudASRSupport::perform(req, timeout, &secrets).await?;
         let root: Value = serde_json::from_slice(&data).map_err(|_| ASRError::InvalidResponse)?;
         let Some(obj) = root.as_object() else {
             return Err(ASRError::InvalidResponse);
@@ -1258,7 +1285,8 @@ impl DeepgramASRClient {
         let (mime, _) = CloudASRSupport::mime_type(audio_file);
 
         let secrets = [key.as_str()];
-        let client = CloudASRSupport::build_client(self.timeout_seconds, no_proxy)?;
+        let timeout = CloudASRSupport::effective_timeout(self.timeout_seconds, audio_data.len() as u64);
+        let client = CloudASRSupport::shared_client(no_proxy)?;
         let req = client
             .post(url)
             .header(
@@ -1268,8 +1296,7 @@ impl DeepgramASRClient {
             .header(reqwest::header::CONTENT_TYPE, mime)
             .body(audio_data);
 
-        let (data, _, latency) =
-            CloudASRSupport::perform(req, self.timeout_seconds, &secrets).await?;
+        let (data, _, latency) = CloudASRSupport::perform(req, timeout, &secrets).await?;
         let root: Value = serde_json::from_slice(&data).map_err(|_| ASRError::InvalidResponse)?;
         let transcript = root
             .get("results")
@@ -1489,6 +1516,7 @@ impl OpenAICompatibleASRClient {
         }
 
         let audio_data = CloudASRSupport::read_audio_data(audio_file)?;
+        let timeout = CloudASRSupport::effective_timeout(self.timeout_seconds, audio_data.len() as u64);
         let (mime, format) = CloudASRSupport::mime_type(audio_file);
         let safe_filename = format!("audio.{format}");
 
@@ -1510,7 +1538,7 @@ impl OpenAICompatibleASRClient {
         } else {
             vec![key.as_str()]
         };
-        let client = CloudASRSupport::build_client(self.timeout_seconds, is_loopback)?;
+        let client = CloudASRSupport::shared_client(is_loopback)?;
         let mut req = client.post(url).multipart(form);
         if !key.is_empty() {
             req = req.header(
@@ -1520,7 +1548,7 @@ impl OpenAICompatibleASRClient {
         }
 
         let (data, _, latency) =
-            CloudASRSupport::perform(req, self.timeout_seconds, &secrets_slice).await?;
+            CloudASRSupport::perform(req, timeout, &secrets_slice).await?;
         let root: Value = serde_json::from_slice(&data).map_err(|_| ASRError::InvalidResponse)?;
         let text = root
             .get("text")

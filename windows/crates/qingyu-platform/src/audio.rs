@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::Instant;
+use std::time::{Duration, Instant, SystemTime};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::SampleFormat;
@@ -62,6 +62,7 @@ struct ActiveCapture {
 
 pub struct AudioRecorder {
     recording: Arc<AtomicBool>,
+    preserve_on_panic: AtomicBool,
     meter: Arc<Mutex<MeterState>>,
     active: Mutex<Option<ActiveCapture>>,
 }
@@ -76,9 +77,16 @@ impl AudioRecorder {
     pub fn new() -> Self {
         Self {
             recording: Arc::new(AtomicBool::new(false)),
+            preserve_on_panic: AtomicBool::new(false),
             meter: Arc::new(Mutex::new(MeterState::default())),
             active: Mutex::new(None),
         }
+    }
+
+    /// Controls whether an active recording should be finalized and renamed to `recovered-*.wav`
+    /// instead of deleted if the owning thread unwinds during a panic. Keep `false` for private apps.
+    pub fn set_preserve_on_panic(&self, preserve: bool) {
+        self.preserve_on_panic.store(preserve, Ordering::Release);
     }
 
     pub fn check_permission() -> MicPermissionStatus {
@@ -198,6 +206,7 @@ impl AudioRecorder {
     pub fn stop(&self) -> Result<Option<RecordedAudio>, String> {
         let capture = self.active.lock().ok().and_then(|mut g| g.take());
         self.recording.store(false, Ordering::Release);
+        self.preserve_on_panic.store(false, Ordering::Release);
         if let Ok(mut m) = self.meter.lock() {
             m.bars = [IDLE_BAR_LEVEL; METER_BARS];
             m.current_level = 0.0;
@@ -276,20 +285,43 @@ impl AudioRecorder {
     }
 }
 
-/// Deletes `rec-*.wav` regular files directly inside `dir` and returns how many were removed.
-/// Anything else (other files, sub-directories, symlinks) is left alone.
+const RECOVERED_MAX_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+
+fn preserve_recording_file(path: &Path) -> Option<PathBuf> {
+    let name = path.file_name()?.to_str()?;
+    let suffix = name.strip_prefix("rec-")?;
+    let dest = path.with_file_name(format!("recovered-{suffix}"));
+    std::fs::rename(path, &dest).ok()?;
+    Some(dest)
+}
+
+/// Deletes `rec-*.wav` regular files (and `recovered-*.wav` files older than 7 days) directly
+/// inside `dir` and returns how many were removed. Fresh `recovered-*.wav` files and anything else
+/// (other files, sub-directories, symlinks) are left alone.
 fn sweep_recordings_in(dir: &Path) -> usize {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return 0;
     };
+    let now = SystemTime::now();
     entries
         .flatten()
         .filter(|entry| entry.file_type().is_ok_and(|t| t.is_file()))
         .filter(|entry| {
-            entry
-                .file_name()
-                .to_str()
-                .is_some_and(|n| n.starts_with("rec-") && n.ends_with(".wav"))
+            let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+                return false;
+            };
+            if name.starts_with("rec-") && name.ends_with(".wav") {
+                return true;
+            }
+            if name.starts_with("recovered-") && name.ends_with(".wav") {
+                return entry
+                    .metadata()
+                    .and_then(|m| m.modified())
+                    .ok()
+                    .and_then(|m| now.duration_since(m).ok())
+                    .is_some_and(|age| age > RECOVERED_MAX_AGE);
+            }
+            false
         })
         .filter(|entry| std::fs::remove_file(entry.path()).is_ok())
         .count()
@@ -297,7 +329,14 @@ fn sweep_recordings_in(dir: &Path) -> usize {
 
 impl Drop for AudioRecorder {
     fn drop(&mut self) {
-        self.cancel();
+        let keep = std::thread::panicking() && self.preserve_on_panic.load(Ordering::Acquire);
+        if keep {
+            if let Ok(Some(rec)) = self.stop() {
+                let _ = preserve_recording_file(&rec.path);
+            }
+        } else {
+            self.cancel();
+        }
     }
 }
 
@@ -682,7 +721,13 @@ mod tests {
         for kept in ["rec-folder.wav", "rec-1.txt", "notes.wav", "rec-1.wav.bak"] {
             assert!(dir.join(kept).exists(), "{kept} must be kept");
         }
-        assert_eq!(sweep_recordings_in(&dir), 0);
+        let rec = dir.join("rec-panic.wav");
+        std::fs::write(&rec, b"audio").unwrap();
+        let recovered = preserve_recording_file(&rec).expect("renamed");
+        assert_eq!(recovered.file_name().unwrap(), "recovered-panic.wav");
+        assert!(!rec.exists() && recovered.exists());
+        assert_eq!(sweep_recordings_in(&dir), 0, "fresh recovered recording must be kept");
+        assert!(recovered.exists());
 
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(sweep_recordings_in(&dir), 0, "a missing folder is not an error");

@@ -1572,3 +1572,101 @@ async fn test_update_check_semver_and_mock_api() {
     *mode.lock().unwrap() = "redir";
     assert!(matches!(check_latest_release(Some(&api_url)).await, Err(UpdateCheckError::HttpStatus(302))));
 }
+
+#[test]
+fn effective_timeout_scales_only_above_thirty_seconds() {
+    assert_eq!(CloudASRSupport::effective_timeout(25.0, 0), 25.0);
+    assert_eq!(CloudASRSupport::effective_timeout(25.0, 32_000 * 30), 25.0);
+    assert_eq!(CloudASRSupport::effective_timeout(25.0, 32_000 * 60), 40.0);
+    assert_eq!(CloudASRSupport::effective_timeout(25.0, 32_000 * 180), 100.0);
+    assert_eq!(CloudASRSupport::effective_timeout(25.0, 32_000 * 1000), 300.0);
+    // Never shrink an explicit user/test timeout below its configured value.
+    assert_eq!(CloudASRSupport::effective_timeout(3.0, 1024), 3.0);
+    assert_eq!(CloudASRSupport::effective_timeout(420.0, 32_000 * 600), 420.0);
+}
+
+#[test]
+fn pending_draft_round_trip_and_sanitizes_invalid_files() {
+    let dir = std::env::temp_dir().join(format!("qingyu-draft-test-{}", Uuid::new_v4().simple()));
+    let store = LexiconStore::open(Some(dir.clone()), false);
+    assert_eq!(store.load_pending_draft(), None);
+
+    let draft = PendingDraft {
+        text: "明天下午三点半开会。".to_string(),
+        raw_text: "明天下午三点半开会".to_string(),
+        active_app_name: "Notepad".to_string(),
+        scene: SceneMode::General,
+        style: CandidateStyle::Polished,
+        asr_engine_label: "本机 Qwen3-ASR 0.6B".to_string(),
+        engine_location: EngineLocation::Local,
+        asr_latency_ms: 820,
+    };
+    assert!(store.save_pending_draft(&draft));
+    assert_eq!(store.load_pending_draft(), Some(draft));
+    store.clear_pending_draft();
+    assert_eq!(store.load_pending_draft(), None);
+
+    let path = dir.join("pending-draft.json");
+    std::fs::write(&path, b"{not valid json").unwrap();
+    assert_eq!(store.load_pending_draft(), None);
+    assert!(!path.exists(), "corrupt draft file must be removed");
+
+    std::fs::write(&path, vec![b'x'; 300 * 1024]).unwrap();
+    assert_eq!(store.load_pending_draft(), None);
+    assert!(!path.exists(), "oversized draft file must be removed");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn local_asr_reports_connect_failure_as_unavailable_not_timeout() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let dead_url = format!("http://{}", listener.local_addr().unwrap());
+    drop(listener);
+    let wav = std::env::temp_dir().join(format!("qingyu-dead-{}.wav", Uuid::new_v4().simple()));
+    std::fs::write(&wav, b"RIFF0000WAVE").unwrap();
+
+    let client = LocalQwenASRClient::new(&dead_url, 3.0, false);
+    let started = std::time::Instant::now();
+    let err = client.transcribe(&wav, &[], Some("zh")).await.unwrap_err();
+    assert!(started.elapsed() < std::time::Duration::from_secs(2));
+    assert!(matches!(err, ASRError::ServiceUnavailable(_)), "got {err:?}");
+    let health = client.check_health().await;
+    assert_eq!(health.local_state, Some(LocalServiceState::Offline));
+
+    let _ = std::fs::remove_file(&wav);
+}
+
+#[test]
+fn loopback_connect_timeout_allows_localhost_happy_eyeballs() {
+    use std::time::Duration;
+    for (raw, expected_ms) in [
+        ("http://127.0.0.1:8412", 300),
+        ("http://[::1]:8412", 300),
+        ("http://localhost:8412", 1000),
+        ("http://LOCALHOST:18412", 1000),
+    ] {
+        let url = Url::parse(raw).unwrap();
+        assert_eq!(
+            LocalQwenASRClient::connect_timeout_for(&url),
+            Duration::from_millis(expected_ms),
+            "{raw}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn localhost_reaches_ipv4_only_mock_server() {
+    let (url, _reqs) = spawn_mock_server(|req| {
+        if req.target == "/health" {
+            MockResponse::text(200, "ok")
+        } else {
+            MockResponse::json(200, json!({"service": "tarobot-qwen3-asr", "format": 1, "modelPresent": true}))
+        }
+    })
+    .await;
+    let port = Url::parse(&url).unwrap().port().unwrap();
+    let client = LocalQwenASRClient::new(format!("http://localhost:{port}"), 3.0, false);
+    let health = client.check_health().await;
+    assert_eq!(health.local_state, Some(LocalServiceState::Shared));
+}
