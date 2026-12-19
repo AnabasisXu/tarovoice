@@ -880,7 +880,7 @@
 "免 Key 离线；自动探测 8080 与 9931 端口" = "Offline, no key; auto-probes ports 8080 and 9931";
 "免 Key 离线；需在 LM Studio 开启 Local Server（默认 1234）" = "Offline, no key; enable Local Server in LM Studio (default 1234)";
 "关" = "Off";
-"关闭时 100% 保持本机规则整理（毫秒级）；开启后仅对达到字数阈值的长语音做一次轻量整理，短句依然秒出。每个预设独立保存配置，切换不会丢失。" = "When off, only millisecond local rules run. When on, only longer dictations meeting the threshold are polished; short phrases stay instant. Each preset stores its own settings.";
+"关闭时 100% 保持本机规则整理（毫秒级）；开启后仅对达到触发阈值的长语音做一次轻量整理，短句依然秒出。每个预设独立保存配置，切换不会丢失。" = "When off, only millisecond local rules run. When on, only longer dictations meeting the threshold are polished; short phrases stay instant. Each preset stores its own settings.";
 "关闭深度思考（推荐，响应更快）" = "Disable thinking mode (recommended, faster)";
 "原窗口已变化，已复制润色版到剪贴板" = "Target window changed; copied AI polish to clipboard";
 "取消润色" = "Cancel polish";

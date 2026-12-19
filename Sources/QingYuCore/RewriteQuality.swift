@@ -140,9 +140,9 @@ extension ChineseFormatter {
         "不管", "不论", "不好意思", "不客气", "不错",
         "差不多吧", "差不多", "不可思议", "不得不", "免不了",
         "不至于", "一不小心", "不妨", "不禁", "不时",
-        "非常", "非得", "除非", "非但",
-        "特别", "别的", "别人", "区别", "分别", "级别", "个别", "告别", "识别", "辨别", "差别", "性别", "类别",
-        "未来", "未知", "无论", "无线", "无所谓", "无聊", "无疑", "无缝", "无限", "无奈", "无数", "无敌"
+        "非得", "除非", "非但",
+        "特别", "别的", "区别", "分别", "级别", "个别", "告别", "识别", "辨别", "差别", "性别", "类别",
+        "未知", "无论", "无所谓", "无聊", "无缝", "无奈", "无敌"
     ]
 
     private static func extractNegationCategories(_ text: String) -> Set<String> {
@@ -152,6 +152,12 @@ extension ChineseFormatter {
         for idiom in negationIdioms {
             s = s.replacingOccurrences(of: idiom, with: " ")
         }
+        // Context-bounded non-negation words so "无数据"/"别人工"/"并非常规"/"未来得及"/"无限制"/"无线索"/"无疑问" remain negations.
+        s = replacingRegex(
+            #"(?<!并)非常|别人(?!工)|(?<!并)未来(?!得及|过)|无线(?!索)|无疑(?!问)|无限(?!制)|无数(?!据)"#,
+            in: s,
+            with: " "
+        )
         let pattern = #"千万别|不可以|不需要|切勿|请勿|不要|尚未|从未|没有|不能|不可|无法|禁止|不用|不必|无需|无须|并非|不是|不会|别|勿|没|未|无|不|非"#
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
         let ns = s as NSString
@@ -209,7 +215,7 @@ extension ChineseFormatter {
         s = replacingRegex(#"([0-9零〇一二两三四五六七八九十]+)\s*点\s*一刻"#, in: s, with: " $1 15 ")
         s = replacingRegex(#"([0-9零〇一二两三四五六七八九十]+)\s*点\s*三刻"#, in: s, with: " $1 45 ")
         s = replacingRegex(#"([0-9零〇一二两三四五六七八九十]+)\s*点\s*半"#, in: s, with: " $1 30 ")
-        s = replacingRegex(#"([0-9零〇一二两三四五六七八九十]+)\s*点\s*([0-9零〇一二两三四五六七八九十]+)\s*分(?!之)"#, in: s, with: " $1 $2 ")
+        s = replacingRegex(#"([0-9零〇一二两三四五六七八九十]+)\s*点\s*([零〇][一二三四五六七八九]|[二三四五]?十[一二三四五六七八九]?|[0-5][0-9])\s*分(?!之|钟)"#, in: s, with: " $1 $2 ")
         s = replacingRegex(#"([零〇一二两三四五六七八九十]+)点([二三四五]十[一二三四五六七八九]?|十[一二三四五六七八九]?)(?!点)"#, in: s, with: " $1 $2 ")
         // Normalize "百分之X" -> "X%" (handled below via percent token).
         s = replacingRegex(#"百分之([0-9]+(?:\.[0-9]+)?|[零〇一二两三四五六七八九十百千万]+(?:点[零〇一二三四五六七八九]+)?)"#, in: s, with: "$1%")

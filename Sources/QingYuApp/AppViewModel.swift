@@ -1781,6 +1781,7 @@ final class AppViewModel: ObservableObject {
             if edit.applied {
                 session.polishRejected = false
                 session.primaryStyle = .aiPolished
+                session.rewriteEngineLabel = settings.activeRewritePreset.localizedShortTitle
             } else {
                 session.polishRejected = true
                 session.primaryStyle = session.edits.contains(where: \.applied) ? .polished : .raw
@@ -1848,7 +1849,9 @@ final class AppViewModel: ObservableObject {
         session.primaryStyle = candidate.style
         session.hasManualEdits = (candidate.style != .raw && candidate.rank != 1)
         session.polishRejected = (candidate.style != .aiPolished)
-        if candidate.style == .raw {
+        if candidate.style == .aiPolished {
+            session.rewriteEngineLabel = settings.activeRewritePreset.localizedShortTitle
+        } else if candidate.style == .raw {
             session.appliedReplacements = []
             for i in session.edits.indices { session.edits[i].applied = false }
             session.rewriteEngineLabel = uiText("本地安全规则")

@@ -541,6 +541,15 @@ final class AppViewModelTests: XCTestCase {
             } else {
                 XCTFail("Expected candidates HUD mode")
             }
+            // Re-enabling restores aiPolished and preset engine label.
+            vm.toggleEdit(id: llmEdit.id)
+            if case .candidates(let restored) = vm.hudMode {
+                XCTAssertFalse(restored.polishRejected)
+                XCTAssertEqual(restored.primaryStyle, .aiPolished)
+                XCTAssertEqual(restored.rewriteEngineLabel, vm.settings.activeRewritePreset.localizedShortTitle)
+            } else {
+                XCTFail("Expected candidates HUD mode")
+            }
         } else {
             XCTFail("Expected llmRewrite edit")
         }

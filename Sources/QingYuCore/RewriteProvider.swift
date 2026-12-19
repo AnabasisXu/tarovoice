@@ -449,6 +449,12 @@ public final class OpenAICompatibleRewriter: TextRewriting {
                 }
                 return result
             } catch RewriteError.serverError(400, let msg) {
+                let mentionsTemp = msg.lowercased().contains("temperature")
+                if mentionsTemp && built.appliedTemperature {
+                    includeTemp = false
+                    newlyDroppedTemp = true
+                    continue
+                }
                 if built.appliedThinkingPatch {
                     includeThinking = false
                     newlyDroppedThinking = true

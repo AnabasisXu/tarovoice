@@ -317,6 +317,26 @@ final class AIPolishTests: XCTestCase {
         let count2 = lock.withLock { bodies.count }
         XCTAssertEqual(count2, 4)
 
+        // When HTTP 400 specifically mentions `temperature`, drop temperature FIRST without dropping the thinking patch.
+        let tempCache = ThinkingPatchDropCache()
+        let tempOnly = try LocalMockServer { body, fd in
+            if body.contains("\"temperature\"") {
+                let msg = "{\"error\":\"unsupported parameter: temperature\"}"
+                LocalMockServer.write(fd, "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: \(msg.utf8.count)\r\nConnection: close\r\n\r\n\(msg)")
+            } else {
+                let msg = "{\"choices\":[{\"finish_reason\":\"stop\",\"message\":{\"content\":\"只去温度\"}}]}"
+                LocalMockServer.write(fd, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: \(msg.utf8.count)\r\nConnection: close\r\n\r\n\(msg)")
+            }
+        }
+        defer { tempOnly.stop() }
+        var toCfg = preset.defaultConfig
+        toCfg.endpoint = tempOnly.url + "/v1/chat/completions"
+        let toRW = OpenAICompatibleRewriter(preset: preset, config: toCfg, apiKey: "k", timeoutSeconds: 5, dropCache: tempCache)
+        let toRes = try await toRW.rewrite(preparedText: "你好", scene: .general, matchedTerms: [], activeBundleID: "app")
+        XCTAssertEqual(toRes?.text, "只去温度")
+        XCTAssertTrue(tempCache.shouldDropTemperature(endpoint: toCfg.endpoint, model: toCfg.model))
+        XCTAssertFalse(tempCache.shouldDrop(endpoint: toCfg.endpoint, model: toCfg.model))
+
         // HTTP 400 retry must share the remaining wall-clock budget instead of resetting the timeout (P2-13).
         let slow400 = try LocalMockServer { body, fd in
             usleep(280_000)

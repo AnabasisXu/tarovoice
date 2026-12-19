@@ -1854,6 +1854,42 @@ async fn ai_polish_mock_server_retry_errors_probe_and_ddc() {
     assert!(r2.thinking_patch_dropped);
     assert_eq!(reqs.lock().unwrap().len(), 4);
 
+    // 1b. Temperature-only 400 drops temperature first without caching thinking-patch drop.
+    let (temp_url, temp_reqs) = spawn_mock_server(|req| {
+        let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap_or(serde_json::Value::Null);
+        if body.get("temperature").is_some() {
+            MockResponse::json(400, json!({"error": "unsupported temperature parameter"}))
+        } else {
+            MockResponse::json(
+                200,
+                json!({"choices": [{"finish_reason": "stop", "message": {"content": "只去温度"}}]}),
+            )
+        }
+    })
+    .await;
+    let temp_ep = format!("{temp_url}/v1/chat/completions");
+    let ds_preset = RewritePresetCatalog::shared().preset("deepseek").clone();
+    let mut temp_cfg = ds_preset.default_config();
+    temp_cfg.endpoint = temp_ep.clone();
+    let temp_rw = OpenAICompatibleLLMRewriteProvider::from_resolved(
+        ds_preset,
+        temp_cfg,
+        Some("k".to_string()),
+        true,
+        vec![],
+        std::time::Duration::from_secs(5),
+    );
+    let tr = temp_rw
+        .rewrite("你好", SceneMode::General, &[], "notepad.exe")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(tr.text, "只去温度");
+    assert!(!tr.thinking_patch_dropped);
+    assert!(should_drop_temperature(&temp_ep, "deepseek-flash"));
+    assert!(!should_drop_thinking_patch(&temp_ep, "deepseek-flash"));
+    assert_eq!(temp_reqs.lock().unwrap().len(), 2);
+
     // 2. Truncated (finish_reason = length), 401, 404.
     let (err_url, _) = spawn_mock_server(|req| match req.target.as_str() {
         "/trunc" => MockResponse::json(200, json!({"choices": [{"finish_reason": "length", "message": {"content": "半截"}}]})),

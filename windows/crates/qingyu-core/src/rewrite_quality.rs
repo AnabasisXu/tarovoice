@@ -13,9 +13,9 @@ const NEGATION_IDIOMS: &[&str] = &[
     "好不好", "对不对", "行不行", "有没有", "不仅如此", "不仅", "不但", "不只", "不光",
     "不管", "不论", "不好意思", "不客气", "不错", "差不多吧", "差不多", "不可思议", "不得不",
     "免不了", "不至于", "一不小心", "不妨", "不禁", "不时",
-    "非常", "非得", "除非", "非但",
-    "特别", "别的", "别人", "区别", "分别", "级别", "个别", "告别", "识别", "辨别", "差别", "性别", "类别",
-    "未来", "未知", "无论", "无线", "无所谓", "无聊", "无疑", "无缝", "无限", "无奈", "无数", "无敌",
+    "非得", "除非", "非但",
+    "特别", "别的", "区别", "分别", "级别", "个别", "告别", "识别", "辨别", "差别", "性别", "类别",
+    "未知", "无论", "无所谓", "无聊", "无缝", "无奈", "无敌",
 ];
 
 fn compile_once<'a>(slot: &'a OnceLock<Regex>, pattern: &str) -> &'a Regex {
@@ -177,6 +177,7 @@ fn replace_all(slot: &OnceLock<Regex>, pattern: &str, text: &str, rep: &str) -> 
 
 fn extract_negation_categories(text: &str) -> BTreeSet<&'static str> {
     static LEADING_BUSHI: OnceLock<Regex> = OnceLock::new();
+    static BOUNDED_NON_NEG: OnceLock<Regex> = OnceLock::new();
     static NEG_TOKENS: OnceLock<Regex> = OnceLock::new();
 
     let mut s = replace_all(
@@ -188,6 +189,12 @@ fn extract_negation_categories(text: &str) -> BTreeSet<&'static str> {
     for idiom in NEGATION_IDIOMS {
         s = s.replace(idiom, " ");
     }
+    s = replace_all(
+        &BOUNDED_NON_NEG,
+        r"(?<!并)非常|别人(?!工)|(?<!并)未来(?!得及|过)|无线(?!索)|无疑(?!问)|无限(?!制)|无数(?!据)",
+        &s,
+        " ",
+    );
 
     let re = compile_once(
         &NEG_TOKENS,
@@ -260,7 +267,7 @@ fn extract_normalized_number_set(text: &str) -> BTreeSet<String> {
     s = replace_all(&DIAN_BAN, r"([0-9零〇一二两三四五六七八九十]+)\s*点\s*半", &s, " $1 30 ");
     s = replace_all(
         &DIAN_FEN,
-        r"([0-9零〇一二两三四五六七八九十]+)\s*点\s*([0-9零〇一二两三四五六七八九十]+)\s*分(?!之)",
+        r"([0-9零〇一二两三四五六七八九十]+)\s*点\s*([零〇][一二三四五六七八九]|[二三四五]?十[一二三四五六七八九]?|[0-5][0-9])\s*分(?!之|钟)",
         &s,
         " $1 $2 ",
     );

@@ -62,6 +62,23 @@
     {"id": "ok_non_negation_words", "original": "这个功能非常实用，特别适合识别别的文档，未来还能继续扩展。", "replacement": "这个功能实用，适合处理其他文档，后续还能继续扩展。", "expectPass": true},
     {"id": "ok_unneeded_synonym", "original": "这个配置你现在不用改，也不用重新打包。", "replacement": "这个配置你现在无需修改，也无需重新打包。", "expectPass": true},
     {"id": "bad_drop_unneeded", "original": "这个配置文件你现在不用改。", "replacement": "这个配置文件你现在改。", "expectPass": false},
-    {"id": "ok_huge_overflow_safe", "original": "他说这个数字大概有一亿亿亿那么大。", "replacement": "他说这个数字大概有一亿亿亿那么大。", "expectPass": true}
+    {"id": "ok_huge_overflow_safe", "original": "他说这个数字大概有一亿亿亿那么大。", "replacement": "他说这个数字大概有一亿亿亿那么大。", "expectPass": true},
+
+    {"id": "bad_bie_rengong_1", "original": "千万别人工修改线上配置文件。", "replacement": "请人工修改线上配置文件。", "expectPass": false},
+    {"id": "bad_bie_rengong_2", "original": "这个工单先别人工处理，等系统跑完。", "replacement": "这个工单先人工处理，等系统跑完。", "expectPass": false},
+    {"id": "bad_bing_feichanggui", "original": "这并非常规操作，需要提前报备。", "replacement": "这是常规操作，需要提前报备。", "expectPass": false},
+    {"id": "bad_wu_shuju_drop", "original": "当前页面无数据，请检查筛选条件。", "replacement": "当前页面有数据，请检查筛选条件。", "expectPass": false},
+    {"id": "bad_wu_xianzhi_drop", "original": "目前这个接口的调用无限制。", "replacement": "目前这个接口的调用有限制。", "expectPass": false},
+    {"id": "bad_wu_xiansuo_drop", "original": "这个异常目前还无线索可以定位。", "replacement": "这个异常目前已有线索可以定位。", "expectPass": false},
+    {"id": "bad_bing_wei_laiguo", "original": "我之前并未来过这栋办公楼。", "replacement": "我之前来过这栋办公楼。", "expectPass": false},
+    {"id": "ok_meiyou_to_wu_shuju", "original": "当前报表暂时没有数据。", "replacement": "当前报表暂时无数据。", "expectPass": true},
+    {"id": "ok_wu_to_meiyou_shuju", "original": "当前报表暂时无数据。", "replacement": "当前报表暂时没有数据。", "expectPass": true},
+    {"id": "ok_meiyou_to_wu_xianzhi", "original": "这个方案对人数没有限制。", "replacement": "这个方案对人数无限制。", "expectPass": true},
+    {"id": "ok_meiyou_to_wu_yiwen", "original": "大家对这个排期没有疑问吧。", "replacement": "大家对这个排期无疑问吧。", "expectPass": true},
+    {"id": "ok_wei_laideji", "original": "刚才太忙了，还未来得及回复邮件。", "replacement": "刚才太忙了，还没来得及回复邮件。", "expectPass": true},
+    {"id": "ok_bing_feichanggui", "original": "这个步骤并非常规流程。", "replacement": "这个步骤不是常规流程。", "expectPass": true},
+    {"id": "ok_score_8_5", "original": "这部电影的豆瓣评分八点五分。", "replacement": "这部电影的豆瓣评分 8.5 分。", "expectPass": true},
+    {"id": "ok_score_98_5", "original": "这次期末考试他考了九十八点五分。", "replacement": "这次期末考试他考了 98.5 分。", "expectPass": true},
+    {"id": "ok_duration_2_5_min", "original": "这段语音的总时长大概两点五分钟。", "replacement": "这段语音的总时长大概 2.5 分钟。", "expectPass": true}
   ]
 }

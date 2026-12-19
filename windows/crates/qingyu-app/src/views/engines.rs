@@ -951,7 +951,7 @@ fn render_rewrite_section(ui: &mut Ui, theme: &Theme, state: &mut AppState, _wid
         ui.add(
             egui::Label::new(
                 RichText::new(ui_text(
-                    "关闭时 100% 保持本机规则整理（毫秒级）；开启后仅对达到字数阈值的长语音做一次轻量整理，短句依然秒出。每个预设独立保存配置，切换不会丢失。",
+                    "关闭时 100% 保持本机规则整理（毫秒级）；开启后仅对达到触发阈值的长语音做一次轻量整理，短句依然秒出。每个预设独立保存配置，切换不会丢失。",
                 ))
                 .font(theme.font(TypeScale::Note))
                 .color(theme.ink_secondary),
@@ -1101,7 +1101,24 @@ fn render_rewrite_preset_grid(
     let gap = 10.0;
     let cols = (((width + gap) / (min_card + gap)).floor() as usize).clamp(1, 4);
     let card_w = (width - gap * (cols as f32 - 1.0)) / cols as f32;
-    let card_h = if theme.large_text { 78.0 } else { 70.0 };
+    let inner_w = (card_w - 20.0).max(60.0);
+    let base_h = if theme.large_text { 78.0 } else { 70.0 };
+    let row_heights: Vec<f32> = presets
+        .chunks(cols)
+        .map(|row| {
+            row.iter()
+                .map(|preset| {
+                    let sub_h = wrapped_height(
+                        ui,
+                        &preset.localized_subtitle(),
+                        theme.font(TypeScale::Caption),
+                        inner_w,
+                    );
+                    (18.0 + 20.0 + sub_h + 6.0).ceil().max(base_h)
+                })
+                .fold(base_h, f32::max)
+        })
+        .collect();
     let mut picked: Option<String> = None;
 
     egui::Grid::new(id_salt)
@@ -1109,6 +1126,7 @@ fn render_rewrite_preset_grid(
         .spacing(vec2(gap, gap))
         .show(ui, |ui| {
             for (idx, preset) in presets.iter().enumerate() {
+                let card_h = row_heights[idx / cols];
                 let active = state.settings.rewrite_preset_id == preset.id;
                 let ready = state.is_rewrite_configured_cached(Some(&preset.id), None);
                 let (rect, resp) = ui.allocate_exact_size(vec2(card_w, card_h), Sense::click());

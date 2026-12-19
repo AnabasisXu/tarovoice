@@ -545,6 +545,12 @@ impl OpenAICompatibleLLMRewriteProvider {
                     return Ok(Some(res));
                 }
                 Err(RewriteError::ServerError(400, msg)) => {
+                    let mentions_temp = msg.to_ascii_lowercase().contains("temperature");
+                    if mentions_temp && applied_temp {
+                        include_temp = false;
+                        newly_dropped_temp = true;
+                        continue;
+                    }
                     if applied_patch {
                         include_thinking = false;
                         newly_dropped_thinking = true;

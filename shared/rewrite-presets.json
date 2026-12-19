@@ -40,7 +40,7 @@
       "suggestedModels": ["qwen3.8-flash", "qwen-plus"],
       "envVar": "DASHSCOPE_API_KEY",
       "reusableASRMode": "aliyunQwen",
-      "consoleURL": "https://bailian.console.aliyun.com/?apiKey=1",
+      "consoleURL": "https://bailian.console.aliyun.com/cn-beijing/model/settings/api-key",
       "consoleLabel": "获取百炼 Key",
       "bodyPatch": {
         "enable_thinking": false

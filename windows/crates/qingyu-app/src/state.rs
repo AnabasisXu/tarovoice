@@ -2454,7 +2454,7 @@ impl AppState {
                 &self.settings,
                 session.scene,
             );
-            if session.has_manual_edits {
+            if session.has_manual_edits || session.edited_text != baseline {
                 match TextDiff::merging_toggle(&baseline, &session.edited_text, &next) {
                     Some(merged) => session.edited_text = merged,
                     None => {
@@ -2475,6 +2475,8 @@ impl AppState {
                 if new_applied {
                     session.polish_rejected = false;
                     session.primary_style = CandidateStyle::AiPolished;
+                    session.rewrite_engine_label =
+                        self.settings.active_rewrite_preset().localized_short_title();
                 } else {
                     session.polish_rejected = true;
                     session.primary_style = if session.edits.iter().any(|e| e.applied) {
@@ -2515,7 +2517,10 @@ impl AppState {
             session.primary_style = item.style;
             session.has_manual_edits = false;
             session.polish_rejected = item.style != CandidateStyle::AiPolished;
-            if item.style == CandidateStyle::Raw {
+            if item.style == CandidateStyle::AiPolished {
+                session.rewrite_engine_label =
+                    self.settings.active_rewrite_preset().localized_short_title();
+            } else if item.style == CandidateStyle::Raw {
                 session.applied_replacements.clear();
                 for e in &mut session.edits {
                     e.applied = false;
@@ -4294,6 +4299,15 @@ impl AppState {
     }
 
     pub fn shutdown(&mut self) {
+        self.preserve_pending_direct_polish();
+        self.abort_active_task();
+        self.abort_polish_task();
+        if let Some(h) = self.rewrite_test_task.take() {
+            h.abort();
+        }
+        if let Some(h) = self.local_llm_probe_task.take() {
+            h.abort();
+        }
         if self.recorder.is_recording() {
             self.recorder.cancel();
         }

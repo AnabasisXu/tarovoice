@@ -680,7 +680,7 @@ struct EnginesView: View {
                     .font(.qingYu(.body, weight: .semibold))
                 }
 
-                Text(uiText("关闭时 100% 保持本机规则整理（毫秒级）；开启后仅对达到字数阈值的长语音做一次轻量整理，短句依然秒出。每个预设独立保存配置，切换不会丢失。"))
+                Text(uiText("关闭时 100% 保持本机规则整理（毫秒级）；开启后仅对达到触发阈值的长语音做一次轻量整理，短句依然秒出。每个预设独立保存配置，切换不会丢失。"))
                     .font(.qingYu(.note))
                     .foregroundStyle(QingYuTheme.inkSecondary)
 
