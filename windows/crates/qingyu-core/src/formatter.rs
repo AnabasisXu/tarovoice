@@ -589,12 +589,18 @@ impl ChineseFormatter {
         let mut llm_applied = false;
         if let (Some(ext_norm), Some(ext)) = (external_norm_owned.as_deref(), external_clean) {
             if !ext.is_empty() && ext != rule_working {
-                let quality_note = Self::llm_rewrite_quality_note_with_options(
-                    &after_safe_aliases,
-                    ext_norm,
-                    settings.rewrite_intensity,
-                    settings.rewrite_tone_style,
-                );
+                let quality_note = if settings.rewrite_strict_guard {
+                    Self::llm_rewrite_quality_note_with_options(
+                        &after_safe_aliases,
+                        ext_norm,
+                        settings.rewrite_intensity,
+                        settings.rewrite_tone_style,
+                    )
+                } else if Self::effective_char_count(ext_norm) == 0 {
+                    Some(ui_text("润色结果为空"))
+                } else {
+                    None
+                };
                 let is_acceptable = quality_note.is_none();
                 let reason = match quality_note.as_deref() {
                     None => ui_text("AI 语义润色"),

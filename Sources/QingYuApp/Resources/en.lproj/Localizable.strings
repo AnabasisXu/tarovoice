@@ -1128,3 +1128,5 @@
 "{0} · 仅聊天场景" = "{0} · Chat only";
 "{0} · 除代码外均生效" = "{0} · All except code";
 "前往「识别与润色」调整" = "Adjust in Speech & Style";
+"防跑偏自动拦截" = "Strict drift guard";
+"默认关闭，直接采用 AI 润色结果（仅防空输出）；开启后在数字、时间、否定或字数大幅变化时自动退回本地规则版" = "Off by default to keep AI tone & creative rewrites (blocks empty output only); when on, falls back to local rules on number, time, negation, or major length shifts";

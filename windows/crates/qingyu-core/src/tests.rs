@@ -198,8 +198,8 @@ async fn unused_loopback_url() -> String {
 
 #[test]
 fn test_i18n_counts_and_lookups() {
-    assert_eq!(translation_count(InterfaceLanguage::En), 1129);
-    assert_eq!(translation_count(InterfaceLanguage::Ja), 1129);
+    assert_eq!(translation_count(InterfaceLanguage::En), 1131);
+    assert_eq!(translation_count(InterfaceLanguage::Ja), 1131);
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::ZhHans, false), "AI 润色");
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::En, false), "AI edit");
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::Ja, false), "AI 整形");
@@ -727,10 +727,12 @@ fn test_formatter_fillers_enumeration_spoken_numbers_and_reapply() {
         "请核对 3.14 版本和 100% 覆盖率。本地端口 8412，不要改动。"
     );
 
-    // Negation & number safety blocks auto-apply on LLM rewrite.
+    // Negation & number safety blocks auto-apply on LLM rewrite when strict guard is enabled.
     assert!(ChineseFormatter::number_or_negation_risk("不要发，不要删", "不要发，删").is_some());
     assert!(ChineseFormatter::number_or_negation_risk("-3.14", "3.14").is_some());
-    let blocked = ChineseFormatter::format("不要删", SceneMode::General, &auto_hi, &[], Some("删"));
+    let mut strict_hi = auto_hi.clone();
+    strict_hi.rewrite_strict_guard = true;
+    let blocked = ChineseFormatter::format("不要删", SceneMode::General, &strict_hi, &[], Some("删"));
     assert_eq!(blocked.primary_text, "不要删");
 }
 
@@ -1926,8 +1928,20 @@ fn ai_polish_presets_migration_and_eval_cases() {
         "预算约 15 万元，否则届时讨论完毕。"
     );
 
+    // Default (rewrite_strict_guard = false) lets expressive/creative rewrites pass through freely,
+    // blocking only empty/punctuation-only output.
+    assert!(!def.rewrite_strict_guard);
     let bad = "预算约 50 万元，否则届时讨论不完。";
-    let rejected = ChineseFormatter::format(raw, SceneMode::General, &def, &[], Some(bad));
+    let passed_by_default = ChineseFormatter::format(raw, SceneMode::General, &def, &[], Some(bad));
+    assert_eq!(passed_by_default.primary_style, CandidateStyle::AiPolished);
+    assert_eq!(passed_by_default.primary_text, bad);
+    let punct_only = ChineseFormatter::format(raw, SceneMode::General, &def, &[], Some("。。。"));
+    assert_ne!(punct_only.primary_style, CandidateStyle::AiPolished);
+
+    // When strict drift guard is enabled, divergent rewrites are downgraded to candidate.
+    let mut strict_def = def.clone();
+    strict_def.rewrite_strict_guard = true;
+    let rejected = ChineseFormatter::format(raw, SceneMode::General, &strict_def, &[], Some(bad));
     assert_ne!(rejected.primary_style, CandidateStyle::AiPolished);
     assert!(rejected.candidates.iter().any(|c| c.style == CandidateStyle::AiPolished && c.text == bad));
 }
@@ -2049,7 +2063,7 @@ async fn ai_polish_mock_server_retry_errors_probe_and_ddc() {
     lcfg.endpoint = long_ep.clone();
     let lrw = OpenAICompatibleLLMRewriteProvider::from_resolved(
         deepseek.clone(),
-        lcfg,
+        lcfg.clone(),
         Some("k".to_string()),
         true,
         vec![],
@@ -2063,7 +2077,22 @@ async fn ai_polish_mock_server_retry_errors_probe_and_ddc() {
     let test_out = lrw.test_connection().await;
     assert!(test_out.ok);
     assert_eq!(test_out.model, "deepseek-flash");
-    assert!(test_out.quality_note.is_some());
+    assert!(test_out.quality_note.is_none());
+
+    let mut strict_fmt = AppSettings::default();
+    strict_fmt.rewrite_strict_guard = true;
+    let strict_lrw = OpenAICompatibleLLMRewriteProvider::from_resolved(
+        deepseek.clone(),
+        lcfg,
+        Some("k".to_string()),
+        true,
+        vec![],
+        std::time::Duration::from_secs(3),
+    )
+    .with_settings(strict_fmt);
+    let strict_test_out = strict_lrw.test_connection().await;
+    assert!(strict_test_out.ok);
+    assert!(strict_test_out.quality_note.is_some());
 
     // 2. Truncated (finish_reason = length), 401, 404.
     let (err_url, _) = spawn_mock_server(|req| match req.target.as_str() {
@@ -2423,11 +2452,13 @@ fn test_v071_intensity_custom_instruction_punctuation_and_split_english() {
         "我刚看了一下，没问题，你方便直接发吗？"
     );
 
-    // Round-2 P2-5: Manual opt-in of a downgraded LLM candidate when rule text had no punctuation still applies punctuation style
+    // Round-2 P2-5: Manual opt-in of a strict-guard downgraded LLM candidate when rule text had no punctuation still applies punctuation style
+    let mut strict_s = s.clone();
+    strict_s.rewrite_strict_guard = true;
     let manual_out = ChineseFormatter::format(
         "下午三点开会",
         SceneMode::General,
-        &s,
+        &strict_s,
         &[],
         Some("下午四点开会，记得准时参加。"),
     );

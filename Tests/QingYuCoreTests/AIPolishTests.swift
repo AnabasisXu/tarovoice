@@ -164,9 +164,20 @@ final class AIPolishTests: XCTestCase {
         XCTAssertTrue(out.candidates.contains { $0.style == .polished && $0.text != good })
         XCTAssertEqual(ChineseFormatter.recomputeText(rawText: raw, edits: out.edits, settings: settings, scene: .general), good)
 
-        // Broken rewrite is downgraded to candidate, never applied as primary.
+        // Default (rewriteStrictGuard = false) lets expressive/creative rewrites pass through freely,
+        // blocking only empty/punctuation-only output.
+        XCTAssertFalse(settings.rewriteStrictGuard)
         let bad = "预算约 50 万元，否则届时讨论不完。"
-        let rejected = ChineseFormatter.format(rawText: raw, scene: .general, settings: settings, entries: [], externalPolishedText: bad)
+        let passByDefault = ChineseFormatter.format(rawText: raw, scene: .general, settings: settings, entries: [], externalPolishedText: bad)
+        XCTAssertEqual(passByDefault.primaryStyle, .aiPolished)
+        XCTAssertEqual(passByDefault.primaryText, bad)
+        let punctOnly = ChineseFormatter.format(rawText: raw, scene: .general, settings: settings, entries: [], externalPolishedText: "。。。")
+        XCTAssertNotEqual(punctOnly.primaryStyle, .aiPolished)
+
+        // When strict drift guard is enabled, divergent rewrites are downgraded to candidate, never applied as primary.
+        var strictSettings = settings
+        strictSettings.rewriteStrictGuard = true
+        let rejected = ChineseFormatter.format(rawText: raw, scene: .general, settings: strictSettings, entries: [], externalPolishedText: bad)
         XCTAssertNotEqual(rejected.primaryStyle, .aiPolished)
         XCTAssertNotEqual(rejected.primaryText, bad)
         XCTAssertTrue(rejected.candidates.contains { $0.style == .aiPolished && $0.text == bad })
@@ -601,11 +612,13 @@ final class AIPolishTests: XCTestCase {
             "我刚看了一下，没问题，你方便直接发吗？"
         )
 
-        // Round-2 P2-5: Manual opt-in of a downgraded LLM candidate when rule text had no punctuation still applies punctuation style
+        // Round-2 P2-5: Manual opt-in of a strict-guard downgraded LLM candidate when rule text had no punctuation still applies punctuation style
+        var strictS = s
+        strictS.rewriteStrictGuard = true
         let manualOut = ChineseFormatter.format(
             rawText: "下午三点开会",
             scene: .general,
-            settings: s,
+            settings: strictS,
             entries: [],
             externalPolishedText: "下午四点开会，记得准时参加。"
         )

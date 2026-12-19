@@ -1283,6 +1283,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var rewriteMinDurationSeconds: Int = 10
     /// Direct-insert wait budget in seconds before falling back to local rules (default 2.5 s).
     public var rewriteDirectTimeoutSeconds: Double = 2.5
+    /// When enabled, rejects AI rewrites whose numbers, times, negations, or length diverge too far from raw speech.
+    /// Off by default so expressive tone styles (romantic, poetic, humorous, warm) and creative rewrites pass through freely.
+    public var rewriteStrictGuard: Bool = false
 
     public var privateAppBundleIDs: [String] = [
         "com.apple.keychainaccess",
@@ -1518,6 +1521,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         rewriteMinDurationSeconds = max(1, min(180, decodedMinDur))
         let decodedTimeout = (try? c.decodeIfPresent(Double.self, forKey: .rewriteDirectTimeoutSeconds)) ?? d.rewriteDirectTimeoutSeconds
         rewriteDirectTimeoutSeconds = max(0.5, min(10.0, decodedTimeout))
+        rewriteStrictGuard = (try? c.decodeIfPresent(Bool.self, forKey: .rewriteStrictGuard)) ?? d.rewriteStrictGuard
         privateAppBundleIDs = (try? c.decodeIfPresent([String].self, forKey: .privateAppBundleIDs)) ?? d.privateAppBundleIDs
         commitStyle = (try? c.decodeIfPresent(CommitStyle.self, forKey: .commitStyle)) ?? d.commitStyle
         defaultScene = (try? c.decodeIfPresent(SceneMode.self, forKey: .defaultScene)) ?? d.defaultScene

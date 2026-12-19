@@ -40,7 +40,7 @@ use crate::icons::Icon;
 use crate::theme::Theme;
 use crate::widgets::{extract_host, is_loopback_host};
 
-pub const APP_VERSION: &str = "0.7.2";
+pub const APP_VERSION: &str = "0.7.3";
 const MAX_UNDO_STEPS: usize = 20;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -1715,6 +1715,27 @@ impl AppState {
                                     &self.entries,
                                     Some(&res.text),
                                 );
+                                let rejected_styled = if formatted.primary_style != CandidateStyle::AiPolished {
+                                    formatted
+                                        .edits
+                                        .iter()
+                                        .find(|e| {
+                                            e.kind == EditKind::LlmRewrite
+                                                && !e.applied
+                                                && e.protection_note.is_some()
+                                        })
+                                        .map(|e| {
+                                            let eff_punct = self.settings.effective_punctuation_style(session.scene);
+                                            if eff_punct == qingyu_core::PunctuationStyle::Standard {
+                                                e.replacement.clone()
+                                            } else {
+                                                ChineseFormatter::apply_punctuation_style(&e.replacement, eff_punct)
+                                            }
+                                        })
+                                } else {
+                                    None
+                                };
+                                let engine_label = res.engine_label.clone();
                                 if formatted.primary_style == CandidateStyle::AiPolished {
                                     self.record_polish_success(&res);
                                 } else {
@@ -1725,6 +1746,15 @@ impl AppState {
                                 let style = formatted.primary_style;
                                 let raw = session.raw_text.clone();
                                 self.perform_commit(session, text, raw, style, in_sandbox, false);
+                                if let Some(styled) = rejected_styled {
+                                    if let HUDMode::Committed(ref mut toast) = self.hud_mode {
+                                        if styled != toast.text {
+                                            toast.outcome_note = ui_text("AI 改动较大，已用规则版");
+                                            toast.late_polished_text = Some(styled);
+                                            toast.late_polish_label = Some(engine_label);
+                                        }
+                                    }
+                                }
                             }
                             Err(err) => {
                                 self.record_polish_failure(&err);
@@ -1768,6 +1798,23 @@ impl AppState {
                                 } else {
                                     self.last_polish_failed = true;
                                     self.last_polish_status = Some(ui_text("AI 改动较大，已用规则版"));
+                                    if let Some(rejected) = formatted.edits.iter().find(|e| {
+                                        e.kind == EditKind::LlmRewrite
+                                            && !e.applied
+                                            && e.protection_note.is_some()
+                                    }) {
+                                        let eff_punct = self.settings.effective_punctuation_style(session.scene);
+                                        let styled = if eff_punct == qingyu_core::PunctuationStyle::Standard {
+                                            rejected.replacement.clone()
+                                        } else {
+                                            ChineseFormatter::apply_punctuation_style(&rejected.replacement, eff_punct)
+                                        };
+                                        if styled != toast.text {
+                                            toast.outcome_note = ui_text("AI 改动较大，已用规则版");
+                                            toast.late_polished_text = Some(styled);
+                                            toast.late_polish_label = Some(res.engine_label);
+                                        }
+                                    }
                                 }
                             }
                             Err(err) => {

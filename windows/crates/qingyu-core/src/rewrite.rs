@@ -820,13 +820,17 @@ impl OpenAICompatibleLLMRewriteProvider {
                 let empty = normalized.is_empty();
                 let quality_note = if empty {
                     None
-                } else {
+                } else if self.formatting_settings.rewrite_strict_guard {
                     ChineseFormatter::llm_rewrite_quality_note_with_options(
                         &sample.input,
                         &normalized,
                         self.intensity,
                         self.tone_style,
                     )
+                } else if ChineseFormatter::effective_char_count(&normalized) == 0 {
+                    Some(ui_text("润色结果为空"))
+                } else {
+                    None
                 };
                 let effective_punct = self.formatting_settings.effective_punctuation_style(scene);
                 let sample_output = if empty {

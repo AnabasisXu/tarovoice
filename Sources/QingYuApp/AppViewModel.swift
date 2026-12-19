@@ -106,7 +106,7 @@ struct CommittedToast: Equatable {
     let rawText: String
     let insertedIntoSandbox: Bool
     let outcomeTitle: String
-    let outcomeNote: String
+    var outcomeNote: String
     let isClipboardFallback: Bool
     var target: FocusTarget? = nil
     var committedSandboxText: String? = nil
@@ -1613,10 +1613,27 @@ final class AppViewModel: ObservableObject {
                         self.lastPolishFailed = true
                         self.lastPolishStatus = uiText("AI 改动较大，已用规则版")
                     }
+                    let rejectedStyled: String? = (polishedSession.primaryStyle != .aiPolished)
+                        ? polishedSession.edits
+                            .first { $0.kind == .llmRewrite && !$0.applied && $0.protectionNote != nil }
+                            .map { edit in
+                                let effPunct = self.settings.effectivePunctuationStyle(for: polishedSession.scene)
+                                return effPunct == .standard
+                                    ? edit.replacement
+                                    : ChineseFormatter.applyPunctuationStyle(edit.replacement, style: effPunct)
+                            }
+                        : nil
                     self.directPolishCommitted = true
                     self.pendingDirectPolish = nil
                     self.commitText(polishedSession.editedText, from: polishedSession, style: polishedSession.primaryStyle,
                                     inSandbox: inSandbox, showToast: true, automatic: true)
+                    if let rejectedStyled, case .committed(var toast) = self.hudMode, rejectedStyled != toast.text {
+                        toast.outcomeNote = uiText("AI 改动较大，已用规则版")
+                        toast.latePolishedText = rejectedStyled
+                        toast.latePolishLabel = res.engineLabel
+                        self.hudMode = .committed(toast)
+                        self.refreshFloatingPanelSizeIfVisible(editable: false)
+                    }
                 case .failure(let err):
                     if err is CancellationError { return }
                     self.directPolishCommitted = true
@@ -1652,6 +1669,17 @@ final class AppViewModel: ObservableObject {
                     } else {
                         self.lastPolishFailed = true
                         self.lastPolishStatus = uiText("AI 改动较大，已用规则版")
+                        if let rejected = formatted.edits.first(where: { $0.kind == .llmRewrite && !$0.applied && $0.protectionNote != nil }) {
+                            let effPunct = self.settings.effectivePunctuationStyle(for: ruleSession.scene)
+                            let styled = effPunct == .standard
+                                ? rejected.replacement
+                                : ChineseFormatter.applyPunctuationStyle(rejected.replacement, style: effPunct)
+                            if styled != toast.text {
+                                toast.outcomeNote = uiText("AI 改动较大，已用规则版")
+                                toast.latePolishedText = styled
+                                toast.latePolishLabel = res.engineLabel
+                            }
+                        }
                     }
                     self.hudMode = .committed(toast)
                     self.refreshFloatingPanelSizeIfVisible(editable: false)

@@ -671,14 +671,19 @@ public final class OpenAICompatibleRewriter: TextRewriting {
                     settings: formattingSettings,
                     codingMode: sample.sceneMode == .coding
                 )
-            let qualityNote = normalized.isEmpty
-                ? nil
-                : ChineseFormatter.llmRewriteQualityNote(
+            let qualityNote: String?
+            if normalized.isEmpty {
+                qualityNote = nil
+            } else if formattingSettings.rewriteStrictGuard {
+                qualityNote = ChineseFormatter.llmRewriteQualityNote(
                     from: sample.input,
                     to: normalized,
                     intensity: intensity,
                     toneStyle: toneStyle
                 )
+            } else {
+                qualityNote = ChineseFormatter.effectiveCharCount(normalized) == 0 ? uiText("润色结果为空") : nil
+            }
             let effectivePunct = formattingSettings.effectivePunctuationStyle(for: sample.sceneMode)
             let displayedOutput = normalized.isEmpty
                 ? ""

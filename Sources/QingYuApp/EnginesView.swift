@@ -946,6 +946,30 @@ struct EnginesView: View {
                         }
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
+
+                        Divider().padding(.horizontal, 14)
+
+                        // Row 5: Strict Accuracy Guard Toggle (off by default so creative/playful styles pass freely)
+                        formRowLayout(
+                            title: uiText("防跑偏自动拦截"),
+                            subtitle: uiText("默认关闭，直接采用 AI 润色结果（仅防空输出）；开启后在数字、时间、否定或字数大幅变化时自动退回本地规则版")
+                        ) {
+                            Toggle(
+                                "",
+                                isOn: Binding(
+                                    get: { viewModel.settings.rewriteStrictGuard },
+                                    set: { val in
+                                        viewModel.settings.rewriteStrictGuard = val
+                                        viewModel.persistSettings()
+                                    }
+                                )
+                            )
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
                     }
                     .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(QingYuTheme.surfaceSubtle))
                     .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(QingYuTheme.border, lineWidth: 1))

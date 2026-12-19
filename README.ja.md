@@ -7,10 +7,10 @@
 Mac と Windows で多言語の音声入力。ローカルの Qwen またはお手持ちの API キーで認識し、ミリ秒級のローカル整形とオプションの低遅延 AI 仕上げを組み合わせられます。
 
 <p>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.7.2"><img src="docs/assets/badges/tag.svg" height="22" alt="清語 v0.7.2" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.7.3"><img src="docs/assets/badges/tag.svg" height="22" alt="清語 v0.7.3" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14 以降" /></a>
   <a href="docs/PROVIDERS.md"><img src="docs/assets/badges/asr-ja.svg" height="22" alt="端末内での認識と 8 種類の API" /></a>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.7.2"><img src="docs/assets/badges/verified-ja.svg" height="22" alt="Apple 公証済み" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.7.3"><img src="docs/assets/badges/verified-ja.svg" height="22" alt="Apple 公証済み" /></a>
   <br />
   <a href="Package.swift"><img src="docs/assets/badges/swift.svg" height="22" alt="Swift 5 と 6" /></a>
   <a href="Package.swift"><img src="docs/assets/badges/deps-ja.svg" height="22" alt="外部の Swift パッケージに依存しません" /></a>
@@ -20,13 +20,13 @@ Mac と Windows で多言語の音声入力。ローカルの Qwen またはお�
 
 <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/hero-banner-ja.png" width="100%" alt="清語で録音を始め、話した内容を入力するまで" /></a>
 
-<a href="https://github.com/cloveric/tarovoice/releases/download/v0.7.2/QingYu-v0.7.2-arm64.dmg"><img src="docs/assets/badges/download-ja.svg" width="244" height="56" alt="清語 Mac 版をダウンロード · Apple シリコン · 4.8 MB DMG" /></a>&nbsp;&nbsp;<a href="https://github.com/cloveric/tarovoice/releases/download/v0.7.2/QingYu-v0.7.2-win-x64-setup.exe"><img src="docs/assets/badges/download-win-ja.svg" width="244" height="56" alt="清語 Windows 版をダウンロード · Windows x64 · 5.7 MB EXE" /></a>
+<a href="https://github.com/cloveric/tarovoice/releases/download/v0.7.3/QingYu-v0.7.3-arm64.dmg"><img src="docs/assets/badges/download-ja.svg" width="244" height="56" alt="清語 Mac 版をダウンロード · Apple シリコン · 4.8 MB DMG" /></a>&nbsp;&nbsp;<a href="https://github.com/cloveric/tarovoice/releases/download/v0.7.3/QingYu-v0.7.3-win-x64-setup.exe"><img src="docs/assets/badges/download-win-ja.svg" width="244" height="56" alt="清語 Windows 版をダウンロード · Windows x64 · 5.7 MB EXE" /></a>
 
-[使い方](#使い方) &nbsp; &nbsp; [AI&nbsp;仕上げ](#ai-文章仕上げオプション) &nbsp; &nbsp; [Windows](windows/README.md) &nbsp; &nbsp; [画面紹介](#画面紹介) &nbsp; &nbsp; [ローカル設定](docs/LOCAL_ASR.md) &nbsp; &nbsp; [クラウド&nbsp;API](docs/PROVIDERS.md) &nbsp; &nbsp; [チェックサム](https://github.com/cloveric/tarovoice/releases/tag/v0.7.2) &nbsp; &nbsp; [更新履歴](CHANGELOG.md)
+[使い方](#使い方) &nbsp; &nbsp; [AI&nbsp;仕上げ](#ai-文章仕上げオプション) &nbsp; &nbsp; [Windows](windows/README.md) &nbsp; &nbsp; [画面紹介](#画面紹介) &nbsp; &nbsp; [ローカル設定](docs/LOCAL_ASR.md) &nbsp; &nbsp; [クラウド&nbsp;API](docs/PROVIDERS.md) &nbsp; &nbsp; [チェックサム](https://github.com/cloveric/tarovoice/releases/tag/v0.7.3) &nbsp; &nbsp; [更新履歴](CHANGELOG.md)
 
 </div>
 
-> **v0.7.2 の新機能** · Mac・Windows 両端の「AI 仕上げ」を左右分割ワークベンチへ刷新し、**3 段階の整理度**（軽め／自然／簡潔要約）、**6 種類の任意のトーン**（温かめ／詩的／クール／フォーマル／ロマンチック／ユーモア）、**段落全体の言い直し・分割英語固有名詞の結合**、および**3 段階の句読点スタイル**（標準／スペース区切り／ミニマル、ローカル整形・AI 仕上げ共通）を追加しました。「スタイルと整形」で共通ルールとローカル専用ルールを明確に分離し、英語表記を **TaroVoice** に刷新しました。
+> **v0.7.3 の新機能** · Mac・Windows 両端の「AI 仕上げ」を左右分割ワークベンチへ刷新し、**3 段階の整理度**（軽め／自然／簡潔要約）、**6 種類の任意のトーン**（温かめ／詩的／クール／フォーマル／ロマンチック／ユーモア）、**段落全体の言い直し・分割英語固有名詞の結合**、および**3 段階の句読点スタイル**（標準／スペース区切り／ミニマル、ローカル整形・AI 仕上げ共通）を追加しました。「スタイルと整形」で共通ルールとローカル専用ルールを明確に分離し、英語表記を **TaroVoice** に刷新しました。
 
 ## 使い方
 
@@ -113,7 +113,7 @@ swift test
 ./scripts/run.sh
 ```
 
-v0.7.2 では Swift 94 件、Python 11 件、Windows Rust 91 件（共通 AI 品質ケース 158 件を含む）のテストに合格しました。クラウド API のテストにはオフラインのモックを使用しています。合成音声 16 件は回帰テスト用です。実際の認識結果は話し方や録音環境によって異なります。
+v0.7.3 では Swift 94 件、Python 11 件、Windows Rust 91 件（共通 AI 品質ケース 158 件を含む）のテストに合格しました。クラウド API のテストにはオフラインのモックを使用しています。合成音声 16 件は回帰テスト用です。実際の認識結果は話し方や録音環境によって異なります。
 
 [開発ガイドと CLI](docs/DEVELOPMENT.md) · [設計](docs/DESIGN.md) · [評価](eval/README.md) · [更新履歴](CHANGELOG.md) · [開発への参加](CONTRIBUTING.md)
 

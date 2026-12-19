@@ -81,6 +81,7 @@ final class ReviewRegressionTests: XCTestCase {
         XCTAssertNotNil(ChineseFormatter.numberOrNegationRisk(from: "-3.14", to: "3.14"))
         var settings = AppSettings()
         settings.autoApplyHighRiskEdits = true
+        settings.rewriteStrictGuard = true
         let out = ChineseFormatter.format(rawText: "不要删", scene: .general, settings: settings, entries: [], externalPolishedText: "删")
         XCTAssertEqual(out.primaryText, "不要删")
         let polished = ChineseFormatter.format(rawText: "明天见", scene: .general, settings: settings, entries: [], externalPolishedText: "明天见面")

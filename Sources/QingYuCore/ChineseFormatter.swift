@@ -354,12 +354,14 @@ public enum ChineseFormatter {
         }
         var llmApplied = false
         if let extNorm = externalNormalized, let ext = externalClean, !ext.isEmpty, ext != ruleWorking {
-            let qualityNote = llmRewriteQualityNote(
-                from: afterSafeAliases,
-                to: extNorm,
-                intensity: settings.rewriteIntensity,
-                toneStyle: settings.rewriteToneStyle
-            )
+            let qualityNote: String? = settings.rewriteStrictGuard
+                ? llmRewriteQualityNote(
+                    from: afterSafeAliases,
+                    to: extNorm,
+                    intensity: settings.rewriteIntensity,
+                    toneStyle: settings.rewriteToneStyle
+                )
+                : (effectiveCharCount(extNorm) == 0 ? uiText("润色结果为空") : nil)
             let isAcceptable = (qualityNote == nil)
             edits.append(TextEditItem(
                 id: nextID("llm"),

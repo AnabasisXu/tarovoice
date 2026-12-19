@@ -1445,6 +1445,42 @@ fn render_rewrite_section(ui: &mut Ui, theme: &Theme, state: &mut AppState, _wid
                     );
                     render_trigger_pair(ui, state, fw);
                 }
+
+                hairline_divider(ui, theme.border);
+
+                // Row 5: Strict Accuracy Guard Toggle (off by default so creative/playful styles pass freely)
+                let guard_subtitle = ui_text(
+                    "默认关闭，直接采用 AI 润色结果（仅防空输出）；开启后在数字、时间、否定或字数大幅变化时自动退回本地规则版",
+                );
+                form_two_col(
+                    ui,
+                    fw,
+                    44.0,
+                    |ui| {
+                        ui.label(
+                            RichText::new(ui_text("防跑偏自动拦截"))
+                                .font(theme.font_bold(TypeScale::Action))
+                                .color(theme.ink),
+                        );
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(&guard_subtitle)
+                                    .font(theme.font(TypeScale::Caption))
+                                    .color(theme.ink_tertiary),
+                            )
+                            .wrap(),
+                        );
+                    },
+                    |ui| {
+                        let mut strict_guard = state.settings.rewrite_strict_guard;
+                        if compact_switch(ui, theme, "engines_rewrite_strict_guard_sw", &mut strict_guard)
+                            .changed()
+                        {
+                            state.settings.rewrite_strict_guard = strict_guard;
+                            state.persist_settings();
+                        }
+                    },
+                );
             });
 
         // Proposal C: Master-Detail Split Workbench (Left Engine Rail + Right Config Pane)
