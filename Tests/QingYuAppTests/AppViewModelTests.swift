@@ -60,6 +60,36 @@ final class AppViewModelTests: XCTestCase {
         }
         XCTAssertTrue(LocalSetup.prompt.contains(LocalSetup.guideURL.absoluteString))
         XCTAssertLessThan(LocalSetup.prompt.count, 100)
+
+        let sums = """
+        40ed1a77e2d818e54c5bed660dd444637af8d3fe034526b44a7fa81cecc2528d  QingYu-v0.6.2-arm64.dmg
+        E6C8A7B5E8C1FF38DDE5ACFDB7BA733387552B1A1B453FFD314DF74D0DDA2291 *./QingYu-v0.6.2-win-x64-setup.exe
+        not-a-hash  broken.dmg
+        """
+        XCTAssertEqual(
+            ReleaseNotice.parseSHA256Sums(sums, filename: "QingYu-v0.6.2-arm64.dmg"),
+            "40ed1a77e2d818e54c5bed660dd444637af8d3fe034526b44a7fa81cecc2528d"
+        )
+        XCTAssertEqual(
+            ReleaseNotice.parseSHA256Sums(sums, filename: "qingyu-v0.6.2-win-x64-setup.exe"),
+            "e6c8a7b5e8c1ff38dde5acfdb7ba733387552b1a1b453ffd314df74d0dda2291"
+        )
+        XCTAssertNil(ReleaseNotice.parseSHA256Sums(sums, filename: "broken.dmg"))
+        XCTAssertNil(ReleaseNotice.parseSHA256Sums(sums, filename: "missing.dmg"))
+
+        let withAssets = ReleaseNotice(
+            tag_name: "v0.7.0",
+            prerelease: false,
+            draft: false,
+            body: nil,
+            assets: [
+                ReleaseAsset(name: "QingYu-v0.7.0-win-x64-setup.exe", browser_download_url: "https://example.com/setup.exe", size: 100),
+                ReleaseAsset(name: "QingYu-v0.7.0-arm64.dmg", browser_download_url: "https://example.com/arm64.dmg", size: 200),
+                ReleaseAsset(name: "SHA256SUMS.txt", browser_download_url: "https://example.com/SHA256SUMS.txt", size: 50),
+            ]
+        )
+        XCTAssertEqual(withAssets.preferredMacAsset?.name, "QingYu-v0.7.0-arm64.dmg")
+        XCTAssertEqual(withAssets.checksumsAsset?.name, "SHA256SUMS.txt")
     }
 
     @MainActor

@@ -2,11 +2,11 @@ use egui::{
     pos2, vec2, Align, Align2, Color32, CornerRadius, CursorIcon, Frame, Id, Layout, Margin, Rect,
     RichText, ScrollArea, Sense, Stroke, Ui,
 };
-use qingyu_core::{ui_text, ui_text_fmt};
+use qingyu_core::{format_byte_size, ui_text, ui_text_fmt};
 
 use crate::icons::{draw_icon, paint_icon, Icon};
 use crate::onboarding::render_onboarding_modal;
-use crate::state::{AppState, AppTab, LauncherState};
+use crate::state::{AppState, AppTab, LauncherState, UpdateDownloadState, APP_VERSION};
 use crate::theme::{with_alpha, Theme, TypeScale};
 use crate::views::{associations, engines, history, lexicon, modes, permissions, sandbox, theme as theme_view};
 use crate::widgets::{
@@ -469,6 +469,113 @@ fn render_sidebar_footer(ui: &mut Ui, theme: &Theme, state: &mut AppState, width
     if refresh_clicked {
         state.refresh_engine_health();
     }
+
+    // 4. Prominent version & update badge
+    render_sidebar_version_badge(ui, theme, state, width);
+}
+
+fn render_sidebar_version_badge(ui: &mut Ui, theme: &Theme, state: &mut AppState, width: f32) {
+    let available = state.available_release.as_ref().map(|r| r.tag_name.clone());
+    let has_update = available.is_some();
+    let is_active = state.update_state.is_active();
+    let (left_text, right_text, dot_color, fill, border, left_color, right_color) =
+        match (&state.update_state, &available) {
+            (UpdateDownloadState::Downloading { downloaded, total }, _) => {
+                let pct = if *total > 0 {
+                    ((*downloaded as f64 / *total as f64) * 100.0).round().clamp(0.0, 100.0) as u64
+                } else {
+                    0
+                };
+                (
+                    ui_text_fmt("更新中 {0}%", &[&pct.to_string()]),
+                    ui_text("查看更新"),
+                    theme.accent,
+                    theme.accent_soft,
+                    theme.accent_border,
+                    theme.ink,
+                    theme.accent,
+                )
+            }
+            (UpdateDownloadState::Verifying | UpdateDownloadState::Installing, _) => (
+                ui_text("正在准备安装并重启…"),
+                ui_text("查看更新"),
+                theme.accent,
+                theme.accent_soft,
+                theme.accent_border,
+                theme.ink,
+                theme.accent,
+            ),
+            (_, Some(tag)) => (
+                ui_text_fmt("发现新版 {0}", &[tag]),
+                ui_text("去更新"),
+                theme.accent,
+                theme.accent_soft,
+                theme.accent_border,
+                theme.ink,
+                theme.accent,
+            ),
+            _ => (
+                format!("v{APP_VERSION}"),
+                ui_text(if state.checking_updates { "检查中…" } else { "检查更新" }),
+                Color32::TRANSPARENT,
+                theme.surface_subtle,
+                theme.border,
+                theme.ink_secondary,
+                theme.ink_tertiary,
+            ),
+        };
+
+    let resp = Frame::new()
+        .fill(fill)
+        .stroke(Stroke::new(1.0_f32, border))
+        .corner_radius(CornerRadius::same(10))
+        .inner_margin(Margin::symmetric(11, 7))
+        .show(ui, |ui| {
+            ui.set_width((width - 24.0).max(80.0));
+            ui.style_mut().interaction.selectable_labels = false;
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                ui.label(
+                    RichText::new(&right_text)
+                        .font(if has_update || is_active {
+                            theme.font_bold(TypeScale::Caption)
+                        } else {
+                            theme.font(TypeScale::Caption)
+                        })
+                        .color(right_color),
+                );
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    if has_update || is_active {
+                        let (dr, _) = ui.allocate_exact_size(vec2(7.0, 7.0), Sense::hover());
+                        ui.painter().circle_filled(dr.center(), 3.5, dot_color);
+                    }
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(&left_text)
+                                .font(if has_update || is_active {
+                                    theme.font_bold(TypeScale::Caption)
+                                } else {
+                                    theme.font(TypeScale::Caption)
+                                })
+                                .color(left_color),
+                        )
+                        .truncate()
+                        .selectable(false),
+                    );
+                });
+            });
+        })
+        .response
+        .interact(Sense::click())
+        .on_hover_cursor(CursorIcon::PointingHand);
+    if resp.clicked() {
+        if has_update || is_active {
+            state.show_update_dialog = true;
+        } else {
+            state.check_updates(true);
+        }
+    }
 }
 
 fn render_update_dialog(ctx: &egui::Context, theme: &Theme, state: &mut AppState) {
@@ -481,46 +588,217 @@ fn render_update_dialog(ctx: &egui::Context, theme: &Theme, state: &mut AppState
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .map(|s| crate::widgets::truncate_chars(s, 360))
+        .map(|s| crate::widgets::truncate_chars(s, 600))
         .unwrap_or_else(|| ui_text("前往 GitHub 查看更新说明并下载新版。"));
+    let installed = state.windows_install_dir.is_some();
+    let dl_state = state.update_state.clone();
+    let is_active = dl_state.is_active();
+    let can_install = installed && release.preferred_windows_setup_asset().is_some();
 
+    let mut start_download = false;
+    let mut cancel_download = false;
     let mut open_page = false;
     let mut dismiss = false;
-    let (_, backdrop) = modal_card(ctx, theme, "update_dialog", vec2(440.0, 260.0), 16, |ui| {
+    let (_, backdrop) = modal_card(ctx, theme, "update_dialog", vec2(480.0, 320.0), 16, |ui| {
         Frame::new().inner_margin(Margin::same(22)).show(ui, |ui| {
+            let iw = ui.available_width();
+            ui.set_width(iw);
             ui.spacing_mut().item_spacing.y = 12.0;
-            ui.label(
-                RichText::new(ui_text_fmt("发现清语新版本 {0}", &[&release.tag_name]))
-                    .font(theme.font_bold(TypeScale::Heading))
-                    .color(theme.ink),
-            );
-            ScrollArea::vertical().max_height(120.0).show(ui, |ui| {
-                ui.add(
-                    egui::Label::new(
-                        RichText::new(&notes)
-                            .font(theme.font(TypeScale::Action))
-                            .color(theme.ink_secondary),
-                    )
-                    .wrap(),
+
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(ui_text_fmt("发现清语新版本 {0}", &[&release.tag_name]))
+                        .font(theme.font_bold(TypeScale::Heading))
+                        .color(theme.ink),
                 );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.label(
+                        RichText::new(format!("v{APP_VERSION} → {}", release.tag_name))
+                            .font(theme.font(TypeScale::Caption))
+                            .color(theme.ink_tertiary),
+                    );
+                });
             });
+
+            Frame::new()
+                .fill(theme.surface_subtle)
+                .corner_radius(CornerRadius::same(10))
+                .inner_margin(Margin::same(10))
+                .show(ui, |ui| {
+                    ui.set_width((iw - 20.0).max(160.0));
+                    ScrollArea::vertical()
+                        .id_salt("update_notes_scroll")
+                        .max_height(112.0)
+                        .show(ui, |ui| {
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(&notes)
+                                        .font(theme.font(TypeScale::Action))
+                                        .color(theme.ink_secondary),
+                                )
+                                .wrap(),
+                            );
+                        });
+                });
+
+            match &dl_state {
+                UpdateDownloadState::Idle => {
+                    if !installed {
+                        Frame::new()
+                            .fill(theme.warning_soft)
+                            .stroke(Stroke::new(1.0_f32, theme.warning_border))
+                            .corner_radius(CornerRadius::same(8))
+                            .inner_margin(Margin::symmetric(10, 7))
+                            .show(ui, |ui| {
+                                ui.set_width((iw - 22.0).max(160.0));
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(ui_text(
+                                            "当前为便携版，暂不支持自动覆盖升级。请前往 GitHub 页面下载新版压缩包并解压替换。",
+                                        ))
+                                        .font(theme.font(TypeScale::Note))
+                                        .color(theme.ink),
+                                    )
+                                    .wrap(),
+                                );
+                            });
+                    }
+                }
+                UpdateDownloadState::Downloading { downloaded, total } => {
+                    let frac = if *total > 0 {
+                        (*downloaded as f32 / *total as f32).clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    };
+                    let mut bar = egui::ProgressBar::new(frac)
+                        .desired_width(iw)
+                        .desired_height(8.0)
+                        .fill(theme.accent);
+                    if *total == 0 {
+                        bar = bar.animate(true);
+                    }
+                    ui.add(bar);
+                    let status = if *total > 0 {
+                        ui_text_fmt(
+                            "正在下载… {0} / {1}",
+                            &[&format_byte_size(*downloaded), &format_byte_size(*total)],
+                        )
+                    } else {
+                        ui_text_fmt("正在下载… {0}", &[&format_byte_size(*downloaded)])
+                    };
+                    ui.label(
+                        RichText::new(status)
+                            .font(theme.font(TypeScale::Note))
+                            .color(theme.ink_secondary),
+                    );
+                }
+                UpdateDownloadState::Verifying => {
+                    ui.add(
+                        egui::ProgressBar::new(1.0)
+                            .desired_width(iw)
+                            .desired_height(8.0)
+                            .fill(theme.accent)
+                            .animate(true),
+                    );
+                    ui.label(
+                        RichText::new(ui_text("正在校验 SHA-256…"))
+                            .font(theme.font(TypeScale::Note))
+                            .color(theme.ink_secondary),
+                    );
+                }
+                UpdateDownloadState::Installing => {
+                    ui.add(
+                        egui::ProgressBar::new(1.0)
+                            .desired_width(iw)
+                            .desired_height(8.0)
+                            .fill(theme.success)
+                            .animate(true),
+                    );
+                    ui.label(
+                        RichText::new(ui_text("正在准备安装并重启…"))
+                            .font(theme.font(TypeScale::Note))
+                            .color(theme.success),
+                    );
+                }
+                UpdateDownloadState::Failed(err) => {
+                    Frame::new()
+                        .fill(theme.danger_soft)
+                        .stroke(Stroke::new(1.0_f32, theme.danger_border))
+                        .corner_radius(CornerRadius::same(8))
+                        .inner_margin(Margin::symmetric(10, 7))
+                        .show(ui, |ui| {
+                            ui.set_width((iw - 22.0).max(160.0));
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(err)
+                                        .font(theme.font(TypeScale::Note))
+                                        .color(theme.danger),
+                                )
+                                .wrap(),
+                            );
+                        });
+                }
+            }
+
             ui.with_layout(Layout::bottom_up(Align::RIGHT), |ui| {
                 ui.horizontal(|ui| {
-                    if primary_button(ui, theme, &ui_text("查看更新"), Some(Icon::ExternalLink)).clicked() {
-                        open_page = true;
-                    }
-                    if secondary_button(ui, theme, &ui_text("稍后提醒"), None).clicked() {
-                        dismiss = true;
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    if matches!(dl_state, UpdateDownloadState::Downloading { .. }) {
+                        if secondary_button(ui, theme, &ui_text("后台下载"), None).clicked() {
+                            dismiss = true;
+                        }
+                        if secondary_button(ui, theme, &ui_text("取消下载"), Some(Icon::X)).clicked() {
+                            cancel_download = true;
+                        }
+                    } else if matches!(dl_state, UpdateDownloadState::Verifying | UpdateDownloadState::Installing) {
+                        let busy_lbl = if matches!(dl_state, UpdateDownloadState::Installing) {
+                            ui_text("正在准备安装并重启…")
+                        } else {
+                            ui_text("正在校验 SHA-256…")
+                        };
+                        let _ = styled_button(ui, theme, &busy_lbl, None, None, ButtonStyle::secondary(theme), false);
+                    } else if can_install {
+                        let primary_lbl = match dl_state {
+                            UpdateDownloadState::Failed(_) => ui_text("重试"),
+                            _ => ui_text("下载并安装"),
+                        };
+                        if primary_button(ui, theme, &primary_lbl, Some(Icon::Download)).clicked() {
+                            start_download = true;
+                        }
+                        if secondary_button(ui, theme, &ui_text("前往 GitHub 页面"), Some(Icon::ExternalLink))
+                            .clicked()
+                        {
+                            open_page = true;
+                        }
+                        if secondary_button(ui, theme, &ui_text("稍后提醒"), None).clicked() {
+                            dismiss = true;
+                        }
+                    } else {
+                        if primary_button(ui, theme, &ui_text("前往 GitHub 页面"), Some(Icon::ExternalLink))
+                            .clicked()
+                        {
+                            open_page = true;
+                        }
+                        if secondary_button(ui, theme, &ui_text("稍后提醒"), None).clicked() {
+                            dismiss = true;
+                        }
                     }
                 });
             });
         });
     });
 
-    if open_page {
+    if start_download {
+        state.start_update_download();
+    } else if cancel_download {
+        state.cancel_update_download();
+    } else if open_page {
         state.open_release_page();
-        state.show_update_dialog = false;
-    } else if dismiss || backdrop {
-        state.show_update_dialog = false;
+    } else if dismiss || (backdrop && !matches!(dl_state, UpdateDownloadState::Installing)) {
+        if is_active {
+            state.show_update_dialog = false;
+        } else {
+            state.dismiss_update_dialog();
+        }
     }
 }

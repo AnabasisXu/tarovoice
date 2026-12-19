@@ -199,7 +199,13 @@ final class AppViewModel: ObservableObject {
     @Published var hotkeyRegistrationFailed = false
     @Published var showOnboarding = false
     @Published var updateNotice: ReleaseNotice?
+    @Published var showUpdateSheet = false
     @Published var checkingForUpdates = false
+    @Published var updateDownloadState: UpdateDownloadState = .idle
+    var dismissedUpdateTag: String?
+    var updateDownloadID = UUID()
+    var updateDownloadTask: Task<Void, Never>?
+    var updateWorkDir: URL?
     @Published var recorder = AudioRecorder()
     @Published private var secretPresenceCache: [SecretCacheKey: Bool] = [:]
     @Published private var llmSecretPresenceCache: [LLMSecretCacheKey: Bool] = [:]

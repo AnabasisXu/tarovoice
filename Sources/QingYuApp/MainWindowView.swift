@@ -180,9 +180,72 @@ struct MainWindowView: View {
                 .padding(12)
                 .background(QingYuTheme.surface, in: RoundedRectangle(cornerRadius: 13))
                 .help(viewModel.engineHealth.detail)
+
+                versionBadge
             }
             .padding(.horizontal, 16).padding(.bottom, 16)
         }
+    }
+
+    private var versionBadge: some View {
+        let availableTag = viewModel.updateNotice?.tag_name
+        let hasUpdate = availableTag != nil
+        let isActive = viewModel.updateDownloadState.isActive
+        let leftText: String
+        let rightText: String
+        switch viewModel.updateDownloadState {
+        case .downloading(let downloaded, let total):
+            let pct = total > 0 ? min(100, max(0, Int((Double(downloaded) / Double(total) * 100.0).rounded()))) : 0
+            leftText = uiText("更新中 \(pct)%")
+            rightText = uiText("查看更新")
+        case .verifying, .installing:
+            leftText = uiText("正在准备安装并重启…")
+            rightText = uiText("查看更新")
+        case .idle, .failed:
+            if let tag = availableTag {
+                leftText = uiText("发现新版 \(tag)")
+                rightText = uiText("去更新")
+            } else {
+                leftText = AppViewModel.displayedVersion
+                rightText = viewModel.checkingForUpdates ? uiText("检查中…") : uiText("检查更新")
+            }
+        }
+        return Button {
+            if hasUpdate || isActive {
+                viewModel.showUpdateSheet = true
+            } else {
+                Task { await viewModel.checkForUpdates(manual: true) }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                if hasUpdate || isActive {
+                    Circle().fill(QingYuTheme.accent).frame(width: 7, height: 7)
+                }
+                Text(leftText)
+                    .font(.qingYu(.caption, weight: (hasUpdate || isActive) ? .semibold : .medium))
+                    .foregroundStyle((hasUpdate || isActive) ? QingYuTheme.ink : QingYuTheme.inkSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: 4)
+                Text(rightText)
+                    .font(.qingYu(.caption, weight: (hasUpdate || isActive) ? .semibold : .regular))
+                    .foregroundStyle((hasUpdate || isActive) ? QingYuTheme.accent : QingYuTheme.inkTertiary)
+                    .fixedSize()
+            }
+            .padding(.horizontal, 11)
+            .padding(.vertical, 7)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill((hasUpdate || isActive) ? QingYuTheme.accentSoft : QingYuTheme.surfaceSubtle)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder((hasUpdate || isActive) ? QingYuTheme.accentBorder : QingYuTheme.border, lineWidth: 1)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(viewModel.checkingForUpdates && !hasUpdate && !isActive)
     }
 
     private func navRow(_ section: NavSection) -> some View {

@@ -1,9 +1,9 @@
 use egui::{vec2, Align, Color32, Frame, Layout, Margin, RichText, ScrollArea, Ui};
-use qingyu_core::{ui_text, CommitStyle, HotkeyPreset};
+use qingyu_core::{ui_text, ui_text_fmt, CommitStyle, HotkeyPreset};
 use qingyu_platform::MicPermissionStatus;
 
 use crate::icons::{draw_icon, Icon};
-use crate::state::{mic_permission_label, AppState, APP_VERSION};
+use crate::state::{mic_permission_label, AppState, UpdateDownloadState, APP_VERSION};
 use crate::theme::{Theme, TypeScale};
 use crate::widgets::{
     centered_row, checkbox_row, choice_card, compact_switch, keycap_badge, matched_card,
@@ -221,6 +221,15 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                 // Data directory & Version/Update (2 columns)
                 let mut open_dir = false;
                 let mut check_upd = false;
+                let mut open_upd_dialog = false;
+                let available_tag = state.available_release.as_ref().map(|r| r.tag_name.clone());
+                let upd_active = state.update_state.is_active();
+                let upd_pct = match state.update_state {
+                    UpdateDownloadState::Downloading { downloaded, total } if total > 0 => {
+                        Some(((downloaded as f64 / total as f64) * 100.0).round().clamp(0.0, 100.0) as u64)
+                    }
+                    _ => None,
+                };
                 let data_str = state.data_directory.display().to_string();
                 ui.horizontal_top(|ui| {
                     ui.spacing_mut().item_spacing.x = 14.0;
@@ -261,7 +270,11 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                         ui.set_max_width(half);
                         matched_card(ui, theme, 16, ("perm_bottom", 1), false, |ui, _| {
                             ui.spacing_mut().item_spacing.y = 8.0;
-                            let version = format!("v{APP_VERSION}");
+                            let version = if let Some(ref tag) = available_tag {
+                                format!("v{APP_VERSION} → {tag}")
+                            } else {
+                                format!("v{APP_VERSION}")
+                            };
                             let tag_size = pill_size(ui, theme, &version, false);
                             title_row(ui, theme, None, &ui_text("版本与更新"), tag_size, |ui| {
                                 pill_tag(ui, theme, &version, theme.accent, theme.accent_soft, Color32::TRANSPARENT, None);
@@ -277,26 +290,51 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                             {
                                 state.persist_ui_preferences();
                             }
+                            let note_text = if let Some(ref tag) = available_tag {
+                                ui_text_fmt("发现新版本 {0}", &[tag])
+                            } else {
+                                ui_text("清语通过全局快捷键工作，无需在系统设置中添加输入法。")
+                            };
                             ui.add(
                                 egui::Label::new(
-                                    RichText::new(ui_text("清语通过全局快捷键工作，无需在系统设置中添加输入法。"))
+                                    RichText::new(note_text)
                                         .font(theme.font(TypeScale::Note))
-                                        .color(theme.ink_tertiary),
+                                        .color(if available_tag.is_some() { theme.accent } else { theme.ink_tertiary }),
                                 )
                                 .wrap(),
                             );
-                            let lbl = ui_text(if state.checking_updates { "检查中…" } else { "检查更新" });
-                            let st = ButtonStyle::secondary(theme);
-                            if styled_button(ui, theme, &lbl, Some(Icon::Refresh), None, st, !state.checking_updates).clicked() {
-                                check_upd = true;
-                            }
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 8.0;
+                                if upd_active {
+                                    let lbl = match upd_pct {
+                                        Some(p) => ui_text_fmt("更新中 {0}%", &[&p.to_string()]),
+                                        None => ui_text("正在准备安装并重启…"),
+                                    };
+                                    if primary_button(ui, theme, &lbl, Some(Icon::Download)).clicked() {
+                                        open_upd_dialog = true;
+                                    }
+                                } else {
+                                    if available_tag.is_some()
+                                        && primary_button(ui, theme, &ui_text("立即更新"), Some(Icon::Download)).clicked()
+                                    {
+                                        open_upd_dialog = true;
+                                    }
+                                    let lbl = ui_text(if state.checking_updates { "检查中…" } else { "检查更新" });
+                                    let st = ButtonStyle::secondary(theme);
+                                    if styled_button(ui, theme, &lbl, Some(Icon::Refresh), None, st, !state.checking_updates).clicked() {
+                                        check_upd = true;
+                                    }
+                                }
+                            });
                         });
                     });
                 });
                 if open_dir {
                     state.open_data_folder();
                 }
-                if check_upd {
+                if open_upd_dialog {
+                    state.show_update_dialog = true;
+                } else if check_upd {
                     state.check_updates(true);
                 }
 

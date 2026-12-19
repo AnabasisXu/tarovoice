@@ -1,18 +1,96 @@
 import QingYuCore
+import CryptoKit
 import Foundation
 import SwiftUI
 import AppKit
 
-struct ReleaseNotice: Decodable, Identifiable, Sendable {
+struct ReleaseAsset: Decodable, Equatable, Sendable {
+    let name: String
+    let browser_download_url: String
+    let size: UInt64
+
+    enum CodingKeys: String, CodingKey {
+        case name, browser_download_url, size
+    }
+
+    init(name: String, browser_download_url: String, size: UInt64 = 0) {
+        self.name = name
+        self.browser_download_url = browser_download_url
+        self.size = size
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = try c.decode(String.self, forKey: .name)
+        browser_download_url = try c.decode(String.self, forKey: .browser_download_url)
+        size = (try? c.decodeIfPresent(UInt64.self, forKey: .size)) ?? 0
+    }
+}
+
+struct ReleaseNotice: Decodable, Identifiable, Equatable, Sendable {
     let tag_name: String
     let prerelease: Bool
     let draft: Bool
     let body: String?
+    let html_url: String?
+    let assets: [ReleaseAsset]
     var id: String { tag_name }
 
+    enum CodingKeys: String, CodingKey {
+        case tag_name, prerelease, draft, body, html_url, assets
+    }
+
+    init(
+        tag_name: String,
+        prerelease: Bool,
+        draft: Bool,
+        body: String?,
+        html_url: String? = nil,
+        assets: [ReleaseAsset] = []
+    ) {
+        self.tag_name = tag_name
+        self.prerelease = prerelease
+        self.draft = draft
+        self.body = body
+        self.html_url = html_url
+        self.assets = assets
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        tag_name = try c.decode(String.self, forKey: .tag_name)
+        prerelease = try c.decode(Bool.self, forKey: .prerelease)
+        draft = try c.decode(Bool.self, forKey: .draft)
+        body = try? c.decodeIfPresent(String.self, forKey: .body)
+        html_url = try? c.decodeIfPresent(String.self, forKey: .html_url)
+        assets = (try? c.decodeIfPresent([ReleaseAsset].self, forKey: .assets)) ?? []
+    }
+
     static let repository = "cloveric/tarobird-voice"
+    static let defaultAPIBase = URL(string: "https://api.github.com")!
     static let endpoint = URL(string: "https://api.github.com/repos/\(repository)/releases/latest")!
     static let page = URL(string: "https://github.com/\(repository)/releases/latest")!
+
+    var pageURL: URL {
+        if let raw = html_url, raw.lowercased().hasPrefix("https://"), let url = URL(string: raw) {
+            return url
+        }
+        return Self.page
+    }
+
+    var checksumsAsset: ReleaseAsset? {
+        assets.first { $0.name.lowercased() == "sha256sums.txt" }
+    }
+
+    var preferredMacAsset: ReleaseAsset? {
+        let dmgs = assets.filter { $0.name.lowercased().hasSuffix(".dmg") }
+        #if arch(arm64)
+        if let exact = dmgs.first(where: { $0.name.lowercased().contains("arm64") }) { return exact }
+        #elseif arch(x86_64)
+        if let exact = dmgs.first(where: { $0.name.lowercased().contains("x86_64") || $0.name.lowercased().contains("amd64") }) { return exact }
+        #endif
+        return dmgs.first(where: { $0.name.lowercased().contains("universal") }) ?? dmgs.first
+    }
 
     static func version(_ tag: String) -> [Int]? {
         let raw = tag.lowercased().hasPrefix("v") ? String(tag.dropFirst()) : tag
@@ -31,8 +109,64 @@ struct ReleaseNotice: Decodable, Identifiable, Sendable {
         return installed.lexicographicallyPrecedes(candidate)
     }
 
-    static func latest(using session: URLSession) async throws -> ReleaseNotice {
-        var request = URLRequest(url: endpoint, timeoutInterval: 12)
+    static func isLoopbackHTTP(_ url: URL) -> Bool {
+        guard url.scheme?.lowercased() == "http", let host = url.host?.lowercased() else { return false }
+        return host == "127.0.0.1" || host == "localhost" || host == "::1"
+    }
+
+    static func isAllowedDownloadURL(_ url: URL, allowLoopbackHTTP: Bool) -> Bool {
+        if url.scheme?.lowercased() == "https" { return true }
+        return allowLoopbackHTTP && isLoopbackHTTP(url)
+    }
+
+    /// Optional loopback override (`QINGYU_UPDATE_API_BASE`) for local update-flow verification.
+    static func envAPIBase() -> URL? {
+        guard let raw = ProcessInfo.processInfo.environment["QINGYU_UPDATE_API_BASE"]?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+              !raw.isEmpty,
+              let url = URL(string: raw.hasSuffix("/") ? String(raw.dropLast()) : raw),
+              isLoopbackHTTP(url) else { return nil }
+        return url
+    }
+
+    static func parseSHA256Sums(_ content: String, filename: String) -> String? {
+        let target = filename.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: #"^\./"#, with: "", options: .regularExpression)
+        guard !target.isEmpty else { return nil }
+        for rawLine in content.split(whereSeparator: \.isNewline) {
+            let line = rawLine.trimmingCharacters(in: .whitespaces)
+            guard !line.isEmpty, !line.hasPrefix("#") else { continue }
+            guard let splitIdx = line.firstIndex(where: { $0.isWhitespace }) else { continue }
+            let hash = String(line[..<splitIdx])
+            guard hash.count == 64, hash.allSatisfy({ $0.isASCII && $0.isHexDigit }) else { continue }
+            var name = String(line[splitIdx...]).trimmingCharacters(in: .whitespaces)
+            if name.hasPrefix("*") { name.removeFirst() }
+            if name.hasPrefix("./") { name.removeFirst(2) }
+            let base = name.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? name
+            if base.caseInsensitiveCompare(target) == .orderedSame {
+                return hash.lowercased()
+            }
+        }
+        return nil
+    }
+
+    static func formatByteSize(_ bytes: UInt64) -> String {
+        let kb = 1024.0
+        let mb = 1024.0 * 1024.0
+        let value = Double(bytes)
+        if value >= mb { return String(format: "%.1f MB", value / mb) }
+        if value >= kb { return String(format: "%.0f KB", value / kb) }
+        return "\(bytes) B"
+    }
+
+    static func latest(using session: URLSession, apiBase: URL? = nil) async throws -> ReleaseNotice {
+        let url: URL
+        if let base = apiBase {
+            url = base.appendingPathComponent("repos/\(repository)/releases/latest")
+        } else {
+            url = endpoint
+        }
+        var request = URLRequest(url: url, timeoutInterval: 12)
         request.setValue("QingYu", forHTTPHeaderField: "User-Agent")
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         let (data, response) = try await session.data(for: request)
@@ -40,6 +174,291 @@ struct ReleaseNotice: Decodable, Identifiable, Sendable {
         let release = try JSONDecoder().decode(ReleaseNotice.self, from: data)
         guard version(release.tag_name) != nil else { throw URLError(.cannotParseResponse) }
         return release
+    }
+}
+
+enum UpdateDownloadState: Equatable, Sendable {
+    case idle
+    case downloading(downloaded: UInt64, total: UInt64)
+    case verifying
+    case installing
+    case failed(String)
+
+    var isActive: Bool {
+        switch self {
+        case .downloading, .verifying, .installing: return true
+        case .idle, .failed: return false
+        }
+    }
+}
+
+private enum UpdateInstallError: Error {
+    case invalidURL
+    case httpStatus(Int)
+    case missingChecksum
+    case checksumMismatch
+    case mountFailed
+    case missingAppInDMG
+    case fileTooLarge
+}
+
+private final class UpdateDownloadDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+    private let lock = NSLock()
+    private let destURL: URL
+    private let allowLoopbackHTTP: Bool
+    private let onProgress: @Sendable (UInt64, UInt64) -> Void
+    private var continuation: CheckedContinuation<URL, Error>?
+    private var movedURL: URL?
+    private var moveError: Error?
+    private var lastReported: Int64 = 0
+    private var lastTick: TimeInterval = 0
+
+    init(destURL: URL, allowLoopbackHTTP: Bool, onProgress: @escaping @Sendable (UInt64, UInt64) -> Void) {
+        self.destURL = destURL
+        self.allowLoopbackHTTP = allowLoopbackHTTP
+        self.onProgress = onProgress
+    }
+
+    func setContinuation(_ cont: CheckedContinuation<URL, Error>) {
+        lock.lock()
+        continuation = cont
+        lock.unlock()
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        downloadTask: URLSessionDownloadTask,
+        didWriteData bytesWritten: Int64,
+        totalBytesWritten: Int64,
+        totalBytesExpectedToWrite: Int64
+    ) {
+        let maxBytes: Int64 = 512 * 1024 * 1024
+        if totalBytesWritten > maxBytes || totalBytesExpectedToWrite > maxBytes {
+            downloadTask.cancel()
+            finish(with: .failure(UpdateInstallError.fileTooLarge))
+            return
+        }
+        let now = Date().timeIntervalSinceReferenceDate
+        lock.lock()
+        let shouldReport = (totalBytesWritten - lastReported >= 65_536) || (now - lastTick >= 0.1)
+        if shouldReport {
+            lastReported = totalBytesWritten
+            lastTick = now
+        }
+        lock.unlock()
+        if shouldReport {
+            let total = totalBytesExpectedToWrite > 0 ? UInt64(totalBytesExpectedToWrite) : 0
+            onProgress(UInt64(max(0, totalBytesWritten)), total)
+        }
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+        let fm = FileManager.default
+        do {
+            try? fm.removeItem(at: destURL)
+            try fm.moveItem(at: location, to: destURL)
+            lock.lock()
+            movedURL = destURL
+            lock.unlock()
+        } catch {
+            lock.lock()
+            moveError = error
+            lock.unlock()
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        if let error {
+            try? FileManager.default.removeItem(at: destURL)
+            finish(with: .failure(error))
+            return
+        }
+        if let finalURL = task.response?.url,
+           !ReleaseNotice.isAllowedDownloadURL(finalURL, allowLoopbackHTTP: allowLoopbackHTTP) {
+            try? FileManager.default.removeItem(at: destURL)
+            finish(with: .failure(UpdateInstallError.invalidURL))
+            return
+        }
+        if let http = task.response as? HTTPURLResponse, http.statusCode != 200 {
+            try? FileManager.default.removeItem(at: destURL)
+            finish(with: .failure(UpdateInstallError.httpStatus(http.statusCode)))
+            return
+        }
+        lock.lock()
+        let url = movedURL
+        let err = moveError
+        lock.unlock()
+        if let err {
+            finish(with: .failure(err))
+        } else if let url {
+            finish(with: .success(url))
+        } else {
+            finish(with: .failure(URLError(.cannotCreateFile)))
+        }
+    }
+
+    private func finish(with result: Result<URL, Error>) {
+        lock.lock()
+        let cont = continuation
+        continuation = nil
+        lock.unlock()
+        cont?.resume(with: result)
+    }
+}
+
+private enum MacUpdater {
+    static func ephemeralSession(allowLoopbackHTTP: Bool, delegate: URLSessionDelegate? = nil) -> URLSession {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 30
+        config.timeoutIntervalForResource = 600
+        if allowLoopbackHTTP {
+            config.connectionProxyDictionary = [:]
+        }
+        return URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
+    }
+
+    static func downloadFile(
+        from url: URL,
+        to destURL: URL,
+        allowLoopbackHTTP: Bool,
+        onProgress: @escaping @Sendable (UInt64, UInt64) -> Void
+    ) async throws -> URL {
+        let delegate = UpdateDownloadDelegate(
+            destURL: destURL,
+            allowLoopbackHTTP: allowLoopbackHTTP,
+            onProgress: onProgress
+        )
+        let session = ephemeralSession(allowLoopbackHTTP: allowLoopbackHTTP, delegate: delegate)
+        defer { session.finishTasksAndInvalidate() }
+        var request = URLRequest(url: url, timeoutInterval: 30)
+        request.setValue("QingYu", forHTTPHeaderField: "User-Agent")
+        let task = session.downloadTask(with: request)
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { cont in
+                delegate.setContinuation(cont)
+                task.resume()
+            }
+        } onCancel: {
+            task.cancel()
+        }
+    }
+
+    static func sha256File(at url: URL) throws -> String {
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        var hasher = SHA256()
+        while autoreleasepool(invoking: {
+            let chunk = try? handle.read(upToCount: 256 * 1024)
+            guard let chunk, !chunk.isEmpty else { return false }
+            hasher.update(data: chunk)
+            return true
+        }) {}
+        let digest = hasher.finalize()
+        return digest.map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func mountDMG(at dmgURL: URL) throws -> URL {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/hdiutil")
+        process.arguments = ["attach", "-nobrowse", "-readonly", "-plist", dmgURL.path]
+        let stdout = Pipe()
+        process.standardOutput = stdout
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        let data = stdout.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0,
+              let plist = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+              let entities = plist["system-entities"] as? [[String: Any]] else {
+            throw UpdateInstallError.mountFailed
+        }
+        for entity in entities {
+            if let mount = entity["mount-point"] as? String, !mount.isEmpty {
+                return URL(fileURLWithPath: mount, isDirectory: true)
+            }
+        }
+        throw UpdateInstallError.mountFailed
+    }
+
+    static func detachDMG(at mountPoint: URL) {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/hdiutil")
+        process.arguments = ["detach", mountPoint.path, "-quiet"]
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try? process.run()
+        process.waitUntilExit()
+    }
+
+    static func findAppBundle(in mountPoint: URL) throws -> URL {
+        let fm = FileManager.default
+        let preferred = mountPoint.appendingPathComponent("QingYu.app", isDirectory: true)
+        if fm.fileExists(atPath: preferred.path) { return preferred }
+        let items = try fm.contentsOfDirectory(at: mountPoint, includingPropertiesForKeys: nil)
+        if let app = items.first(where: { $0.pathExtension == "app" }) { return app }
+        throw UpdateInstallError.missingAppInDMG
+    }
+
+    static func launchUpdaterScript(
+        mountPoint: URL,
+        sourceApp: URL,
+        targetApp: URL,
+        workDir: URL
+    ) throws {
+        let scriptURL = workDir.appendingPathComponent("apply-update.sh")
+        let script = """
+        #!/bin/sh
+        PID="$1"; MOUNT="$2"; SRC="$3"; DST="$4"; WORK="$5"
+        cleanup() {
+          [ -n "$MOUNT" ] && /usr/bin/hdiutil detach "$MOUNT" -quiet >/dev/null 2>&1 || true
+          [ -n "$WORK" ] && /bin/rm -rf "$WORK" >/dev/null 2>&1 || true
+        }
+        trap cleanup EXIT
+        i=0
+        while /bin/kill -0 "$PID" 2>/dev/null; do
+          i=$((i + 1))
+          [ "$i" -ge 150 ] && exit 1
+          /bin/sleep 0.2
+        done
+        STAGE="${DST}.new.$$"
+        BACKUP="${DST}.bak.$$"
+        /bin/rm -rf "$STAGE" "$BACKUP"
+        if ! /usr/bin/ditto "$SRC" "$STAGE"; then
+          /bin/rm -rf "$STAGE"
+          exit 1
+        fi
+        if [ -e "$DST" ]; then
+          if ! /bin/mv "$DST" "$BACKUP"; then
+            /bin/rm -rf "$STAGE"
+            exit 1
+          fi
+        fi
+        if ! /bin/mv "$STAGE" "$DST"; then
+          [ -e "$BACKUP" ] && /bin/mv "$BACKUP" "$DST"
+          /bin/rm -rf "$STAGE"
+          exit 1
+        fi
+        /bin/rm -rf "$BACKUP"
+        /usr/bin/xattr -dr com.apple.quarantine "$DST" >/dev/null 2>&1 || true
+        /usr/bin/open -n "$DST" >/dev/null 2>&1 || true
+        """
+        try Data(script.utf8).write(to: scriptURL, options: .atomic)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: scriptURL.path)
+
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = [
+            scriptURL.path,
+            String(getpid()),
+            mountPoint.path,
+            sourceApp.path,
+            targetApp.path,
+            workDir.path
+        ]
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try process.run()
     }
 }
 
@@ -54,35 +473,231 @@ extension AppViewModel {
         #endif
     }
 
+    static var installedVersionString: String? {
+        guard let installed = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
+              ReleaseNotice.version(installed) != nil else { return nil }
+        return installed
+    }
+
+    static var displayedVersion: String {
+        if let v = installedVersionString { return "v\(v)" }
+        return uiText("开发版")
+    }
+
+    static func updatableAppBundleURL() -> URL? {
+        guard !updatesViaStore else { return nil }
+        let bundleURL = Bundle.main.bundleURL.standardizedFileURL
+        guard bundleURL.pathExtension == "app",
+              !bundleURL.path.hasPrefix("/Volumes/"),
+              FileManager.default.isWritableFile(atPath: bundleURL.deletingLastPathComponent().path) else {
+            return nil
+        }
+        return bundleURL
+    }
+
     func checkForUpdates(manual: Bool) async {
-        guard systemHooksEnabled, !checkingForUpdates else { return }
+        guard systemHooksEnabled else { return }
+        if updateDownloadState.isActive {
+            if manual { showUpdateSheet = true }
+            return
+        }
+        guard !checkingForUpdates else { return }
         if Self.updatesViaStore {
             if manual, let url = URL(string: "macappstore://showUpdatesPage") { NSWorkspace.shared.open(url) }
             return
         }
-        guard let installed = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
-              ReleaseNotice.version(installed) != nil else {
+        guard let installed = Self.installedVersionString else {
             if manual { NSWorkspace.shared.open(ReleaseNotice.page) }
             return
         }
+        let apiBase = ReleaseNotice.envAPIBase()
         let key = "lastReleaseCheck"
-        if !manual, let last = UserDefaults.standard.object(forKey: key) as? Date,
+        if !manual, apiBase == nil,
+           let last = UserDefaults.standard.object(forKey: key) as? Date,
            (0..<86400).contains(Date().timeIntervalSince(last)) { return }
         checkingForUpdates = true
         defer { checkingForUpdates = false }
-        let session = URLSession(configuration: .ephemeral)
+        let session = MacUpdater.ephemeralSession(allowLoopbackHTTP: apiBase != nil)
         defer { session.finishTasksAndInvalidate() }
         do {
-            let notice = try await ReleaseNotice.latest(using: session)
+            let notice = try await ReleaseNotice.latest(using: session, apiBase: apiBase)
             try Task.checkCancellation()
-            UserDefaults.standard.set(Date(), forKey: key)
+            if apiBase == nil { UserDefaults.standard.set(Date(), forKey: key) }
             if notice.isNewer(than: installed) {
-                updateNotice = notice
-            } else if manual {
-                showBanner(uiText("清语 \(installed) 已是最新正式版"))
+                let tagChanged = updateNotice?.tag_name != notice.tag_name
+                if !updateDownloadState.isActive {
+                    if tagChanged { updateDownloadState = .idle }
+                    updateNotice = notice
+                }
+                if manual || dismissedUpdateTag != notice.tag_name {
+                    showUpdateSheet = true
+                }
+            } else {
+                if !updateDownloadState.isActive { updateNotice = nil }
+                if manual { showBanner(uiText("清语 \(installed) 已是最新正式版")) }
             }
         } catch {
             if manual && !Task.isCancelled { showBanner(uiText("暂时无法检查更新，请稍后重试")) }
+        }
+    }
+
+    func dismissUpdateSheet() {
+        if !updateDownloadState.isActive {
+            dismissedUpdateTag = updateNotice?.tag_name
+        }
+        showUpdateSheet = false
+    }
+
+    func startUpdateDownload() {
+        guard !updateDownloadState.isActive, let release = updateNotice else { return }
+        guard let targetApp = Self.updatableAppBundleURL() else {
+            updateDownloadState = .failed(uiText("当前安装位置无法自动覆盖，请前往 GitHub 页面手动下载安装。"))
+            return
+        }
+        guard let asset = release.preferredMacAsset else {
+            updateDownloadState = .failed(uiText("未找到适用于当前系统的安装包，请前往 GitHub 页面手动下载。"))
+            return
+        }
+        guard let checksums = release.checksumsAsset else {
+            updateDownloadState = .failed(uiText("发布包缺少 SHA-256 校验文件，请前往 GitHub 页面手动下载。"))
+            return
+        }
+        let allowLoopback = ReleaseNotice.envAPIBase() != nil
+        guard let assetURL = URL(string: asset.browser_download_url),
+              let sumsURL = URL(string: checksums.browser_download_url),
+              ReleaseNotice.isAllowedDownloadURL(assetURL, allowLoopbackHTTP: allowLoopback),
+              ReleaseNotice.isAllowedDownloadURL(sumsURL, allowLoopbackHTTP: allowLoopback) else {
+            updateDownloadState = .failed(uiText("未找到适用于当前系统的安装包，请前往 GitHub 页面手动下载。"))
+            return
+        }
+
+        cleanupUpdateWorkDir()
+        let runID = UUID()
+        let workDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("qingyu-update-\(runID.uuidString)", isDirectory: true)
+        let safeName = URL(fileURLWithPath: asset.name).lastPathComponent
+        let dmgURL = workDir.appendingPathComponent(safeName.isEmpty ? "QingYu-update.dmg" : safeName)
+        let expectedSize = asset.size
+        let assetName = asset.name
+
+        updateDownloadID = runID
+        updateWorkDir = workDir
+        updateDownloadState = .downloading(downloaded: 0, total: expectedSize)
+        showUpdateSheet = true
+
+        let reportProgress: @Sendable (UInt64, UInt64) -> Void = { [weak self] downloaded, total in
+            let effectiveTotal = total > 0 ? total : expectedSize
+            Task { @MainActor in
+                guard let self, self.updateDownloadID == runID, self.updateDownloadState.isActive else { return }
+                self.updateDownloadState = .downloading(downloaded: downloaded, total: effectiveTotal)
+            }
+        }
+
+        updateDownloadTask?.cancel()
+        updateDownloadTask = Task { [weak self] in
+            var mountedPoint: URL?
+            var handedOff = false
+            defer {
+                if !handedOff {
+                    if let mp = mountedPoint {
+                        Task.detached { MacUpdater.detachDMG(at: mp) }
+                    }
+                    try? FileManager.default.removeItem(at: workDir)
+                }
+            }
+            do {
+                try FileManager.default.createDirectory(at: workDir, withIntermediateDirectories: true)
+                let metaSession = MacUpdater.ephemeralSession(allowLoopbackHTTP: allowLoopback)
+                defer { metaSession.finishTasksAndInvalidate() }
+                var sumReq = URLRequest(url: sumsURL, timeoutInterval: 20)
+                sumReq.setValue("QingYu", forHTTPHeaderField: "User-Agent")
+                let (sumData, sumResp) = try await metaSession.data(for: sumReq)
+                try Task.checkCancellation()
+                guard let sumHTTP = sumResp as? HTTPURLResponse, sumHTTP.statusCode == 200,
+                      sumData.count <= 1024 * 1024,
+                      let sumText = String(data: sumData, encoding: .utf8),
+                      let expectedHash = ReleaseNotice.parseSHA256Sums(sumText, filename: assetName) else {
+                    throw UpdateInstallError.missingChecksum
+                }
+
+                _ = try await MacUpdater.downloadFile(
+                    from: assetURL,
+                    to: dmgURL,
+                    allowLoopbackHTTP: allowLoopback,
+                    onProgress: reportProgress
+                )
+                try Task.checkCancellation()
+                guard let self, self.updateDownloadID == runID else { return }
+                self.updateDownloadState = .verifying
+
+                let actualHash = try await Task.detached(priority: .userInitiated) {
+                    try MacUpdater.sha256File(at: dmgURL)
+                }.value
+                try Task.checkCancellation()
+                guard actualHash == expectedHash else {
+                    throw UpdateInstallError.checksumMismatch
+                }
+                guard self.updateDownloadID == runID else { return }
+                self.updateDownloadState = .installing
+
+                let (mp, srcApp) = try await Task.detached(priority: .userInitiated) {
+                    let mp = try MacUpdater.mountDMG(at: dmgURL)
+                    do {
+                        let app = try MacUpdater.findAppBundle(in: mp)
+                        return (mp, app)
+                    } catch {
+                        MacUpdater.detachDMG(at: mp)
+                        throw error
+                    }
+                }.value
+                mountedPoint = mp
+                try Task.checkCancellation()
+                guard self.updateDownloadID == runID else { return }
+
+                try MacUpdater.launchUpdaterScript(
+                    mountPoint: mp,
+                    sourceApp: srcApp,
+                    targetApp: targetApp,
+                    workDir: workDir
+                )
+                handedOff = true
+                NSApp?.terminate(nil)
+            } catch is CancellationError {
+                return
+            } catch let err as URLError where err.code == .cancelled {
+                return
+            } catch {
+                guard let self, self.updateDownloadID == runID else { return }
+                let msg: String
+                switch error {
+                case UpdateInstallError.missingChecksum:
+                    msg = uiText("发布包缺少 SHA-256 校验文件，请前往 GitHub 页面手动下载。")
+                case UpdateInstallError.checksumMismatch:
+                    msg = uiText("安装包 SHA-256 校验失败，请重试或前往 GitHub 页面下载。")
+                case UpdateInstallError.mountFailed, UpdateInstallError.missingAppInDMG:
+                    msg = uiText("无法挂载或读取更新镜像，请前往 GitHub 页面手动下载。")
+                default:
+                    msg = uiText("下载失败：\(error.localizedDescription)")
+                }
+                self.updateDownloadState = .failed(msg)
+                self.updateDownloadTask = nil
+                self.updateWorkDir = nil
+            }
+        }
+    }
+
+    func cancelUpdateDownload() {
+        updateDownloadID = UUID()
+        updateDownloadTask?.cancel()
+        updateDownloadTask = nil
+        updateDownloadState = .idle
+        cleanupUpdateWorkDir()
+    }
+
+    func cleanupUpdateWorkDir() {
+        if let dir = updateWorkDir {
+            try? FileManager.default.removeItem(at: dir)
+            updateWorkDir = nil
         }
     }
 }
@@ -101,13 +716,137 @@ struct UpdatePrompt: ViewModifier {
                     do { try await Task.sleep(for: .seconds(3600)) } catch { return }
                 }
             }
-            .alert(item: $viewModel.updateNotice) { release in
-                let notes = (release.body ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                let summary = notes.isEmpty ? uiText("前往 GitHub 查看更新说明并下载新版。") : String(notes.prefix(220))
-                return Alert(title: Text(uiText("发现清语新版本 \(release.tag_name)")),
-                             message: Text(verbatim: summary),
-                             primaryButton: .default(Text(uiText("查看更新"))) { NSWorkspace.shared.open(ReleaseNotice.page) },
-                             secondaryButton: .cancel(Text(uiText("稍后提醒"))))
+            .sheet(isPresented: $viewModel.showUpdateSheet) {
+                if let release = viewModel.updateNotice {
+                    UpdateSheetView(viewModel: viewModel, release: release)
+                }
             }
+    }
+}
+
+private struct UpdateSheetView: View {
+    @ObservedObject var viewModel: AppViewModel
+    let release: ReleaseNotice
+
+    var body: some View {
+        let notes = (release.body ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let summary = notes.isEmpty ? uiText("前往 GitHub 查看更新说明并下载新版。") : String(notes.prefix(800))
+        let canInstall = AppViewModel.updatableAppBundleURL() != nil && release.preferredMacAsset != nil
+        let isWritable = AppViewModel.updatableAppBundleURL() != nil
+
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(uiText("发现清语新版本 \(release.tag_name)"))
+                    .font(.qingYu(.heading, weight: .bold))
+                    .foregroundStyle(QingYuTheme.ink)
+                Spacer()
+                Text("\(AppViewModel.displayedVersion) → \(release.tag_name)")
+                    .font(.qingYu(.caption, design: .rounded))
+                    .foregroundStyle(QingYuTheme.inkTertiary)
+            }
+
+            ScrollView {
+                Text(verbatim: summary)
+                    .font(.qingYu(.action))
+                    .foregroundStyle(QingYuTheme.inkSecondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+            }
+            .frame(maxHeight: 140)
+            .padding(12)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(QingYuTheme.surfaceSubtle))
+
+            switch viewModel.updateDownloadState {
+            case .idle:
+                if !isWritable {
+                    Text(uiText("当前安装位置无法自动覆盖，请前往 GitHub 页面手动下载安装。"))
+                        .font(.qingYu(.note))
+                        .foregroundStyle(QingYuTheme.ink)
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(RoundedRectangle(cornerRadius: 8).fill(QingYuTheme.warningSoft))
+                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(QingYuTheme.warningBorder, lineWidth: 1))
+                }
+            case .downloading(let downloaded, let total):
+                VStack(alignment: .leading, spacing: 6) {
+                    if total > 0 {
+                        ProgressView(value: Double(downloaded), total: Double(total))
+                            .tint(QingYuTheme.accent)
+                        Text(uiText("正在下载… \(ReleaseNotice.formatByteSize(downloaded)) / \(ReleaseNotice.formatByteSize(total))"))
+                            .font(.qingYu(.note))
+                            .foregroundStyle(QingYuTheme.inkSecondary)
+                            .monospacedDigit()
+                    } else {
+                        ProgressView()
+                            .progressViewStyle(.linear)
+                            .tint(QingYuTheme.accent)
+                        Text(uiText("正在下载… \(ReleaseNotice.formatByteSize(downloaded))"))
+                            .font(.qingYu(.note))
+                            .foregroundStyle(QingYuTheme.inkSecondary)
+                            .monospacedDigit()
+                    }
+                }
+            case .verifying:
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(uiText("正在校验 SHA-256…"))
+                        .font(.qingYu(.note))
+                        .foregroundStyle(QingYuTheme.inkSecondary)
+                }
+            case .installing:
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(uiText("正在准备安装并重启…"))
+                        .font(.qingYu(.note))
+                        .foregroundStyle(QingYuTheme.success)
+                }
+            case .failed(let message):
+                Text(message)
+                    .font(.qingYu(.note))
+                    .foregroundStyle(QingYuTheme.danger)
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(QingYuTheme.dangerSoft))
+                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(QingYuTheme.dangerBorder, lineWidth: 1))
+            }
+
+            HStack(spacing: 8) {
+                Spacer()
+                switch viewModel.updateDownloadState {
+                case .downloading:
+                    Button(uiText("取消下载")) {
+                        viewModel.cancelUpdateDownload()
+                    }
+                    .buttonStyle(.bordered)
+                    Button(uiText("后台下载")) {
+                        viewModel.showUpdateSheet = false
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(QingYuTheme.accentButtonBg)
+                case .verifying, .installing:
+                    EmptyView()
+                case .idle, .failed:
+                    Button(uiText("稍后提醒")) {
+                        viewModel.dismissUpdateSheet()
+                    }
+                    .buttonStyle(.bordered)
+                    Button(uiText("前往 GitHub 页面")) {
+                        NSWorkspace.shared.open(release.pageURL)
+                    }
+                    .buttonStyle(.bordered)
+                    if canInstall {
+                        Button(viewModel.updateDownloadState == .idle ? uiText("下载并安装") : uiText("重试")) {
+                            viewModel.startUpdateDownload()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(QingYuTheme.accentButtonBg)
+                    }
+                }
+            }
+        }
+        .padding(22)
+        .frame(width: 480)
+        .background(QingYuTheme.surface)
+        .interactiveDismissDisabled(viewModel.updateDownloadState == .installing || viewModel.updateDownloadState == .verifying)
     }
 }

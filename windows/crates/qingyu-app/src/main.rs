@@ -541,6 +541,10 @@ impl eframe::App for QingYuEframeApp {
         }
 
         self.state.tick(ctx);
+        if self.state.is_quitting {
+            ctx.send_viewport_cmd(ViewportCommand::Close);
+            return;
+        }
 
         // Reload fonts on demand when interface language changes (saves startup RAM on Windows).
         let cur_lang = self.state.ui_preferences.interface_language.resolved();

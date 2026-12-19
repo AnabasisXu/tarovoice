@@ -128,9 +128,6 @@ pub(crate) const WINDOWS_TEXT: &[(&str, &str, &str)] = &[
     ("开机自启（登录 Windows 后自动在系统托盘运行）", "Start at sign-in and run in the system tray", "サインイン時に起動し、システムトレイで待機"),
     ("词库、联想、设置和历史记录保存在本机独立目录，API 密钥不写入配置文件。", "Your dictionary, predictions, settings and history stay in this folder. API keys are never written to it.", "辞書、予測、設定、履歴はこのフォルダーに保存します。API キーは書き込みません。"),
     ("打开文件夹", "Open folder", "フォルダーを開く"),
-    ("版本与更新", "Version and updates", "バージョンと更新"),
-    ("检查中…", "Checking…", "確認中…"),
-    ("检查更新", "Check for updates", "更新を確認"),
     ("隐私与安全承诺", "Privacy and security", "プライバシーとセキュリティ"),
     (
         "• 默认全部离线运行，所有云端引擎均需逐项显式授权。\n• API 密钥仅存于系统凭据管理器、当前进程内存或环境变量，绝不写入 JSON。\n• 密码管理器、终端等隐私应用强制本机处理，不记录历史。",
