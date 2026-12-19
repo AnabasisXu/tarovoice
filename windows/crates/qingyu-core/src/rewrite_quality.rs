@@ -508,6 +508,12 @@ fn analyze_original(text: &str) -> OriginalAnalysis {
             CorrectionKind::BareGuide => best_overlap_idx.is_some(),
         };
         if !should_trigger {
+            if kind == CorrectionKind::Weak && uses_next && repl_idx.is_some() {
+                has_correction = true;
+                stripped_for_allowed[i].clear();
+                clause_texts[i].clear();
+                active[i] = false;
+            }
             continue;
         }
 
@@ -714,11 +720,11 @@ fn extract_temporals_and_strip(text: &str) -> (String, TemporalFeatures) {
     );
     s = replace_matches_with(
         &WD_PREV,
-        r"上个?(?:星期|礼拜|周)(?:[一1](?!(?:共|起|直|度|般|些|样|边|次|遍|回|趟|个|点|下(?!午)))|[二三四五六日天234567](?!(?:次|遍|回|趟|个|点)))",
+        r"上上?个?(?:星期|礼拜|周)(?:[一1](?!(?:共|起|直|度|般|些|样|边|次|遍|回|趟|个|点|下(?!午)))|[二三四五六日天234567](?!(?:次|遍|回|趟|个|点)))",
         &s,
         |raw| {
             if let Some(tag) = raw.chars().last().and_then(weekday_tag) {
-                t.week_rels.insert("week:prev");
+                t.week_rels.insert(if raw.starts_with("上上") { "week:prev2" } else { "week:prev" });
                 t.weekdays.insert(tag);
             }
             " ".to_string()
@@ -726,11 +732,11 @@ fn extract_temporals_and_strip(text: &str) -> (String, TemporalFeatures) {
     );
     s = replace_matches_with(
         &WD_NEXT,
-        r"下个?(?:星期|礼拜|周)(?:[一1](?!(?:共|起|直|度|般|些|样|边|次|遍|回|趟|个|点|下(?!午)))|[二三四五六日天234567](?!(?:次|遍|回|趟|个|点)))",
+        r"下下?个?(?:星期|礼拜|周)(?:[一1](?!(?:共|起|直|度|般|些|样|边|次|遍|回|趟|个|点|下(?!午)))|[二三四五六日天234567](?!(?:次|遍|回|趟|个|点)))",
         &s,
         |raw| {
             if let Some(tag) = raw.chars().last().and_then(weekday_tag) {
-                t.week_rels.insert("week:next");
+                t.week_rels.insert(if raw.starts_with("下下") { "week:next2" } else { "week:next" });
                 t.weekdays.insert(tag);
             }
             " ".to_string()

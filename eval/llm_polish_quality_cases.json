@@ -130,6 +130,12 @@
     {"id": "bad_date_pm_to_evening", "original": "明天晚上开会讨论", "replacement": "明天下午开会讨论", "expectPass": false},
     {"id": "bad_date_last_year_to_this", "original": "去年营收增长很明显", "replacement": "今年营收增长很明显", "expectPass": false},
     {"id": "bad_date_zhousi_sidian_drop_4", "original": "周四四点在会议室开会", "replacement": "周四在会议室开会", "expectPass": false},
-    {"id": "bad_date_drop_period", "original": "今天下午三点半在三楼开会", "replacement": "今天 3:30 在 3 楼开会", "expectPass": false}
+    {"id": "bad_date_drop_period", "original": "今天下午三点半在三楼开会", "replacement": "今天 3:30 在 3 楼开会", "expectPass": false},
+    {"id": "ok_sc_weak_name_swap", "original": "把文件发给李明，不对，发给王磊", "replacement": "把文件发给王磊", "expectPass": true},
+    {"id": "bad_sc_weak_name_swap_inject_neg", "original": "把文件发给李明，不对，发给王磊", "replacement": "不把文件发给王磊", "expectPass": false},
+    {"id": "ok_sc_weak_thing_swap", "original": "这个接口用 GET，不对，用 POST", "replacement": "这个接口用 POST", "expectPass": true},
+    {"id": "ok_sc_weak_double_comma", "original": "我们下午三点开会，不对，不对，改到四点半", "replacement": "我们下午四点半开会", "expectPass": true},
+    {"id": "bad_date_prev2_week_drop", "original": "上上周四讨论的方案需要复查", "replacement": "上周四讨论的方案需要复查", "expectPass": false},
+    {"id": "bad_date_next2_week_drop", "original": "下下周四下午三点开评审会", "replacement": "下周四下午三点开评审会", "expectPass": false}
   ]
 }

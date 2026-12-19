@@ -388,7 +388,15 @@ extension ChineseFormatter {
             case .bareGuide:
                 shouldTrigger = bestOverlapIdx != nil
             }
-            if !shouldTrigger { continue }
+            if !shouldTrigger {
+                if kind == .weak, usesNext, replIdx != nil {
+                    hasCorrection = true
+                    strippedForAllowed[i] = ""
+                    clauseTexts[i] = ""
+                    active[i] = false
+                }
+                continue
+            }
 
             hasCorrection = true
             if markerLen > 0 {
@@ -538,16 +546,16 @@ extension ChineseFormatter {
             if let last = raw.last, let tag = weekdayTag(String(last)) { t.weekdays.insert(tag) }
             return " "
         }
-        s = replaceMatches(of: #"上个?(?:星期|礼拜|周)(\#(weekdayDigitPattern))"#, in: s) { raw in
+        s = replaceMatches(of: #"上上?个?(?:星期|礼拜|周)(\#(weekdayDigitPattern))"#, in: s) { raw in
             if let last = raw.last, let tag = weekdayTag(String(last)) {
-                t.weekRels.insert("week:prev")
+                t.weekRels.insert(raw.hasPrefix("上上") ? "week:prev2" : "week:prev")
                 t.weekdays.insert(tag)
             }
             return " "
         }
-        s = replaceMatches(of: #"下个?(?:星期|礼拜|周)(\#(weekdayDigitPattern))"#, in: s) { raw in
+        s = replaceMatches(of: #"下下?个?(?:星期|礼拜|周)(\#(weekdayDigitPattern))"#, in: s) { raw in
             if let last = raw.last, let tag = weekdayTag(String(last)) {
-                t.weekRels.insert("week:next")
+                t.weekRels.insert(raw.hasPrefix("下下") ? "week:next2" : "week:next")
                 t.weekdays.insert(tag)
             }
             return " "
