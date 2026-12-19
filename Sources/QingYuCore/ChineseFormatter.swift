@@ -465,41 +465,44 @@ public enum ChineseFormatter {
         var text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard edits.contains(where: \.applied) else { return rawText }
         let codingMode = scene == .coding
-        text = applyingAliases(edits, to: text)
-
-        // Replay active edits against the same source used to plan them.
-        for edit in edits where edit.applied {
-            switch edit.kind {
-            case .homophone:
-                text = replaceExactOnceOrAll(in: text, original: edit.original, replacement: edit.replacement)
-            case .fillerRemoval, .selfCorrection:
-                if let range = editRange(edit, in: text) {
-                    text.replaceSubrange(range, with: edit.replacement)
-                }
-            case .aliasCorrection, .punctuationAndSpacing, .enumeration, .tonePolish, .llmRewrite, .spokenNumber:
-                break
-            }
-        }
-
-        // 2. Re-run punctuation/spacing if that edit is active
-        if edits.contains(where: { $0.kind == .punctuationAndSpacing && $0.applied }) {
-            text = finalizeTypography(text, settings: settings, codingMode: codingMode)
-        }
-
-        // 3. Re-apply enumeration if active
-        if edits.contains(where: { $0.kind == .enumeration && $0.applied }),
-           let bulleted = formatEnumeration(text) {
-            text = bulleted
-        }
-
-        // 4. Re-apply chat trailing period trim if active
-        if edits.contains(where: { $0.kind == .tonePolish && $0.applied }) {
-            text = dropSingleSentenceTrailingPeriod(text)
-        }
-
-        // 5. Re-apply LLM rewrite if explicitly toggled on
         if let llm = edits.first(where: { $0.kind == .llmRewrite && $0.applied }) {
+            // Start from the accepted LLM rewrite, then layer any active homophone suggestions on top.
             text = llm.replacement
+            for edit in edits where edit.applied && edit.kind == .homophone {
+                text = replaceExactOnceOrAll(in: text, original: edit.original, replacement: edit.replacement)
+            }
+        } else {
+            text = applyingAliases(edits, to: text)
+
+            // Replay active edits against the same source used to plan them.
+            for edit in edits where edit.applied {
+                switch edit.kind {
+                case .homophone:
+                    text = replaceExactOnceOrAll(in: text, original: edit.original, replacement: edit.replacement)
+                case .fillerRemoval, .selfCorrection:
+                    if let range = editRange(edit, in: text) {
+                        text.replaceSubrange(range, with: edit.replacement)
+                    }
+                case .aliasCorrection, .punctuationAndSpacing, .enumeration, .tonePolish, .llmRewrite, .spokenNumber:
+                    break
+                }
+            }
+
+            // 2. Re-run punctuation/spacing if that edit is active
+            if edits.contains(where: { $0.kind == .punctuationAndSpacing && $0.applied }) {
+                text = finalizeTypography(text, settings: settings, codingMode: codingMode)
+            }
+
+            // 3. Re-apply enumeration if active
+            if edits.contains(where: { $0.kind == .enumeration && $0.applied }),
+               let bulleted = formatEnumeration(text) {
+                text = bulleted
+            }
+
+            // 4. Re-apply chat trailing period trim if active
+            if edits.contains(where: { $0.kind == .tonePolish && $0.applied }) {
+                text = dropSingleSentenceTrailingPeriod(text)
+            }
         }
 
         for edit in edits where edit.kind == .spokenNumber && edit.applied {

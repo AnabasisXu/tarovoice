@@ -945,12 +945,36 @@ pub fn render_candidate_hud(
                                 "深度整理"
                             });
                             let pic = if session.is_polishing { Icon::X } else { Icon::Sparkles };
-                            if styled_button(ui, theme, &plbl, Some(pic), None, ps, true)
-                                .hint(ui_text("使用 AI 后端润色当前听写（不限字数）"))
-                                .clicked()
-                                && interactive
-                            {
-                                actions.push(HudAction::ManualPolish);
+                            let galley = ui.painter().layout_no_wrap(
+                                plbl.clone(),
+                                theme.font(TypeScale::Caption),
+                                ps.fg,
+                            );
+                            let full_w = galley.size().x + 14.0 + 6.0 + ps.pad_x * 2.0 + 6.0;
+                            if ui.available_width() >= full_w {
+                                if styled_button(ui, theme, &plbl, Some(pic), None, ps, true)
+                                    .hint(ui_text("使用 AI 后端润色当前听写（不限字数）"))
+                                    .clicked()
+                                    && interactive
+                                {
+                                    actions.push(HudAction::ManualPolish);
+                                }
+                            } else {
+                                let (pr, presp) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::click());
+                                let presp = presp
+                                    .on_hover_cursor(CursorIcon::PointingHand)
+                                    .hint(format!("{plbl} · {}", ui_text("使用 AI 后端润色当前听写（不限字数）")));
+                                let bg = if presp.hovered() { ps.bg_hover } else { ps.bg };
+                                ui.painter().rect_filled(pr, CornerRadius::same(14), bg);
+                                paint_icon(
+                                    ui.painter(),
+                                    Rect::from_center_size(pr.center(), vec2(14.0, 14.0)),
+                                    pic,
+                                    ps.fg,
+                                );
+                                if presp.clicked() && interactive {
+                                    actions.push(HudAction::ManualPolish);
+                                }
                             }
                         }
                     });

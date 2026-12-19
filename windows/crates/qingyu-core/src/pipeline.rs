@@ -18,12 +18,13 @@ use crate::models::{
 };
 use crate::rewrite::{OpenAICompatibleLLMRewriteProvider, RewriteError, RewriteResult};
 use crate::rewrite_presets::{
-    ResolvedLLMCredentials, RewritePresetCatalog, RewriteProviderConfig,
+    ResolvedLLMCredentials, RewritePresetCatalog, RewriteProviderConfig, RewriteTriggerMode,
 };
 use crate::scene::AppSceneDetector;
 use crate::store::LexiconStore;
 
 pub const MAX_AUTO_POLISH_CHARS: usize = 1500;
+pub const MIN_CHARS_FOR_DURATION_TRIGGER: usize = 12;
 
 #[derive(Clone, Debug, Default)]
 pub struct RuleSessionOptions {
@@ -31,6 +32,7 @@ pub struct RuleSessionOptions {
     pub rewrite_engine_label: Option<String>,
     pub llm_latency_ms: Option<i64>,
     pub is_polishing: bool,
+    pub polish_rejected: bool,
     pub llm_status_note: Option<String>,
     pub session_id: Option<Uuid>,
 }
@@ -326,7 +328,13 @@ impl DictationPipeline {
                 };
             }
         }
-        if cfg.is_loopback_endpoint() || preset.is_local {
+        if {
+            let raw = cfg.endpoint.trim();
+            let ep = if raw.is_empty() { preset.endpoint.trim() } else { raw };
+            EngineEndpoint::parse_allowed(ep)
+                .map(|u| EngineEndpoint::loopback(&u))
+                .unwrap_or_else(|| cfg.is_loopback_endpoint())
+        } || preset.is_local {
             return ResolvedLLMCredentials {
                 api_key: None,
                 has_key: true,
@@ -415,7 +423,7 @@ impl DictationPipeline {
         preset_id: Option<&str>,
         config_override: Option<&RewriteProviderConfig>,
     ) -> bool {
-        let (id, cfg) = {
+        let (id, cfg, ep) = {
             let guard = self.store.lock().expect("store lock");
             let id = preset_id
                 .unwrap_or(&guard.settings.rewrite_preset_id)
@@ -423,9 +431,10 @@ impl DictationPipeline {
             let cfg = config_override
                 .cloned()
                 .unwrap_or_else(|| guard.settings.rewrite_config(Some(&id)));
-            (id, cfg)
+            let ep = guard.settings.effective_rewrite_endpoint(Some(&id), Some(&cfg));
+            (id, cfg, ep)
         };
-        let ep = cfg.endpoint.trim();
+        let ep = ep.trim();
         let model = cfg.model.trim();
         if ep.is_empty() || model.is_empty() {
             return false;
@@ -489,12 +498,24 @@ impl DictationPipeline {
         scene: SceneMode,
         active_bundle_id: &str,
     ) -> bool {
-        let (enabled, min_chars, is_private) = {
+        self.should_auto_polish_with_duration(raw_text, scene, active_bundle_id, 0)
+    }
+
+    pub fn should_auto_polish_with_duration(
+        &self,
+        raw_text: &str,
+        scene: SceneMode,
+        active_bundle_id: &str,
+        audio_duration_ms: i64,
+    ) -> bool {
+        let (enabled, trigger_mode, min_chars, min_dur_secs, is_private) = {
             let guard = self.store.lock().expect("store lock");
             let s = &guard.settings;
             (
                 s.ai_polish_enabled || s.rewrite_mode == RewriteEngineMode::OpenAICompatibleLLM,
+                s.rewrite_trigger_mode,
                 s.rewrite_min_chars,
+                s.rewrite_min_duration_seconds,
                 s.is_private_app(active_bundle_id),
             )
         };
@@ -502,7 +523,21 @@ impl DictationPipeline {
             return false;
         }
         let count = ChineseFormatter::effective_char_count(raw_text);
-        if count < min_chars || count > MAX_AUTO_POLISH_CHARS {
+        if count > MAX_AUTO_POLISH_CHARS {
+            return false;
+        }
+        let meets = match trigger_mode {
+            RewriteTriggerMode::Chars => count >= min_chars,
+            RewriteTriggerMode::Duration => {
+                if audio_duration_ms > 0 {
+                    count >= MIN_CHARS_FOR_DURATION_TRIGGER
+                        && audio_duration_ms >= (min_dur_secs as i64) * 1000
+                } else {
+                    count >= MIN_CHARS_FOR_DURATION_TRIGGER.max((min_dur_secs as usize) * 4)
+                }
+            }
+        };
+        if !meets {
             return false;
         }
         self.is_rewrite_configured(None, None)
@@ -720,6 +755,7 @@ impl DictationPipeline {
             rewrite_engine_label: rewrite_label,
             llm_latency_ms: opts.llm_latency_ms,
             is_polishing: opts.is_polishing,
+            polish_rejected: opts.polish_rejected,
             cached_llm_polish: effective_external,
             llm_status_note: opts.llm_status_note,
             created_at: Utc::now(),
@@ -737,7 +773,12 @@ impl DictationPipeline {
         let mut opts = RuleSessionOptions::default();
 
         if !req.local_rules_only
-            && self.should_auto_polish(&req.raw_text, effective_scene, &active_bundle_id)
+            && self.should_auto_polish_with_duration(
+                &req.raw_text,
+                effective_scene,
+                &active_bundle_id,
+                req.audio_duration_ms,
+            )
         {
             match self
                 .run_llm_polish(
@@ -768,7 +809,7 @@ impl DictationPipeline {
         self.build_rule_session(req, opts).await
     }
 
-    /// Rebuilds a session for a new scene WITHOUT re-invoking the LLM (reuses cached polish text).
+    /// Rebuilds a session for a new scene WITHOUT re-invoking the LLM (reuses cached polish text unless rejected).
     pub async fn rebuild_session(
         &self,
         session: &CandidateSession,
@@ -788,10 +829,23 @@ impl DictationPipeline {
                 local_rules_only: true,
             },
             RuleSessionOptions {
-                external_polished_text: session.cached_llm_polish.clone(),
-                rewrite_engine_label: Some(session.rewrite_engine_label.clone()),
-                llm_latency_ms: session.llm_latency_ms,
+                external_polished_text: if session.polish_rejected {
+                    None
+                } else {
+                    session.cached_llm_polish.clone()
+                },
+                rewrite_engine_label: Some(if session.polish_rejected {
+                    ui_text("本地安全规则")
+                } else {
+                    session.rewrite_engine_label.clone()
+                }),
+                llm_latency_ms: if session.polish_rejected {
+                    None
+                } else {
+                    session.llm_latency_ms
+                },
                 is_polishing: session.is_polishing,
+                polish_rejected: session.polish_rejected,
                 llm_status_note: session.llm_status_note.clone(),
                 session_id: Some(session.id),
             },

@@ -14,14 +14,14 @@ use qingyu_core::{
     check_latest_release, is_valid_model_dir, set_interface_language, should_auto_check, ui_text,
     ui_text_fmt, ASREngineMode, ASRError, AppPalette, AppSettings, AssociationItem,
     AssociationRule, CandidateItem, CandidateSession, CandidateStyle, ChineseFormatter,
-    CloudASRConfig, CommitStyle, CredentialStorageMode, DictationPipeline, EngineHealth,
-    EngineLocation, FocusGuard, FocusTarget, HUDPosition, HistoryRecord, HotkeyPreset,
-    ImportPreviewResult, InsertionDecision, InterfaceLanguage, LexiconCategory, LexiconEntry,
-    LexiconStore, LocalASRInstallation, LocalLLMProbeResult, LocalQwenASRClient,
-    OpenAICompatibleLLMRewriteProvider, PendingDraft, ProcessTextRequest, ReleaseInfo,
-    RewriteError, RewritePresetCatalog, RewriteProviderConfig, RewriteResult, RewriteTestOutcome,
-    RuleSessionOptions, SceneMode, SecretSlot, SecretStore, StoreSnapshot, TextDiff, UiPreferences,
-    VolcengineAuthMode, RELEASE_PAGE_URL,
+    CloudASRConfig, CommitStyle, CredentialStorageMode, DictationPipeline, EditKind,
+    EngineEndpoint, EngineHealth, EngineLocation, FocusGuard, FocusTarget, HUDPosition,
+    HistoryRecord, HotkeyPreset, ImportPreviewResult, InsertionDecision, InterfaceLanguage,
+    LexiconCategory, LexiconEntry, LexiconStore, LocalASRInstallation, LocalLLMProbeResult,
+    LocalQwenASRClient, OpenAICompatibleLLMRewriteProvider, PendingDraft, ProcessTextRequest,
+    ReleaseInfo, RewriteError, RewritePresetCatalog, RewriteProviderConfig, RewriteResult,
+    RewriteTestOutcome, RewriteTriggerMode, RuleSessionOptions, SceneMode, SecretSlot, SecretStore,
+    StoreSnapshot, TextDiff, UiPreferences, VolcengineAuthMode, RELEASE_PAGE_URL,
 };
 use qingyu_platform::{
     all_monitors, clear_tray_captured_window, current_monitor_work_area, default_secret_store,
@@ -239,6 +239,8 @@ pub struct LastInjection {
     pub target: Option<FocusSnapshot>,
     pub expected_after_caret: Option<CaretRange>,
     pub can_undo: bool,
+    pub location: EngineLocation,
+    pub history_record_id: Option<Uuid>,
 }
 
 #[derive(Clone, Debug)]
@@ -545,6 +547,8 @@ pub struct AppState {
     pub polish_task: Option<tokio::task::JoinHandle<()>>,
     pub polish_request_id: Uuid,
     pub direct_polish_committed: bool,
+    pub pending_direct_polish: Option<(CandidateSession, bool)>,
+    pub last_history_record_id: Option<Uuid>,
     pub preserved_audio_path: Option<PathBuf>,
     pub preserved_audio_duration_ms: i64,
     pub preserved_audio_sandbox: bool,
@@ -601,9 +605,11 @@ pub struct AppState {
     pub last_polish_failed: bool,
     pub is_testing_rewrite: bool,
     pub rewrite_test_request_id: Uuid,
+    pub rewrite_test_task: Option<tokio::task::JoinHandle<()>>,
     pub rewrite_test_outcome: Option<RewriteTestOutcome>,
     pub is_probing_local_llm: bool,
     pub local_llm_probe_request_id: Uuid,
+    pub local_llm_probe_task: Option<tokio::task::JoinHandle<()>>,
     pub local_llm_probe_result: Option<LocalLLMProbeResult>,
     pub scroll_to_rewrite_pending: bool,
     pub open_main_for_rewrite_requested: bool,
@@ -766,6 +772,8 @@ impl AppState {
             polish_task: None,
             polish_request_id: Uuid::new_v4(),
             direct_polish_committed: false,
+            pending_direct_polish: None,
+            last_history_record_id: None,
             preserved_audio_path: None,
             preserved_audio_duration_ms: 0,
             preserved_audio_sandbox: true,
@@ -812,9 +820,11 @@ impl AppState {
             last_polish_failed: false,
             is_testing_rewrite: false,
             rewrite_test_request_id: Uuid::new_v4(),
+            rewrite_test_task: None,
             rewrite_test_outcome: None,
             is_probing_local_llm: false,
             local_llm_probe_request_id: Uuid::new_v4(),
+            local_llm_probe_task: None,
             local_llm_probe_result: None,
             scroll_to_rewrite_pending: false,
             open_main_for_rewrite_requested: false,
@@ -1037,6 +1047,7 @@ impl AppState {
             rewrite_engine_label: ui_text("本地安全规则"),
             llm_latency_ms: None,
             is_polishing: false,
+            polish_rejected: false,
             cached_llm_polish: None,
             llm_status_note: None,
             created_at: Utc::now(),
@@ -1450,7 +1461,7 @@ impl AppState {
                     if request_id != self.active_request_id {
                         continue;
                     }
-                    self.handle_transcription_session(session, true, preview_only, false);
+                    self.handle_transcription_session(session, true, preview_only, !preview_only);
                 }
                 AppMsg::SceneRebuilt {
                     request_id,
@@ -1460,15 +1471,82 @@ impl AppState {
                     if request_id != self.active_request_id {
                         continue;
                     }
-                    if let HUDMode::Candidates {
-                        session: ref mut cur,
-                        ..
-                    } = self.hud_mode
-                    {
-                        if cur.id == session_id && !cur.has_manual_edits {
-                            *cur = session;
-                            self.sync_pending_draft();
+                    let merge_info = match &self.hud_mode {
+                        HUDMode::Candidates { session: cur, .. }
+                            if cur.id == session_id && !cur.has_manual_edits =>
+                        {
+                            Some((
+                                cur.cached_llm_polish.clone(),
+                                cur.polish_rejected,
+                                cur.is_polishing,
+                                cur.llm_latency_ms,
+                                cur.rewrite_engine_label.clone(),
+                                cur.llm_status_note.clone(),
+                                cur.raw_text.clone(),
+                                cur.is_private_app,
+                            ))
                         }
+                        _ => None,
+                    };
+                    if let Some((
+                        cur_cached,
+                        cur_rejected,
+                        cur_polishing,
+                        cur_llm_ms,
+                        cur_rw_label,
+                        cur_note,
+                        cur_raw,
+                        cur_private,
+                    )) = merge_info
+                    {
+                        let mut next = session;
+                        let polish_changed =
+                            cur_cached != next.cached_llm_polish || cur_rejected != next.polish_rejected;
+                        if polish_changed {
+                            let ext = if cur_rejected { None } else { cur_cached.as_deref() };
+                            let formatted = ChineseFormatter::format(
+                                &cur_raw,
+                                next.scene,
+                                &self.settings,
+                                &self.entries,
+                                ext,
+                            );
+                            let assoc = if self.settings.enable_associations {
+                                self.pipeline
+                                    .suggest_associations(&formatted.primary_text, cur_private)
+                            } else {
+                                Vec::new()
+                            };
+                            next.edited_text = formatted.primary_text;
+                            next.primary_style = formatted.primary_style;
+                            next.candidates = formatted.candidates;
+                            next.edits = formatted.edits;
+                            next.diff_segments = formatted.diff_segments;
+                            next.applied_replacements = formatted.applied_replacements;
+                            next.corrections = formatted.corrections;
+                            next.associations = assoc;
+                            next.selected_index = formatted
+                                .recommended_index
+                                .min(next.candidates.len().saturating_sub(1));
+                        }
+                        next.is_polishing = cur_polishing;
+                        next.polish_rejected = cur_rejected;
+                        next.cached_llm_polish = cur_cached;
+                        next.llm_latency_ms = if cur_rejected { None } else { cur_llm_ms };
+                        next.rewrite_engine_label = if cur_rejected {
+                            ui_text("本地安全规则")
+                        } else {
+                            cur_rw_label
+                        };
+                        next.llm_status_note = cur_note;
+                        if let HUDMode::Candidates {
+                            session: ref mut cur,
+                            ..
+                        } = self.hud_mode
+                        {
+                            *cur = next;
+                        }
+                        self.sync_pending_draft();
                     }
                 }
                 AppMsg::DirectPolishTimedOut {
@@ -1480,6 +1558,7 @@ impl AppState {
                         continue;
                     }
                     self.direct_polish_committed = true;
+                    self.pending_direct_polish = None;
                     self.last_polish_failed = true;
                     self.last_polish_status = Some(ui_text("上次超时"));
                     let text = session.edited_text.clone();
@@ -1505,6 +1584,7 @@ impl AppState {
                     self.polish_task = None;
                     if !self.direct_polish_committed {
                         self.direct_polish_committed = true;
+                        self.pending_direct_polish = None;
                         match result {
                             Ok(Some(res)) if !res.text.trim().is_empty() && !res.bypassed_for_privacy => {
                                 self.record_polish_success(&res);
@@ -1589,6 +1669,7 @@ impl AppState {
                             let formatted_res = if let HUDMode::Candidates { ref session, .. } = self.hud_mode {
                                 Some((
                                     session.has_manual_edits,
+                                    session.polish_rejected,
                                     session.raw_text.clone(),
                                     session.scene,
                                     session.is_private_app,
@@ -1596,7 +1677,7 @@ impl AppState {
                             } else {
                                 None
                             };
-                            if let Some((has_edits, raw, scene, is_private)) = formatted_res {
+                            if let Some((has_edits, polish_rejected, raw, scene, is_private)) = formatted_res {
                                 let formatted = ChineseFormatter::format(
                                     &raw,
                                     scene,
@@ -1604,12 +1685,14 @@ impl AppState {
                                     &self.entries,
                                     Some(&res.text),
                                 );
-                                if has_edits {
+                                if has_edits || polish_rejected {
                                     if let HUDMode::Candidates { ref mut session, .. } = self.hud_mode {
                                         session.is_polishing = false;
                                         session.cached_llm_polish = Some(res.text.clone());
                                         session.llm_latency_ms = Some(res.latency_ms);
-                                        session.rewrite_engine_label = res.engine_label.clone();
+                                        if !session.polish_rejected {
+                                            session.rewrite_engine_label = res.engine_label.clone();
+                                        }
                                         let clean = formatted
                                             .candidates
                                             .iter()
@@ -1640,7 +1723,11 @@ impl AppState {
                                     } else {
                                         Vec::new()
                                     };
-                                    let downgraded = formatted.primary_style != CandidateStyle::AiPolished;
+                                    let downgraded = formatted.edits.iter().any(|e| {
+                                        e.kind == EditKind::LlmRewrite
+                                            && !e.applied
+                                            && e.protection_note.is_some()
+                                    });
                                     if let HUDMode::Candidates { ref mut session, .. } = self.hud_mode {
                                         session.edited_text = formatted.primary_text;
                                         session.primary_style = formatted.primary_style;
@@ -1693,6 +1780,7 @@ impl AppState {
                         continue;
                     }
                     self.is_testing_rewrite = false;
+                    self.rewrite_test_task = None;
                     let name = self.settings.active_rewrite_preset().localized_short_title();
                     if outcome.ok {
                         self.last_polish_failed = false;
@@ -1711,10 +1799,13 @@ impl AppState {
                     preset_id,
                     result,
                 } => {
-                    if request_id != self.local_llm_probe_request_id {
+                    if request_id != self.local_llm_probe_request_id
+                        || self.settings.rewrite_preset_id != preset_id
+                    {
                         continue;
                     }
                     self.is_probing_local_llm = false;
+                    self.local_llm_probe_task = None;
                     if result.reachable {
                         let ep = result.endpoint.clone();
                         let first_model = result.models.first().cloned();
@@ -1859,6 +1950,7 @@ impl AppState {
     }
 
     fn begin_recording(&mut self, in_sandbox: bool, preferred_hwnd: Option<usize>) {
+        self.preserve_pending_direct_polish();
         self.clear_preserved_audio();
         let focus = if in_sandbox {
             None
@@ -2070,6 +2162,7 @@ impl AppState {
 
         let req_id = Uuid::new_v4();
         self.active_request_id = req_id;
+        self.preserve_pending_direct_polish();
         self.abort_active_task();
         self.abort_polish_task();
         if delete_on_success {
@@ -2185,6 +2278,7 @@ impl AppState {
         }
         let req_id = Uuid::new_v4();
         self.active_request_id = req_id;
+        self.preserve_pending_direct_polish();
         self.abort_active_task();
         self.abort_polish_task();
         let pipeline = Arc::clone(&self.pipeline);
@@ -2195,8 +2289,10 @@ impl AppState {
         self.active_task = Some(self.runtime.spawn(async move {
             let mut req = ProcessTextRequest::new(raw_owned);
             req.scene_override = Some(scene);
-            req.local_rules_only = preview_only;
-            let session = pipeline.process_text(req).await;
+            req.local_rules_only = true;
+            let session = pipeline
+                .build_rule_session(req, RuleSessionOptions::default())
+                .await;
             let _ = tx.send(AppMsg::TextProcessed {
                 request_id: req_id,
                 session,
@@ -2236,10 +2332,11 @@ impl AppState {
         }
 
         let will_polish = allow_auto_polish
-            && self.pipeline.should_auto_polish(
+            && self.pipeline.should_auto_polish_with_duration(
                 &session.raw_text,
                 session.scene,
                 &session.active_bundle_id,
+                session.audio_duration_ms,
             );
 
         let commit_style = self.recording_commit_style.unwrap_or(self.settings.commit_style);
@@ -2346,6 +2443,7 @@ impl AppState {
         );
         if let Some(item) = session.edits.iter_mut().find(|e| e.id == edit_id) {
             let new_applied = !item.applied;
+            let kind = item.kind;
             let should_learn = new_applied && item.learnable_pair && self.settings.auto_learn_corrections;
             let orig = item.original.clone();
             let repl = item.replacement.clone();
@@ -2373,6 +2471,20 @@ impl AppState {
             } else {
                 session.edited_text = next;
             }
+            if kind == EditKind::LlmRewrite {
+                if new_applied {
+                    session.polish_rejected = false;
+                    session.primary_style = CandidateStyle::AiPolished;
+                } else {
+                    session.polish_rejected = true;
+                    session.primary_style = if session.edits.iter().any(|e| e.applied) {
+                        CandidateStyle::Polished
+                    } else {
+                        CandidateStyle::Raw
+                    };
+                    session.rewrite_engine_label = ui_text("本地安全规则");
+                }
+            }
             session.diff_segments = TextDiff::diff(&session.raw_text, &session.edited_text);
             session.associations = self
                 .pipeline
@@ -2390,7 +2502,9 @@ impl AppState {
             }
             session.edited_text = session.raw_text.clone();
             session.has_manual_edits = false;
+            session.polish_rejected = true;
             session.primary_style = CandidateStyle::Raw;
+            session.rewrite_engine_label = ui_text("本地安全规则");
             session.diff_segments = TextDiff::diff(&session.raw_text, &session.edited_text);
         }
     }
@@ -2400,6 +2514,14 @@ impl AppState {
             session.edited_text = item.text.clone();
             session.primary_style = item.style;
             session.has_manual_edits = false;
+            session.polish_rejected = item.style != CandidateStyle::AiPolished;
+            if item.style == CandidateStyle::Raw {
+                session.applied_replacements.clear();
+                for e in &mut session.edits {
+                    e.applied = false;
+                }
+                session.rewrite_engine_label = ui_text("本地安全规则");
+            }
             session.diff_segments = TextDiff::diff(&session.raw_text, &session.edited_text);
             session.associations = self
                 .pipeline
@@ -2460,6 +2582,8 @@ impl AppState {
                 target: None,
                 expected_after_caret: None,
                 can_undo: true,
+                location: session.engine_location,
+                history_record_id: self.last_history_record_id,
             });
             self.hud_mode = HUDMode::Committed(CommittedToast {
                 text,
@@ -2608,6 +2732,8 @@ impl AppState {
                     target: Some(target),
                     expected_after_caret,
                     can_undo,
+                    location: session.engine_location,
+                    history_record_id: self.last_history_record_id,
                 });
                 self.hud_mode = HUDMode::Committed(CommittedToast {
                     text,
@@ -2775,6 +2901,13 @@ impl AppState {
         self.dismiss_hud();
     }
 
+    fn update_history_record(&mut self, id: Uuid, final_text: &str, style: CandidateStyle) {
+        if let Ok(mut guard) = self.store.lock() {
+            guard.update_history(id, final_text, style);
+        }
+        self.sync_from_store();
+    }
+
     pub fn revert_last_commit_to_raw(&mut self) {
         let Some(last) = self.last_injection.clone() else {
             if let HUDMode::Committed(ref t) = self.hud_mode {
@@ -2785,7 +2918,7 @@ impl AppState {
             return;
         };
         let replacement = last.raw_text.clone();
-        self.replace_last_commit(last, &replacement, &ui_text("已复制原文"));
+        self.replace_last_commit(last, &replacement, CandidateStyle::Raw, &ui_text("已复制原文"));
     }
 
     pub fn apply_late_polished_commit(&mut self) {
@@ -2798,6 +2931,9 @@ impl AppState {
         };
         let Some(last) = self.last_injection.clone() else {
             let _ = self.copy_text(&replacement);
+            if let Some(hid) = self.last_history_record_id {
+                self.update_history_record(hid, &replacement, CandidateStyle::AiPolished);
+            }
             self.show_banner(ui_text("原窗口已变化，已复制润色版到剪贴板"), false);
             self.dismiss_hud();
             return;
@@ -2805,14 +2941,25 @@ impl AppState {
         self.replace_last_commit(
             last,
             &replacement,
+            CandidateStyle::AiPolished,
             &ui_text("原窗口已变化，已复制润色版到剪贴板"),
         );
     }
 
-    fn replace_last_commit(&mut self, last: LastInjection, replacement: &str, fallback_banner: &str) {
+    fn replace_last_commit(
+        &mut self,
+        last: LastInjection,
+        replacement: &str,
+        history_style: CandidateStyle,
+        fallback_banner: &str,
+    ) {
+        self.abort_polish_task();
         if last.inserted_into_sandbox {
             self.sandbox_text = replacement.to_string();
             self.update_sandbox_live_associations();
+            if let Some(hid) = last.history_record_id {
+                self.update_history_record(hid, replacement, history_style);
+            }
             self.dismiss_hud();
             return;
         }
@@ -2820,15 +2967,59 @@ impl AppState {
             if let Some(ref target) = last.target {
                 if TextInjector::undo_last(target, last.expected_after_caret).unwrap_or(false) {
                     std::thread::sleep(Duration::from_millis(50));
-                    let _ = TextInjector::paste_text(replacement, Some(target), self.settings.restore_clipboard);
-                    self.dismiss_hud();
+                    let outcome = TextInjector::paste_text(
+                        replacement,
+                        Some(target),
+                        self.settings.restore_clipboard,
+                    );
+                    if matches!(outcome, InjectionOutcome::Inserted { .. }) {
+                        if let Some(hid) = last.history_record_id {
+                            self.update_history_record(hid, replacement, history_style);
+                        }
+                        self.dismiss_hud();
+                        return;
+                    }
+                    let _ = self.copy_text(replacement);
+                    let detail = match outcome {
+                        InjectionOutcome::Failed(msg)
+                        | InjectionOutcome::NoPermission(msg)
+                        | InjectionOutcome::CopiedOnly(msg)
+                            if !msg.trim().is_empty() =>
+                        {
+                            msg
+                        }
+                        _ => ui_text("原窗口撤销后未能完成粘贴，已将文本复制到剪贴板，请手动 Ctrl+V。"),
+                    };
+                    self.hud_mode = HUDMode::Error(HUDErrorInfo {
+                        kind: HUDErrorKind::InjectionFailed,
+                        title: ui_text("替换粘贴失败，已复制"),
+                        message: detail,
+                        location: last.location,
+                        can_retry_audio: false,
+                        can_retry_recording: false,
+                        can_open_mic_settings: false,
+                        can_recheck_engine: false,
+                        preserved_text: Some(replacement.to_string()),
+                    });
+                    self.is_floating_panel_visible = true;
                     return;
                 }
             }
         }
         let _ = self.copy_text(replacement);
         self.show_banner(fallback_banner.to_string(), false);
-        self.dismiss_hud();
+        self.hud_mode = HUDMode::Error(HUDErrorInfo {
+            kind: HUDErrorKind::InjectionFailed,
+            title: ui_text("替换粘贴失败，已复制"),
+            message: fallback_banner.to_string(),
+            location: last.location,
+            can_retry_audio: false,
+            can_retry_recording: false,
+            can_open_mic_settings: false,
+            can_recheck_engine: false,
+            preserved_text: Some(replacement.to_string()),
+        });
+        self.is_floating_panel_visible = true;
     }
 
     pub fn abort_active_task(&mut self) {
@@ -2844,7 +3035,35 @@ impl AppState {
         self.polish_request_id = Uuid::new_v4();
     }
 
+    pub fn preserve_pending_direct_polish(&mut self) {
+        let Some((session, _in_sandbox)) = self.pending_direct_polish.take() else {
+            return;
+        };
+        self.direct_polish_committed = true;
+        self.abort_polish_task();
+        if session.edited_text.trim().is_empty() {
+            return;
+        }
+        let text = session.edited_text.clone();
+        let raw = session.raw_text.clone();
+        let style = session.primary_style;
+        self.record_commit_history(&session, &raw, &text, style);
+        let _ = self.copy_text(&text);
+        self.show_banner(ui_text("已保留上一段规则版到历史与剪贴板"), false);
+    }
+
     pub fn dismiss_hud(&mut self) {
+        if let Some((session, in_sandbox)) = self.pending_direct_polish.take() {
+            self.direct_polish_committed = true;
+            self.abort_polish_task();
+            let text = session.edited_text.clone();
+            let raw = session.raw_text.clone();
+            let style = session.primary_style;
+            self.last_polish_failed = false;
+            self.last_polish_status = Some(ui_text("已取消润色"));
+            self.perform_commit(session, text, raw, style, in_sandbox, false);
+            return;
+        }
         if self.recorder.is_recording() {
             self.recorder.cancel();
             self.update_tray_labels();
@@ -2971,10 +3190,12 @@ impl AppState {
         style: CandidateStyle,
     ) {
         if session.is_private_app || final_text.trim().is_empty() {
+            self.last_history_record_id = None;
             return;
         }
+        let rec_id = Uuid::new_v4();
         let rec = HistoryRecord {
-            id: Uuid::new_v4(),
+            id: rec_id,
             timestamp: Utc::now(),
             active_app_name: session.active_app_name.clone(),
             scene: session.scene,
@@ -2991,6 +3212,7 @@ impl AppState {
             guard.record_usage(final_text);
             guard.append_history(rec);
         }
+        self.last_history_record_id = Some(rec_id);
         self.sync_from_store();
     }
 
@@ -3397,10 +3619,22 @@ impl AppState {
     }
 
     pub fn select_rewrite_preset(&mut self, preset_id: &str) {
+        if let Some(handle) = self.rewrite_test_task.take() {
+            handle.abort();
+        }
+        if let Some(handle) = self.local_llm_probe_task.take() {
+            handle.abort();
+        }
+        self.rewrite_test_request_id = Uuid::new_v4();
+        self.local_llm_probe_request_id = Uuid::new_v4();
+        self.is_testing_rewrite = false;
+        self.is_probing_local_llm = false;
         self.settings.select_rewrite_preset(preset_id);
         self.llm_key_draft.clear();
         self.rewrite_test_outcome = None;
         self.local_llm_probe_result = None;
+        self.last_polish_status = None;
+        self.last_polish_failed = false;
         self.refresh_llm_secret_presence(preset_id);
         self.persist_settings();
     }
@@ -3416,6 +3650,49 @@ impl AppState {
         self.persist_settings();
     }
 
+    pub fn is_rewrite_configured_cached(
+        &self,
+        preset_id: Option<&str>,
+        config_override: Option<&RewriteProviderConfig>,
+    ) -> bool {
+        let id = preset_id.unwrap_or(&self.settings.rewrite_preset_id);
+        let preset = RewritePresetCatalog::shared().preset(id);
+        let owned;
+        let cfg = match config_override {
+            Some(c) => c,
+            None => {
+                owned = self.settings.rewrite_config(Some(id));
+                &owned
+            }
+        };
+        let ep = self.settings.effective_rewrite_endpoint(Some(id), Some(cfg));
+        let model = cfg.model.trim();
+        if ep.trim().is_empty() || model.is_empty() {
+            return false;
+        }
+        let Some(url) = EngineEndpoint::parse_allowed(ep.trim()) else {
+            return false;
+        };
+        if EngineEndpoint::loopback(&url) {
+            return true;
+        }
+        if cfg.reuse_asr_key {
+            if let Some(asr_mode) = preset.reusable_asr() {
+                return self.has_configured_secret(asr_mode, SecretSlot::Primary);
+            }
+        }
+        match cfg.credential_mode {
+            CredentialStorageMode::Environment => {
+                let var = cfg.api_key_env_var.trim();
+                !var.is_empty() && std::env::var(var).ok().is_some_and(|v| !v.trim().is_empty())
+            }
+            CredentialStorageMode::SessionOnly => self.pipeline.session_store().has_llm(id),
+            CredentialStorageMode::Keychain => {
+                *self.llm_secret_presence_cache.get(id).unwrap_or(&false)
+            }
+        }
+    }
+
     pub fn ai_polish_status_summary(&self) -> String {
         if !self.settings.ai_polish_enabled {
             return ui_text("关");
@@ -3426,7 +3703,7 @@ impl AppState {
             }
         }
         let title = self.settings.active_rewrite_preset().localized_short_title();
-        if self.pipeline.is_rewrite_configured(None, None) {
+        if self.is_rewrite_configured_cached(None, None) {
             ui_text_fmt("{0} · 就绪", &[&title])
         } else {
             ui_text_fmt("{0} · 待配置", &[&title])
@@ -3464,11 +3741,14 @@ impl AppState {
             self.settings.sync_legacy_rewrite_fields(None);
             self.persist_settings();
             let title = self.settings.active_rewrite_preset().localized_short_title();
-            let min_s = self.settings.rewrite_min_chars.to_string();
-            self.show_banner(
-                ui_text_fmt("已开启 AI 润色（{0} · ≥{1} 字自动触发）", &[&title, &min_s]),
-                false,
-            );
+            let banner = if self.settings.rewrite_trigger_mode == RewriteTriggerMode::Duration {
+                let dur_s = self.settings.rewrite_min_duration_seconds.to_string();
+                ui_text_fmt("已开启 AI 润色（{0} · ≥{1} 秒自动触发）", &[&title, &dur_s])
+            } else {
+                let min_s = self.settings.rewrite_min_chars.to_string();
+                ui_text_fmt("已开启 AI 润色（{0} · ≥{1} 字自动触发）", &[&title, &min_s])
+            };
+            self.show_banner(banner, false);
             false
         } else {
             self.settings.ai_polish_enabled = false;
@@ -3495,7 +3775,7 @@ impl AppState {
         let tx = self.tx.clone();
         let repaint = Arc::clone(&self.repaint_ctx);
         let hwnd_shared = Arc::clone(&self.main_hwnd_shared);
-        self.runtime.spawn(async move {
+        self.rewrite_test_task = Some(self.runtime.spawn(async move {
             let outcome = rewriter.test_connection().await;
             let _ = tx.send(AppMsg::RewriteTested {
                 request_id: req_id,
@@ -3507,7 +3787,7 @@ impl AppState {
                 }
             }
             wake_window_paint(hwnd_shared.load(Ordering::SeqCst));
-        });
+        }));
     }
 
     pub fn probe_local_llm_models(&mut self, preset_id: &str) {
@@ -3523,7 +3803,7 @@ impl AppState {
         let tx = self.tx.clone();
         let repaint = Arc::clone(&self.repaint_ctx);
         let hwnd_shared = Arc::clone(&self.main_hwnd_shared);
-        self.runtime.spawn(async move {
+        self.local_llm_probe_task = Some(self.runtime.spawn(async move {
             let result = OpenAICompatibleLLMRewriteProvider::probe_local_models(
                 &preset,
                 Some(&endpoint),
@@ -3540,7 +3820,7 @@ impl AppState {
                 }
             }
             wake_window_paint(hwnd_shared.load(Ordering::SeqCst));
-        });
+        }));
     }
 
     fn start_direct_polish(&mut self, session: CandidateSession, in_sandbox: bool) {
@@ -3548,6 +3828,7 @@ impl AppState {
         let req_id = Uuid::new_v4();
         self.polish_request_id = req_id;
         self.direct_polish_committed = false;
+        self.pending_direct_polish = Some((session.clone(), in_sandbox));
         let budget = Duration::from_secs_f64(self.settings.rewrite_direct_timeout_seconds.clamp(0.5, 10.0));
         self.hud_mode = HUDMode::Transcribing {
             engine_label: ui_text("AI 润色中…"),
@@ -3661,6 +3942,7 @@ impl AppState {
         }
         if let HUDMode::Candidates { ref mut session, .. } = self.hud_mode {
             session.is_polishing = true;
+            session.polish_rejected = false;
             session.llm_status_note = None;
         }
         self.start_candidate_polish(info.1, Duration::from_secs(12));

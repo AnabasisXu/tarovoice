@@ -139,7 +139,10 @@ extension ChineseFormatter {
         "不仅如此", "不仅", "不但", "不只", "不光",
         "不管", "不论", "不好意思", "不客气", "不错",
         "差不多吧", "差不多", "不可思议", "不得不", "免不了",
-        "不至于", "一不小心", "不妨", "不禁", "不时"
+        "不至于", "一不小心", "不妨", "不禁", "不时",
+        "非常", "非得", "除非", "非但",
+        "特别", "别的", "别人", "区别", "分别", "级别", "个别", "告别", "识别", "辨别", "差别", "性别", "类别",
+        "未来", "未知", "无论", "无线", "无所谓", "无聊", "无疑", "无缝", "无限", "无奈", "无数", "无敌"
     ]
 
     private static func extractNegationCategories(_ text: String) -> Set<String> {
@@ -149,7 +152,7 @@ extension ChineseFormatter {
         for idiom in negationIdioms {
             s = s.replacingOccurrences(of: idiom, with: " ")
         }
-        let pattern = #"千万别|不可以|切勿|请勿|不要|尚未|从未|没有|不能|不可|无法|禁止|并非|不是|不会|别|勿|没|未|无|不|非"#
+        let pattern = #"千万别|不可以|不需要|切勿|请勿|不要|尚未|从未|没有|不能|不可|无法|禁止|不用|不必|无需|无须|并非|不是|不会|别|勿|没|未|无|不|非"#
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
         let ns = s as NSString
         var cats: Set<String> = []
@@ -162,6 +165,8 @@ extension ChineseFormatter {
                 cats.insert("absent")
             case "不能", "不可", "不可以", "无法", "禁止":
                 cats.insert("forbid")
+            case "不用", "不必", "无需", "无须", "不需要":
+                cats.insert("unneeded")
             default:
                 cats.insert("negate")
             }
@@ -177,32 +182,37 @@ extension ChineseFormatter {
         s = replacingRegex(#"(?m)^\s*\d{1,2}\s*[.、)）]\s+"#, in: s, with: " ")
         // Strip Chinese ordinals 第一..第十.
         s = replacingRegex(#"第[一二三四五六七八九十]"#, in: s, with: " ")
-        // Strip non-quantity "一" idioms / vague classifiers when not preceded by another numeral.
+        // Strip non-quantity "一" idioms / vague classifiers when not preceded by another numeral or "点".
         s = replacingRegex(
-            #"(?<![0-9零〇一二两三四五六七八九十百千万亿])一(?:不小心|方面|会儿|会|下|些|般|直|起|样|边|种|位|处|版|次|点儿|共|定|致|旦|切|遍|下子)"#,
+            #"(?<![0-9零〇一二两三四五六七八九十百千万亿点])一(?:不小心|方面|会儿|会|下|些|般|直|起|样|边|种|位|处|版|次|点儿|共|定|致|旦|切|遍|下子|件事)"#,
             in: s,
             with: " "
         )
         s = replacingRegex(
-            #"(?<![0-9零〇一二两三四五六七八九十百千万亿])一个(?![月年天小时分钟秒块元万亿])"#,
+            #"(?<![0-9零〇一二两三四五六七八九十百千万亿点])一个(?![月年天小时分钟秒块元万亿])"#,
             in: s,
             with: " "
         )
-        // Strip "一" in "另一方面" and common non-numeric numeral idioms ("千万不要", "万一", "十分", etc.).
+        // Strip vague "有一点" (e.g., 有一点慢 -> 有点慢) while preserving "有一点五" / "一点半".
+        s = replacingRegex(#"有一点(?![0-9零〇一二三四五六七八九十百千万亿半钟分])"#, in: s, with: " ")
+        // Strip common non-numeric numeral idioms ("千万不要", "万一", "十分满意", etc.) with numeric boundaries.
         s = replacingRegex(
-            #"另一方面|千方百计|千万|万一|万分|十分|十足|百忙|一再|再三|一时|一度|一律|一概|一向|一贯|一味|一举|一目|一齐|一并|一早|一连|一通|一番|一阵"#,
+            #"(?<![0-9零〇一二两三四五六七八九十百千万亿点])(?:另一方面|千方百计|千万|万一|万分|十足|百忙|一再|再三|一时|一度|一律|一概|一向|一贯|一味|一举|一目|一齐|一并|一早|一连|一通|一番|一阵)|(?<![0-9零〇一二两三四五六七八九十百千万亿点])十分(?!钟|之)"#,
             in: s,
             with: " "
         )
         // Strip comparative "一点" (e.g., 好一点/快一点) while preserving "一点开会".
-        s = replacingRegex(#"[好快慢多少小大早晚轻重长短高低远近近]一点"#, in: s, with: " ")
-        // Normalize HH:00 -> HH, HH:30 -> "HH 半".
-        s = replacingRegex(#"\b(\d{1,2}):00\b"#, in: s, with: "$1 ")
-        s = replacingRegex(#"\b(\d{1,2}):30\b"#, in: s, with: "$1 半 ")
+        s = replacingRegex(#"[好快慢多少小大早晚轻重长短高低远近]一点"#, in: s, with: " ")
+        // Normalize clock times BEFORE decimals so "三点五十" / "三点二十分" match "3:50" / "3:20".
+        s = replacingRegex(#"(?<!:)\b(\d{1,2}):00\b(?!:)"#, in: s, with: " $1 ")
+        s = replacingRegex(#"(?<!:)\b(\d{1,2}):([0-5]\d)\b(?!:)"#, in: s, with: " $1 $2 ")
+        s = replacingRegex(#"([0-9零〇一二两三四五六七八九十]+)\s*点\s*一刻"#, in: s, with: " $1 15 ")
+        s = replacingRegex(#"([0-9零〇一二两三四五六七八九十]+)\s*点\s*三刻"#, in: s, with: " $1 45 ")
+        s = replacingRegex(#"([0-9零〇一二两三四五六七八九十]+)\s*点\s*半"#, in: s, with: " $1 30 ")
+        s = replacingRegex(#"([0-9零〇一二两三四五六七八九十]+)\s*点\s*([0-9零〇一二两三四五六七八九十]+)\s*分(?!之)"#, in: s, with: " $1 $2 ")
+        s = replacingRegex(#"([零〇一二两三四五六七八九十]+)点([二三四五]十[一二三四五六七八九]?|十[一二三四五六七八九]?)(?!点)"#, in: s, with: " $1 $2 ")
         // Normalize "百分之X" -> "X%" (handled below via percent token).
         s = replacingRegex(#"百分之([0-9]+(?:\.[0-9]+)?|[零〇一二两三四五六七八九十百千万]+(?:点[零〇一二三四五六七八九]+)?)"#, in: s, with: "$1%")
-        // Normalize "点半" -> " 半 " so the integer hour and half-hour are extracted separately.
-        s = replacingRegex(#"([0-9零〇一二两三四五六七八九十]+)点半"#, in: s, with: "$1 半 ")
         // Convert Chinese multi-dot version or decimal phrases like "零点六点二" or "三点一四".
         s = replaceMatches(of: #"[零〇一二两三四五六七八九十百千万]+(?:点[零〇一二两三四五六七八九]+)+"#, in: s) { raw in
             let parts = raw.split(separator: "点", omittingEmptySubsequences: false).map(String.init)
@@ -226,7 +236,7 @@ extension ChineseFormatter {
         }
 
         var result: Set<String> = []
-        let tokenPattern = #"(?<![A-Za-z0-9])(-?\d+(?:\.\d+){2,})|(-?\d+(?:\.\d+)?)\s*([十百千万亿]?)(%?)|(?:一半|半个|半天|半小时|半年|半月|半分钟|(?<![一-龥])半)|([零〇一二两三四五六七八九十百千万亿]+)(%?)"#
+        let tokenPattern = #"(?<![A-Za-z0-9])(-?\d+(?:\.\d+){2,})|((?:(?<![A-Za-z0-9])-)?\d+(?:\.\d+)?)\s*([十百千万亿]?)(%?)|(?:一半|半个|半天|半小时|半年|半月|半分钟|(?<![一-龥])半)|([零〇一二两三四五六七八九十百千万亿]+)(%?)"#
         guard let regex = try? NSRegularExpression(pattern: tokenPattern) else { return result }
         let ns = s as NSString
         for match in regex.matches(in: s, range: NSRange(location: 0, length: ns.length)) {
@@ -303,52 +313,87 @@ extension ChineseFormatter {
         return out
     }
 
+    private static func checkedAdd(_ a: Int64, _ b: Int64) -> Int64? {
+        let (value, overflow) = a.addingReportingOverflow(b)
+        return overflow ? nil : value
+    }
+
+    private static func checkedMul(_ a: Int64, _ b: Int64) -> Int64? {
+        let (value, overflow) = a.multipliedReportingOverflow(by: b)
+        return overflow ? nil : value
+    }
+
     private static func parseRelaxedChineseInt(_ s: String) -> Int64? {
         guard !s.isEmpty else { return nil }
-        // Ignore bare "十万" style unit-only unless leading 十.
         var total: Int64 = 0
         var section: Int64 = 0
         var number: Int64 = 0
         var hasDigit = false
         var hasUnit = false
+        var lastUnit: Int64 = 0
+        var sawZeroSinceLastUnit = false
         for ch in s {
             if let d = chineseDigit(ch) {
                 if hasDigit && !hasUnit {
-                    // Digit-by-digit reading like "八四一二"
+                    // Digit-by-digit reading like "八四一二" or "二零二六"
                     if let run = parseChineseDigitRun(s), let v = Int64(run) {
                         return v
                     }
                     return nil
                 }
-                number = d
-                hasDigit = true
+                if d == 0 && hasUnit {
+                    sawZeroSinceLastUnit = true
+                    hasDigit = false
+                    number = 0
+                } else {
+                    number = d
+                    hasDigit = true
+                }
             } else {
                 switch ch {
                 case "十":
-                    section += (hasDigit ? number : 1) * 10
-                    number = 0; hasDigit = false; hasUnit = true
+                    guard let next = checkedAdd(section, (hasDigit ? number : 1) * 10) else { return nil }
+                    section = next
+                    number = 0; hasDigit = false; hasUnit = true; lastUnit = 10; sawZeroSinceLastUnit = false
                 case "百":
-                    section += (hasDigit ? number : 1) * 100
-                    number = 0; hasDigit = false; hasUnit = true
+                    guard let next = checkedAdd(section, (hasDigit ? number : 1) * 100) else { return nil }
+                    section = next
+                    number = 0; hasDigit = false; hasUnit = true; lastUnit = 100; sawZeroSinceLastUnit = false
                 case "千":
-                    section += (hasDigit ? number : 1) * 1_000
-                    number = 0; hasDigit = false; hasUnit = true
+                    guard let next = checkedAdd(section, (hasDigit ? number : 1) * 1_000) else { return nil }
+                    section = next
+                    number = 0; hasDigit = false; hasUnit = true; lastUnit = 1_000; sawZeroSinceLastUnit = false
                 case "万":
-                    section += hasDigit ? number : (section == 0 ? 1 : 0)
-                    total += section * 10_000
-                    section = 0; number = 0; hasDigit = false; hasUnit = true
+                    let add: Int64 = hasDigit ? number : (section == 0 ? 1 : 0)
+                    guard let sec = checkedAdd(section, add),
+                          let scaled = checkedMul(sec, 10_000),
+                          let next = checkedAdd(total, scaled) else { return nil }
+                    total = next
+                    section = 0; number = 0; hasDigit = false; hasUnit = true; lastUnit = 10_000; sawZeroSinceLastUnit = false
                 case "亿":
-                    section += hasDigit ? number : (section == 0 && total == 0 ? 1 : 0)
-                    total = (total + section) * 100_000_000
-                    section = 0; number = 0; hasDigit = false; hasUnit = true
+                    let add: Int64 = hasDigit ? number : (section == 0 && total == 0 ? 1 : 0)
+                    guard let sec = checkedAdd(section, add),
+                          let sum = checkedAdd(total, sec),
+                          let next = checkedMul(sum, 100_000_000) else { return nil }
+                    total = next
+                    section = 0; number = 0; hasDigit = false; hasUnit = true; lastUnit = 100_000_000; sawZeroSinceLastUnit = false
                 default:
                     return nil
                 }
             }
         }
-        if hasDigit { section += number }
-        // Guard against standalone "万"/"亿"/"千"/"百" without any digit (e.g. "千万不要" already stripped, "一万二" -> 10002? keep simple).
-        let value = total + section
+        if hasDigit {
+            let tail: Int64
+            if !sawZeroSinceLastUnit && lastUnit >= 100 && number > 0 && number < 10 {
+                guard let scaled = checkedMul(number, lastUnit / 10) else { return nil }
+                tail = scaled
+            } else {
+                tail = number
+            }
+            guard let next = checkedAdd(section, tail) else { return nil }
+            section = next
+        }
+        guard let value = checkedAdd(total, section) else { return nil }
         if value == 0 && !s.contains("零") && !s.contains("〇") { return nil }
         return value
     }

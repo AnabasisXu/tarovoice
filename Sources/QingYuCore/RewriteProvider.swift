@@ -114,11 +114,12 @@ public struct LocalRuleRewriter: TextRewriting {
     }
 }
 
-/// Thread-safe in-memory cache of `endpoint|model` pairs whose provider rejected the disable-thinking patch with HTTP 400.
+/// Thread-safe in-memory cache of `endpoint|model` pairs whose provider rejected optional fields with HTTP 400.
 public final class ThinkingPatchDropCache: @unchecked Sendable {
     public static let shared = ThinkingPatchDropCache()
     private let lock = NSLock()
     private var dropped: Set<String> = []
+    private var droppedTemperature: Set<String> = []
 
     public init() {}
 
@@ -138,10 +139,23 @@ public final class ThinkingPatchDropCache: @unchecked Sendable {
         dropped.insert(Self.key(endpoint: endpoint, model: model))
     }
 
+    public func shouldDropTemperature(endpoint: String, model: String) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return droppedTemperature.contains(Self.key(endpoint: endpoint, model: model))
+    }
+
+    public func markTemperatureDropped(endpoint: String, model: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        droppedTemperature.insert(Self.key(endpoint: endpoint, model: model))
+    }
+
     public func reset() {
         lock.lock()
         defer { lock.unlock() }
         dropped.removeAll()
+        droppedTemperature.removeAll()
     }
 }
 
@@ -293,26 +307,33 @@ public final class OpenAICompatibleRewriter: TextRewriting {
         privateAppBundleIDs.contains { $0.caseInsensitiveCompare(bundleID) == .orderedSame }
     }
 
+    public var effectiveEndpoint: String {
+        let raw = config.endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+        return raw.isEmpty ? preset.endpoint.trimmingCharacters(in: .whitespacesAndNewlines) : raw
+    }
+
     public func buildRequestBody(
         preparedText: String,
         scene: SceneMode,
         matchedTerms: [String],
-        includeThinkingPatch: Bool
-    ) throws -> (body: [String: Any], appliedThinkingPatch: Bool) {
+        includeThinkingPatch: Bool,
+        includeTemperature: Bool = true
+    ) throws -> (body: [String: Any], appliedThinkingPatch: Bool, appliedTemperature: Bool) {
         let model = config.model.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !model.isEmpty else {
             throw RewriteError.missingModel
         }
         var body: [String: Any] = [
             "model": model,
-            "temperature": 0.1,
-            "stream": false,
             "messages": RewritePromptBuilder.buildMessages(
                 preparedText: preparedText,
                 scene: scene,
                 matchedTerms: matchedTerms
             )
         ]
+        if includeTemperature {
+            body["temperature"] = 0.1
+        }
         var appliedPatch = false
         if includeThinkingPatch && config.disableThinking {
             let patch = preset.resolvedBodyPatch(for: model)
@@ -327,7 +348,10 @@ public final class OpenAICompatibleRewriter: TextRewriting {
         for (k, v) in extra {
             body[k] = v
         }
-        return (body, appliedPatch)
+        // Always disable SSE streaming after merging extraBodyJSON because we parse a single JSON payload.
+        body["stream"] = false
+        let appliedTemp = includeTemperature && extra["temperature"] == nil
+        return (body, appliedPatch, appliedTemp)
     }
 
     public func rewrite(
@@ -361,7 +385,7 @@ public final class OpenAICompatibleRewriter: TextRewriting {
             )
         }
 
-        let endpoint = config.endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+        let endpoint = effectiveEndpoint
         guard let url = URL(string: endpoint), EngineEndpoint.allowed(url) else {
             throw RewriteError.invalidEndpoint(endpoint)
         }
@@ -373,7 +397,7 @@ public final class OpenAICompatibleRewriter: TextRewriting {
         guard !model.isEmpty else {
             throw RewriteError.missingModel
         }
-        let effectiveKey = isLoopback ? (apiKey ?? "") : (apiKey ?? "")
+        let effectiveKey = apiKey ?? ""
         if !isLoopback && effectiveKey.isEmpty {
             if let envName = legacyMissingEnvName {
                 throw RewriteError.missingAPIKeyEnv(envName)
@@ -384,49 +408,59 @@ public final class OpenAICompatibleRewriter: TextRewriting {
             throw RewriteError.missingAPIKey(uiText("请先在「识别与润色」配置 \(preset.localizedShortTitle) API Key"))
         }
 
-        let alreadyDropped = dropCache.shouldDrop(endpoint: endpoint, model: model)
-        let firstBuild = try buildRequestBody(
-            preparedText: preparedText,
-            scene: scene,
-            matchedTerms: matchedTerms,
-            includeThinkingPatch: !alreadyDropped
-        )
-        let effectiveTimeout = max(0.5, timeoutOverride ?? timeoutSeconds)
+        let effectiveTimeout = max(0.2, timeoutOverride ?? timeoutSeconds)
         let start = Date()
+        let deadline = start.addingTimeInterval(effectiveTimeout)
+        var includeThinking = !dropCache.shouldDrop(endpoint: endpoint, model: model)
+        var includeTemp = !dropCache.shouldDropTemperature(endpoint: endpoint, model: model)
+        var newlyDroppedThinking = false
+        var newlyDroppedTemp = false
 
-        do {
-            return try await performRequest(
-                url: url,
-                endpoint: endpoint,
-                model: model,
-                isLoopback: isLoopback,
-                apiKey: effectiveKey,
-                body: firstBuild.body,
-                timeout: effectiveTimeout,
-                start: start,
-                thinkingPatchDropped: alreadyDropped
-            )
-        } catch RewriteError.serverError(400, _) where firstBuild.appliedThinkingPatch {
-            // Retry once without the disable-thinking patch and remember for this endpoint+model.
-            let retryBuild = try buildRequestBody(
+        while true {
+            try Task.checkCancellation()
+            let remaining = deadline.timeIntervalSinceNow
+            if remaining <= 0.05 {
+                throw RewriteError.timeout
+            }
+            let built = try buildRequestBody(
                 preparedText: preparedText,
                 scene: scene,
                 matchedTerms: matchedTerms,
-                includeThinkingPatch: false
+                includeThinkingPatch: includeThinking,
+                includeTemperature: includeTemp
             )
-            let result = try await performRequest(
-                url: url,
-                endpoint: endpoint,
-                model: model,
-                isLoopback: isLoopback,
-                apiKey: effectiveKey,
-                body: retryBuild.body,
-                timeout: effectiveTimeout,
-                start: start,
-                thinkingPatchDropped: true
-            )
-            dropCache.markDropped(endpoint: endpoint, model: model)
-            return result
+            do {
+                let result = try await performRequest(
+                    url: url,
+                    endpoint: endpoint,
+                    model: model,
+                    isLoopback: isLoopback,
+                    apiKey: effectiveKey,
+                    body: built.body,
+                    timeout: remaining,
+                    start: start,
+                    thinkingPatchDropped: !includeThinking
+                )
+                if newlyDroppedThinking {
+                    dropCache.markDropped(endpoint: endpoint, model: model)
+                }
+                if newlyDroppedTemp {
+                    dropCache.markTemperatureDropped(endpoint: endpoint, model: model)
+                }
+                return result
+            } catch RewriteError.serverError(400, let msg) {
+                if built.appliedThinkingPatch {
+                    includeThinking = false
+                    newlyDroppedThinking = true
+                    continue
+                }
+                if built.appliedTemperature {
+                    includeTemp = false
+                    newlyDroppedTemp = true
+                    continue
+                }
+                throw RewriteError.serverError(400, msg)
+            }
         }
     }
 
@@ -443,7 +477,7 @@ public final class OpenAICompatibleRewriter: TextRewriting {
     ) async throws -> RewriteResult {
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
-        req.timeoutInterval = timeout
+        req.timeoutInterval = max(0.2, timeout)
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if !apiKey.isEmpty {
             req.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
@@ -452,8 +486,32 @@ public final class OpenAICompatibleRewriter: TextRewriting {
 
         let data: Data
         let response: URLResponse
+        let wallClockNs = UInt64(max(0.05, timeout) * 1_000_000_000)
         do {
-            (data, response) = try await session.data(for: req, delegate: NoRedirectDelegate())
+            // URLRequest.timeoutInterval is idle-only; enforce a total wall-clock timeout against heartbeat blank lines.
+            (data, response) = try await withThrowingTaskGroup(of: (Data, URLResponse).self) { group in
+                group.addTask { [session, req] in
+                    try await session.data(for: req, delegate: NoRedirectDelegate())
+                }
+                group.addTask {
+                    try await Task.sleep(nanoseconds: wallClockNs)
+                    throw RewriteError.timeout
+                }
+                do {
+                    guard let first = try await group.next() else {
+                        throw RewriteError.timeout
+                    }
+                    group.cancelAll()
+                    return first
+                } catch {
+                    group.cancelAll()
+                    throw error
+                }
+            }
+        } catch let err as RewriteError {
+            throw err
+        } catch is CancellationError {
+            throw CancellationError()
         } catch let err as URLError {
             if err.code == .cancelled {
                 throw CancellationError()
@@ -613,14 +671,16 @@ public final class OpenAICompatibleRewriter: TextRewriting {
               let keepAlive = spec.keepAlive else { return }
         let model = config.model.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !model.isEmpty else { return }
-        guard let epURL = URL(string: config.endpoint.trimmingCharacters(in: .whitespacesAndNewlines)),
+        let rawEp = config.endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+        let ep = rawEp.isEmpty ? preset.endpoint.trimmingCharacters(in: .whitespacesAndNewlines) : rawEp
+        guard let epURL = URL(string: ep),
               EngineEndpoint.loopback(epURL),
               var comps = URLComponents(url: epURL, resolvingAgainstBaseURL: false) else { return }
         comps.path = path
         comps.query = nil
         comps.fragment = nil
         guard let url = comps.url else { return }
-        var req = URLRequest(url: url, timeoutInterval: 2.0)
+        var req = URLRequest(url: url, timeoutInterval: 45.0)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: [

@@ -48,8 +48,6 @@ enum RewritePresetsData {
       "defaultModel": "qwen3.8-flash",
       "suggestedModels": [
         "qwen3.8-flash",
-        "qwen3-flash",
-        "qwen-turbo",
         "qwen-plus"
       ],
       "envVar": "DASHSCOPE_API_KEY",
@@ -98,8 +96,7 @@ enum RewritePresetsData {
       "defaultModel": "gemini-3.5-flash-lite",
       "suggestedModels": [
         "gemini-3.5-flash-lite",
-        "gemini-2.5-flash-lite",
-        "gemini-2.5-flash"
+        "gemini-2.5-flash-lite"
       ],
       "envVar": "GEMINI_API_KEY",
       "reusableASRMode": "googleGemini",
@@ -126,28 +123,22 @@ enum RewritePresetsData {
       "group": "online",
       "title": "OpenAI",
       "shortTitle": "OpenAI",
-      "subtitle": "gpt-4.1-nano / mini，可复用 OpenAI ASR Key",
+      "subtitle": "gpt-5.6-luna，可复用 OpenAI ASR Key，已默认关闭思考",
       "isLocal": false,
       "endpoint": "https://api.openai.com/v1/chat/completions",
-      "defaultModel": "gpt-4.1-nano",
+      "defaultModel": "gpt-5.6-luna",
       "suggestedModels": [
-        "gpt-4.1-nano",
-        "gpt-4.1-mini",
-        "gpt-4o-mini"
+        "gpt-5.6-luna",
+        "gpt-6-luna"
       ],
       "envVar": "OPENAI_API_KEY",
       "reusableASRMode": "openai",
       "consoleURL": "https://platform.openai.com/api-keys",
       "consoleLabel": "获取 OpenAI Key",
-      "bodyPatch": {},
-      "modelOverrides": {
-        "gpt-5-nano": {
-          "reasoning_effort": "minimal"
-        },
-        "gpt-5-mini": {
-          "reasoning_effort": "minimal"
-        }
+      "bodyPatch": {
+        "reasoning_effort": "none"
       },
+      "modelOverrides": {},
       "probe": null
     },
     {
@@ -155,24 +146,22 @@ enum RewritePresetsData {
       "group": "online",
       "title": "Groq",
       "shortTitle": "Groq",
-      "subtitle": "极速推理，可复用 Groq ASR Key",
+      "subtitle": "极速推理，可复用 Groq ASR Key（默认最低思考档）",
       "isLocal": false,
       "endpoint": "https://api.groq.com/openai/v1/chat/completions",
-      "defaultModel": "llama-3.1-8b-instant",
+      "defaultModel": "openai/gpt-oss-20b",
       "suggestedModels": [
-        "llama-3.1-8b-instant",
-        "qwen/qwen3-32b"
+        "openai/gpt-oss-20b",
+        "openai/gpt-oss-120b"
       ],
       "envVar": "GROQ_API_KEY",
       "reusableASRMode": "groq",
       "consoleURL": "https://console.groq.com/keys",
       "consoleLabel": "获取 Groq Key",
-      "bodyPatch": {},
-      "modelOverrides": {
-        "qwen/qwen3-32b": {
-          "reasoning_effort": "none"
-        }
+      "bodyPatch": {
+        "reasoning_effort": "low"
       },
+      "modelOverrides": {},
       "probe": null
     },
     {

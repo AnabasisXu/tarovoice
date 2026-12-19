@@ -1,4 +1,5 @@
 import XCTest
+import Darwin
 import QingYuCore
 @testable import QingYuApp
 
@@ -435,5 +436,113 @@ final class AppViewModelTests: XCTestCase {
         XCTAssertFalse(check(7))
         XCTAssertFalse(check(3))
         XCTAssertFalse(check(6, selection: 1))
+    }
+
+    @MainActor
+    func testDirectPolishTimeoutAndCancelPreservation() async throws {
+        // Bind a tiny local server that sleeps 4 s before answering (P0-1 & P1-1).
+        let fd = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+        XCTAssertGreaterThanOrEqual(fd, 0)
+        var yes: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, socklen_t(MemoryLayout<Int32>.size))
+        var addr = sockaddr_in()
+        addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_addr.s_addr = inet_addr("127.0.0.1")
+        addr.sin_port = 0
+        let rc = withUnsafePointer(to: &addr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        XCTAssertEqual(rc, 0)
+        XCTAssertEqual(Darwin.listen(fd, 8), 0)
+        var bound = sockaddr_in()
+        var len = socklen_t(MemoryLayout<sockaddr_in>.size)
+        _ = withUnsafeMutablePointer(to: &bound) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                getsockname(fd, $0, &len)
+            }
+        }
+        let port = UInt16(bigEndian: bound.sin_port)
+        defer { Darwin.close(fd) }
+        Thread.detachNewThread {
+            while true {
+                var caddr = sockaddr_in()
+                var clen = socklen_t(MemoryLayout<sockaddr_in>.size)
+                let cfd = withUnsafeMutablePointer(to: &caddr) {
+                    $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                        Darwin.accept(fd, $0, &clen)
+                    }
+                }
+                if cfd < 0 { break }
+                Thread.detachNewThread {
+                    var buf = [UInt8](repeating: 0, count: 4096)
+                    _ = Darwin.recv(cfd, &buf, buf.count, 0)
+                    usleep(4_000_000)
+                    Darwin.close(cfd)
+                }
+            }
+        }
+
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("qingyu-vm-polish-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let vm = AppViewModel(dataDirectory: dir, enableSystemHooks: false)
+        defer { vm.shutDown() }
+        vm.settings.selectRewritePreset("custom")
+        var cfg = vm.settings.rewriteConfig(for: "custom")
+        cfg.endpoint = "http://127.0.0.1:\(port)/v1/chat/completions"
+        cfg.model = "local-slow"
+        vm.settings.setRewriteConfig(cfg, for: "custom")
+        vm.settings.aiPolishEnabled = true
+        vm.settings.rewriteMinChars = 1
+        vm.settings.rewriteDirectTimeoutSeconds = 0.5
+        vm.settings.commitStyle = .directWithUndo
+        vm.persistSettings()
+
+        // 1. P0-1: Direct-insert timeout fires near 0.5 s instead of waiting 4 s.
+        let t0 = Date()
+        vm.simulateRawText("测试直出超时机制", scene: .general, showPanel: false, previewOnly: false)
+        while vm.sandboxText.isEmpty && Date().timeIntervalSince(t0) < 2.5 {
+            try await Task.sleep(nanoseconds: 40_000_000)
+        }
+        let elapsed = Date().timeIntervalSince(t0)
+        XCTAssertTrue(vm.sandboxText.contains("测试直出超时机制"), "Expected rule text committed on timeout")
+        XCTAssertLessThan(elapsed, 2.0, "Direct polish timeout should fire near 0.5 s, took \(elapsed) s")
+
+        // 2. P1-1: Cancelling during "AI 润色中…" commits rule text instead of dropping it.
+        vm.dismissHUD()
+        vm.sandboxText = ""
+        vm.settings.rewriteDirectTimeoutSeconds = 5.0
+        vm.persistSettings()
+        vm.simulateRawText("取消润色不能丢字", scene: .general, showPanel: false, previewOnly: false)
+        let waitStart = Date()
+        while Date().timeIntervalSince(waitStart) < 1.5 {
+            if case .transcribing = vm.hudMode { break }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        vm.dismissHUD()
+        XCTAssertTrue(vm.sandboxText.contains("取消润色不能丢字"), "Cancelling during pending direct polish must commit rule text")
+        XCTAssertTrue(vm.history.contains { $0.finalText.contains("取消润色不能丢字") })
+
+        // 3. P1-6: Undoing an LLM rewrite edit marks polishRejected and resets primaryStyle.
+        let polishedSession = await vm.pipeline.buildRuleSession(
+            rawText: "那个，预算大概十五万左右。",
+            sceneOverride: .general,
+            externalPolishedText: "预算约 15 万元。"
+        )
+        XCTAssertEqual(polishedSession.primaryStyle, .aiPolished)
+        vm.hudMode = .candidates(polishedSession)
+        if let llmEdit = polishedSession.edits.first(where: { $0.kind == .llmRewrite }) {
+            vm.toggleEdit(id: llmEdit.id)
+            if case .candidates(let after) = vm.hudMode {
+                XCTAssertTrue(after.polishRejected)
+                XCTAssertNotEqual(after.primaryStyle, .aiPolished)
+            } else {
+                XCTFail("Expected candidates HUD mode")
+            }
+        } else {
+            XCTFail("Expected llmRewrite edit")
+        }
     }
 }

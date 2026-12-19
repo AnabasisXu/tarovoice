@@ -1,4 +1,5 @@
 import XCTest
+import Darwin
 @testable import QingYuCore
 
 private struct QualityCaseFile: Decodable {
@@ -44,6 +45,14 @@ final class AIPolishTests: XCTestCase {
 
         let mlx = catalog.preset(id: "mlx")
         XCTAssertEqual(mlx.resolvedBodyPatch(for: "any"), ["chat_template_kwargs": .object(["enable_thinking": .bool(false)])])
+
+        let openai = catalog.preset(id: "openai")
+        XCTAssertEqual(openai.defaultModel, "gpt-5.6-luna")
+        XCTAssertEqual(openai.resolvedBodyPatch(for: "gpt-5.6-luna"), ["reasoning_effort": .string("none")])
+
+        let groq = catalog.preset(id: "groq")
+        XCTAssertEqual(groq.defaultModel, "openai/gpt-oss-20b")
+        XCTAssertEqual(groq.resolvedBodyPatch(for: "openai/gpt-oss-20b"), ["reasoning_effort": .string("low")])
     }
 
     func testSettingsLegacyMigrationAndPerPresetIsolation() throws {
@@ -60,9 +69,17 @@ final class AIPolishTests: XCTestCase {
         XCTAssertTrue(migrated.aiPolishEnabled)
         XCTAssertEqual(migrated.rewritePresetID, "aliyunQwen")
         let qwenCfg = migrated.rewriteConfig(for: "aliyunQwen")
-        XCTAssertEqual(qwenCfg.model, "qwen-turbo")
+        XCTAssertEqual(qwenCfg.model, "qwen3.8-flash")
         XCTAssertEqual(qwenCfg.credentialMode, .environment)
         XCTAssertEqual(qwenCfg.apiKeyEnvVar, "MY_QWEN_KEY")
+
+        // Clearing endpoint keeps it empty in rewriteConfig while effectiveRewriteEndpoint falls back to preset.
+        var epSettings = AppSettings()
+        var customDS = epSettings.rewriteConfig(for: "deepseek")
+        customDS.endpoint = ""
+        epSettings.setRewriteConfig(customDS, for: "deepseek")
+        XCTAssertEqual(epSettings.rewriteConfig(for: "deepseek").endpoint, "")
+        XCTAssertEqual(epSettings.effectiveRewriteEndpoint(for: "deepseek"), "https://api.deepseek.com/chat/completions")
 
         // Switching presets never wipes another preset's saved settings.
         var settings = AppSettings()
@@ -135,6 +152,22 @@ final class AIPolishTests: XCTestCase {
         XCTAssertNotEqual(rejected.primaryStyle, .aiPolished)
         XCTAssertNotEqual(rejected.primaryText, bad)
         XCTAssertTrue(rejected.candidates.contains { $0.style == .aiPolished && $0.text == bad })
+
+        // Homophone edit layers cleanly on top of an accepted LLM rewrite.
+        var edits = out.edits
+        edits.append(TextEditItem(
+            id: "homo-1",
+            kind: .homophone,
+            risk: .high,
+            original: "讨论不完",
+            replacement: "讨论完毕",
+            reason: "同音词",
+            applied: true
+        ))
+        XCTAssertEqual(
+            ChineseFormatter.recomputeText(rawText: raw, edits: edits, settings: settings, scene: .general),
+            "预算约 15 万元，否则届时讨论完毕。"
+        )
     }
 
     func testPrepareForLLMKeepsFillersAndCapsMatchedTerms() {
@@ -172,10 +205,11 @@ final class AIPolishTests: XCTestCase {
 
         let preset = RewritePresetCatalog.shared.preset(id: "deepseek")
         var cfg = preset.defaultConfig
-        cfg.extraBodyJSON = "{\"top_p\": 0.9}"
+        cfg.extraBodyJSON = "{\"top_p\": 0.9, \"stream\": true}"
         let rewriter = OpenAICompatibleRewriter(preset: preset, config: cfg, apiKey: "sk-test")
         let built = try rewriter.buildRequestBody(preparedText: "你好", scene: .general, matchedTerms: [], includeThinkingPatch: true)
         XCTAssertTrue(built.appliedThinkingPatch)
+        XCTAssertTrue(built.appliedTemperature)
         XCTAssertEqual(built.body["top_p"] as? Double, 0.9)
         XCTAssertEqual(built.body["stream"] as? Bool, false)
         let builtNoThink = try rewriter.buildRequestBody(preparedText: "你好", scene: .general, matchedTerms: [], includeThinkingPatch: false)
@@ -231,5 +265,195 @@ final class AIPolishTests: XCTestCase {
         XCTAssertEqual(rebuilt.cachedLLMPolish, "我们明天下午 3 点开会讨论。")
         XCTAssertEqual(rebuilt.llmLatencyMs, 420)
         XCTAssertEqual(rebuilt.scene, .chat)
+
+        // Rejected polish is NOT re-applied when rebuilding for another scene.
+        var rejectedBase = base
+        rejectedBase.polishRejected = true
+        let rebuiltRejected = await pipeline.rebuildSession(rejectedBase, forScene: .notes)
+        XCTAssertTrue(rebuiltRejected.polishRejected)
+        XCTAssertNil(rebuiltRejected.cachedLLMPolish)
+        XCTAssertNotEqual(rebuiltRejected.primaryStyle, .aiPolished)
+
+        // Duration trigger mode honors audioDurationMs with a 12-char silence floor and ~4 chars/s fallback.
+        store.settings.rewriteTriggerMode = .duration
+        store.settings.rewriteMinDurationSeconds = 10
+        XCTAssertTrue(pipeline.shouldAutoPolish(rawText: String(repeating: "你", count: 15), scene: .general, activeBundleID: "com.tencent.xinWeChat", audioDurationMs: 10_500))
+        XCTAssertFalse(pipeline.shouldAutoPolish(rawText: "好的", scene: .general, activeBundleID: "com.tencent.xinWeChat", audioDurationMs: 12_000))
+        XCTAssertFalse(pipeline.shouldAutoPolish(rawText: String(repeating: "你", count: 30), scene: .general, activeBundleID: "com.tencent.xinWeChat", audioDurationMs: 5_000))
+        XCTAssertTrue(pipeline.shouldAutoPolish(rawText: String(repeating: "你", count: 45), scene: .general, activeBundleID: "com.tencent.xinWeChat", audioDurationMs: 0))
+    }
+
+    func testProgressive400RetryAndWallClockTimeout() async throws {
+        let cache = ThinkingPatchDropCache()
+        let lock = NSLock()
+        var bodies: [String] = []
+        let server = try LocalMockServer { body, fd in
+            lock.lock(); bodies.append(body); lock.unlock()
+            if body.contains("\"thinking\"") {
+                let msg = "{\"error\":\"no thinking\"}"
+                LocalMockServer.write(fd, "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: \(msg.utf8.count)\r\nConnection: close\r\n\r\n\(msg)")
+            } else if body.contains("\"temperature\"") {
+                let msg = "{\"error\":\"no temperature\"}"
+                LocalMockServer.write(fd, "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: \(msg.utf8.count)\r\nConnection: close\r\n\r\n\(msg)")
+            } else {
+                let msg = "{\"choices\":[{\"finish_reason\":\"stop\",\"message\":{\"content\":\"整理完成\"}}]}"
+                LocalMockServer.write(fd, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: \(msg.utf8.count)\r\nConnection: close\r\n\r\n\(msg)")
+            }
+        }
+        defer { server.stop() }
+        let preset = RewritePresetCatalog.shared.preset(id: "deepseek")
+        var cfg = preset.defaultConfig
+        cfg.endpoint = server.url + "/v1/chat/completions"
+        let rewriter = OpenAICompatibleRewriter(preset: preset, config: cfg, apiKey: "k", timeoutSeconds: 5, dropCache: cache)
+        let res = try await rewriter.rewrite(preparedText: "你好", scene: .general, matchedTerms: [], activeBundleID: "app")
+        XCTAssertEqual(res?.text, "整理完成")
+        XCTAssertTrue(cache.shouldDrop(endpoint: cfg.endpoint, model: cfg.model))
+        XCTAssertTrue(cache.shouldDropTemperature(endpoint: cfg.endpoint, model: cfg.model))
+        let count1 = lock.withLock { bodies.count }
+        XCTAssertEqual(count1, 3)
+
+        // Subsequent call sends only 1 request with both dropped.
+        _ = try await rewriter.rewrite(preparedText: "你好", scene: .general, matchedTerms: [], activeBundleID: "app")
+        let count2 = lock.withLock { bodies.count }
+        XCTAssertEqual(count2, 4)
+
+        // HTTP 400 retry must share the remaining wall-clock budget instead of resetting the timeout (P2-13).
+        let slow400 = try LocalMockServer { body, fd in
+            usleep(280_000)
+            let msg = body.contains("\"thinking\"") ? "{\"error\":\"no thinking\"}" : "{\"error\":\"no temp\"}"
+            LocalMockServer.write(fd, "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: \(msg.utf8.count)\r\nConnection: close\r\n\r\n\(msg)")
+        }
+        defer { slow400.stop() }
+        var scfg = preset.defaultConfig
+        scfg.endpoint = slow400.url + "/v1/chat/completions"
+        let slowRW = OpenAICompatibleRewriter(preset: preset, config: scfg, apiKey: "k", timeoutSeconds: 0.45, dropCache: ThinkingPatchDropCache())
+        let st0 = Date()
+        do {
+            _ = try await slowRW.rewrite(preparedText: "你好", scene: .general, matchedTerms: [], activeBundleID: "app", timeoutOverride: 0.45)
+            XCTFail("Expected RewriteError.timeout")
+        } catch let err as RewriteError {
+            XCTAssertEqual(err, .timeout)
+            XCTAssertLessThan(Date().timeIntervalSince(st0), 0.9)
+        }
+
+        // Trickling blank-line heartbeat response must still hit the total wall-clock timeout (P1-5).
+        let trickle = try LocalMockServer { _, fd in
+            LocalMockServer.write(fd, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n")
+            for _ in 0..<25 {
+                if !LocalMockServer.write(fd, "1\r\n\n\r\n") { break }
+                usleep(120_000)
+            }
+        }
+        defer { trickle.stop() }
+        var tcfg = RewritePresetCatalog.shared.customPreset.defaultConfig
+        tcfg.endpoint = trickle.url + "/v1/chat/completions"
+        tcfg.model = "m"
+        let trickleRW = OpenAICompatibleRewriter(preset: RewritePresetCatalog.shared.customPreset, config: tcfg, apiKey: nil, timeoutSeconds: 0.45)
+        let t0 = Date()
+        do {
+            _ = try await trickleRW.rewrite(preparedText: "你好", scene: .general, matchedTerms: [], activeBundleID: "app", timeoutOverride: 0.45)
+            XCTFail("Expected RewriteError.timeout")
+        } catch let err as RewriteError {
+            XCTAssertEqual(err, .timeout)
+            XCTAssertLessThan(Date().timeIntervalSince(t0), 1.6)
+        }
+    }
+}
+
+private final class LocalMockServer: @unchecked Sendable {
+    private let listenFD: Int32
+    private var stopped = false
+    private let lock = NSLock()
+    let port: UInt16
+    var url: String { "http://127.0.0.1:\(port)" }
+
+    init(handler: @escaping @Sendable (String, Int32) -> Void) throws {
+        let fd = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+        precondition(fd >= 0)
+        var yes: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, socklen_t(MemoryLayout<Int32>.size))
+        var addr = sockaddr_in()
+        addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_addr.s_addr = inet_addr("127.0.0.1")
+        addr.sin_port = 0
+        let rc = withUnsafePointer(to: &addr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        precondition(rc == 0)
+        precondition(Darwin.listen(fd, 16) == 0)
+        var bound = sockaddr_in()
+        var len = socklen_t(MemoryLayout<sockaddr_in>.size)
+        _ = withUnsafeMutablePointer(to: &bound) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                getsockname(fd, $0, &len)
+            }
+        }
+        self.listenFD = fd
+        self.port = UInt16(bigEndian: bound.sin_port)
+        Thread.detachNewThread { [weak self] in
+            while true {
+                var caddr = sockaddr_in()
+                var clen = socklen_t(MemoryLayout<sockaddr_in>.size)
+                let cfd = withUnsafeMutablePointer(to: &caddr) {
+                    $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                        Darwin.accept(fd, $0, &clen)
+                    }
+                }
+                if cfd < 0 { break }
+                var noSigPipe: Int32 = 1
+                setsockopt(cfd, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe, socklen_t(MemoryLayout<Int32>.size))
+                Thread.detachNewThread {
+                    var data = Data()
+                    var buf = [UInt8](repeating: 0, count: 8192)
+                    let sep = Data("\r\n\r\n".utf8)
+                    var expectedTotal: Int? = nil
+                    while true {
+                        let n = Darwin.recv(cfd, &buf, buf.count, 0)
+                        if n <= 0 { break }
+                        data.append(contentsOf: buf[0..<n])
+                        if expectedTotal == nil, let r = data.range(of: sep) {
+                            let hdr = String(decoding: data[..<r.lowerBound], as: UTF8.self)
+                            var contentLen = 0
+                            for line in hdr.components(separatedBy: "\r\n") {
+                                if line.lowercased().hasPrefix("content-length:") {
+                                    contentLen = Int(line.dropFirst("content-length:".count).trimmingCharacters(in: .whitespaces)) ?? 0
+                                }
+                            }
+                            expectedTotal = r.upperBound + contentLen
+                        }
+                        if let total = expectedTotal, data.count >= total { break }
+                    }
+                    let body: String
+                    if let r = data.range(of: sep) {
+                        body = String(decoding: data[r.upperBound...], as: UTF8.self)
+                    } else {
+                        body = ""
+                    }
+                    handler(body, cfd)
+                    Darwin.close(cfd)
+                }
+                if let self {
+                    self.lock.lock(); let s = self.stopped; self.lock.unlock()
+                    if s { break }
+                } else { break }
+            }
+        }
+    }
+
+    @discardableResult
+    static func write(_ fd: Int32, _ text: String) -> Bool {
+        let bytes = Array(text.utf8)
+        return bytes.withUnsafeBytes { ptr in
+            guard let base = ptr.baseAddress else { return false }
+            return Darwin.send(fd, base, bytes.count, 0) == bytes.count
+        }
+    }
+
+    func stop() {
+        lock.lock(); stopped = true; lock.unlock()
+        Darwin.close(listenFD)
     }
 }

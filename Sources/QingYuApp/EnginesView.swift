@@ -652,7 +652,7 @@ struct EnginesView: View {
         let catalog = RewritePresetCatalog.shared
         let activePreset = viewModel.settings.activeRewritePreset
         let cfg = viewModel.rewriteConfig(for: activePreset.id)
-        let isConfigured = viewModel.pipeline.isRewriteConfigured(for: activePreset.id, config: cfg)
+        let isConfigured = viewModel.isRewriteConfiguredCached(for: activePreset.id, config: cfg)
 
         return SectionCard(padding: 18) {
             VStack(alignment: .leading, spacing: 14) {
@@ -686,24 +686,39 @@ struct EnginesView: View {
 
                 // Threshold + Direct-mode wait budget
                 VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 10) {
-                        Text(uiText("自动触发字数"))
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(uiText("自动触发条件"))
                             .font(.qingYu(.action, weight: .medium))
                             .foregroundStyle(QingYuTheme.inkSecondary)
-                        Picker("", selection: Binding(
-                            get: { RewriteThresholdPreset.nearest(to: viewModel.settings.rewriteMinChars) },
-                            set: { preset in
-                                viewModel.settings.rewriteMinChars = preset.rawValue
-                                viewModel.persistSettings()
+                        FlowLayout(spacing: 6, lineSpacing: 6) {
+                            ForEach([40, 60, 100], id: \.self) { chars in
+                                let selected = viewModel.settings.rewriteTriggerMode == .chars && viewModel.settings.rewriteMinChars == chars
+                                let label = chars == 60 ? uiText("≥ 60 字（默认）") : uiText("≥ \(chars) 字")
+                                Button(label) {
+                                    viewModel.settings.rewriteTriggerMode = .chars
+                                    viewModel.settings.rewriteMinChars = chars
+                                    viewModel.persistSettings()
+                                }
+                                .font(.qingYu(.caption, weight: selected ? .semibold : .medium))
+                                .foregroundStyle(selected ? QingYuTheme.accentButtonFg : QingYuTheme.ink)
+                                .padding(.horizontal, 10).padding(.vertical, 5)
+                                .background(Capsule().fill(selected ? QingYuTheme.accentButtonBg : QingYuTheme.surfaceSubtle))
+                                .buttonStyle(.plain)
                             }
-                        )) {
-                            ForEach(RewriteThresholdPreset.allCases) { p in
-                                Text(p.title).tag(p)
+                            ForEach([10, 15], id: \.self) { secs in
+                                let selected = viewModel.settings.rewriteTriggerMode == .duration && viewModel.settings.rewriteMinDurationSeconds == secs
+                                Button(uiText("≥ \(secs) 秒语音")) {
+                                    viewModel.settings.rewriteTriggerMode = .duration
+                                    viewModel.settings.rewriteMinDurationSeconds = secs
+                                    viewModel.persistSettings()
+                                }
+                                .font(.qingYu(.caption, weight: selected ? .semibold : .medium))
+                                .foregroundStyle(selected ? QingYuTheme.accentButtonFg : QingYuTheme.ink)
+                                .padding(.horizontal, 10).padding(.vertical, 5)
+                                .background(Capsule().fill(selected ? QingYuTheme.accentButtonBg : QingYuTheme.surfaceSubtle))
+                                .buttonStyle(.plain)
                             }
                         }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                        Spacer(minLength: 0)
                     }
                     HStack(spacing: 10) {
                         Text(uiText("直出等待上限"))
@@ -724,7 +739,7 @@ struct EnginesView: View {
                         }
                         Spacer(minLength: 0)
                     }
-                    Text(uiText("60 字大约是三四句微信语音（约 12–15 秒）。代码场景与超过 1500 字不自动触发，可在浮窗随时点「深度整理」；直出超时先上规则版，晚到会提示「换成润色版」。"))
+                    Text(uiText("可按字数（默认 60 字，约 12–15 秒口语）或按录音时长（10 / 15 秒以上）自动触发；按时长模式至少需 12 字以避开长时间静音，试写区无录音时长时自动按约 4 字/秒换算。代码场景与超过 1500 字不自动触发，直出超时先上规则版，晚到会提示「换成润色版」。"))
                         .font(.qingYu(.caption))
                         .foregroundStyle(QingYuTheme.inkTertiary)
                 }
@@ -775,7 +790,7 @@ struct EnginesView: View {
 
     private func rewritePresetCard(_ preset: RewritePreset) -> some View {
         let active = viewModel.settings.rewritePresetID == preset.id
-        let ready = viewModel.pipeline.isRewriteConfigured(for: preset.id)
+        let ready = viewModel.isRewriteConfiguredCached(for: preset.id)
         return Button {
             llmKeyDraft = ""
             viewModel.selectRewritePreset(preset.id)

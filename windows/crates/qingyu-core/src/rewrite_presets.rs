@@ -249,6 +249,14 @@ impl RewriteProviderConfig {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RewriteTriggerMode {
+    #[default]
+    Chars,
+    Duration,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RewriteThresholdPreset {
     Short,

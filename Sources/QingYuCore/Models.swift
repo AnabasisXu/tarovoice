@@ -617,6 +617,7 @@ public struct CandidateSession: Identifiable, Equatable, Sendable {
     public var rewriteEngineLabel: String
     public var llmLatencyMs: Int?
     public var isPolishing: Bool
+    public var polishRejected: Bool
     public var cachedLLMPolish: String?
     public var llmStatusNote: String?
     public var createdAt: Date
@@ -647,6 +648,7 @@ public struct CandidateSession: Identifiable, Equatable, Sendable {
         rewriteEngineLabel: String = uiText("本地安全规则"),
         llmLatencyMs: Int? = nil,
         isPolishing: Bool = false,
+        polishRejected: Bool = false,
         cachedLLMPolish: String? = nil,
         llmStatusNote: String? = nil,
         createdAt: Date = Date()
@@ -677,6 +679,7 @@ public struct CandidateSession: Identifiable, Equatable, Sendable {
         self.rewriteEngineLabel = rewriteEngineLabel
         self.llmLatencyMs = llmLatencyMs
         self.isPolishing = isPolishing
+        self.polishRejected = polishRejected
         self.cachedLLMPolish = cachedLLMPolish
         self.llmStatusNote = llmStatusNote
         self.createdAt = createdAt
@@ -1208,7 +1211,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var rewriteMode: RewriteEngineMode = .localRules
     public var allowExternalTextPolish: Bool = false
     public var remoteLLMEndpoint: String = "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions"
-    public var remoteLLMModel: String = "qwen-turbo"
+    public var remoteLLMModel: String = "qwen3.8-flash"
     public var remoteLLMKeyEnvVar: String = "DASHSCOPE_API_KEY"
 
     /// Master switch for optional AI backend polishing (Issue #11). Off by default.
@@ -1217,8 +1220,12 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var rewritePresetID: String = "deepseek"
     /// Per-preset non-secret polish settings keyed by preset ID so switching never erases another preset.
     public var rewriteProviderConfigs: [String: RewriteProviderConfig] = [:]
+    /// Trigger condition mode for auto-polish: `.chars` (default) or `.duration`.
+    public var rewriteTriggerMode: RewriteTriggerMode = .chars
     /// Minimum effective character count (excluding whitespace/punctuation) to auto-trigger AI polish.
     public var rewriteMinChars: Int = 60
+    /// Minimum recording duration in seconds to auto-trigger AI polish when `rewriteTriggerMode == .duration`.
+    public var rewriteMinDurationSeconds: Int = 10
     /// Direct-insert wait budget in seconds before falling back to local rules (default 2.5 s).
     public var rewriteDirectTimeoutSeconds: Double = 2.5
 
@@ -1319,15 +1326,20 @@ public struct AppSettings: Codable, Equatable, Sendable {
         let preset = RewritePresetCatalog.shared.preset(id: id)
         if let saved = rewriteProviderConfigs[id] {
             var cfg = saved
-            if cfg.endpoint.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !preset.endpoint.isEmpty {
-                cfg.endpoint = preset.endpoint
-            }
             if cfg.apiKeyEnvVar.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !preset.envVar.isEmpty {
                 cfg.apiKeyEnvVar = preset.envVar
             }
             return cfg
         }
         return preset.defaultConfig
+    }
+
+    public func effectiveRewriteEndpoint(for presetID: String? = nil, config: RewriteProviderConfig? = nil) -> String {
+        let id = presetID ?? rewritePresetID
+        let preset = RewritePresetCatalog.shared.preset(id: id)
+        let cfg = config ?? rewriteConfig(for: id)
+        let raw = cfg.endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+        return raw.isEmpty ? preset.endpoint.trimmingCharacters(in: .whitespacesAndNewlines) : raw
     }
 
     public mutating func setRewriteConfig(_ config: RewriteProviderConfig, for presetID: String? = nil) {
@@ -1347,11 +1359,13 @@ public struct AppSettings: Codable, Equatable, Sendable {
 
     public mutating func syncLegacyRewriteFields(from config: RewriteProviderConfig? = nil) {
         let cfg = config ?? rewriteConfig(for: rewritePresetID)
-        remoteLLMEndpoint = cfg.endpoint
+        let ep = effectiveRewriteEndpoint(for: rewritePresetID, config: cfg)
+        let isLoopback = URL(string: ep).map(EngineEndpoint.loopback) ?? cfg.isLoopbackEndpoint
+        remoteLLMEndpoint = ep
         remoteLLMModel = cfg.model
         remoteLLMKeyEnvVar = cfg.apiKeyEnvVar
         rewriteMode = aiPolishEnabled ? .openAICompatibleLLM : .localRules
-        if aiPolishEnabled && !cfg.isLoopbackEndpoint {
+        if aiPolishEnabled && !isLoopback {
             allowExternalTextPolish = true
         }
     }
@@ -1398,7 +1412,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
         rewriteMode = (try? c.decodeIfPresent(RewriteEngineMode.self, forKey: .rewriteMode)) ?? d.rewriteMode
         allowExternalTextPolish = (try? c.decodeIfPresent(Bool.self, forKey: .allowExternalTextPolish)) ?? d.allowExternalTextPolish
         remoteLLMEndpoint = (try? c.decodeIfPresent(String.self, forKey: .remoteLLMEndpoint)) ?? d.remoteLLMEndpoint
-        remoteLLMModel = (try? c.decodeIfPresent(String.self, forKey: .remoteLLMModel)) ?? d.remoteLLMModel
+        let rawLegacyModel = (try? c.decodeIfPresent(String.self, forKey: .remoteLLMModel)) ?? d.remoteLLMModel
+        let trimmedLegacyModel = rawLegacyModel.trimmingCharacters(in: .whitespacesAndNewlines)
+        remoteLLMModel = trimmedLegacyModel.caseInsensitiveCompare("qwen-turbo") == .orderedSame ? "qwen3.8-flash" : rawLegacyModel
         remoteLLMKeyEnvVar = (try? c.decodeIfPresent(String.self, forKey: .remoteLLMKeyEnvVar)) ?? d.remoteLLMKeyEnvVar
 
         let decodedAIEnabled = try? c.decodeIfPresent(Bool.self, forKey: .aiPolishEnabled)
@@ -1427,8 +1443,11 @@ public struct AppSettings: Codable, Equatable, Sendable {
         } else {
             rewritePresetID = d.rewritePresetID
         }
+        rewriteTriggerMode = (try? c.decodeIfPresent(RewriteTriggerMode.self, forKey: .rewriteTriggerMode)) ?? d.rewriteTriggerMode
         let decodedMinChars = (try? c.decodeIfPresent(Int.self, forKey: .rewriteMinChars)) ?? d.rewriteMinChars
         rewriteMinChars = max(1, min(1500, decodedMinChars))
+        let decodedMinDur = (try? c.decodeIfPresent(Int.self, forKey: .rewriteMinDurationSeconds)) ?? d.rewriteMinDurationSeconds
+        rewriteMinDurationSeconds = max(1, min(180, decodedMinDur))
         let decodedTimeout = (try? c.decodeIfPresent(Double.self, forKey: .rewriteDirectTimeoutSeconds)) ?? d.rewriteDirectTimeoutSeconds
         rewriteDirectTimeoutSeconds = max(0.5, min(10.0, decodedTimeout))
         privateAppBundleIDs = (try? c.decodeIfPresent([String].self, forKey: .privateAppBundleIDs)) ?? d.privateAppBundleIDs

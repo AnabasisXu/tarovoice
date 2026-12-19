@@ -13,6 +13,9 @@ const NEGATION_IDIOMS: &[&str] = &[
     "好不好", "对不对", "行不行", "有没有", "不仅如此", "不仅", "不但", "不只", "不光",
     "不管", "不论", "不好意思", "不客气", "不错", "差不多吧", "差不多", "不可思议", "不得不",
     "免不了", "不至于", "一不小心", "不妨", "不禁", "不时",
+    "非常", "非得", "除非", "非但",
+    "特别", "别的", "别人", "区别", "分别", "级别", "个别", "告别", "识别", "辨别", "差别", "性别", "类别",
+    "未来", "未知", "无论", "无线", "无所谓", "无聊", "无疑", "无缝", "无限", "无奈", "无数", "无敌",
 ];
 
 fn compile_once<'a>(slot: &'a OnceLock<Regex>, pattern: &str) -> &'a Regex {
@@ -188,7 +191,7 @@ fn extract_negation_categories(text: &str) -> BTreeSet<&'static str> {
 
     let re = compile_once(
         &NEG_TOKENS,
-        r"千万别|不可以|切勿|请勿|不要|尚未|从未|没有|不能|不可|无法|禁止|并非|不是|不会|别|勿|没|未|无|不|非",
+        r"千万别|不可以|不需要|切勿|请勿|不要|尚未|从未|没有|不能|不可|无法|禁止|不用|不必|无需|无须|并非|不是|不会|别|勿|没|未|无|不|非",
     );
     let mut cats = BTreeSet::new();
     for m in re.find_iter(&s).flatten() {
@@ -196,6 +199,7 @@ fn extract_negation_categories(text: &str) -> BTreeSet<&'static str> {
             "不要" | "千万别" | "别" | "勿" | "切勿" | "请勿" => "prohibit",
             "没有" | "没" | "未" | "尚未" | "从未" | "无" => "absent",
             "不能" | "不可" | "不可以" | "无法" | "禁止" => "forbid",
+            "不用" | "不必" | "无需" | "无须" | "不需要" => "unneeded",
             _ => "negate",
         };
         cats.insert(cat);
@@ -208,12 +212,17 @@ fn extract_normalized_number_set(text: &str) -> BTreeSet<String> {
     static ORDINAL: OnceLock<Regex> = OnceLock::new();
     static YI_IDIOMS: OnceLock<Regex> = OnceLock::new();
     static YI_GE: OnceLock<Regex> = OnceLock::new();
+    static YOU_YIDIAN: OnceLock<Regex> = OnceLock::new();
     static NUM_IDIOMS: OnceLock<Regex> = OnceLock::new();
     static COMP_YIDIAN: OnceLock<Regex> = OnceLock::new();
     static CLOCK_00: OnceLock<Regex> = OnceLock::new();
-    static CLOCK_30: OnceLock<Regex> = OnceLock::new();
-    static PERCENT_ZH: OnceLock<Regex> = OnceLock::new();
+    static CLOCK_HHMM: OnceLock<Regex> = OnceLock::new();
+    static DIAN_YIKE: OnceLock<Regex> = OnceLock::new();
+    static DIAN_SANKE: OnceLock<Regex> = OnceLock::new();
     static DIAN_BAN: OnceLock<Regex> = OnceLock::new();
+    static DIAN_FEN: OnceLock<Regex> = OnceLock::new();
+    static DIAN_SHI: OnceLock<Regex> = OnceLock::new();
+    static PERCENT_ZH: OnceLock<Regex> = OnceLock::new();
     static ZH_DOT: OnceLock<Regex> = OnceLock::new();
     static TOKENS: OnceLock<Regex> = OnceLock::new();
 
@@ -221,32 +230,52 @@ fn extract_normalized_number_set(text: &str) -> BTreeSet<String> {
     s = replace_all(&ORDINAL, r"第[一二三四五六七八九十]", &s, " ");
     s = replace_all(
         &YI_IDIOMS,
-        r"(?<![0-9零〇一二两三四五六七八九十百千万亿])一(?:不小心|方面|会儿|会|下|些|般|直|起|样|边|种|位|处|版|次|点儿|共|定|致|旦|切|遍|下子)",
+        r"(?<![0-9零〇一二两三四五六七八九十百千万亿点])一(?:不小心|方面|会儿|会|下|些|般|直|起|样|边|种|位|处|版|次|点儿|共|定|致|旦|切|遍|下子|件事)",
         &s,
         " ",
     );
     s = replace_all(
         &YI_GE,
-        r"(?<![0-9零〇一二两三四五六七八九十百千万亿])一个(?![月年天小时分钟秒块元万亿])",
+        r"(?<![0-9零〇一二两三四五六七八九十百千万亿点])一个(?![月年天小时分钟秒块元万亿])",
+        &s,
+        " ",
+    );
+    s = replace_all(
+        &YOU_YIDIAN,
+        r"有一点(?![0-9零〇一二三四五六七八九十百千万亿半钟分])",
         &s,
         " ",
     );
     s = replace_all(
         &NUM_IDIOMS,
-        r"另一方面|千方百计|千万|万一|万分|十分|十足|百忙|一再|再三|一时|一度|一律|一概|一向|一贯|一味|一举|一目|一齐|一并|一早|一连|一通|一番|一阵",
+        r"(?<![0-9零〇一二两三四五六七八九十百千万亿点])(?:另一方面|千方百计|千万|万一|万分|十足|百忙|一再|再三|一时|一度|一律|一概|一向|一贯|一味|一举|一目|一齐|一并|一早|一连|一通|一番|一阵)|(?<![0-9零〇一二两三四五六七八九十百千万亿点])十分(?!钟|之)",
         &s,
         " ",
     );
     s = replace_all(&COMP_YIDIAN, r"[好快慢多少小大早晚轻重长短高低远近]一点", &s, " ");
-    s = replace_all(&CLOCK_00, r"\b(\d{1,2}):00\b", &s, "$1 ");
-    s = replace_all(&CLOCK_30, r"\b(\d{1,2}):30\b", &s, "$1 半 ");
+    s = replace_all(&CLOCK_00, r"(?<!:)\b(\d{1,2}):00\b(?!:)", &s, " $1 ");
+    s = replace_all(&CLOCK_HHMM, r"(?<!:)\b(\d{1,2}):([0-5]\d)\b(?!:)", &s, " $1 $2 ");
+    s = replace_all(&DIAN_YIKE, r"([0-9零〇一二两三四五六七八九十]+)\s*点\s*一刻", &s, " $1 15 ");
+    s = replace_all(&DIAN_SANKE, r"([0-9零〇一二两三四五六七八九十]+)\s*点\s*三刻", &s, " $1 45 ");
+    s = replace_all(&DIAN_BAN, r"([0-9零〇一二两三四五六七八九十]+)\s*点\s*半", &s, " $1 30 ");
+    s = replace_all(
+        &DIAN_FEN,
+        r"([0-9零〇一二两三四五六七八九十]+)\s*点\s*([0-9零〇一二两三四五六七八九十]+)\s*分(?!之)",
+        &s,
+        " $1 $2 ",
+    );
+    s = replace_all(
+        &DIAN_SHI,
+        r"([零〇一二两三四五六七八九十]+)点([二三四五]十[一二三四五六七八九]?|十[一二三四五六七八九]?)(?!点)",
+        &s,
+        " $1 $2 ",
+    );
     s = replace_all(
         &PERCENT_ZH,
         r"百分之([0-9]+(?:\.[0-9]+)?|[零〇一二两三四五六七八九十百千万]+(?:点[零〇一二三四五六七八九]+)?)",
         &s,
         "$1%",
     );
-    s = replace_all(&DIAN_BAN, r"([0-9零〇一二两三四五六七八九十]+)点半", &s, "$1 半 ");
 
     let zh_dot_re = compile_once(
         &ZH_DOT,
@@ -286,7 +315,7 @@ fn extract_normalized_number_set(text: &str) -> BTreeSet<String> {
 
     let tok_re = compile_once(
         &TOKENS,
-        r"(?<![A-Za-z0-9])(-?\d+(?:\.\d+){2,})|(-?\d+(?:\.\d+)?)\s*([十百千万亿]?)(%?)|(?:一半|半个|半天|半小时|半年|半月|半分钟|(?<![\u{4E00}-\u{9FFF}])半)|([零〇一二两三四五六七八九十百千万亿]+)(%?)",
+        r"(?<![A-Za-z0-9])(-?\d+(?:\.\d+){2,})|((?:(?<![A-Za-z0-9])-)?\d+(?:\.\d+)?)\s*([十百千万亿]?)(%?)|(?:一半|半个|半天|半小时|半年|半月|半分钟|(?<![\u{4E00}-\u{9FFF}])半)|([零〇一二两三四五六七八九十百千万亿]+)(%?)",
     );
     let mut result = BTreeSet::new();
     for caps in tok_re.captures_iter(&converted).flatten() {
@@ -372,13 +401,21 @@ fn parse_relaxed_chinese_int(s: &str) -> Option<i64> {
     let mut number: i64 = 0;
     let mut has_digit = false;
     let mut has_unit = false;
+    let mut last_unit: i64 = 0;
+    let mut saw_zero_since_last_unit = false;
     for ch in s.chars() {
         if let Some(d) = chinese_digit(ch) {
             if has_digit && !has_unit {
                 return parse_chinese_digit_run(s)?.parse::<i64>().ok();
             }
-            number = d;
-            has_digit = true;
+            if d == 0 && has_unit {
+                saw_zero_since_last_unit = true;
+                has_digit = false;
+                number = 0;
+            } else {
+                number = d;
+                has_digit = true;
+            }
         } else {
             match ch {
                 '十' => {
@@ -386,18 +423,24 @@ fn parse_relaxed_chinese_int(s: &str) -> Option<i64> {
                     number = 0;
                     has_digit = false;
                     has_unit = true;
+                    last_unit = 10;
+                    saw_zero_since_last_unit = false;
                 }
                 '百' => {
                     section = section.checked_add((if has_digit { number } else { 1 }) * 100)?;
                     number = 0;
                     has_digit = false;
                     has_unit = true;
+                    last_unit = 100;
+                    saw_zero_since_last_unit = false;
                 }
                 '千' => {
                     section = section.checked_add((if has_digit { number } else { 1 }) * 1_000)?;
                     number = 0;
                     has_digit = false;
                     has_unit = true;
+                    last_unit = 1_000;
+                    saw_zero_since_last_unit = false;
                 }
                 '万' => {
                     let add = if has_digit {
@@ -413,6 +456,8 @@ fn parse_relaxed_chinese_int(s: &str) -> Option<i64> {
                     number = 0;
                     has_digit = false;
                     has_unit = true;
+                    last_unit = 10_000;
+                    saw_zero_since_last_unit = false;
                 }
                 '亿' => {
                     let add = if has_digit {
@@ -428,13 +473,20 @@ fn parse_relaxed_chinese_int(s: &str) -> Option<i64> {
                     number = 0;
                     has_digit = false;
                     has_unit = true;
+                    last_unit = 100_000_000;
+                    saw_zero_since_last_unit = false;
                 }
                 _ => return None,
             }
         }
     }
     if has_digit {
-        section = section.checked_add(number)?;
+        let tail = if !saw_zero_since_last_unit && last_unit >= 100 && number > 0 && number < 10 {
+            number.checked_mul(last_unit / 10)?
+        } else {
+            number
+        };
+        section = section.checked_add(tail)?;
     }
     let value = total.checked_add(section)?;
     if value == 0 && !s.contains('零') && !s.contains('〇') {

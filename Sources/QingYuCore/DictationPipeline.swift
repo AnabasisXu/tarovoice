@@ -207,7 +207,9 @@ public final class DictationPipeline {
             )
         }
 
-        if cfg.isLoopbackEndpoint || preset.isLocal {
+        let ep = s.effectiveRewriteEndpoint(for: id, config: cfg)
+        let isEffectiveLoopback = URL(string: ep).map(EngineEndpoint.loopback) ?? cfg.isLoopbackEndpoint
+        if isEffectiveLoopback || preset.isLocal {
             return ResolvedLLMCredentials(apiKey: nil, hasKey: true, sourceLabel: uiText("本机免密钥"))
         }
 
@@ -245,7 +247,7 @@ public final class DictationPipeline {
         let s = store.settings
         let id = presetID ?? s.rewritePresetID
         let cfg = config ?? s.rewriteConfig(for: id)
-        let ep = cfg.endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+        let ep = s.effectiveRewriteEndpoint(for: id, config: cfg)
         let model = cfg.model.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !ep.isEmpty, !model.isEmpty,
               let url = URL(string: ep), EngineEndpoint.allowed(url) else {
@@ -292,18 +294,35 @@ public final class DictationPipeline {
     }
 
     public static let maxAutoPolishChars = 1500
+    public static let minCharsForDurationTrigger = 12
 
     public func shouldAutoPolish(
         rawText: String,
         scene: SceneMode,
-        activeBundleID: String
+        activeBundleID: String,
+        audioDurationMs: Int = 0
     ) -> Bool {
         let s = store.settings
         guard s.aiPolishEnabled || s.rewriteMode == .openAICompatibleLLM else { return false }
         guard !isPrivateApp(bundleID: activeBundleID) else { return false }
         guard scene != .coding else { return false }
         let count = ChineseFormatter.effectiveCharCount(rawText)
-        guard count >= s.rewriteMinChars && count <= Self.maxAutoPolishChars else { return false }
+        guard count <= Self.maxAutoPolishChars else { return false }
+        let meetsThreshold: Bool
+        switch s.rewriteTriggerMode {
+        case .chars:
+            meetsThreshold = count >= s.rewriteMinChars
+        case .duration:
+            if audioDurationMs > 0 {
+                // Guard against long silence followed by a tiny reply (e.g. "好的").
+                meetsThreshold = count >= Self.minCharsForDurationTrigger
+                    && audioDurationMs >= s.rewriteMinDurationSeconds * 1000
+            } else {
+                // Sandbox or audio files without measured duration fall back to ~4 chars/s equivalent.
+                meetsThreshold = count >= max(Self.minCharsForDurationTrigger, s.rewriteMinDurationSeconds * 4)
+            }
+        }
+        guard meetsThreshold else { return false }
         return isRewriteConfigured()
     }
 
@@ -370,9 +389,14 @@ public final class DictationPipeline {
         guard !isPrivateApp(bundleID: activeBundleID) else { return nil }
         let settings = store.settings
         let entries = store.entries
-        let (prepared, matchedTerms) = await Task.detached(priority: .userInitiated) {
+        let prepTask = Task.detached(priority: .userInitiated) {
             ChineseFormatter.prepareForLLM(rawText: rawText, entries: entries, settings: settings, maxTerms: 10)
-        }.value
+        }
+        let (prepared, matchedTerms) = await withTaskCancellationHandler {
+            await prepTask.value
+        } onCancel: {
+            prepTask.cancel()
+        }
         try Task.checkCancellation()
         guard !prepared.isEmpty else { return nil }
         let rewriter = makeOpenAIRewriter(timeoutSeconds: timeoutSeconds)
@@ -400,6 +424,7 @@ public final class DictationPipeline {
         rewriteEngineLabel: String? = nil,
         llmLatencyMs: Int? = nil,
         isPolishing: Bool = false,
+        polishRejected: Bool = false,
         llmStatusNote: String? = nil,
         sessionID: UUID = UUID()
     ) async -> CandidateSession {
@@ -461,6 +486,7 @@ public final class DictationPipeline {
             rewriteEngineLabel: rewriteEngineLabel ?? (effectiveExternal != nil ? settings.activeRewritePreset.localizedShortTitle : uiText("本地安全规则")),
             llmLatencyMs: llmLatencyMs,
             isPolishing: isPolishing,
+            polishRejected: polishRejected,
             cachedLLMPolish: effectiveExternal,
             llmStatusNote: llmStatusNote
         )
@@ -485,7 +511,7 @@ public final class DictationPipeline {
         var llmMs: Int?
         var statusNote: String?
 
-        if !Task.isCancelled && !localRulesOnly && shouldAutoPolish(rawText: rawText, scene: effectiveScene, activeBundleID: activeBundleID) {
+        if !Task.isCancelled && !localRulesOnly && shouldAutoPolish(rawText: rawText, scene: effectiveScene, activeBundleID: activeBundleID, audioDurationMs: audioDurationMs) {
             do {
                 if let res = try await runLLMPolish(rawText: rawText, scene: effectiveScene, activeBundleID: activeBundleID, timeoutSeconds: 12) {
                     if res.bypassedForPrivacy {
@@ -522,7 +548,7 @@ public final class DictationPipeline {
         )
     }
 
-    /// Rebuilds a session for a new scene WITHOUT re-invoking the LLM (reuses cached polish text if present).
+    /// Rebuilds a session for a new scene WITHOUT re-invoking the LLM (reuses cached polish text unless rejected).
     public func rebuildSession(_ session: CandidateSession, forScene newScene: SceneMode) async -> CandidateSession {
         await buildRuleSession(
             rawText: session.rawText,
@@ -534,10 +560,11 @@ public final class DictationPipeline {
             activeBundleID: session.activeBundleID,
             target: session.target,
             sceneOverride: newScene,
-            externalPolishedText: session.cachedLLMPolish,
-            rewriteEngineLabel: session.rewriteEngineLabel,
-            llmLatencyMs: session.llmLatencyMs,
+            externalPolishedText: session.polishRejected ? nil : session.cachedLLMPolish,
+            rewriteEngineLabel: session.polishRejected ? uiText("本地安全规则") : session.rewriteEngineLabel,
+            llmLatencyMs: session.polishRejected ? nil : session.llmLatencyMs,
             isPolishing: session.isPolishing,
+            polishRejected: session.polishRejected,
             llmStatusNote: session.llmStatusNote,
             sessionID: session.id
         )

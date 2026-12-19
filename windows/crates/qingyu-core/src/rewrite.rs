@@ -139,8 +139,13 @@ impl RewriteProvider for LocalRuleRewriteProvider {
     }
 }
 
-/// Process-wide cache of `endpoint|model` pairs whose endpoint rejected the disable-thinking patch with HTTP 400.
+/// Process-wide cache of `endpoint|model` pairs whose endpoint rejected optional fields with HTTP 400.
 fn drop_cache() -> &'static Mutex<BTreeSet<String>> {
+    static CACHE: OnceLock<Mutex<BTreeSet<String>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(BTreeSet::new()))
+}
+
+fn temp_drop_cache() -> &'static Mutex<BTreeSet<String>> {
     static CACHE: OnceLock<Mutex<BTreeSet<String>>> = OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(BTreeSet::new()))
 }
@@ -162,8 +167,24 @@ pub fn mark_drop_thinking_patch(endpoint: &str, model: &str) {
     }
 }
 
+pub fn should_drop_temperature(endpoint: &str, model: &str) -> bool {
+    temp_drop_cache()
+        .lock()
+        .ok()
+        .is_some_and(|set| set.contains(&cache_key(endpoint, model)))
+}
+
+pub fn mark_drop_temperature(endpoint: &str, model: &str) {
+    if let Ok(mut set) = temp_drop_cache().lock() {
+        set.insert(cache_key(endpoint, model));
+    }
+}
+
 pub fn reset_thinking_patch_cache() {
     if let Ok(mut set) = drop_cache().lock() {
+        set.clear();
+    }
+    if let Ok(mut set) = temp_drop_cache().lock() {
         set.clear();
     }
 }
@@ -347,6 +368,15 @@ impl OpenAICompatibleLLMRewriteProvider {
             .any(|b| b.eq_ignore_ascii_case(bundle_id))
     }
 
+    pub fn effective_endpoint(&self) -> &str {
+        let raw = self.config.endpoint.trim();
+        if raw.is_empty() {
+            self.preset.endpoint.trim()
+        } else {
+            raw
+        }
+    }
+
     pub fn build_request_body(
         &self,
         prepared_text: &str,
@@ -354,14 +384,33 @@ impl OpenAICompatibleLLMRewriteProvider {
         matched_terms: &[String],
         include_thinking_patch: bool,
     ) -> Result<(Value, bool), RewriteError> {
+        let (body, applied_patch, _) = self.build_request_body_opts(
+            prepared_text,
+            scene,
+            matched_terms,
+            include_thinking_patch,
+            true,
+        )?;
+        Ok((body, applied_patch))
+    }
+
+    pub fn build_request_body_opts(
+        &self,
+        prepared_text: &str,
+        scene: SceneMode,
+        matched_terms: &[String],
+        include_thinking_patch: bool,
+        include_temperature: bool,
+    ) -> Result<(Value, bool, bool), RewriteError> {
         let model = self.config.model.trim();
         if model.is_empty() {
             return Err(RewriteError::MissingModel);
         }
         let mut obj = Map::new();
         obj.insert("model".to_string(), json!(model));
-        obj.insert("temperature".to_string(), json!(0.1));
-        obj.insert("stream".to_string(), json!(false));
+        if include_temperature {
+            obj.insert("temperature".to_string(), json!(0.1));
+        }
         obj.insert(
             "messages".to_string(),
             build_rewrite_messages(prepared_text, scene, matched_terms),
@@ -378,10 +427,14 @@ impl OpenAICompatibleLLMRewriteProvider {
             }
         }
         let extra = parse_extra_body(&self.config.extra_body_json)?;
+        let extra_has_temp = extra.contains_key("temperature");
         for (k, v) in extra {
             obj.insert(k, v);
         }
-        Ok((Value::Object(obj), applied_patch))
+        // Always disable SSE streaming after merging extra_body_json.
+        obj.insert("stream".to_string(), json!(false));
+        let applied_temp = include_temperature && !extra_has_temp;
+        Ok((Value::Object(obj), applied_patch, applied_temp))
     }
 
     pub async fn rewrite(
@@ -412,7 +465,7 @@ impl OpenAICompatibleLLMRewriteProvider {
             )));
         }
 
-        let endpoint = self.config.endpoint.trim();
+        let endpoint = self.effective_endpoint();
         let Some(url) = EngineEndpoint::parse_allowed(endpoint) else {
             return Err(RewriteError::InvalidEndpoint(endpoint.to_string()));
         };
@@ -443,49 +496,69 @@ impl OpenAICompatibleLLMRewriteProvider {
             )));
         }
 
-        let already_dropped = should_drop_thinking_patch(endpoint, model);
-        let (first_body, applied_patch) =
-            self.build_request_body(prepared_text, scene, matched_terms, !already_dropped)?;
-        let timeout = timeout_override
+        let total_timeout = timeout_override
             .unwrap_or(self.timeout)
-            .max(Duration::from_millis(500));
+            .max(Duration::from_millis(200));
         let start = Instant::now();
+        let mut include_thinking = !should_drop_thinking_patch(endpoint, model);
+        let mut include_temp = !should_drop_temperature(endpoint, model);
+        let mut newly_dropped_thinking = false;
+        let mut newly_dropped_temp = false;
 
-        match self
-            .perform_request(
-                &url,
-                endpoint,
-                model,
-                is_loopback,
-                key,
-                &first_body,
-                timeout,
-                start,
-                already_dropped,
-            )
-            .await
-        {
-            Ok(res) => Ok(Some(res)),
-            Err(RewriteError::ServerError(400, _)) if applied_patch => {
-                let (retry_body, _) =
-                    self.build_request_body(prepared_text, scene, matched_terms, false)?;
-                let res = self
-                    .perform_request(
-                        &url,
-                        endpoint,
-                        model,
-                        is_loopback,
-                        key,
-                        &retry_body,
-                        timeout,
-                        start,
-                        true,
-                    )
-                    .await?;
-                mark_drop_thinking_patch(endpoint, model);
-                Ok(Some(res))
+        loop {
+            let elapsed = start.elapsed();
+            if elapsed >= total_timeout {
+                return Err(RewriteError::Timeout);
             }
-            Err(e) => Err(e),
+            let remaining = total_timeout - elapsed;
+            if remaining <= Duration::from_millis(50) {
+                return Err(RewriteError::Timeout);
+            }
+            let (body, applied_patch, applied_temp) = self.build_request_body_opts(
+                prepared_text,
+                scene,
+                matched_terms,
+                include_thinking,
+                include_temp,
+            )?;
+            match self
+                .perform_request(
+                    &url,
+                    endpoint,
+                    model,
+                    is_loopback,
+                    key,
+                    &body,
+                    remaining,
+                    start,
+                    !include_thinking,
+                )
+                .await
+            {
+                Ok(res) => {
+                    if newly_dropped_thinking {
+                        mark_drop_thinking_patch(endpoint, model);
+                    }
+                    if newly_dropped_temp {
+                        mark_drop_temperature(endpoint, model);
+                    }
+                    return Ok(Some(res));
+                }
+                Err(RewriteError::ServerError(400, msg)) => {
+                    if applied_patch {
+                        include_thinking = false;
+                        newly_dropped_thinking = true;
+                        continue;
+                    }
+                    if applied_temp {
+                        include_temp = false;
+                        newly_dropped_temp = true;
+                        continue;
+                    }
+                    return Err(RewriteError::ServerError(400, msg));
+                }
+                Err(e) => return Err(e),
+            }
         }
     }
 
@@ -761,7 +834,13 @@ impl OpenAICompatibleLLMRewriteProvider {
         if model.is_empty() {
             return;
         }
-        let Some(mut url) = EngineEndpoint::parse_allowed(config.endpoint.trim()) else {
+        let raw_ep = config.endpoint.trim();
+        let ep = if raw_ep.is_empty() {
+            preset.endpoint.trim()
+        } else {
+            raw_ep
+        };
+        let Some(mut url) = EngineEndpoint::parse_allowed(ep) else {
             return;
         };
         if !EngineEndpoint::loopback(&url) {
@@ -773,7 +852,7 @@ impl OpenAICompatibleLLMRewriteProvider {
         if let Ok(client) = shared_http_client(&url) {
             let _ = client
                 .post(url)
-                .timeout(Duration::from_secs(2))
+                .timeout(Duration::from_secs(45))
                 .json(&json!({
                     "model": model,
                     "prompt": "",

@@ -780,56 +780,65 @@ impl ChineseFormatter {
             return raw_text.to_string();
         }
         let coding_mode = scene == SceneMode::Coding;
-        let mut text = applying_aliases(edits, raw_text.trim());
-
-        for edit in edits.iter().filter(|e| e.applied) {
-            match edit.kind {
-                EditKind::Homophone => {
-                    text = replace_exact_once_or_all(&text, &edit.original, &edit.replacement);
-                }
-                EditKind::FillerRemoval | EditKind::SelfCorrection => {
-                    if let Some((s, e)) = edit_range(edit, &text) {
-                        text.replace_range(s..e, &edit.replacement);
-                    }
-                }
-                EditKind::AliasCorrection
-                | EditKind::PunctuationAndSpacing
-                | EditKind::Enumeration
-                | EditKind::TonePolish
-                | EditKind::LlmRewrite
-                | EditKind::SpokenNumber => {}
-            }
-        }
-
-        if edits
-            .iter()
-            .any(|e| e.kind == EditKind::PunctuationAndSpacing && e.applied)
-        {
-            text = finalize_typography(&text, settings, coding_mode);
-        }
-
-        if edits
-            .iter()
-            .any(|e| e.kind == EditKind::Enumeration && e.applied)
-        {
-            if let Some(bulleted) = Self::format_enumeration(&text) {
-                text = bulleted;
-            }
-        }
-
-        if edits
-            .iter()
-            .any(|e| e.kind == EditKind::TonePolish && e.applied)
-        {
-            text = drop_single_sentence_trailing_period(&text);
-        }
-
-        if let Some(llm) = edits
+        let mut text = if let Some(llm) = edits
             .iter()
             .find(|e| e.kind == EditKind::LlmRewrite && e.applied)
         {
-            text = llm.replacement.clone();
-        }
+            let mut out = llm.replacement.clone();
+            for edit in edits
+                .iter()
+                .filter(|e| e.applied && e.kind == EditKind::Homophone)
+            {
+                out = replace_exact_once_or_all(&out, &edit.original, &edit.replacement);
+            }
+            out
+        } else {
+            let mut out = applying_aliases(edits, raw_text.trim());
+
+            for edit in edits.iter().filter(|e| e.applied) {
+                match edit.kind {
+                    EditKind::Homophone => {
+                        out = replace_exact_once_or_all(&out, &edit.original, &edit.replacement);
+                    }
+                    EditKind::FillerRemoval | EditKind::SelfCorrection => {
+                        if let Some((s, e)) = edit_range(edit, &out) {
+                            out.replace_range(s..e, &edit.replacement);
+                        }
+                    }
+                    EditKind::AliasCorrection
+                    | EditKind::PunctuationAndSpacing
+                    | EditKind::Enumeration
+                    | EditKind::TonePolish
+                    | EditKind::LlmRewrite
+                    | EditKind::SpokenNumber => {}
+                }
+            }
+
+            if edits
+                .iter()
+                .any(|e| e.kind == EditKind::PunctuationAndSpacing && e.applied)
+            {
+                out = finalize_typography(&out, settings, coding_mode);
+            }
+
+            if edits
+                .iter()
+                .any(|e| e.kind == EditKind::Enumeration && e.applied)
+            {
+                if let Some(bulleted) = Self::format_enumeration(&out) {
+                    out = bulleted;
+                }
+            }
+
+            if edits
+                .iter()
+                .any(|e| e.kind == EditKind::TonePolish && e.applied)
+            {
+                out = drop_single_sentence_trailing_period(&out);
+            }
+
+            out
+        };
 
         for edit in edits
             .iter()

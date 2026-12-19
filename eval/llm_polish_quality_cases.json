@@ -42,6 +42,26 @@
     {"id": "bad_empty", "original": "请帮我把这句话整理一下。", "replacement": "   ", "expectPass": false},
     {"id": "bad_add_negation", "original": "今天下午按原计划发布新版本。", "replacement": "今天下午不按原计划发布新版本。", "expectPass": false},
     {"id": "bad_change_port", "original": "本地服务监听在 8412 端口。", "replacement": "本地服务监听在 8080 端口。", "expectPass": false},
-    {"id": "bad_expand_too_much", "original": "明天上午十点开会讨论一下这个需求。", "replacement": "各位同事大家好，谨通知大家于明天上午 10 点准时召开需求评审会议，请提前准备好相关文档和问题清单，以便会上高效讨论并达成一致意见。", "expectPass": false}
+    {"id": "bad_expand_too_much", "original": "明天上午十点开会讨论一下这个需求。", "replacement": "各位同事大家好，谨通知大家于明天上午 10 点准时召开需求评审会议，请提前准备好相关文档和问题清单，以便会上高效讨论并达成一致意见。", "expectPass": false},
+
+    {"id": "bad_shifen_twenty_min", "original": "大概还有二十分钟就能到达现场。", "replacement": "大概还有 2 分钟就能到达现场。", "expectPass": false},
+    {"id": "bad_shifen_drop_ten_min", "original": "明天记得提前十分钟到会议室准备。", "replacement": "明天记得提前到会议室准备。", "expectPass": false},
+    {"id": "ok_shifen_ten_min", "original": "我大概十分钟后就到楼下等你。", "replacement": "我大概 10 分钟后到楼下等你。", "expectPass": true},
+    {"id": "ok_sanqianwan", "original": "这个项目今年的目标营收是三千万。", "replacement": "这个项目今年的目标营收是 3000 万。", "expectPass": true},
+    {"id": "ok_ershiyidu", "original": "今天室内空调温度调到了二十一度。", "replacement": "今天室内空调温度调到了 21 度。", "expectPass": true},
+    {"id": "ok_clock_3_50", "original": "我们下午三点五十在门口集合出发。", "replacement": "我们下午 3:50 在门口集合出发。", "expectPass": true},
+    {"id": "ok_clock_3_20", "original": "会议改到了下午三点二十分开始。", "replacement": "会议改到了下午 3:20 开始。", "expectPass": true},
+    {"id": "ok_version_3_2_1", "original": "请尽快升级到三点二点一版本再测试。", "replacement": "请尽快升级到 3.2.1 版本再测试。", "expectPass": true},
+    {"id": "ok_omitted_unit_12000", "original": "这次采购设备一共花了一万二。", "replacement": "这次采购设备一共花了 1.2 万。", "expectPass": true},
+    {"id": "ok_omitted_unit_350", "original": "这张桌子折后价格是三百五。", "replacement": "这张桌子折后价格是 350。", "expectPass": true},
+    {"id": "ok_omitted_unit_2300", "original": "上个月水电加物业费大概两千三。", "replacement": "上个月水电加物业费约 2300。", "expectPass": true},
+    {"id": "ok_hyphen_range_12_15", "original": "发货时间预计在十二到十五号之间。", "replacement": "发货时间预计在 12-15 号之间。", "expectPass": true},
+    {"id": "ok_iso_date_2026", "original": "版本发布日期定在二零二六年十二月十九日。", "replacement": "版本发布日期定在 2026-12-19。", "expectPass": true},
+    {"id": "ok_vague_youdian", "original": "这个页面加载速度有一点慢需要优化。", "replacement": "这个页面加载速度有点慢，需要优化。", "expectPass": true},
+    {"id": "ok_vague_yijianshi", "original": "顺便跟你同步一件事明天上午开会。", "replacement": "顺便跟你同步件事，明天上午开会。", "expectPass": true},
+    {"id": "ok_non_negation_words", "original": "这个功能非常实用，特别适合识别别的文档，未来还能继续扩展。", "replacement": "这个功能实用，适合处理其他文档，后续还能继续扩展。", "expectPass": true},
+    {"id": "ok_unneeded_synonym", "original": "这个配置你现在不用改，也不用重新打包。", "replacement": "这个配置你现在无需修改，也无需重新打包。", "expectPass": true},
+    {"id": "bad_drop_unneeded", "original": "这个配置文件你现在不用改。", "replacement": "这个配置文件你现在改。", "expectPass": false},
+    {"id": "ok_huge_overflow_safe", "original": "他说这个数字大概有一亿亿亿那么大。", "replacement": "他说这个数字大概有一亿亿亿那么大。", "expectPass": true}
   ]
 }

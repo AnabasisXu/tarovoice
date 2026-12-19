@@ -58,15 +58,15 @@ pub use pipeline::{
     MAX_AUTO_POLISH_CHARS,
 };
 pub use rewrite::{
-    build_rewrite_messages, clean_model_output, mark_drop_thinking_patch, parse_extra_body,
-    reset_thinking_patch_cache, should_drop_thinking_patch, LocalRuleRewriteProvider,
-    OpenAICompatibleLLMRewriteProvider, RewriteError, RewriteProvider, RewriteResult,
-    REWRITE_SYSTEM_PROMPT,
+    build_rewrite_messages, clean_model_output, mark_drop_temperature, mark_drop_thinking_patch,
+    parse_extra_body, reset_thinking_patch_cache, should_drop_temperature,
+    should_drop_thinking_patch, LocalRuleRewriteProvider, OpenAICompatibleLLMRewriteProvider,
+    RewriteError, RewriteProvider, RewriteResult, REWRITE_SYSTEM_PROMPT,
 };
 pub use rewrite_presets::{
     LocalLLMProbeResult, ResolvedLLMCredentials, RewritePreset, RewritePresetCatalog,
     RewritePresetGroup, RewriteProbeSpec, RewriteProviderConfig, RewriteTestOutcome,
-    RewriteTestSample, RewriteThresholdPreset,
+    RewriteTestSample, RewriteThresholdPreset, RewriteTriggerMode,
 };
 pub use scene::AppSceneDetector;
 pub use store::{

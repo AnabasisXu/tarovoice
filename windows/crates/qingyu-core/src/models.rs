@@ -903,6 +903,8 @@ pub struct CandidateSession {
     pub llm_latency_ms: Option<i64>,
     #[serde(default)]
     pub is_polishing: bool,
+    #[serde(default)]
+    pub polish_rejected: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cached_llm_polish: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1721,7 +1723,9 @@ pub struct AppSettings {
     #[serde(rename = "rewritePresetID")]
     pub rewrite_preset_id: String,
     pub rewrite_provider_configs: BTreeMap<String, crate::rewrite_presets::RewriteProviderConfig>,
+    pub rewrite_trigger_mode: crate::rewrite_presets::RewriteTriggerMode,
     pub rewrite_min_chars: usize,
+    pub rewrite_min_duration_seconds: u32,
     pub rewrite_direct_timeout_seconds: f64,
 
     #[serde(rename = "privateAppBundleIDs")]
@@ -1774,13 +1778,15 @@ impl Default for AppSettings {
             allow_external_text_polish: false,
             remote_llm_endpoint:
                 "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions".to_string(),
-            remote_llm_model: "qwen-turbo".to_string(),
+            remote_llm_model: "qwen3.8-flash".to_string(),
             remote_llm_key_env_var: "DASHSCOPE_API_KEY".to_string(),
 
             ai_polish_enabled: false,
             rewrite_preset_id: "deepseek".to_string(),
             rewrite_provider_configs: BTreeMap::new(),
+            rewrite_trigger_mode: crate::rewrite_presets::RewriteTriggerMode::Chars,
             rewrite_min_chars: 60,
+            rewrite_min_duration_seconds: 10,
             rewrite_direct_timeout_seconds: 2.5,
 
             private_app_bundle_ids: default_private_apps(),
@@ -1940,15 +1946,35 @@ impl AppSettings {
         let preset = crate::rewrite_presets::RewritePresetCatalog::shared().preset(id);
         if let Some(saved) = self.rewrite_provider_configs.get(id) {
             let mut cfg = saved.clone();
-            if cfg.endpoint.trim().is_empty() && !preset.endpoint.is_empty() {
-                cfg.endpoint = preset.endpoint.clone();
-            }
             if cfg.api_key_env_var.trim().is_empty() && !preset.env_var.is_empty() {
                 cfg.api_key_env_var = preset.env_var.clone();
             }
             return cfg;
         }
         preset.default_config()
+    }
+
+    pub fn effective_rewrite_endpoint(
+        &self,
+        preset_id: Option<&str>,
+        config_override: Option<&crate::rewrite_presets::RewriteProviderConfig>,
+    ) -> String {
+        let id = preset_id.unwrap_or(&self.rewrite_preset_id);
+        let preset = crate::rewrite_presets::RewritePresetCatalog::shared().preset(id);
+        let owned;
+        let cfg = match config_override {
+            Some(c) => c,
+            None => {
+                owned = self.rewrite_config(Some(id));
+                &owned
+            }
+        };
+        let raw = cfg.endpoint.trim();
+        if raw.is_empty() {
+            preset.endpoint.trim().to_string()
+        } else {
+            raw.to_string()
+        }
     }
 
     pub fn set_rewrite_config(
@@ -1982,7 +2008,11 @@ impl AppSettings {
                 &owned
             }
         };
-        self.remote_llm_endpoint = cfg.endpoint.clone();
+        let ep = self.effective_rewrite_endpoint(Some(&self.rewrite_preset_id), Some(cfg));
+        let is_loopback = EngineEndpoint::parse_allowed(&ep)
+            .map(|u| EngineEndpoint::loopback(&u))
+            .unwrap_or_else(|| cfg.is_loopback_endpoint());
+        self.remote_llm_endpoint = ep;
         self.remote_llm_model = cfg.model.clone();
         self.remote_llm_key_env_var = cfg.api_key_env_var.clone();
         self.rewrite_mode = if self.ai_polish_enabled {
@@ -1990,7 +2020,7 @@ impl AppSettings {
         } else {
             RewriteEngineMode::LocalRules
         };
-        if self.ai_polish_enabled && !cfg.is_loopback_endpoint() {
+        if self.ai_polish_enabled && !is_loopback {
             self.allow_external_text_polish = true;
         }
     }
@@ -2145,8 +2175,12 @@ impl<'de> Deserialize<'de> for AppSettings {
         if let Some(x) = decode_field(obj, "remoteLLMEndpoint") {
             s.remote_llm_endpoint = x;
         }
-        if let Some(x) = decode_field(obj, "remoteLLMModel") {
-            s.remote_llm_model = x;
+        if let Some(x) = decode_field::<String>(obj, "remoteLLMModel") {
+            s.remote_llm_model = if x.trim().eq_ignore_ascii_case("qwen-turbo") {
+                "qwen3.8-flash".to_string()
+            } else {
+                x
+            };
         }
         if let Some(x) = decode_field(obj, "remoteLLMKeyEnvVar") {
             s.remote_llm_key_env_var = x;
@@ -2184,8 +2218,14 @@ impl<'de> Deserialize<'de> for AppSettings {
                 s.rewrite_provider_configs.insert(target_id, migrated);
             }
         }
+        if let Some(mode) = decode_field(obj, "rewriteTriggerMode") {
+            s.rewrite_trigger_mode = mode;
+        }
         if let Some(min_chars) = decode_field::<usize>(obj, "rewriteMinChars") {
             s.rewrite_min_chars = min_chars.clamp(1, 1500);
+        }
+        if let Some(min_dur) = decode_field::<u32>(obj, "rewriteMinDurationSeconds") {
+            s.rewrite_min_duration_seconds = min_dur.clamp(1, 180);
         }
         if let Some(timeout) = decode_field::<f64>(obj, "rewriteDirectTimeoutSeconds") {
             if timeout.is_finite() {

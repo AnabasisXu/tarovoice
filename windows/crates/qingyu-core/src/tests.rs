@@ -198,8 +198,8 @@ async fn unused_loopback_url() -> String {
 
 #[test]
 fn test_i18n_counts_and_lookups() {
-    assert_eq!(translation_count(InterfaceLanguage::En), 981);
-    assert_eq!(translation_count(InterfaceLanguage::Ja), 981);
+    assert_eq!(translation_count(InterfaceLanguage::En), 992);
+    assert_eq!(translation_count(InterfaceLanguage::Ja), 992);
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::ZhHans, false), "AI 润色");
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::En, false), "AI edit");
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::Ja, false), "AI 整形");
@@ -1698,6 +1698,8 @@ fn ai_polish_presets_migration_and_eval_cases() {
         catalog.preset("llamaCpp").probe.as_ref().unwrap().ports,
         vec![8080, 9931]
     );
+    assert_eq!(catalog.preset("openai").default_model, "gpt-5.6-luna");
+    assert_eq!(catalog.preset("groq").default_model, "openai/gpt-oss-20b");
 
     // Legacy migration & per-preset isolation.
     let legacy: AppSettings = serde_json::from_str(
@@ -1713,9 +1715,20 @@ fn ai_polish_presets_migration_and_eval_cases() {
     assert!(legacy.ai_polish_enabled);
     assert_eq!(legacy.rewrite_preset_id, "aliyunQwen");
     let qwen_cfg = legacy.rewrite_config(Some("aliyunQwen"));
-    assert_eq!(qwen_cfg.model, "qwen-turbo");
+    assert_eq!(qwen_cfg.model, "qwen3.8-flash");
     assert_eq!(qwen_cfg.credential_mode, CredentialStorageMode::Environment);
     assert_eq!(qwen_cfg.api_key_env_var, "MY_QWEN_KEY");
+
+    // Clearing endpoint preserves empty string while effective_rewrite_endpoint falls back to preset.
+    let mut ep_s = AppSettings::default();
+    let mut ds_empty = ep_s.rewrite_config(Some("deepseek"));
+    ds_empty.endpoint.clear();
+    ep_s.set_rewrite_config(ds_empty, Some("deepseek"));
+    assert_eq!(ep_s.rewrite_config(Some("deepseek")).endpoint, "");
+    assert_eq!(
+        ep_s.effective_rewrite_endpoint(Some("deepseek"), None),
+        "https://api.deepseek.com/chat/completions"
+    );
 
     let mut s = AppSettings::default();
     let mut ds = s.rewrite_config(Some("deepseek"));
@@ -1760,6 +1773,24 @@ fn ai_polish_presets_migration_and_eval_cases() {
     assert_eq!(out.primary_text, good);
     assert!(out.candidates.iter().any(|c| c.style == CandidateStyle::Polished && c.text != good));
 
+    // Active homophone edit layers on top of an accepted LLM rewrite.
+    let mut edits = out.edits.clone();
+    edits.push(TextEditItem::new(
+        "homo-1",
+        EditKind::Homophone,
+        EditRisk::High,
+        "讨论不完",
+        "讨论完毕",
+        "同音词",
+        true,
+        None,
+        false,
+    ));
+    assert_eq!(
+        ChineseFormatter::recompute_text(raw, &edits, &def, SceneMode::General),
+        "预算约 15 万元，否则届时讨论完毕。"
+    );
+
     let bad = "预算约 50 万元，否则届时讨论不完。";
     let rejected = ChineseFormatter::format(raw, SceneMode::General, &def, &[], Some(bad));
     assert_ne!(rejected.primary_style, CandidateStyle::AiPolished);
@@ -1771,11 +1802,15 @@ async fn ai_polish_mock_server_retry_errors_probe_and_ddc() {
     let _read_guard = I18N_LOCK.read().unwrap();
     reset_thinking_patch_cache();
 
-    // 1. HTTP 400 with thinking patch triggers automatic retry without patch and caches the drop.
+    // 1. Progressive HTTP 400 drops thinking patch first, then temperature, and caches both;
+    //    `stream: false` is always enforced even when extra_body_json contains `"stream": true`.
     let (url, reqs) = spawn_mock_server(|req| {
         let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap_or(serde_json::Value::Null);
+        assert_eq!(body.get("stream"), Some(&json!(false)));
         if body.get("thinking").is_some() {
             MockResponse::json(400, json!({"error": "unknown field thinking"}))
+        } else if body.get("temperature").is_some() {
+            MockResponse::json(400, json!({"error": "unsupported temperature"}))
         } else {
             MockResponse::json(
                 200,
@@ -1789,6 +1824,7 @@ async fn ai_polish_mock_server_retry_errors_probe_and_ddc() {
     let mut cfg = preset.default_config();
     cfg.endpoint = endpoint.clone();
     cfg.model = "deepseek-flash".to_string();
+    cfg.extra_body_json = r#"{"stream": true}"#.to_string();
     let rewriter = OpenAICompatibleLLMRewriteProvider::from_resolved(
         preset,
         cfg,
@@ -1805,9 +1841,10 @@ async fn ai_polish_mock_server_retry_errors_probe_and_ddc() {
     assert_eq!(r1.text, "整理完成");
     assert!(r1.thinking_detected);
     assert!(r1.thinking_patch_dropped);
-    assert_eq!(reqs.lock().unwrap().len(), 2);
+    assert!(should_drop_temperature(&endpoint, "deepseek-flash"));
+    assert_eq!(reqs.lock().unwrap().len(), 3);
 
-    // Second call skips the thinking patch immediately (only 1 request).
+    // Second call skips both thinking patch and temperature immediately (only 1 request).
     let r2 = rewriter
         .rewrite("嗯你好", SceneMode::General, &[], "notepad.exe")
         .await
@@ -1815,7 +1852,7 @@ async fn ai_polish_mock_server_retry_errors_probe_and_ddc() {
         .unwrap();
     assert_eq!(r2.text, "整理完成");
     assert!(r2.thinking_patch_dropped);
-    assert_eq!(reqs.lock().unwrap().len(), 3);
+    assert_eq!(reqs.lock().unwrap().len(), 4);
 
     // 2. Truncated (finish_reason = length), 401, 404.
     let (err_url, _) = spawn_mock_server(|req| match req.target.as_str() {
@@ -1895,6 +1932,25 @@ async fn ai_polish_mock_server_retry_errors_probe_and_ddc() {
     assert_eq!(rebuilt.id, base.id);
     assert_eq!(rebuilt.cached_llm_polish.as_deref(), Some("我们明天下午 3 点开会讨论。"));
     assert_eq!(rebuilt.llm_latency_ms, Some(420));
+
+    // Rejected polish is skipped when rebuilding for a new scene.
+    let mut rejected_base = base.clone();
+    rejected_base.polish_rejected = true;
+    let rebuilt_rej = pipeline.rebuild_session(&rejected_base, SceneMode::Notes).await;
+    assert!(rebuilt_rej.polish_rejected);
+    assert!(rebuilt_rej.cached_llm_polish.is_none());
+    assert_ne!(rebuilt_rej.primary_style, CandidateStyle::AiPolished);
+
+    // Duration trigger mode honors audio_duration_ms with 12-char silence floor and ~4 chars/s fallback.
+    {
+        let mut g = store.lock().unwrap();
+        g.settings.rewrite_trigger_mode = RewriteTriggerMode::Duration;
+        g.settings.rewrite_min_duration_seconds = 10;
+    }
+    assert!(pipeline.should_auto_polish_with_duration(&"你".repeat(15), SceneMode::General, "wechat.exe", 10_500));
+    assert!(!pipeline.should_auto_polish_with_duration("好的", SceneMode::General, "wechat.exe", 12_000));
+    assert!(!pipeline.should_auto_polish_with_duration(&"你".repeat(30), SceneMode::General, "wechat.exe", 5_000));
+    assert!(pipeline.should_auto_polish_with_duration(&"你".repeat(45), SceneMode::General, "wechat.exe", 0));
 
     // 5. Doubao enable_ddc serialized when opted in.
     let (ddc_url, ddc_reqs) = spawn_mock_server(|_| {

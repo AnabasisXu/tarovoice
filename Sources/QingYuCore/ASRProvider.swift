@@ -10,12 +10,12 @@ final class NoRedirectDelegate: NSObject, URLSessionTaskDelegate {
     }
 }
 
-enum EngineEndpoint {
-    static func loopback(_ url: URL) -> Bool {
+public enum EngineEndpoint {
+    public static func loopback(_ url: URL) -> Bool {
         ["127.0.0.1", "localhost", "::1", "[::1]"].contains(url.host?.lowercased() ?? "")
     }
 
-    static func allowed(_ url: URL) -> Bool {
+    public static func allowed(_ url: URL) -> Bool {
         guard let host = url.host, !host.isEmpty, url.user == nil, url.password == nil else { return false }
         if loopback(url) { return ["http", "https"].contains(url.scheme?.lowercased() ?? "") }
         // Refuse alternate localhost spellings rather than treating them as keyed HTTPS targets.

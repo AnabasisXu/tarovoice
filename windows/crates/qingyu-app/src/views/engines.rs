@@ -6,7 +6,7 @@ use qingyu_core::{
     default_private_apps, is_bundle_identifier, normalize_private_app_entry,
     private_app_display_order, ui_text, ui_text_fmt, ASREngineMode, AliyunQwenASRClient,
     CredentialStorageMode, EngineLocation, LocalQwenASRClient, RewritePreset, RewritePresetCatalog,
-    RewriteThresholdPreset, SecretSlot, VolcengineAuthMode,
+    RewriteTriggerMode, SecretSlot, VolcengineAuthMode,
 };
 use qingyu_platform::open_url;
 
@@ -872,31 +872,36 @@ fn render_rewrite_section(ui: &mut Ui, theme: &Theme, state: &mut AppState, _wid
     let active_preset = state.settings.active_rewrite_preset();
     let active_id = active_preset.id.clone();
     let cfg = state.settings.rewrite_config(Some(&active_id));
-    let is_configured = state
-        .pipeline
-        .is_rewrite_configured(Some(&active_id), Some(&cfg));
+    let is_configured = state.is_rewrite_configured_cached(Some(&active_id), Some(&cfg));
 
     section_card(ui, theme, 18, |ui| {
         let iw = ui.available_width();
         ui.spacing_mut().item_spacing.y = 14.0;
 
-        let hdr_resp = ui
-            .horizontal(|ui| {
+        let title_txt = ui_text("AI 后端润色（后处理）");
+        let toggle_txt = ui_text("启用 AI 后端润色");
+        let (badge_txt, badge_fg, badge_bg) = if state.settings.ai_polish_enabled {
+            if is_configured {
+                (ui_text("已开启"), theme.success, theme.success_soft)
+            } else {
+                (ui_text("待配置"), theme.warning, theme.warning_soft)
+            }
+        } else {
+            (ui_text("默认关闭"), theme.ink_secondary, theme.surface_subtle)
+        };
+        let title_w = text_width(ui, &title_txt, theme.font_bold(TypeScale::Editor));
+        let badge_w = pill_size(ui, theme, &badge_txt, false).x;
+        let toggle_w = text_width(ui, &toggle_txt, theme.font_bold(TypeScale::Body)) + 48.0;
+        let fits_single_row = iw >= title_w + badge_w + toggle_w + 56.0;
+
+        let hdr_resp = if fits_single_row {
+            ui.horizontal(|ui| {
                 draw_icon(ui, Icon::Sparkles, 17.0, theme.ink);
                 ui.label(
-                    RichText::new(ui_text("AI 后端润色（后处理）"))
+                    RichText::new(&title_txt)
                         .font(theme.font_bold(TypeScale::Editor))
                         .color(theme.ink),
                 );
-                let (badge_txt, badge_fg, badge_bg) = if state.settings.ai_polish_enabled {
-                    if is_configured {
-                        (ui_text("已开启"), theme.success, theme.success_soft)
-                    } else {
-                        (ui_text("待配置"), theme.warning, theme.warning_soft)
-                    }
-                } else {
-                    (ui_text("默认关闭"), theme.ink_secondary, theme.surface_subtle)
-                };
                 pill_tag(ui, theme, &badge_txt, badge_fg, badge_bg, Color32::TRANSPARENT, None);
 
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -905,13 +910,39 @@ fn render_rewrite_section(ui: &mut Ui, theme: &Theme, state: &mut AppState, _wid
                         state.toggle_ai_polish(enabled);
                     }
                     ui.label(
-                        RichText::new(ui_text("启用 AI 后端润色"))
+                        RichText::new(&toggle_txt)
                             .font(theme.font_bold(TypeScale::Body))
                             .color(theme.ink),
                     );
                 });
             })
-            .response;
+            .response
+        } else {
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 8.0;
+                ui.horizontal_wrapped(|ui| {
+                    draw_icon(ui, Icon::Sparkles, 17.0, theme.ink);
+                    ui.label(
+                        RichText::new(&title_txt)
+                            .font(theme.font_bold(TypeScale::Editor))
+                            .color(theme.ink),
+                    );
+                    pill_tag(ui, theme, &badge_txt, badge_fg, badge_bg, Color32::TRANSPARENT, None);
+                });
+                ui.horizontal(|ui| {
+                    let mut enabled = state.settings.ai_polish_enabled;
+                    if compact_switch(ui, theme, "engines_ai_polish_sw", &mut enabled).changed() {
+                        state.toggle_ai_polish(enabled);
+                    }
+                    ui.label(
+                        RichText::new(&toggle_txt)
+                            .font(theme.font_bold(TypeScale::Body))
+                            .color(theme.ink),
+                    );
+                });
+            })
+            .response
+        };
         if state.scroll_to_rewrite_pending {
             state.scroll_to_rewrite_pending = false;
             hdr_resp.scroll_to_me(Some(Align::TOP));
@@ -930,20 +961,56 @@ fn render_rewrite_section(ui: &mut Ui, theme: &Theme, state: &mut AppState, _wid
 
         // Threshold + direct timeout budget
         ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 10.0;
+            ui.spacing_mut().item_spacing.x = 8.0;
+            ui.spacing_mut().item_spacing.y = 6.0;
             ui.label(
-                RichText::new(ui_text("自动触发字数"))
+                RichText::new(ui_text("自动触发条件"))
                     .font(theme.font(TypeScale::Action))
                     .color(theme.ink_secondary),
             );
-            let mut tier = RewriteThresholdPreset::nearest(state.settings.rewrite_min_chars);
-            let items: Vec<(RewriteThresholdPreset, String)> = RewriteThresholdPreset::ALL
-                .into_iter()
-                .map(|p| (p, p.title()))
-                .collect();
-            if segmented_control(ui, theme, &mut tier, &items, 460.0, 32.0) {
-                state.settings.rewrite_min_chars = tier.chars();
-                state.persist_settings();
+            for chars in [40_usize, 60, 100] {
+                let selected = state.settings.rewrite_trigger_mode == RewriteTriggerMode::Chars
+                    && state.settings.rewrite_min_chars == chars;
+                let lbl = if chars == 60 {
+                    ui_text("≥ 60 字（默认）")
+                } else {
+                    ui_text_fmt("≥ {0} 字", &[&chars.to_string()])
+                };
+                let mut st = if selected {
+                    ButtonStyle::primary(theme)
+                } else {
+                    ButtonStyle::subtle(theme)
+                };
+                st.radius = 255;
+                st.scale = TypeScale::Caption;
+                st.min_height = 26.0;
+                st.pad_x = 10.0;
+                st.border = Color32::TRANSPARENT;
+                if styled_button(ui, theme, &lbl, None, None, st, true).clicked() {
+                    state.settings.rewrite_trigger_mode = RewriteTriggerMode::Chars;
+                    state.settings.rewrite_min_chars = chars;
+                    state.persist_settings();
+                }
+            }
+            for secs in [10_u32, 15] {
+                let selected = state.settings.rewrite_trigger_mode == RewriteTriggerMode::Duration
+                    && state.settings.rewrite_min_duration_seconds == secs;
+                let lbl = ui_text_fmt("≥ {0} 秒语音", &[&secs.to_string()]);
+                let mut st = if selected {
+                    ButtonStyle::primary(theme)
+                } else {
+                    ButtonStyle::subtle(theme)
+                };
+                st.radius = 255;
+                st.scale = TypeScale::Caption;
+                st.min_height = 26.0;
+                st.pad_x = 10.0;
+                st.border = Color32::TRANSPARENT;
+                if styled_button(ui, theme, &lbl, None, None, st, true).clicked() {
+                    state.settings.rewrite_trigger_mode = RewriteTriggerMode::Duration;
+                    state.settings.rewrite_min_duration_seconds = secs;
+                    state.persist_settings();
+                }
             }
         });
 
@@ -981,7 +1048,7 @@ fn render_rewrite_section(ui: &mut Ui, theme: &Theme, state: &mut AppState, _wid
         ui.add(
             egui::Label::new(
                 RichText::new(ui_text(
-                    "60 字大约是三四句微信语音（约 12–15 秒）。代码场景与超过 1500 字不自动触发，可在浮窗随时点「深度整理」；直出超时先上规则版，晚到会提示「换成润色版」。",
+                    "可按字数（默认 60 字，约 12–15 秒口语）或按录音时长（10 / 15 秒以上）自动触发；按时长模式至少需 12 字以避开长时间静音，试写区无录音时长时自动按约 4 字/秒换算。代码场景与超过 1500 字不自动触发，直出超时先上规则版，晚到会提示「换成润色版」。",
                 ))
                 .font(theme.font(TypeScale::Caption))
                 .color(theme.ink_tertiary),
@@ -1014,8 +1081,7 @@ fn render_rewrite_section(ui: &mut Ui, theme: &Theme, state: &mut AppState, _wid
         let refreshed_cfg = state.settings.rewrite_config(Some(&state.settings.rewrite_preset_id));
         let refreshed_preset = state.settings.active_rewrite_preset();
         let refreshed_ready = state
-            .pipeline
-            .is_rewrite_configured(Some(&refreshed_preset.id), Some(&refreshed_cfg));
+            .is_rewrite_configured_cached(Some(&refreshed_preset.id), Some(&refreshed_cfg));
         render_rewrite_config_panel(ui, theme, state, refreshed_preset, &refreshed_cfg, refreshed_ready, iw);
 
         hairline_divider(ui, theme.border);
@@ -1044,7 +1110,7 @@ fn render_rewrite_preset_grid(
         .show(ui, |ui| {
             for (idx, preset) in presets.iter().enumerate() {
                 let active = state.settings.rewrite_preset_id == preset.id;
-                let ready = state.pipeline.is_rewrite_configured(Some(&preset.id), None);
+                let ready = state.is_rewrite_configured_cached(Some(&preset.id), None);
                 let (rect, resp) = ui.allocate_exact_size(vec2(card_w, card_h), Sense::click());
                 let resp = resp.on_hover_cursor(CursorIcon::PointingHand);
                 if ui.is_rect_visible(rect) {

@@ -222,6 +222,13 @@ public struct RewriteProviderConfig: Codable, Equatable, Sendable {
     }
 }
 
+public enum RewriteTriggerMode: String, Codable, CaseIterable, Identifiable, Sendable {
+    case chars
+    case duration
+
+    public var id: String { rawValue }
+}
+
 public enum RewriteThresholdPreset: Int, CaseIterable, Identifiable, Sendable {
     case short = 40
     case standard = 60
