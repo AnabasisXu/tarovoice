@@ -1,5 +1,13 @@
 # 更新日志（Changelog）
 
+## v0.6.2 — 2026-12-19
+
+- **Windows 崩溃修复**：固定浮动 HUD 视口 `.with_active(false)` 并在原窗口原地切换 `WS_EX_NOACTIVATE` 与焦点，彻底修复主窗最小化（0×0）后展开浮标或进入候选卡 / 焦点确认卡时触发 `eframe 0.31` / `egui-wgpu` 崩溃（`Surface is not configured for presentation`）的问题；同时补齐显式激活与焦点归还逻辑。
+- **Windows 崩溃保护与中断提示**：非私密外部听写的候选卡 / 焦点确认卡文本自动原子落盘至 `pending-draft.json`，异常中断重启后自动恢复至历史记录与试写区；录音中发生 panic 时将非私密录音保留为 `recovered-*.wav`；区分「启动失败」与「运行中断」，运行中断时弹出置顶确认框支持一键重启。
+- **Windows 延迟、连通性与长语音稳定性**：复用 `reqwest::Client` 连接池与 TLS 会话；为本机回环设置连接超时（直连 IP `300 ms`，`localhost` `1000 ms` 以兼容 Windows `::1 → 127.0.0.1` 回退），未监听端口探测从 ~2 s 降至 ~0.3 s；超过 30 秒音频按 0.5 s/s 放宽总请求超时（上限 300 s）；清语自带 Windows 常驻脚本 `qingyu_local_win.py` 显式传入 `max_new_tokens=4096`，避免长语音在 512 token 处截断。
+- **Windows 图标与托盘焦点**：构建 Windows 图标前先居中裁切 macOS 母图 `824×824` 实心圆角卡片（16–256 px 全部 8 档 100% 铺满，macOS 母图不变），并同步更新应用内 `logo_mark` UV 避免二次裁切；修复 Windows 11 托盘溢出区（`^`）左键打开速控面板时偶发未获焦、单击外部无法关闭的问题（#12）。
+- **macOS**：同步版本号至 `0.6.2`（build `11`），功能与 `v0.6.0` / `v0.6.1` 一致。
+
 ## v0.6.1 — 2026-12-19
 
 - 新增 Windows 10/11（x64）原生桌面版（纯 Rust + `egui` / `eframe`，零 Electron / WebView2），默认 `wgpu` DX12 渲染与 Win11 原生 DWM 圆角单层边框，对齐 macOS 版功能、三语界面（简中/英/日）、4 套配色与深浅色、隐私应用强制本地与 JSON 配置格式。
