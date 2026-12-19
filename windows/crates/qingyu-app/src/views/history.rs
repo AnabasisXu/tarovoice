@@ -148,6 +148,7 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                                 }
                                 let cp_resp = ui
                                     .horizontal(|ui| {
+                                        ui.style_mut().interaction.selectable_labels = false;
                                         ui.spacing_mut().item_spacing.x = 3.0;
                                         if is_copied {
                                             draw_icon(ui, Icon::CheckCircle, 13.0, theme.success);

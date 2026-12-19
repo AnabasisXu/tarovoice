@@ -340,6 +340,7 @@ pub fn choice_card(
             .max_rect(rect.shrink(PAD))
             .layout(Layout::top_down(Align::LEFT)),
     );
+    content.style_mut().interaction.selectable_labels = false;
     content.spacing_mut().item_spacing = vec2(8.0, 5.0);
     add_contents(&mut content);
     resp

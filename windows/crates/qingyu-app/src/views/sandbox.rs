@@ -4,7 +4,7 @@ use egui::{
 };
 use qingyu_core::{ui_text, CommitStyle, EngineLocation, HotkeyPreset, SceneMode};
 
-use crate::hud::{render_hud_mode, HudAction};
+use crate::hud::{clamp_physical_rect, render_hud_mode, HudAction};
 use crate::icons::{draw_icon, icon_for_location, paint_tarobird_silhouette, Icon};
 use crate::state::{AppState, HUDMode};
 use crate::theme::{with_alpha, Theme, TypeScale};
@@ -265,6 +265,7 @@ fn render_left_input(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                 let sample_id = Id::new("sandbox_samples_menu");
                 let sbtn = ui
                     .horizontal(|ui| {
+                        ui.style_mut().interaction.selectable_labels = false;
                         ui.spacing_mut().item_spacing.x = 3.0;
                         draw_icon(ui, Icon::ChevronDown, 11.0, theme.ink_secondary);
                         ui.label(
@@ -427,6 +428,7 @@ fn render_candidate_stage(ui: &mut Ui, theme: &Theme, state: &mut AppState, _wid
             });
             let r = ui
                 .horizontal(|ui| {
+                    ui.style_mut().interaction.selectable_labels = false;
                     ui.spacing_mut().item_spacing.x = 5.0;
                     ui.label(RichText::new(lbl).font(theme.font(TypeScale::Action)).color(theme.accent));
                     draw_icon(ui, Icon::ExternalLink, 14.0, theme.accent);
@@ -609,14 +611,15 @@ pub fn apply_hud_actions(state: &mut AppState, actions: Vec<HudAction>, ctx: Opt
                 );
                 state.hud_position = Some(hud_pos);
                 if let Some(h) = hwnd {
-                    qingyu_platform::set_window_position_no_activate(
-                        h,
-                        (clamped.x * scale).round() as i32,
-                        (clamped.y * scale).round() as i32,
-                        (clamped.width * scale).round() as i32,
-                        (clamped.height * scale).round() as i32,
-                        true,
+                    let (px, py, pw, ph) = clamp_physical_rect(
+                        clamped.x,
+                        clamped.y,
+                        clamped.width,
+                        clamped.height,
+                        mon.work_area,
+                        scale,
                     );
+                    qingyu_platform::set_window_position_no_activate(h, px, py, pw, ph, true);
                 }
             }
         }

@@ -193,6 +193,7 @@ fn step_pill(ui: &mut Ui, theme: &Theme, index: usize, title: &str, current_step
         .horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 7.0;
             let (cr, _) = ui.allocate_exact_size(vec2(26.0, 26.0), Sense::hover());
+            ui.style_mut().interaction.selectable_labels = false;
             let p = ui.painter();
             p.circle_filled(
                 cr.center(),
@@ -267,6 +268,7 @@ fn render_step_engine(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                 .corner_radius(CornerRadius::same(12))
                 .inner_margin(Margin::symmetric(14, 10))
                 .show(ui, |ui| {
+                    ui.style_mut().interaction.selectable_labels = false;
                     ui.set_width(left_w - 30.0);
                     ui.horizontal(|ui| {
                         draw_icon(ui, Icon::MoreHorizontal, 15.0, theme.ink_secondary);

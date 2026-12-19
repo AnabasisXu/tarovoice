@@ -165,6 +165,7 @@ fn local_provider_card(ui: &mut Ui, theme: &Theme, state: &AppState, width: f32)
         .corner_radius(CornerRadius::same(11))
         .inner_margin(Margin::same(12))
         .show(ui, |ui| {
+            ui.style_mut().interaction.selectable_labels = false;
             ui.set_width(width - 26.0);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 12.0;
@@ -404,6 +405,7 @@ fn render_cloud_config_panel(
             let console_link = |ui: &mut Ui, state: &mut AppState, url: &str| {
                 let r = ui
                     .horizontal(|ui| {
+                        ui.style_mut().interaction.selectable_labels = false;
                         ui.spacing_mut().item_spacing.x = 4.0;
                         draw_icon(ui, Icon::ExternalLink, 13.5, theme.accent);
                         ui.label(

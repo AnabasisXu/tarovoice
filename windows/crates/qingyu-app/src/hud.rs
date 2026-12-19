@@ -551,6 +551,7 @@ pub fn render_candidate_hud(
                     let scene_lbl = session.scene.short_title();
                     let scene_btn = ui
                         .horizontal(|ui| {
+                            ui.style_mut().interaction.selectable_labels = false;
                             ui.spacing_mut().item_spacing.x = 2.0;
                             let r1 = ui.label(
                                 RichText::new(&scene_lbl)
@@ -712,10 +713,40 @@ pub fn render_candidate_hud(
                                 .desired_width(inner_w);
                             te_resp = Some(ui.add(te));
                         });
-                    if draft != session.edited_text {
+                    let draft_chars = draft.chars().count();
+                    let draft_changed = draft != session.edited_text;
+                    if draft_changed {
                         actions.push(HudAction::EditText(draft));
                     }
                     if let Some(r) = te_resp {
+                        let focus_key = Id::new((id_prefix, "editor_autofocused_session"));
+                        let already_focused: Option<uuid::Uuid> =
+                            ui.ctx().data(|d| d.get_temp(focus_key));
+                        if is_desktop && already_focused != Some(session.id) {
+                            let pointer_pressed = ui.input(|i| i.pointer.any_pressed());
+                            let vp_focused = ui.input(|i| i.focused);
+                            if r.has_focus()
+                                || r.clicked()
+                                || draft_changed
+                                || (pointer_pressed && r.hovered())
+                            {
+                                ui.ctx().data_mut(|d| d.insert_temp(focus_key, session.id));
+                            } else if vp_focused || ui.memory(|m| m.focused().is_none()) {
+                                r.request_focus();
+                                if vp_focused {
+                                    let end = egui::text::CCursor::new(draft_chars);
+                                    if let Some(mut state) =
+                                        egui::TextEdit::load_state(ui.ctx(), r.id)
+                                    {
+                                        state.cursor.set_char_range(Some(
+                                            egui::text::CCursorRange::one(end),
+                                        ));
+                                        state.store(ui.ctx(), r.id);
+                                    }
+                                    ui.ctx().data_mut(|d| d.insert_temp(focus_key, session.id));
+                                }
+                            }
+                        }
                         if r.has_focus() || is_desktop {
                             let commit_key = ui.input_mut(|i| {
                                 (i.modifiers.ctrl || i.modifiers.command) && i.consume_key(i.modifiers, Key::Enter)
@@ -1640,9 +1671,50 @@ pub fn compute_hud_rect(
     HUDPosition::frame_for(size.x as f64, size.y as f64, work_area, position)
 }
 
+pub fn clamp_physical_rect(
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    work_area: ScreenRect,
+    scale: f64,
+) -> (i32, i32, i32, i32) {
+    let s = scale.max(1.0);
+    let w_phys = (width * s).round().max(1.0) as i32;
+    let h_phys = (height * s).round().max(1.0) as i32;
+    let wa_left = (work_area.x * s).round() as i32;
+    let wa_top = (work_area.y * s).round() as i32;
+    let wa_right = (work_area.right() * s).round() as i32;
+    let wa_bottom = (work_area.bottom() * s).round() as i32;
+    let max_x = (wa_right - w_phys).max(wa_left);
+    let max_y = (wa_bottom - h_phys).max(wa_top);
+    let x_phys = ((x * s).round() as i32).clamp(wa_left, max_x);
+    let y_phys = ((y * s).round() as i32).clamp(wa_top, max_y);
+    (x_phys, y_phys, w_phys, h_phys)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clamp_physical_rect_never_exceeds_scaled_right_or_bottom_edge() {
+        let wa = ScreenRect::new(0.0, 0.0, 2560.0 / 1.5, 1392.0 / 1.5);
+        for w in [120.0_f64, 155.3, 213.7, 522.0] {
+            for h in [48.0_f64, 67.3, 200.0] {
+                let x = wa.right() - w;
+                let y = wa.bottom() - h;
+                let (px, py, pw, ph) = clamp_physical_rect(x, y, w, h, wa, 1.5);
+                assert!(px >= 0 && px + pw <= 2560, "w={w}: px={px}, pw={pw}");
+                assert!(py >= 0 && py + ph <= 1392, "h={h}: py={py}, ph={ph}");
+            }
+        }
+        // Negative secondary monitor left of primary at 125% DPI.
+        let left_wa = ScreenRect::new(-1920.0 / 1.25, 0.0, 1920.0 / 1.25, 1032.0 / 1.25);
+        let (px, py, pw, ph) = clamp_physical_rect(-2000.0, -50.0, 300.0, 120.0, left_wa, 1.25);
+        assert_eq!((px, py), (-1920, 0));
+        assert!(px + pw <= 0 && py + ph <= 1032);
+    }
 
     fn run(frames: &[(bool, bool, f32)]) -> Vec<DragSignal> {
         let mut phase = DragPhase::default();

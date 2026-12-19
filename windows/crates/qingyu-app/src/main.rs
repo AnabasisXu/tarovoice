@@ -32,7 +32,7 @@ use qingyu_platform::{
 use raw_window_handle::HasWindowHandle;
 
 use crate::fonts::{install_fonts, load_app_icon_texture, load_window_icon, LOCAL_WORKER_PY};
-use crate::hud::{compute_hud_rect, hud_border_color, render_hud_mode};
+use crate::hud::{clamp_physical_rect, compute_hud_rect, hud_border_color, render_hud_mode};
 use crate::quick_panel::{render_floating_launcher, render_quick_panel, QuickPanelAction};
 use crate::state::{AppState, HUDMode, LauncherState, PreviewConfig, PreviewRunner, APP_VERSION};
 use crate::theme::FloatingChrome;
@@ -41,6 +41,19 @@ use crate::views::sandbox::apply_hud_actions;
 use crate::views::showcase::{render_hud_showcase, render_panels_showcase};
 
 const MAIN_WINDOW_TITLE: &str = "清语输入法 — TaroBird Voice";
+const MAIN_WINDOW_TITLES: &[&str] = &[
+    MAIN_WINDOW_TITLE,
+    "QingYu — TaroBird Voice",
+    "清語 — TaroBird Voice",
+];
+
+fn localized_main_window_title(lang: InterfaceLanguage) -> &'static str {
+    match lang.resolved() {
+        InterfaceLanguage::En => "QingYu — TaroBird Voice",
+        InterfaceLanguage::Ja => "清語 — TaroBird Voice",
+        _ => MAIN_WINDOW_TITLE,
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum RendererChoice {
@@ -190,7 +203,11 @@ fn main() {
         match SingleInstanceGuard::acquire(r"Local\QingYuIME.SingleInstance") {
             Some(guard) => Some(guard),
             None => {
-                let _ = focus_existing_window_by_title(MAIN_WINDOW_TITLE);
+                for title in MAIN_WINDOW_TITLES {
+                    if focus_existing_window_by_title(title) {
+                        break;
+                    }
+                }
                 return;
             }
         }
@@ -341,6 +358,7 @@ fn main() {
                     hud_border: None,
                     last_theme_key: None,
                     last_font_lang: Some(init_lang),
+                    last_window_lang: None,
                     last_hud_mode_disc: None,
                     last_launcher: LauncherState::Closed,
                     main_hwnd: None,
@@ -469,6 +487,7 @@ struct QingYuEframeApp {
     hud_border: Option<Color32>,
     last_theme_key: Option<(AppPalette, bool, bool)>,
     last_font_lang: Option<InterfaceLanguage>,
+    last_window_lang: Option<InterfaceLanguage>,
     last_hud_mode_disc: Option<std::mem::Discriminant<HUDMode>>,
     last_launcher: LauncherState,
     main_hwnd: Option<NativeWindowId>,
@@ -528,6 +547,13 @@ impl eframe::App for QingYuEframeApp {
         if self.last_font_lang != Some(cur_lang) {
             install_fonts(ctx, cur_lang);
             self.last_font_lang = Some(cur_lang);
+        }
+        if self.last_window_lang != Some(cur_lang) {
+            let title = localized_main_window_title(cur_lang);
+            if self.last_window_lang.is_some() || title != MAIN_WINDOW_TITLE {
+                ctx.send_viewport_cmd(ViewportCommand::Title(title.to_string()));
+            }
+            self.last_window_lang = Some(cur_lang);
         }
 
         // Apply theme visuals when palette / dark / large_text changes
@@ -803,14 +829,15 @@ impl QingYuEframeApp {
                     self.state.hud_last_editable = Some(editable);
                 }
                 let s = mon.scale_factor.max(1.0) as f64;
-                set_window_position_no_activate(
-                    hwnd,
-                    (next_rect.x * s).round() as i32,
-                    (next_rect.y * s).round() as i32,
-                    (measured_size.x as f64 * s).round() as i32,
-                    (measured_size.y as f64 * s).round() as i32,
-                    true,
+                let (px, py, pw, ph) = clamp_physical_rect(
+                    next_rect.x,
+                    next_rect.y,
+                    measured_size.x as f64,
+                    measured_size.y as f64,
+                    mon.work_area,
+                    s,
                 );
+                set_window_position_no_activate(hwnd, px, py, pw, ph, true);
                 // Because `with_active(false)` stays constant and the HWND is reused across modes,
                 // explicitly activate when becoming editable and hand focus back when returning to
                 // passive while the HUD still owns the foreground.
@@ -952,14 +979,15 @@ impl QingYuEframeApp {
                     ctx.send_viewport_cmd_to(vp_id, ViewportCommand::Focus);
                     self.tray_hwnd_styled = true;
                 }
-                set_window_position_no_activate(
-                    hwnd,
-                    (nx * scale).round() as i32,
-                    (ny * scale).round() as i32,
-                    (measured_size.x as f64 * scale).round() as i32,
-                    (measured_size.y as f64 * scale).round() as i32,
-                    true,
+                let (px, py, pw, ph) = clamp_physical_rect(
+                    nx,
+                    ny,
+                    measured_size.x as f64,
+                    measured_size.y as f64,
+                    mon.work_area,
+                    scale,
                 );
+                set_window_position_no_activate(hwnd, px, py, pw, ph, true);
             } else if cfg!(not(windows)) {
                 self.tray_hwnd_styled = true;
             }

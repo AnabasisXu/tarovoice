@@ -307,18 +307,30 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                         draw_icon(ui, Icon::Lock, 15.0, theme.success);
                         ui.label(RichText::new(ui_text("隐私与安全承诺")).font(theme.font_bold(TypeScale::Section)).color(theme.ink));
                     });
-                    ui.add(
-                        egui::Label::new(
-                            RichText::new(ui_text(
-                                "• 默认全部离线运行，所有云端引擎均需逐项显式授权。\n\
-                                 • API 密钥仅存于系统凭据管理器、当前进程内存或环境变量，绝不写入 JSON。\n\
-                                 • 密码管理器、终端等隐私应用强制本机处理，不记录历史。",
-                            ))
-                            .font(theme.font(TypeScale::Action))
-                            .color(theme.ink_secondary),
-                        )
-                        .wrap(),
+                    let bullets = ui_text(
+                        "• 默认全部离线运行，所有云端引擎均需逐项显式授权。\n\
+                         • API 密钥仅存于系统凭据管理器、当前进程内存或环境变量，绝不写入 JSON。\n\
+                         • 密码管理器、终端等隐私应用强制本机处理，不记录历史。",
                     );
+                    for line in bullets.lines().map(str::trim).filter(|l| !l.is_empty()) {
+                        let body = line.strip_prefix('•').map(str::trim_start).unwrap_or(line);
+                        ui.horizontal_top(|ui| {
+                            ui.spacing_mut().item_spacing.x = 6.0;
+                            ui.label(
+                                RichText::new("•")
+                                    .font(theme.font(TypeScale::Action))
+                                    .color(theme.ink_secondary),
+                            );
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(body)
+                                        .font(theme.font(TypeScale::Action))
+                                        .color(theme.ink_secondary),
+                                )
+                                .wrap(),
+                            );
+                        });
+                    }
                 });
             });
         });

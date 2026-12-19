@@ -326,24 +326,37 @@ impl LexiconEditorModal {
 }
 
 #[derive(Clone, Debug)]
+pub struct LexiconImportCache {
+    pub text_version: u64,
+    pub file_extension: Option<String>,
+    pub category: LexiconCategory,
+    pub entries_len: usize,
+    pub preview: ImportPreviewResult,
+}
+
+#[derive(Clone, Debug)]
 pub struct LexiconImportModal {
     pub raw_text: String,
+    pub text_version: u64,
     pub file_extension: Option<String>,
     pub read_error: Option<String>,
     pub category: LexiconCategory,
     pub skip_conflicts: bool,
     pub merge_existing: bool,
+    pub preview_cache: Option<Arc<LexiconImportCache>>,
 }
 
 impl Default for LexiconImportModal {
     fn default() -> Self {
         Self {
             raw_text: String::new(),
+            text_version: 0,
             file_extension: None,
             read_error: None,
             category: LexiconCategory::Custom,
             skip_conflicts: true,
             merge_existing: true,
+            preview_cache: None,
         }
     }
 }
@@ -568,6 +581,7 @@ pub struct AppState {
     pub preserved_audio_delete_on_success: bool,
     pub preserved_audio_destination: Option<AudioDestination>,
     pub in_flight_owned_audio: std::collections::HashSet<PathBuf>,
+    pub recovered_audio_files: Vec<PathBuf>,
     pub active_transcription_audio: Option<(PathBuf, i64, bool, AudioDestination)>,
     pub last_saved_draft: Option<PendingDraft>,
     pub last_draft_save_failed_at: Option<Instant>,
@@ -795,6 +809,7 @@ impl AppState {
             preserved_audio_delete_on_success: false,
             preserved_audio_destination: None,
             in_flight_owned_audio: std::collections::HashSet::new(),
+            recovered_audio_files: Vec::new(),
             active_transcription_audio: None,
             last_saved_draft: None,
             last_draft_save_failed_at: None,
@@ -876,6 +891,7 @@ impl AppState {
             state.seed_preview_showcase();
         } else {
             AudioRecorder::sweep_stale_temp_files();
+            state.recovered_audio_files = AudioRecorder::list_recovered_files();
             state.recover_pending_draft();
             state.refresh_permissions();
             state.refresh_all_llm_secret_presence();
@@ -4414,6 +4430,25 @@ impl AppState {
         }
     }
 
+    pub fn open_recovered_audio_folder(&mut self) {
+        let dir = AudioRecorder::audio_temp_dir();
+        if let Err(err) = open_folder(&dir) {
+            self.show_banner(err, false);
+        }
+    }
+
+    pub fn delete_recovered_audio_files(&mut self) {
+        let paths = std::mem::take(&mut self.recovered_audio_files);
+        let removed = AudioRecorder::delete_recovered_files(&paths);
+        if removed > 0 {
+            self.show_banner(ui_text("已删除恢复的录音文件"), false);
+        }
+    }
+
+    pub fn dismiss_recovered_audio_notice(&mut self) {
+        self.recovered_audio_files.clear();
+    }
+
     pub fn open_data_folder(&mut self) {
         let path: &Path = &self.data_directory;
         if let Err(err) = open_folder(path) {
@@ -4522,6 +4557,22 @@ impl AppState {
         }
         if let Some(ref dir) = self.temp_preview_dir {
             let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+}
+
+impl Drop for AppState {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            return;
+        }
+        if self.preserved_audio_delete_on_success {
+            if let Some(path) = self.preserved_audio_path.as_ref() {
+                let _ = AudioRecorder::preserve_recording(path);
+            }
+        }
+        for path in &self.in_flight_owned_audio {
+            let _ = AudioRecorder::preserve_recording(path);
         }
     }
 }

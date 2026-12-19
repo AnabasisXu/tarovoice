@@ -121,6 +121,9 @@ pub fn render_main_window(ctx: &egui::Context, theme: &Theme, state: &mut AppSta
     egui::CentralPanel::default()
         .frame(Frame::new().fill(theme.canvas).inner_margin(Margin::ZERO))
         .show(ctx, |ui| {
+            if !state.recovered_audio_files.is_empty() {
+                render_recovered_audio_strip(ui, theme, state);
+            }
             match state.selected_tab {
                 AppTab::Sandbox => sandbox::render(ui, theme, state),
                 AppTab::Lexicon => lexicon::render(ui, theme, state),
@@ -185,6 +188,64 @@ pub fn render_main_window(ctx: &egui::Context, theme: &Theme, state: &mut AppSta
     }
     if state.show_update_dialog {
         render_update_dialog(ctx, theme, state);
+    }
+}
+
+fn render_recovered_audio_strip(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
+    let count = state.recovered_audio_files.len();
+    let msg = ui_text_fmt("检测到 {0} 个上次中断保存的录音文件（保留 7 天）", &[&count.to_string()]);
+    let mut open_clicked = false;
+    let mut delete_clicked = false;
+    let mut dismiss_clicked = false;
+    Frame::new()
+        .fill(theme.warning_soft)
+        .stroke(Stroke::new(1.0_f32, theme.warning_border))
+        .corner_radius(CornerRadius::same(10))
+        .inner_margin(Margin::symmetric(12, 8))
+        .outer_margin(Margin {
+            left: 24,
+            right: 24,
+            top: 14,
+            bottom: 0,
+        })
+        .show(ui, |ui| {
+            ui.set_width((ui.available_width()).max(200.0));
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                draw_icon(ui, Icon::AlertCircle, 15.0, theme.warning);
+                ui.label(
+                    RichText::new(&msg)
+                        .font(theme.font(TypeScale::Action))
+                        .color(theme.ink),
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    let mut ghost = ButtonStyle::subtle(theme);
+                    ghost.min_height = 26.0;
+                    ghost.pad_x = 9.0;
+                    ghost.scale = TypeScale::Note;
+                    if styled_button(ui, theme, &ui_text("忽略"), None, None, ghost, true).clicked() {
+                        dismiss_clicked = true;
+                    }
+                    let mut del = ghost;
+                    del.fg = theme.danger;
+                    if styled_button(ui, theme, &ui_text("删除"), None, None, del, true).clicked() {
+                        delete_clicked = true;
+                    }
+                    if styled_button(ui, theme, &ui_text("打开文件夹"), Some(Icon::Folder), None, ghost, true)
+                        .clicked()
+                    {
+                        open_clicked = true;
+                    }
+                });
+            });
+        });
+    if open_clicked {
+        state.open_recovered_audio_folder();
+    } else if delete_clicked {
+        state.delete_recovered_audio_files();
+    } else if dismiss_clicked {
+        state.dismiss_recovered_audio_notice();
     }
 }
 

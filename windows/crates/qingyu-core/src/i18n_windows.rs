@@ -168,4 +168,7 @@ pub(crate) const WINDOWS_TEXT: &[(&str, &str, &str)] = &[
     ("无法创建托盘窗口：{0}", "Can’t create the tray window: {0}", "トレイ用のウィンドウを作成できません：{0}"),
     ("无法启动托盘线程：{0}", "Can’t start the tray icon: {0}", "トレイアイコンを開始できません：{0}"),
     ("托盘线程意外退出", "The tray icon stopped unexpectedly", "トレイアイコンが予期せず終了しました"),
+    ("检测到 {0} 个上次中断保存的录音文件（保留 7 天）", "{0} recording(s) saved from a previous interruption (kept for 7 days)", "前回の中断時に保存された録音が {0} 件あります（7 日間保持）"),
+    ("已删除恢复的录音文件", "Deleted recovered recordings", "復元用の録音を削除しました"),
+    ("忽略", "Dismiss", "閉じる"),
 ];

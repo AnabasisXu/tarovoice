@@ -278,53 +278,122 @@ impl AudioRecorder {
         let _ = std::fs::remove_file(path);
     }
 
-    /// Removes recordings left behind by a crash or a killed process. Only call this while holding
+    pub fn audio_temp_dir() -> PathBuf {
+        std::env::temp_dir().join("qingyu-audio")
+    }
+
+    pub fn preserve_recording(path: &Path) -> Option<PathBuf> {
+        preserve_recording_file(path)
+    }
+
+    pub fn list_recovered_files() -> Vec<PathBuf> {
+        list_recovered_in(&Self::audio_temp_dir())
+    }
+
+    pub fn delete_recovered_files(paths: &[PathBuf]) -> usize {
+        let dir = Self::audio_temp_dir();
+        let mut removed = 0usize;
+        for path in paths {
+            if path.parent() != Some(dir.as_path()) {
+                continue;
+            }
+            let valid_name = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with("recovered-") && n.ends_with(".wav"));
+            if valid_name
+                && std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_file())
+                && std::fs::remove_file(path).is_ok()
+            {
+                removed += 1;
+            }
+        }
+        removed
+    }
+
+    /// Removes stale recordings left behind by a crash or a killed process, and promotes
+    /// non-empty fresh `rec-*.wav` files to `recovered-*.wav`. Only call this while holding
     /// the single-instance guard, so no other QingYu process can own a file in the directory.
     pub fn sweep_stale_temp_files() {
-        sweep_recordings_in(&std::env::temp_dir().join("qingyu-audio"));
+        sweep_recordings_in(&Self::audio_temp_dir());
     }
 }
 
 const RECOVERED_MAX_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+const MIN_NONEMPTY_WAV_BYTES: u64 = 45;
 
 fn preserve_recording_file(path: &Path) -> Option<PathBuf> {
+    if !std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_file()) {
+        return None;
+    }
     let name = path.file_name()?.to_str()?;
     let suffix = name.strip_prefix("rec-")?;
+    if !suffix.ends_with(".wav") {
+        return None;
+    }
     let dest = path.with_file_name(format!("recovered-{suffix}"));
     std::fs::rename(path, &dest).ok()?;
     Some(dest)
 }
 
-/// Deletes `rec-*.wav` regular files (and `recovered-*.wav` files older than 7 days) directly
-/// inside `dir` and returns how many were removed. Fresh `recovered-*.wav` files and anything else
-/// (other files, sub-directories, symlinks) are left alone.
+fn list_recovered_in(dir: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut found: Vec<PathBuf> = entries
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|t| t.is_file()))
+        .filter(|entry| {
+            entry
+                .file_name()
+                .to_str()
+                .is_some_and(|n| n.starts_with("recovered-") && n.ends_with(".wav"))
+        })
+        .map(|entry| entry.path())
+        .collect();
+    found.sort();
+    found
+}
+
+/// Promotes non-empty fresh `rec-*.wav` regular files (left behind by a crash or killed
+/// transcription/retry) to `recovered-*.wav`, and deletes empty/header-only `rec-*.wav`
+/// as well as any `rec-*.wav` or `recovered-*.wav` older than 7 days. Returns how many
+/// files were removed. Anything else (other files, sub-directories, symlinks) is left alone.
 fn sweep_recordings_in(dir: &Path) -> usize {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return 0;
     };
     let now = SystemTime::now();
-    entries
-        .flatten()
-        .filter(|entry| entry.file_type().is_ok_and(|t| t.is_file()))
-        .filter(|entry| {
-            let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
-                return false;
-            };
-            if name.starts_with("rec-") && name.ends_with(".wav") {
-                return true;
+    let mut removed = 0usize;
+    for entry in entries.flatten() {
+        if !entry.file_type().is_ok_and(|t| t.is_file()) {
+            continue;
+        }
+        let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+            continue;
+        };
+        let path = entry.path();
+        let meta = entry.metadata().ok();
+        let is_expired = meta
+            .as_ref()
+            .and_then(|m| m.modified().ok())
+            .and_then(|m| now.duration_since(m).ok())
+            .is_some_and(|age| age > RECOVERED_MAX_AGE);
+        if name.starts_with("rec-") && name.ends_with(".wav") {
+            let has_audio = meta.as_ref().is_some_and(|m| m.len() >= MIN_NONEMPTY_WAV_BYTES);
+            if has_audio && !is_expired && preserve_recording_file(&path).is_some() {
+                continue;
             }
-            if name.starts_with("recovered-") && name.ends_with(".wav") {
-                return entry
-                    .metadata()
-                    .and_then(|m| m.modified())
-                    .ok()
-                    .and_then(|m| now.duration_since(m).ok())
-                    .is_some_and(|age| age > RECOVERED_MAX_AGE);
+            if std::fs::remove_file(&path).is_ok() {
+                removed += 1;
             }
-            false
-        })
-        .filter(|entry| std::fs::remove_file(entry.path()).is_ok())
-        .count()
+        } else if name.starts_with("recovered-") && name.ends_with(".wav") && is_expired {
+            if std::fs::remove_file(&path).is_ok() {
+                removed += 1;
+            }
+        }
+    }
+    removed
 }
 
 impl Drop for AudioRecorder {
@@ -728,6 +797,13 @@ mod tests {
         assert!(!rec.exists() && recovered.exists());
         assert_eq!(sweep_recordings_in(&dir), 0, "fresh recovered recording must be kept");
         assert!(recovered.exists());
+
+        let mid = dir.join("rec-mid.wav");
+        std::fs::write(&mid, vec![0u8; 64]).unwrap();
+        assert_eq!(sweep_recordings_in(&dir), 0, "non-empty fresh rec should be promoted");
+        assert!(!mid.exists());
+        assert!(dir.join("recovered-mid.wav").exists());
+        assert_eq!(list_recovered_in(&dir).len(), 2);
 
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(sweep_recordings_in(&dir), 0, "a missing folder is not an error");
