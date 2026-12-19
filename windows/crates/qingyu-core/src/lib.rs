@@ -42,7 +42,7 @@ pub use local_install::{
 pub use models::{
     default_private_apps, endpoint_origin, is_bundle_identifier, normalize_private_app_entry,
     private_app_display_order, redact_secrets, ASREngineMode, ASRError,
-    ASRProviderKind, ASRResult, AppPalette, AppSettings, AppliedReplacement, AssociationItem,
+    ASRProviderKind, ASRResult, AppPalette, AppSettings, AppearanceMode, AppliedReplacement, AssociationItem,
     AssociationRule, AssociationSource, CandidateItem, CandidateSession, CandidateStyle,
     CloudASRConfig, CommitStyle, ConflictSeverity, CorrectionHint, CorrectionReason,
     CredentialStorageMode, EditKind, EditRisk, EditSuggestion, EngineEndpoint, EngineHealth,

@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use qingyu_core::{
     check_latest_release, is_valid_model_dir, set_interface_language, should_auto_check, ui_text,
-    ui_text_fmt, ASREngineMode, ASRError, AppPalette, AppSettings, AssociationItem,
+    ui_text_fmt, ASREngineMode, ASRError, AppPalette, AppSettings, AppearanceMode, AssociationItem,
     AssociationRule, CandidateItem, CandidateSession, CandidateStyle, ChineseFormatter,
     CloudASRConfig, CommitStyle, CredentialStorageMode, DictationPipeline, EditKind,
     EngineEndpoint, EngineHealth, EngineLocation, FocusGuard, FocusTarget, HUDPosition,
@@ -49,17 +49,19 @@ pub enum AppTab {
     Associations,
     Modes,
     Engines,
+    Theme,
     History,
     Permissions,
 }
 
 impl AppTab {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Sandbox,
         Self::Lexicon,
         Self::Associations,
         Self::Modes,
         Self::Engines,
+        Self::Theme,
         Self::History,
         Self::Permissions,
     ];
@@ -71,6 +73,7 @@ impl AppTab {
             Self::Associations => ui_text("联想与短语"),
             Self::Modes => ui_text("场景与排版"),
             Self::Engines => ui_text("识别与润色"),
+            Self::Theme => ui_text("主题"),
             Self::History => ui_text("历史记录"),
             Self::Permissions => ui_text("权限与快捷键"),
         }
@@ -83,6 +86,7 @@ impl AppTab {
             Self::Associations => Icon::Associations,
             Self::Modes => Icon::Modes,
             Self::Engines => Icon::Engines,
+            Self::Theme => Icon::Theme,
             Self::History => Icon::History,
             Self::Permissions => Icon::Permissions,
         }
@@ -472,6 +476,7 @@ impl PreviewRunner {
             "panels_showcase",
             "permissions",
             "modes",
+            "theme",
             "associations",
             "history",
         ];
@@ -582,6 +587,7 @@ pub struct AppState {
     pub preserved_audio_destination: Option<AudioDestination>,
     pub in_flight_owned_audio: std::collections::HashSet<PathBuf>,
     pub recovered_audio_files: Vec<PathBuf>,
+    theme_preview_cache: Option<(InterfaceLanguage, CandidateSession)>,
     pub active_transcription_audio: Option<(PathBuf, i64, bool, AudioDestination)>,
     pub last_saved_draft: Option<PendingDraft>,
     pub last_draft_save_failed_at: Option<Instant>,
@@ -810,6 +816,7 @@ impl AppState {
             preserved_audio_destination: None,
             in_flight_owned_audio: std::collections::HashSet::new(),
             recovered_audio_files: Vec::new(),
+            theme_preview_cache: None,
             active_transcription_audio: None,
             last_saved_draft: None,
             last_draft_save_failed_at: None,
@@ -967,7 +974,25 @@ impl AppState {
     }
 
     pub fn is_dark(&self) -> bool {
-        self.dark_override.unwrap_or(self.system_dark)
+        self.dark_override.unwrap_or(match self.settings.appearance_mode {
+            AppearanceMode::System => self.system_dark,
+            AppearanceMode::Light => false,
+            AppearanceMode::Dark => true,
+        })
+    }
+
+    pub fn theme_preview_session(&mut self) -> &CandidateSession {
+        let lang = self.ui_preferences.interface_language.resolved();
+        let needs_build = self
+            .theme_preview_cache
+            .as_ref()
+            .is_none_or(|(cached, _)| *cached != lang);
+        if needs_build {
+            let raw = ui_text("嗯，产品评审会定在明天上午。不对，是明天下午三点半。我会提前把 A P I 文档发到群里。");
+            let session = self.build_showcase_session(&raw, SceneMode::General, &ui_text("微信"), 637);
+            self.theme_preview_cache = Some((lang, session));
+        }
+        &self.theme_preview_cache.as_ref().expect("theme preview cache").1
     }
 
     pub fn theme(&self) -> Theme {
@@ -1239,6 +1264,7 @@ impl AppState {
                 );
             }
             "modes" => self.selected_tab = AppTab::Modes,
+            "theme" => self.selected_tab = AppTab::Theme,
             "associations" => self.selected_tab = AppTab::Associations,
             "history" => self.selected_tab = AppTab::History,
             _ => {}

@@ -1,19 +1,14 @@
-use egui::{
-    vec2, Align, Color32, CornerRadius, Frame, Layout, Margin, RichText, ScrollArea,
-    Sense, Stroke, StrokeKind, Ui,
-};
-use qingyu_core::{
-    ui_text, ui_text_fmt, AppPalette, ChineseFormatter, CommitStyle, SceneMode,
-};
+use egui::{vec2, Align, Color32, CornerRadius, Frame, Layout, Margin, RichText, ScrollArea, Stroke, Ui};
+use qingyu_core::{ui_text, ui_text_fmt, ChineseFormatter, CommitStyle, SceneMode};
 
 use crate::icons::{draw_icon, icon_for_scene};
 use crate::state::AppState;
 use crate::theme::{with_alpha, Theme, TypeScale};
 use crate::views::engines::render_private_apps_editor;
 use crate::widgets::{
-    centered_row, checkbox_row, choice_card, combo_chevron, compact_switch,
-    matched_card, option_cards, page_header, pill_size, pill_tag, radio_mark, section_card,
-    text_width, title_row, wrapped_height,
+    centered_row, checkbox_row, choice_card, combo_chevron, compact_switch, matched_card,
+    option_cards, page_header, pill_size, pill_tag, section_card, text_width, title_row,
+    wrapped_height,
 };
 
 const SAMPLE_RAW: &str = "嗯，那个，我们今天把电脑上的原型跑通,不对,是先用Qwen 3 ASR测一下延迟!第一，响应够快。第二，支持中文排版。";
@@ -36,65 +31,7 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                     |_| {},
                 );
 
-                // 1. Palette selector
-                section_card(ui, theme, 18, |ui| {
-                    let iw = ui.available_width();
-                    ui.spacing_mut().item_spacing.y = 10.0;
-                    let title = ui_text("外观配色（TaroBird 系列）");
-                    let note = ui_text("默认跟随 TaroBird 黑白 · 浅暖灰，深浅色随系统");
-                    let note_w = text_width(ui, &note, theme.font(TypeScale::Note));
-                    let note = RichText::new(note).font(theme.font(TypeScale::Note)).color(theme.ink_tertiary);
-                    if text_width(ui, &title, theme.font_bold(TypeScale::Section)) + note_w + 24.0 <= iw {
-                        title_row(ui, theme, None, &title, vec2(note_w, 18.0), |ui| {
-                            ui.label(note);
-                        });
-                    } else {
-                        ui.label(RichText::new(title).font(theme.font_bold(TypeScale::Section)).color(theme.ink));
-                        ui.add(egui::Label::new(note).wrap());
-                    }
-                    let cols = if theme.large_text && iw < 760.0 { 2 } else { 4 };
-                    let gap = 10.0;
-                    let cw = ((iw - gap * (cols - 1) as f32) / cols as f32).max(150.0);
-                    let line = |scale| wrapped_height(ui, "Ag", theme.font(scale), f32::INFINITY);
-                    let ch = (26.0 + line(TypeScale::Action) + 2.0 + line(TypeScale::Caption)).ceil();
-                    for chunk in AppPalette::ALL.chunks(cols) {
-                        ui.horizontal_top(|ui| {
-                            ui.spacing_mut().item_spacing.x = gap;
-                            for &p in chunk {
-                                let (rail, accent) = Theme::swatch_pair(p);
-                                let active = state.settings.palette == p;
-                                let (title, sub) = if p == AppPalette::MonoWarmGray {
-                                    (ui_text("浅暖灰"), ui_text("默认"))
-                                } else {
-                                    (p.title(), p.subtitle())
-                                };
-                                let resp = choice_card(ui, theme, vec2(cw, ch), active, ("palette", p.title()), |ui| {
-                                    centered_row(ui, cw - 26.0, ch - 26.0, |ui| {
-                                        ui.spacing_mut().item_spacing.x = 10.0;
-                                        let (sr, _) = ui.allocate_exact_size(vec2(30.0, 28.0), Sense::hover());
-                                        ui.painter().rect_filled(sr, CornerRadius::same(7), rail);
-                                        ui.painter().rect_stroke(sr, CornerRadius::same(7), Stroke::new(1.0_f32, theme.border), StrokeKind::Inside);
-                                        ui.painter().circle_filled(sr.center(), 6.0, accent);
-                                        ui.vertical(|ui| {
-                                            ui.spacing_mut().item_spacing.y = 2.0;
-                                            ui.label(RichText::new(title).font(theme.font_bold(TypeScale::Action)).color(theme.ink));
-                                            ui.label(RichText::new(sub).font(theme.font(TypeScale::Caption)).color(theme.ink_tertiary));
-                                        });
-                                        if active {
-                                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| radio_mark(ui, theme, true));
-                                        }
-                                    });
-                                });
-                                if resp.clicked() {
-                                    state.settings.palette = p;
-                                    state.persist_settings();
-                                }
-                            }
-                        });
-                    }
-                });
-
-                // 2. Scene cards (all 6)
+                // 1. Scene cards (all 6)
                 section_card(ui, theme, 18, |ui| {
                     let iw = ui.available_width();
                     ui.spacing_mut().item_spacing.y = 12.0;

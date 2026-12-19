@@ -7,3 +7,4 @@ pub mod modes;
 pub mod permissions;
 pub mod sandbox;
 pub mod showcase;
+pub mod theme;

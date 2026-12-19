@@ -26,6 +26,8 @@ struct MainWindowView: View {
                         ModesView(viewModel: viewModel)
                     case .engines:
                         EnginesView(viewModel: viewModel)
+                    case .theme:
+                        ThemeView(viewModel: viewModel)
                     case .history:
                         HistoryView(viewModel: viewModel)
                     case .permissions:
@@ -72,6 +74,7 @@ struct MainWindowView: View {
             // An AppKit-hosted panel has no SwiftUI scene of its own.
             let action = openWindow
             viewModel.reopenMainWindow = { action(id: "main") }
+            viewModel.applyAppearance()
         }
         .sheet(isPresented: $viewModel.showOnboarding) {
             OnboardingView(viewModel: viewModel)
@@ -126,33 +129,6 @@ struct MainWindowView: View {
                     .accessibilityLabel(uiText("快速上手向导"))
                 }
                 .foregroundStyle(QingYuTheme.ink)
-                ReadingSizeControl(viewModel: viewModel)
-                HStack(spacing: 4) {
-                    Text(uiText("配色")).font(.qingYu(.action, weight: .medium))
-                        .foregroundStyle(QingYuTheme.inkSecondary)
-                        .fixedSize()
-                    Spacer(minLength: 0)
-                    ForEach(AppPalette.allCases) { palette in
-                        let swatch = QingYuTheme.swatchPair(for: palette)
-                        let selected = viewModel.settings.palette == palette
-                        Button {
-                            viewModel.settings.palette = palette
-                            viewModel.persistSettings()
-                        } label: {
-                            Circle().fill(swatch.accent).frame(width: 22, height: 22)
-                                .overlay {
-                                    if selected { Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(.white) }
-                                }
-                                .padding(4)
-                                .overlay(Circle().strokeBorder(selected ? QingYuTheme.ink : Color.clear, lineWidth: 1.5))
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .help(palette.title)
-                        .accessibilityLabel(palette.title)
-                        .accessibilityAddTraits(selected ? .isSelected : [])
-                    }
-                }
                 HStack(spacing: 7) {
                     Circle().fill(viewModel.settings.aiPolishEnabled
                                   ? ((!viewModel.isRewriteConfiguredCached() || viewModel.lastPolishFailed) ? QingYuTheme.warning : QingYuTheme.success)

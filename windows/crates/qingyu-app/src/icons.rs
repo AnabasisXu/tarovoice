@@ -14,6 +14,7 @@ pub enum Icon {
     Associations,
     Modes,
     Engines,
+    Theme,
     History,
     Permissions,
     Mic,
@@ -554,6 +555,14 @@ pub fn paint_icon(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
             line((0.38, 0.62), (0.62, 0.62), stroke);
             line((0.40, 0.74), (0.60, 0.74), thin);
             line((0.44, 0.84), (0.56, 0.84), thin);
+        }
+        Icon::Theme => {
+            painter.circle_stroke(p(0.50, 0.52), s * 0.36, stroke);
+            painter.circle_filled(p(0.36, 0.42), s * 0.055, color);
+            painter.circle_filled(p(0.50, 0.34), s * 0.055, color);
+            painter.circle_filled(p(0.64, 0.42), s * 0.055, color);
+            painter.circle_filled(p(0.38, 0.58), s * 0.055, color);
+            painter.circle_stroke(p(0.60, 0.62), s * 0.075, stroke);
         }
         Icon::List => {
             for &y in &[0.28, 0.50, 0.72] {

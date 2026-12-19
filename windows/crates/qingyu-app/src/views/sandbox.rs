@@ -5,20 +5,15 @@ use egui::{
 use qingyu_core::{ui_text, CommitStyle, EngineLocation, HotkeyPreset, SceneMode};
 
 use crate::hud::{clamp_physical_rect, render_hud_mode, HudAction};
-use crate::icons::{draw_icon, icon_for_location, paint_tarobird_silhouette, Icon};
+use crate::icons::{draw_icon, icon_for_location, Icon};
 use crate::state::{AppState, HUDMode};
 use crate::theme::{with_alpha, Theme, TypeScale};
 use crate::widgets::{
-    combo_chevron, dashed_frame, keycap_badge, matched_card, page_header, paint_horizontal_gradient_rect, segmented_control,
+    combo_chevron, keycap_badge, matched_card, page_header, paint_horizontal_gradient_rect, segmented_control,
     sound_ribbon, styled_button, styled_multiline_edit, suggestion_chip, ButtonStyle,
 };
 
 pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
-    if !state.sandbox_initialized && state.hud_mode.is_hidden() && state.history.is_empty() && state.preview.is_none() {
-        state.sandbox_initialized = true;
-        let raw = state.sandbox_raw_input.clone();
-        state.simulate_raw_text(&raw, state.sandbox_scene, true);
-    }
 
     ScrollArea::vertical()
         .id_salt("sandbox_scroll")
@@ -67,8 +62,10 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                     });
                 });
 
-                // 4. Floating HUD preview stage (dashed container)
-                render_candidate_stage(ui, theme, state, content_w);
+                // 4. Active candidate / dictation bar (hidden when idle)
+                if !state.hud_mode.is_hidden() {
+                    render_candidate_stage(ui, theme, state, content_w);
+                }
             });
         });
 }
@@ -414,87 +411,28 @@ fn render_right_result(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
 }
 
 fn render_candidate_stage(ui: &mut Ui, theme: &Theme, state: &mut AppState, _width: f32) {
-    ui.horizontal(|ui| {
-        ui.label(
-            RichText::new(ui_text("浮窗预览"))
-                .font(theme.font_bold(TypeScale::Section))
-                .color(theme.ink),
-        );
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let lbl = ui_text(if state.is_floating_panel_visible {
-                "收回桌面浮窗"
-            } else {
-                "在桌面预览"
-            });
-            let r = ui
-                .horizontal(|ui| {
-                    ui.style_mut().interaction.selectable_labels = false;
-                    ui.spacing_mut().item_spacing.x = 5.0;
-                    ui.label(RichText::new(lbl).font(theme.font(TypeScale::Action)).color(theme.accent));
-                    draw_icon(ui, Icon::ExternalLink, 14.0, theme.accent);
-                })
-                .response
-                .interact(Sense::click())
-                .on_hover_cursor(CursorIcon::PointingHand);
-            if r.clicked() {
-                if state.hud_mode.is_hidden() {
-                    let raw = state.sandbox_raw_input.clone();
-                    state.simulate_raw_text(&raw, state.sandbox_scene, true);
-                }
-                state.is_floating_panel_visible = !state.is_floating_panel_visible;
-            }
-        });
-    });
-
     let mut actions = Vec::new();
-    let mut load_default = false;
-    dashed_frame(ui, theme, 212.0, |ui| {
-        ui.vertical_centered(|ui| {
-            if state.hud_mode.is_hidden() {
-                ui.add_space(28.0);
-                let (sr, _) = ui.allocate_exact_size(vec2(42.0, 42.0), Sense::hover());
-                paint_tarobird_silhouette(ui.painter(), sr, theme.ink_tertiary);
-                ui.add_space(6.0);
-                ui.label(
-                    RichText::new(ui_text("加载一个样例，试试编辑、对比和逐项撤销。"))
-                        .font(theme.font(TypeScale::Body))
-                        .color(theme.ink_secondary),
-                );
-                ui.add_space(4.0);
-                let mut st = ButtonStyle::accent_soft(theme);
-                st.radius = 255;
-                st.border = Color32::TRANSPARENT;
-                if styled_button(ui, theme, &ui_text("加载默认样例预览"), None, None, st, true).clicked() {
-                    load_default = true;
-                }
-                ui.add_space(24.0);
-            } else {
-                ui.add_space(10.0);
-                let hud_w = theme.hud_width();
-                let avail = ui.available_width();
-                let pad_left = ((avail - hud_w) * 0.5).max(0.0);
-                ui.horizontal(|ui| {
-                    if pad_left > 0.0 {
-                        ui.add_space(pad_left);
-                    }
-                    let bars = state.recorder.meter_bars();
-                    let elapsed = state.recorder.elapsed_secs();
-                    let warning = state.candidate_warning.as_ref().map(|(s, _)| s.as_str());
-                    actions = render_hud_mode(
-                        ui,
-                        theme,
-                        state.logo_texture.as_ref(),
-                        &state.hud_mode,
-                        &bars,
-                        elapsed,
-                        warning,
-                        false,
-                        true,
-                    );
-                });
-                ui.add_space(10.0);
-            }
-        });
+    let hud_w = theme.hud_width();
+    let avail = ui.available_width();
+    let pad_left = ((avail - hud_w) * 0.5).max(0.0);
+    ui.horizontal(|ui| {
+        if pad_left > 0.0 {
+            ui.add_space(pad_left);
+        }
+        let bars = state.recorder.meter_bars();
+        let elapsed = state.recorder.elapsed_secs();
+        let warning = state.candidate_warning.as_ref().map(|(s, _)| s.as_str());
+        actions = render_hud_mode(
+            ui,
+            theme,
+            state.logo_texture.as_ref(),
+            &state.hud_mode,
+            &bars,
+            elapsed,
+            warning,
+            false,
+            true,
+        );
     });
 
     if matches!(state.hud_mode, HUDMode::Recording { .. } | HUDMode::Transcribing { .. })
@@ -505,10 +443,6 @@ fn render_candidate_stage(ui: &mut Ui, theme: &Theme, state: &mut AppState, _wid
         && !actions.iter().any(|a| matches!(a, HudAction::Cancel))
     {
         actions.push(HudAction::Cancel);
-    }
-    if load_default {
-        let raw = state.sandbox_raw_input.clone();
-        state.simulate_raw_text(&raw, state.sandbox_scene, true);
     }
     apply_hud_actions(state, actions, None);
 }

@@ -10,6 +10,7 @@ enum NavSection: String, CaseIterable, Identifiable {
     case associations
     case modes
     case engines
+    case theme
     case history
     case permissions
 
@@ -22,6 +23,7 @@ enum NavSection: String, CaseIterable, Identifiable {
         case .associations: return uiText("联想与短语")
         case .modes: return uiText("场景与排版")
         case .engines: return uiText("识别与润色")
+        case .theme: return uiText("主题")
         case .history: return uiText("历史记录")
         case .permissions: return uiText("权限与快捷键")
         }
@@ -34,6 +36,7 @@ enum NavSection: String, CaseIterable, Identifiable {
         case .associations: return "sparkles.rectangle.stack"
         case .modes: return "slider.horizontal.3"
         case .engines: return "waveform.badge.magnifyingglass"
+        case .theme: return "paintpalette"
         case .history: return "clock.arrow.circlepath"
         case .permissions: return "hand.raised"
         }
@@ -838,6 +841,16 @@ final class AppViewModel: ObservableObject {
         settings = store.settings
         QingYuTheme.currentPalette = settings.palette
         QingYuTheme.largeText = settings.prefersLargeText
+        applyAppearance()
+    }
+
+    func applyAppearance() {
+        guard systemHooksEnabled else { return }
+        switch settings.appearanceMode {
+        case .system: NSApp?.appearance = nil
+        case .light: NSApp?.appearance = NSAppearance(named: .aqua)
+        case .dark: NSApp?.appearance = NSAppearance(named: .darkAqua)
+        }
     }
 
     func persistSettings() {
@@ -859,6 +872,7 @@ final class AppViewModel: ObservableObject {
         }
         QingYuTheme.currentPalette = settings.palette
         QingYuTheme.largeText = settings.prefersLargeText
+        applyAppearance()
         if settings.prefersLargeText != store.settings.prefersLargeText {
             refreshFloatingPanelSizeIfVisible()
         }

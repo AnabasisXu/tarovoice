@@ -1161,6 +1161,7 @@ pub fn paint_horizontal_gradient_rect(
     painter.add(egui::Shape::mesh(mesh));
 }
 
+#[allow(dead_code)]
 pub fn draw_dashed_rounded_rect(
     painter: &Painter,
     rect: Rect,
@@ -1215,6 +1216,7 @@ pub fn draw_dashed_rounded_rect(
     }
 }
 
+#[allow(dead_code)]
 pub fn dashed_frame<R>(
     ui: &mut Ui,
     theme: &Theme,

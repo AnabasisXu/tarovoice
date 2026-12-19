@@ -1002,3 +1002,17 @@
 "已取消识别" = "Transcription cancelled";
 "已取消识别，录音已暂存，可点击「重试识别」重新转写。" = "Transcription cancelled. Audio is saved; click Retry to transcribe again.";
 "取消当前润色" = "Cancel current polish";
+"主题" = "Theme";
+"浅色" = "Light";
+"深色" = "Dark";
+"统一调整字号、配色与深浅外观，并在下方实时预览浮窗样式。" = "Adjust text size, palette, and appearance in one place, with a live floating HUD style preview below.";
+"默认跟随 TaroBird 黑白 · 浅暖灰" = "Defaults to TaroBird Mono · Warm Gray";
+"界面字号" = "Text Size";
+"深浅外观" = "Appearance";
+"默认紧凑排版" = "Default compact layout";
+"整体放大 2 pt，更易阅读" = "Larger by 2 pt for easier reading";
+"选择「跟随系统」时会随系统浅深色自动切换" = "Automatically follows your system light or dark appearance when set to Follow System.";
+"浮窗样式预览" = "HUD Style Preview";
+"静态预览，随上方字号、配色与深浅外观实时更新" = "Static preview updated live with your text size, palette, and appearance.";
+"候选浮窗" = "Candidate HUD";
+"录音胶囊" = "Recording Capsule";

@@ -2,16 +2,16 @@ use egui::{
     pos2, vec2, Align, Align2, Color32, CornerRadius, CursorIcon, Frame, Id, Layout, Margin, Rect,
     RichText, ScrollArea, Sense, Stroke, Ui,
 };
-use qingyu_core::{ui_text, ui_text_fmt, AppPalette};
+use qingyu_core::{ui_text, ui_text_fmt};
 
 use crate::icons::{draw_icon, paint_icon, Icon};
 use crate::onboarding::render_onboarding_modal;
 use crate::state::{AppState, AppTab, LauncherState};
 use crate::theme::{with_alpha, Theme, TypeScale};
-use crate::views::{associations, engines, history, lexicon, modes, permissions, sandbox};
+use crate::views::{associations, engines, history, lexicon, modes, permissions, sandbox, theme as theme_view};
 use crate::widgets::{
     compact_switch, hairline_divider, icon_button, language_menu_ui, logo_mark, modal_card,
-    primary_button, reading_size_control, secondary_button, styled_button, ButtonStyle,
+    primary_button, secondary_button, styled_button, ButtonStyle,
 };
 
 pub fn render_main_window(ctx: &egui::Context, theme: &Theme, state: &mut AppState) {
@@ -130,6 +130,7 @@ pub fn render_main_window(ctx: &egui::Context, theme: &Theme, state: &mut AppSta
                 AppTab::Associations => associations::render(ui, theme, state),
                 AppTab::Modes => modes::render(ui, theme, state),
                 AppTab::Engines => engines::render(ui, theme, state),
+                AppTab::Theme => theme_view::render(ui, theme, state),
                 AppTab::History => history::render(ui, theme, state),
                 AppTab::Permissions => permissions::render(ui, theme, state),
             }
@@ -347,55 +348,7 @@ fn render_sidebar_footer(ui: &mut Ui, theme: &Theme, state: &mut AppState, width
         }
     });
 
-    // 2. Reading size control (`字号` `标准` / `大字`)
-    let mut large = state.settings.prefers_large_text;
-    if reading_size_control(ui, theme, &mut large) {
-        state.settings.prefers_large_text = large;
-        state.persist_settings();
-    }
-
-    // 3. Palette swatch circles
-    ui.allocate_ui_with_layout(vec2(width, 30.0), Layout::left_to_right(Align::Center), |ui| {
-        ui.label(
-            RichText::new(ui_text("配色"))
-                .font(theme.font(TypeScale::Action))
-                .color(theme.ink_secondary),
-        );
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
-            for palette in AppPalette::ALL.into_iter().rev() {
-                let (_, accent) = Theme::swatch_pair(palette);
-                let selected = state.settings.palette == palette;
-                let (rect, resp) = ui.allocate_exact_size(vec2(30.0, 30.0), Sense::click());
-                let resp = resp
-                    .on_hover_cursor(CursorIcon::PointingHand)
-                    .on_hover_text(palette.title());
-                if ui.is_rect_visible(rect) {
-                    let p = ui.painter();
-                    if selected {
-                        p.circle_stroke(rect.center(), 14.0, Stroke::new(1.5_f32, theme.ink));
-                    } else if resp.hovered() {
-                        p.circle_stroke(rect.center(), 14.0, Stroke::new(1.0_f32, theme.border_strong));
-                    }
-                    p.circle_filled(rect.center(), 11.0, accent);
-                    if selected {
-                        paint_icon(
-                            p,
-                            Rect::from_center_size(rect.center(), vec2(12.0, 12.0)),
-                            Icon::Check,
-                            Color32::WHITE,
-                        );
-                    }
-                }
-                if resp.clicked() {
-                    state.settings.palette = palette;
-                    state.persist_settings();
-                }
-            }
-        });
-    });
-
-    // 3.5. AI polish quick mini card
+    // 2. AI polish quick mini card
     let mut ai_on = state.settings.ai_polish_enabled;
     let ai_summary = state.ai_polish_status_summary();
     let ai_dot = if !ai_on {

@@ -19,17 +19,14 @@ struct SandboxView: View {
                         .frame(maxWidth: .infinity)
                 }
 
-                candidateStage
+                if viewModel.hudMode != .hidden {
+                    candidateStage
+                }
             }
             .padding(24)
         }
         .onChange(of: viewModel.sandboxText) { _, _ in
             viewModel.updateSandboxLiveAssociations()
-        }
-        .onAppear {
-            if viewModel.hudMode == .hidden && viewModel.history.isEmpty {
-                viewModel.simulateRawText(viewModel.sandboxRawInput, scene: viewModel.sandboxScene, previewOnly: true)
-            }
         }
     }
 
@@ -264,59 +261,8 @@ struct SandboxView: View {
     }
 
     private var candidateStage: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(uiText("浮窗预览"))
-                    .font(.qingYu(.section, weight: .semibold))
-                    .foregroundStyle(QingYuTheme.ink)
-                Spacer()
-                Button {
-                    viewModel.showFloatingPanel(!viewModel.isFloatingPanelVisible)
-                } label: {
-                    Label(
-                        viewModel.isFloatingPanelVisible ? uiText("收回桌面浮窗") : uiText("在桌面预览"),
-                        systemImage: "arrow.up.forward.app"
-                    )
-                    .font(.qingYu(.action, weight: .medium))
-                    .foregroundStyle(QingYuTheme.accent)
-                }
-                .buttonStyle(.plain)
-            }
-
-            ZStack {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(QingYuTheme.surfaceSubtle.opacity(0.45))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .strokeBorder(QingYuTheme.border, style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
-                    )
-
-                Group {
-                    if viewModel.hudMode == .hidden {
-                        VStack(spacing: 10) {
-                            TaroBirdSilhouette(size: 42)
-                            Text(uiText("加载一个样例，试试编辑、对比和逐项撤销。"))
-                                .font(.qingYu(.body))
-                                .foregroundStyle(QingYuTheme.inkSecondary)
-                            Button(uiText("加载默认样例预览")) {
-                                viewModel.simulateRawText(viewModel.sandboxRawInput, scene: viewModel.sandboxScene, previewOnly: true)
-                            }
-                            .buttonStyle(.plain)
-                            .font(.qingYu(.action, weight: .semibold))
-                            .foregroundStyle(QingYuTheme.accent)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(Capsule().fill(QingYuTheme.accentSoft))
-                        }
-                        .padding(32)
-                    } else {
-                        FloatingHUDView(viewModel: viewModel)
-                    }
-                }
-                .padding(10)
-            }
-            .frame(minHeight: 212)
-        }
+        FloatingHUDView(viewModel: viewModel)
+            .frame(maxWidth: .infinity)
     }
 
     private func pickAudioFile() {

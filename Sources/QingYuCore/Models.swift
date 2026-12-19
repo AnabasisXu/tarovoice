@@ -1155,6 +1155,22 @@ public enum HotkeyPreset: String, CaseIterable, Codable, Identifiable, Sendable 
     }
 }
 
+public enum AppearanceMode: String, CaseIterable, Codable, Identifiable, Sendable {
+    case system
+    case light
+    case dark
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .system: return uiText("跟随系统")
+        case .light: return uiText("浅色")
+        case .dark: return uiText("深色")
+        }
+    }
+}
+
 public enum AppPalette: String, CaseIterable, Codable, Identifiable, Sendable {
     case monoWarmGray
     case whiteOrange
@@ -1184,6 +1200,7 @@ public enum AppPalette: String, CaseIterable, Codable, Identifiable, Sendable {
 
 public struct AppSettings: Codable, Equatable, Sendable {
     public var palette: AppPalette = .monoWarmGray
+    public var appearanceMode: AppearanceMode = .system
     public var prefersLargeText: Bool = false
     public var asrMode: ASREngineMode = .localQwenHTTP
     public var localQwenURL: String = "http://127.0.0.1:8412"
@@ -1374,6 +1391,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let d = AppSettings()
         palette = (try? c.decodeIfPresent(AppPalette.self, forKey: .palette)) ?? d.palette
+        appearanceMode = (try? c.decodeIfPresent(AppearanceMode.self, forKey: .appearanceMode)) ?? d.appearanceMode
         prefersLargeText = (try? c.decodeIfPresent(Bool.self, forKey: .prefersLargeText)) ?? d.prefersLargeText
         asrMode = (try? c.decodeIfPresent(ASREngineMode.self, forKey: .asrMode)) ?? d.asrMode
         localQwenURL = (try? c.decodeIfPresent(String.self, forKey: .localQwenURL)) ?? d.localQwenURL
