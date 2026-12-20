@@ -528,12 +528,13 @@ private enum PreviewSnapshotRenderer {
                             text: uiText("明天下午三点半开产品评审会。"),
                             rawText: uiText("明天下午三点半开产品评审会。"),
                             insertedIntoSandbox: false,
-                            outcomeTitle: uiText("已发送"),
-                            outcomeNote: uiText("已向微信发送粘贴"),
+                            outcomeTitle: uiText("已请求粘贴"),
+                            outcomeNote: uiText("微信"),
                             isClipboardFallback: false,
                             previousSandboxText: nil,
                             location: .local
                         ),
+                        onCopy: {},
                         onUndo: {},
                         onRevertRaw: {},
                         onClose: {}

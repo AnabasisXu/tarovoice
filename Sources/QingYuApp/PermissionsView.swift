@@ -51,7 +51,7 @@ struct PermissionsView: View {
                         VStack(alignment: .leading, spacing: 12) {
                             Text(uiText("全局语音触发快捷键"))
                                 .font(.qingYu(.section, weight: .semibold))
-                            HStack(spacing: 10) {
+                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 2), spacing: 10) {
                                 ForEach(HotkeyPreset.allCases) { preset in
                                     let active = viewModel.settings.hotkeyPreset == preset
                                     Button {

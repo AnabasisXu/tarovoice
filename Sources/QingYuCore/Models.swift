@@ -1133,6 +1133,7 @@ public enum HotkeyPreset: String, CaseIterable, Codable, Identifiable, Sendable 
     case optionSpace
     case controlShiftSpace
     case rightOptionHold
+    case rightControlDoubleTap
 
     public var id: String { rawValue }
 
@@ -1141,6 +1142,7 @@ public enum HotkeyPreset: String, CaseIterable, Codable, Identifiable, Sendable 
         case .optionSpace: return uiText("⌥ Space")
         case .controlShiftSpace: return uiText("⌃⇧ Space")
         case .rightOptionHold: return uiText("右 Option（长按）")
+        case .rightControlDoubleTap: return uiText("右 Ctrl × 2")
         }
     }
 
@@ -1149,6 +1151,7 @@ public enum HotkeyPreset: String, CaseIterable, Codable, Identifiable, Sendable 
         case .optionSpace: return uiText("按一次开始，再按一次结束")
         case .controlShiftSpace: return uiText("与大多数编辑器和输入法兼容")
         case .rightOptionHold: return uiText("按住说话，松开结束")
+        case .rightControlDoubleTap: return uiText("双击开始，再双击结束")
         }
     }
 
@@ -1156,7 +1159,7 @@ public enum HotkeyPreset: String, CaseIterable, Codable, Identifiable, Sendable 
         switch self {
         case .optionSpace: return uiText("Option + 空格键")
         case .controlShiftSpace: return uiText("Control + Shift + 空格键")
-        case .rightOptionHold: return title
+        case .rightOptionHold, .rightControlDoubleTap: return title
         }
     }
 }

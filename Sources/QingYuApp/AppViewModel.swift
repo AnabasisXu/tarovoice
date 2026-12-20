@@ -115,6 +115,7 @@ struct CommittedToast: Equatable {
     var polishPending: Bool = false
     var latePolishedText: String? = nil
     var latePolishLabel: String? = nil
+    var isPasteRequest: Bool { !insertedIntoSandbox && !isClipboardFallback }
 }
 
 enum HUDMode: Equatable {
@@ -2402,7 +2403,7 @@ final class AppViewModel: ObservableObject {
         case .interrupted:
             setHUDMode(.candidates(session), openPanel: true)
             showCandidateWarning(uiText("焦点或剪贴板已变化，未发送粘贴，请确认后重试"))
-        case .pastedToApp:
+        case .pasteRequested:
             var actualSession = session
             actualSession.activeAppName = target.appName
             actualSession.isPrivateApp = session.isPrivateApp || pipeline.isPrivateApp(bundleID: target.bundleID)
@@ -2412,8 +2413,8 @@ final class AppViewModel: ObservableObject {
                 text: text,
                 rawText: session.rawText,
                 inSandbox: false,
-                title: uiText("已发送"),
-                note: uiText("已向 \(targetName) 发送粘贴"),
+                title: uiText("已请求粘贴"),
+                note: targetName,
                 isClipboardFallback: false,
                 previousSandbox: nil,
                 location: session.engineLocation,
@@ -2504,6 +2505,14 @@ final class AppViewModel: ObservableObject {
             location: location
         )
         setHUDMode(.committed(toast), openPanel: openPanel)
+        scheduleToastDismissal()
+    }
+
+    func copyCommittedText(id: UUID) {
+        guard case .committed(var toast) = hudMode, toast.id == id, toast.isPasteRequest else { return }
+        let copied = injector.copyToClipboard(toast.text)
+        toast.outcomeNote = copied ? uiText("已复制到剪贴板") : uiText("剪贴板写入失败，请重试")
+        hudMode = .committed(toast)
         scheduleToastDismissal()
     }
 
@@ -2658,7 +2667,7 @@ final class AppViewModel: ObservableObject {
                 }
                 let outcome = injector.insertIntoActiveApp(replacement, target: target,
                                                            restoreClipboard: settings.restoreClipboard, expectedFocus: focus)
-                if case .pastedToApp = outcome {
+                if case .pasteRequested = outcome {
                     recordUpdated()
                     showBanner(pasteBanner)
                 } else {

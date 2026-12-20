@@ -5,7 +5,7 @@ import AppKit
 import QingYuCore
 
 enum InjectionOutcome {
-    case pastedToApp
+    case pasteRequested
     case interrupted
     case noPermission
 }
@@ -119,6 +119,17 @@ final class TextInjector {
         return pb.setString(text, forType: .string)
     }
 
+    // Remote clients may fetch the local clipboard after the shortcut has been posted.
+    static func restoreDelay(for bundleID: String) -> TimeInterval {
+        switch bundleID.lowercased() {
+        case "com.apple.terminal", "com.googlecode.iterm2", "com.mitchellh.ghostty",
+             "dev.warp.warp-stable", "com.microsoft.rdc.macos", "com.termius.mac":
+            return 1.5
+        default:
+            return 0.45
+        }
+    }
+
     func insertIntoActiveApp(_ text: String, target: FocusTarget, restoreClipboard: Bool,
                              expectedFocus: InputFocus? = nil, automatic: Bool = false) -> InjectionOutcome {
         lastPaste = nil
@@ -150,9 +161,7 @@ final class TextInjector {
         }
         if let savedItems {
             pendingRestore = (injectedChangeCount, savedItems)
-            // 0.45s gives busy Electron/browser/chat apps enough time to read the pasted text
-            // before restoring the user's previous clipboard (guarded by changeCount).
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.restoreDelay(for: target.bundleID)) { [weak self] in
                 guard let self, self.pendingRestore?.changeCount == injectedChangeCount else { return }
                 self.pendingRestore = nil
                 if pb.changeCount == injectedChangeCount {
@@ -165,7 +174,7 @@ final class TextInjector {
         if let focus, !focus.secure, focus.selection != nil {
             lastPaste = PasteReceipt(target: target, before: focus, utf16Count: text.utf16.count)
         }
-        return .pastedToApp
+        return .pasteRequested
     }
 
     static func caretMatchesPaste(before: CFRange, current: CFRange, utf16Count: Int) -> Bool {

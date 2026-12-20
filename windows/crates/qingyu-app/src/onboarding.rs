@@ -34,11 +34,7 @@ const MORE_MODES: [ASREngineMode; 5] = [
     ASREngineMode::OpenAICompatibleCloud,
 ];
 
-const SHORTCUT_ORDER: [HotkeyPreset; 3] = [
-    HotkeyPreset::RightOptionHold,
-    HotkeyPreset::OptionSpace,
-    HotkeyPreset::ControlShiftSpace,
-];
+const SHORTCUT_ORDER: [HotkeyPreset; 4] = HotkeyPreset::ALL;
 
 pub fn render_onboarding_modal(ctx: &egui::Context, theme: &Theme, state: &mut AppState) {
     let (_resp, _backdrop) = modal_card(ctx, theme, "onboarding_modal", vec2(864.0, 642.0), 18, |ui| {
@@ -530,8 +526,10 @@ fn render_step_hotkey(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
             .color(theme.ink),
     );
     let items = SHORTCUT_ORDER.map(|p| (p.key_names(), p.note(), state.settings.hotkey_preset == p));
-    if let Some(i) = option_cards(ui, theme, "onboarding_shortcut", 10.0, &items) {
-        state.select_hotkey_preset(SHORTCUT_ORDER[i]);
+    for (row, pair) in items.chunks(2).enumerate() {
+        if let Some(i) = option_cards(ui, theme, &format!("onboarding_shortcut_{row}"), 10.0, pair) {
+            state.select_hotkey_preset(SHORTCUT_ORDER[row * 2 + i]);
+        }
     }
 
     if state.hotkey_registration_failed {

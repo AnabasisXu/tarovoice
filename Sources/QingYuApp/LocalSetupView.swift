@@ -101,8 +101,8 @@ struct LocalSetupView: View {
                         }
                     }
                 )) {
-                    Text(standard && viewModel.usesSenseVoice ? uiText("共享服务 · 8412") : "Qwen3-ASR").tag(false)
                     Text(uiText("SenseVoice · 轻量")).tag(true)
+                    Text(standard && viewModel.usesSenseVoice ? uiText("共享服务 · 8412") : "Qwen3-ASR").tag(false)
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()

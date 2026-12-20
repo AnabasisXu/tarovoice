@@ -1,7 +1,7 @@
 use egui::{vec2, Align, Color32, Frame, Layout, RichText, ScrollArea, Ui};
 use qingyu_core::{
     default_private_apps, is_bundle_identifier, normalize_private_app_entry,
-    private_app_display_order, ui_text, ui_text_fmt, CommitStyle, HotkeyPreset,
+    private_app_display_order, ui_text, ui_text_fmt, CommitStyle, HotkeyPreset, TerminalPaste,
 };
 use qingyu_platform::MicPermissionStatus;
 
@@ -11,15 +11,11 @@ use crate::theme::{Theme, TypeScale};
 use crate::widgets::{
     centered_row, checkbox_row, choice_card, compact_switch, keycap_badge, matched_card,
     page_subtitle, page_title_bar, pill_size, pill_tag, primary_button, radio_mark, removable_chip,
-    secondary_button, section_card, setting_row, styled_button, styled_text_edit, text_width,
+    secondary_button, section_card, segmented_control, setting_row, styled_button, styled_text_edit, text_width,
     title_row, wrapped_height, ButtonStyle, PAGE_MARGIN,
 };
 
-const PRESET_ORDER: [HotkeyPreset; 3] = [
-    HotkeyPreset::RightOptionHold,
-    HotkeyPreset::OptionSpace,
-    HotkeyPreset::ControlShiftSpace,
-];
+const PRESET_ORDER: [HotkeyPreset; 4] = HotkeyPreset::ALL;
 
 pub fn title_bar(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
     page_title_bar(ui, theme, &ui_text("权限与快捷键"), |ui| {
@@ -103,7 +99,7 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                             ui.add(
                                 egui::Label::new(
                                     RichText::new(ui_text(
-                                        "自动上屏通过标准粘贴发送并在 450 ms 后恢复原剪贴板。遇到密码框或管理员权限窗口（UIPI 隔离）时，自动暂停粘贴并仅复制到剪贴板。",
+                                        "发出粘贴请求后，若目标窗口未收到文字，可在浮窗点「复制」后手动粘贴。密码框或管理员权限窗口只复制。",
                                     ))
                                     .font(theme.font(TypeScale::Action))
                                     .color(theme.ink_secondary),
@@ -123,30 +119,32 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                     ui.spacing_mut().item_spacing.y = 12.0;
                     ui.label(RichText::new(ui_text("全局语音触发快捷键")).font(theme.font_bold(TypeScale::Section)).color(theme.ink));
 
-                    let cw = ((iw - 20.0) / 3.0).max(170.0);
+                    let cw = ((iw - 10.0) / 2.0).max(170.0);
                     let text_w = cw - 26.0;
                     let note_h = PRESET_ORDER
                         .iter()
                         .map(|p| wrapped_height(ui, &p.note(), theme.font(TypeScale::Note), text_w))
                         .fold(0.0_f32, f32::max);
                     let ch = (26.0 + 28.0 + 7.0 + note_h).ceil();
-                    ui.horizontal_top(|ui| {
-                        ui.spacing_mut().item_spacing.x = 10.0;
-                        for preset in PRESET_ORDER {
-                            let active = state.settings.hotkey_preset == preset;
-                            let resp = choice_card(ui, theme, vec2(cw, ch), active, ("hotkey", preset.title()), |ui| {
-                                ui.spacing_mut().item_spacing.y = 7.0;
-                                centered_row(ui, text_w, 28.0, |ui| {
-                                    keycap_badge(ui, theme, &preset.title(), active);
-                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| radio_mark(ui, theme, active));
+                    for pair in PRESET_ORDER.chunks(2) {
+                        ui.horizontal_top(|ui| {
+                            ui.spacing_mut().item_spacing.x = 10.0;
+                            for &preset in pair {
+                                let active = state.settings.hotkey_preset == preset;
+                                let resp = choice_card(ui, theme, vec2(cw, ch), active, ("hotkey", preset.title()), |ui| {
+                                    ui.spacing_mut().item_spacing.y = 7.0;
+                                    centered_row(ui, text_w, 28.0, |ui| {
+                                        keycap_badge(ui, theme, &preset.title(), active);
+                                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| radio_mark(ui, theme, active));
+                                    });
+                                    ui.add(egui::Label::new(RichText::new(preset.note()).font(theme.font(TypeScale::Note)).color(theme.ink_secondary)).wrap());
                                 });
-                                ui.add(egui::Label::new(RichText::new(preset.note()).font(theme.font(TypeScale::Note)).color(theme.ink_secondary)).wrap());
-                            });
-                            if resp.clicked() {
-                                state.select_hotkey_preset(preset);
+                                if resp.clicked() {
+                                    state.select_hotkey_preset(preset);
+                                }
                             }
-                        }
-                    });
+                        });
+                    }
 
                     if state.hotkey_registration_failed {
                         ui.horizontal(|ui| {
@@ -203,6 +201,15 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                         false,
                     )
                     .changed();
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(ui_text("终端与远程桌面粘贴快捷键"))
+                        .font(theme.font_bold(TypeScale::Action)).color(theme.ink));
+                    let choices = [TerminalPaste::CtrlV, TerminalPaste::CtrlShiftV, TerminalPaste::ShiftInsert]
+                        .map(|key| (key, key.label().to_owned()));
+                    changed |= segmented_control(ui, theme, &mut state.settings.terminal_paste,
+                        &choices, iw.min(490.0), 36.0);
+                    ui.label(RichText::new(ui_text("适用于 Windows Terminal、PuTTY、Xshell、远程桌面等。其他应用仍用 Ctrl+V。"))
+                        .font(theme.font(TypeScale::Note)).color(theme.ink_secondary));
                     if changed {
                         state.persist_settings();
                     }

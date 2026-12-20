@@ -73,7 +73,7 @@ struct SandboxView: View {
                 HStack(spacing: 9) {
                     KeycapBadge(text: viewModel.settings.hotkeyPreset.title)
                     Text(viewModel.hotkeyRegistrationFailed ? uiText("快捷键不可用") :
-                            (viewModel.settings.hotkeyPreset == .rightOptionHold ? uiText("按住说话，松开结束") : uiText("按一下开始，再按一下结束")))
+                            ([.rightOptionHold, .rightControlDoubleTap].contains(viewModel.settings.hotkeyPreset) ? viewModel.settings.hotkeyPreset.note : uiText("按一下开始，再按一下结束")))
                         .font(.qingYu(.action))
                         .foregroundStyle(QingYuTheme.inkSecondary)
                 }

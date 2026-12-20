@@ -3,6 +3,30 @@ import AppKit
 import Carbon.HIToolbox
 import QingYuCore
 
+/// Match two short, isolated presses on release. Never consume a Control chord.
+struct RightControlTaps {
+    private var down: TimeInterval?
+    private var released: TimeInterval?
+
+    mutating func handle(isDown: Bool, at time: TimeInterval) -> Bool {
+        if isDown {
+            if down == nil { down = time }
+            return false
+        }
+        defer { down = nil }
+        guard let start = down, (0...0.30).contains(time - start) else {
+            released = nil
+            return false
+        }
+        if let first = released, (0...0.36).contains(start - first) {
+            released = nil
+            return true
+        }
+        released = time
+        return false
+    }
+}
+
 /// Registers global hotkey triggers without altering any system security settings.
 /// - Combo shortcuts (`⌥Space`, `⌃⇧Space`) use Carbon `RegisterEventHotKey`.
 /// - Modifier hold (`Right Option`) uses `flagsChanged` monitors.
@@ -17,6 +41,7 @@ final class HotkeyManager {
     nonisolated(unsafe) private var globalFlagsMonitor: Any?
     nonisolated(unsafe) private var localFlagsMonitor: Any?
     private var isRightOptionHeld = false
+    private var controlTaps = RightControlTaps()
 
     deinit {
         // Avoid `isolated deinit` (Swift 6.2+) so Xcode 16 / Swift 6.0–6.1 and macOS-15 CI build cleanly.
@@ -52,8 +77,8 @@ final class HotkeyManager {
             registerCarbonHotKey(keyCode: UInt32(kVK_Space), modifiers: UInt32(optionKey))
         case .controlShiftSpace:
             registerCarbonHotKey(keyCode: UInt32(kVK_Space), modifiers: UInt32(controlKey | shiftKey))
-        case .rightOptionHold:
-            installRightOptionMonitors()
+        case .rightOptionHold, .rightControlDoubleTap:
+            installModifierMonitors(doubleTap: preset == .rightControlDoubleTap)
             return localFlagsMonitor != nil && globalFlagsMonitor != nil
         }
         return hotKeyRef != nil
@@ -78,6 +103,7 @@ final class HotkeyManager {
         }
         if isRightOptionHeld { onHoldEnd?() }
         isRightOptionHeld = false
+        controlTaps = RightControlTaps()
     }
 
     private func registerCarbonHotKey(keyCode: UInt32, modifiers: UInt32) {
@@ -115,17 +141,31 @@ final class HotkeyManager {
         }
     }
 
-    private func installRightOptionMonitors() {
-        globalFlagsMonitor = NSEvent.addGlobalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
-            self?.handleFlagsChanged(event)
+    private func installModifierMonitors(doubleTap: Bool) {
+        let mask: NSEvent.EventTypeMask = doubleTap
+            ? [.flagsChanged, .keyDown, .keyUp, .leftMouseDown, .rightMouseDown, .otherMouseDown] : .flagsChanged
+        globalFlagsMonitor = NSEvent.addGlobalMonitorForEvents(matching: mask) { [weak self] event in
+            self?.handleModifier(event, doubleTap: doubleTap)
         }
-        localFlagsMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
-            self?.handleFlagsChanged(event)
+        localFlagsMonitor = NSEvent.addLocalMonitorForEvents(matching: mask) { [weak self] event in
+            self?.handleModifier(event, doubleTap: doubleTap)
             return event
         }
     }
 
-    private func handleFlagsChanged(_ event: NSEvent) {
+    func handleModifier(_ event: NSEvent, doubleTap: Bool) {
+        if doubleTap {
+            let flags = event.modifierFlags
+            guard event.type == .flagsChanged, event.keyCode == UInt16(kVK_RightControl),
+                  flags.rawValue & UInt(NX_DEVICELCTLKEYMASK) == 0,
+                  flags.intersection([.option, .command, .shift, .function]).isEmpty else {
+                controlTaps = RightControlTaps()
+                return
+            }
+            let down = flags.rawValue & UInt(NX_DEVICERCTLKEYMASK) != 0
+            if controlTaps.handle(isDown: down, at: event.timestamp) { onToggle?() }
+            return
+        }
         guard event.keyCode == UInt16(kVK_RightOption) else { return }
         let optionDown = event.modifierFlags.rawValue & UInt(NX_DEVICERALTKEYMASK) != 0
         if optionDown && !isRightOptionHeld {

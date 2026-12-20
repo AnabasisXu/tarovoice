@@ -7,7 +7,7 @@ struct OnboardingView: View {
     @State private var keyDraft = ""
     @State private var appIDDraft = ""
 
-    static let shortcuts: [HotkeyPreset] = [.rightOptionHold, .optionSpace, .controlShiftSpace]
+    static let shortcuts: [HotkeyPreset] = [.rightOptionHold, .rightControlDoubleTap, .optionSpace, .controlShiftSpace]
 
     private let featuredModes: [ASREngineMode] = [
         .localQwenHTTP,
@@ -310,7 +310,7 @@ struct OnboardingView: View {
                 Text(uiText("选择语音输入快捷键"))
                     .font(.qingYu(.section, weight: .semibold))
                     .foregroundStyle(QingYuTheme.ink)
-                HStack(spacing: 10) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 2), spacing: 10) {
                     ForEach(Self.shortcuts) { preset in
                         let active = viewModel.settings.hotkeyPreset == preset
                         Button {

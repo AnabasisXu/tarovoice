@@ -60,7 +60,7 @@ pub fn hud_border_color(theme: &Theme, mode: &HUDMode) -> Color32 {
     match mode {
         HUDMode::FocusMismatch(_) => theme.warning_border,
         HUDMode::Error(_) => theme.danger_border,
-        HUDMode::Committed(_) => theme.success_border,
+        HUDMode::Committed(t) if !t.is_paste_request() => theme.success_border,
         _ => theme.floating_border(),
     }
 }
@@ -1531,7 +1531,7 @@ pub fn render_committed_toast(
 ) {
     Frame::new()
         .fill(theme.hud_background)
-        .stroke(theme.floating_stroke(theme.success_border))
+        .stroke(theme.floating_stroke(if toast.is_paste_request() { theme.floating_border() } else { theme.success_border }))
         .corner_radius(theme.floating_radius(28))
         .shadow(theme.floating_shadow(theme.hud_shadow()))
         .inner_margin(Margin::symmetric(14, 9))
@@ -1548,10 +1548,10 @@ pub fn render_committed_toast(
                             ui,
                             theme,
                             &toast.outcome_title,
-                            theme.success,
-                            theme.success_soft,
+                            if toast.is_paste_request() { theme.accent } else { theme.success },
+                            if toast.is_paste_request() { theme.accent_soft } else { theme.success_soft },
                             Color32::TRANSPARENT,
-                            Some(Icon::CheckCircle),
+                            Some(if toast.is_paste_request() { Icon::ArrowUpRight } else { Icon::CheckCircle }),
                         );
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 1.0;
@@ -1565,6 +1565,18 @@ pub fn render_committed_toast(
                     attach_hud_drag(ui, drag.rect, Id::new("hud_toast_drag"), true, actions);
                 }
 
+                if toast.is_paste_request() {
+                    let (rect, resp) = ui.allocate_exact_size(vec2(30.0, 30.0), Sense::click());
+                    let resp = resp.on_hover_cursor(CursorIcon::PointingHand)
+                        .hint(ui_text("未上屏？复制本次听写后手动粘贴"));
+                    if resp.hovered() {
+                        ui.painter().rect_filled(rect, CornerRadius::same(7), theme.surface_subtle);
+                    }
+                    paint_icon(ui.painter(), Rect::from_center_size(rect.center(), vec2(16.0, 16.0)), Icon::Copy, theme.ink);
+                    if resp.clicked() {
+                        actions.push(HudAction::CopyText(toast.text.clone()));
+                    }
+                }
                 if toast.polish_pending {
                     ui.add(
                         egui::Label::new(

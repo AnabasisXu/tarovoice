@@ -83,6 +83,7 @@ struct FloatingHUDView: View {
         case .committed(let toast):
             CommittedToastCapsule(
                 toast: toast,
+                onCopy: { viewModel.copyCommittedText(id: toast.id) },
                 onUndo: { viewModel.undoLastCommit() },
                 onRevertRaw: { viewModel.revertLastCommitToRaw() },
                 onApplyLatePolish: { viewModel.applyLatePolishedCommit() },
@@ -939,6 +940,7 @@ struct FocusMismatchCard: View {
 
 struct CommittedToastCapsule: View {
     let toast: CommittedToast
+    let onCopy: () -> Void
     let onUndo: () -> Void
     let onRevertRaw: () -> Void
     var onApplyLatePolish: (() -> Void)? = nil
@@ -949,9 +951,9 @@ struct CommittedToastCapsule: View {
             HStack(spacing: 10) {
                 PillTag(
                     text: toast.outcomeTitle,
-                    foreground: QingYuTheme.success,
-                    background: QingYuTheme.successSoft,
-                    icon: "checkmark.circle.fill"
+                    foreground: toast.isPasteRequest ? QingYuTheme.accent : QingYuTheme.success,
+                    background: toast.isPasteRequest ? QingYuTheme.accentSoft : QingYuTheme.successSoft,
+                    icon: toast.isPasteRequest ? "arrow.up.right" : "checkmark.circle.fill"
                 )
 
                 VStack(alignment: .leading, spacing: 1) {
@@ -968,6 +970,15 @@ struct CommittedToastCapsule: View {
                 }
             }
             .overlay { HUDDragArea() }
+
+            if toast.isPasteRequest {
+                Button(action: onCopy) {
+                    Image(systemName: "doc.on.doc").frame(width: 26, height: 26)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(uiText("复制当前文本"))
+                .help(uiText("未上屏？复制本次听写后手动粘贴"))
+            }
 
             if toast.polishPending {
                 HStack(spacing: 4) {
@@ -1006,7 +1017,7 @@ struct CommittedToastCapsule: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 9)
         .background(Capsule().fill(QingYuTheme.hudBackground))
-        .overlay(Capsule().strokeBorder(QingYuTheme.successBorder, lineWidth: 1))
+        .overlay(Capsule().strokeBorder(toast.isPasteRequest ? QingYuTheme.border : QingYuTheme.successBorder, lineWidth: 1))
         .shadow(color: Color.black.opacity(0.16), radius: 16, y: 6)
     }
 }

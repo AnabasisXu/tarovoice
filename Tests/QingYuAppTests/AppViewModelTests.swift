@@ -1,9 +1,50 @@
 import XCTest
 import Darwin
+import AppKit
+import Carbon.HIToolbox
 import QingYuCore
 @testable import QingYuApp
 
 final class AppViewModelTests: XCTestCase {
+    @MainActor
+    func testRightControlDoubleTapUsesCleanReleasesOnly() throws {
+        let manager = HotkeyManager()
+        var count = 0
+        manager.onToggle = { count += 1 }
+        func send(_ time: Double, _ down: Bool, code: Int = kVK_RightControl) throws {
+            let flags = NSEvent.ModifierFlags(rawValue: UInt(NX_DEVICERCTLKEYMASK)).union(.control)
+            let event = try XCTUnwrap(NSEvent.keyEvent(with: code == kVK_ANSI_C ? .keyDown : .flagsChanged,
+                location: .zero, modifierFlags: down ? flags : [], timestamp: time, windowNumber: 0, context: nil,
+                characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: UInt16(code)))
+            manager.handleModifier(event, doubleTap: true)
+        }
+        try send(1, true); try send(1.06, false)
+        try send(1.15, true)
+        XCTAssertEqual(count, 0)
+        try send(1.2, false)
+        XCTAssertEqual(count, 1)
+        try send(1.25, true); try send(1.32, false)
+        try send(1.4, true); try send(1.41, true, code: kVK_ANSI_C); try send(1.45, false)
+        try send(1.5, true); try send(1.56, false)
+        try send(1.62, true); try send(2.01, false)
+        try send(2.1, true); try send(2.14, false)
+        manager.unregisterAll()
+        try send(2.2, true); try send(2.23, false)
+        try send(2.25, true, code: kVK_Control); try send(2.3, false, code: kVK_Control)
+        try send(2.4, true); try send(2.45, false)
+        try send(3.0, true); try send(3.05, false)
+        XCTAssertEqual(count, 1)
+        try send(3.2, true); try send(3.27, false)
+        XCTAssertEqual(count, 2)
+    }
+
+    @MainActor
+    func testRemotePasteGivesClientTimeBeforeRestoringClipboard() {
+        XCTAssertEqual(TextInjector.restoreDelay(for: "com.apple.Terminal"), 1.5)
+        XCTAssertEqual(TextInjector.restoreDelay(for: "com.microsoft.rdc.macos"), 1.5)
+        XCTAssertEqual(TextInjector.restoreDelay(for: "com.apple.TextEdit"), 0.45)
+    }
+
     @MainActor
     func testQuickEngineSelectionRoutesOnlyUnconfiguredProvidersToSettings() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -409,6 +450,10 @@ final class AppViewModelTests: XCTestCase {
 
         vm.selectHotkeyPreset(.rightOptionHold)
         XCTAssertEqual(vm.settings.hotkeyMode, .pushToTalk)
+        vm.selectHotkeyPreset(.rightControlDoubleTap)
+        let saved = LexiconStore(dataDirectory: dir).settings
+        XCTAssertEqual(saved.hotkeyPreset, .rightControlDoubleTap)
+        XCTAssertEqual(saved.hotkeyMode, .toggle)
         vm.selectHotkeyPreset(.controlShiftSpace)
         XCTAssertEqual(vm.settings.hotkeyMode, .toggle)
 

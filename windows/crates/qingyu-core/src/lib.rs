@@ -51,7 +51,7 @@ pub use models::{
     ImportPreviewRow, ImportRowStatus, InMemorySecretStore, LexiconCategory, LexiconConflict,
     LexiconConflictKind, LexiconEntry, LexiconExportBundle, LocalServiceState, PunctuationStyle,
     ResolvedCloudCredentials, RewriteEngineMode, SceneMode, SecretResolution, SecretSlot,
-    SecretStore, TextEditItem, UiPreferences, VolcengineAuthMode,
+    SecretStore, TerminalPaste, TextEditItem, UiPreferences, VolcengineAuthMode,
 };
 pub use pinyin::{MatchQuality, PinyinAnalysis, PinyinHelper};
 pub use pipeline::{

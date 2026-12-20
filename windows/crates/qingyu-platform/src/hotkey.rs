@@ -59,6 +59,8 @@ pub(crate) struct HotkeyStateMachine {
     enabled: bool,
     lctrl_down: bool,
     rctrl_down: bool,
+    tap_down_ms: Option<u64>,
+    first_release_ms: Option<u64>,
     lctrl_is_synthetic_altgr: bool,
     last_non_ext_lctrl_down_ms: Option<u64>,
     lshift_down: bool,
@@ -80,6 +82,8 @@ impl HotkeyStateMachine {
             enabled,
             lctrl_down: false,
             rctrl_down: false,
+            tap_down_ms: None,
+            first_release_ms: None,
             lctrl_is_synthetic_altgr: false,
             last_non_ext_lctrl_down_ms: None,
             lshift_down: false,
@@ -96,6 +100,10 @@ impl HotkeyStateMachine {
 
     #[allow(dead_code)]
     pub(crate) fn update(&mut self, preset: HotkeyPreset, enabled: bool) -> Option<HotkeyEvent> {
+        if !enabled || self.preset != preset {
+            self.tap_down_ms = None;
+            self.first_release_ms = None;
+        }
         self.preset = preset;
         self.enabled = enabled;
         if (!enabled || preset != HotkeyPreset::RightOptionHold) && self.hold_active {
@@ -147,7 +155,15 @@ impl HotkeyStateMachine {
             return KeyDecision::pass();
         }
 
-        let code = input.vk_code;
+        let code = match input.vk_code {
+            vk::CONTROL if input.is_extended => vk::RCONTROL,
+            code => code,
+        };
+        let was_rctrl_down = self.rctrl_down;
+        if code != vk::RCONTROL {
+            self.tap_down_ms = None;
+            self.first_release_ms = None;
+        }
         let mut is_synthetic_altgr_lctrl_repeat = false;
 
         match code {
@@ -209,6 +225,25 @@ impl HotkeyStateMachine {
         }
 
         match self.preset {
+            HotkeyPreset::RightControlDoubleTap => {
+                if code != vk::RCONTROL || self.lctrl_down || self.shift() || self.alt() || self.win() {
+                    return KeyDecision::pass();
+                }
+                if input.is_key_down {
+                    if !was_rctrl_down {
+                        self.tap_down_ms = Some(input.timestamp_ms);
+                    }
+                } else if let Some(start) = self.tap_down_ms.take() {
+                    let first = self.first_release_ms.take();
+                    if input.timestamp_ms.checked_sub(start).is_some_and(|ms| ms <= 300) {
+                        if first.and_then(|t| start.checked_sub(t)).is_some_and(|ms| ms <= 360) {
+                            return KeyDecision { event: Some(HotkeyEvent::TogglePressed), suppress: false };
+                        }
+                        self.first_release_ms = Some(input.timestamp_ms);
+                    }
+                }
+                KeyDecision::pass()
+            }
             HotkeyPreset::RightOptionHold => {
                 if code == vk::RMENU {
                     if input.is_key_down {
@@ -577,6 +612,40 @@ mod tests {
             extra_info: 0,
             timestamp_ms: t,
         }
+    }
+
+    #[test]
+    fn only_two_clean_right_control_taps_toggle_on_release() {
+        let mut sm = HotkeyStateMachine::new(HotkeyPreset::RightControlDoubleTap, true);
+        let tap = |sm: &mut HotkeyStateMachine, t| {
+            assert_eq!(sm.handle(key(vk::RCONTROL, true, t)), KeyDecision::pass());
+            let up = sm.handle(key(vk::RCONTROL, false, t + 55));
+            assert!(!up.suppress);
+            up.event
+        };
+        assert_eq!(tap(&mut sm, 0), None);
+        assert_eq!(tap(&mut sm, 135), Some(HotkeyEvent::TogglePressed));
+        assert_eq!(tap(&mut sm, 235), None);
+        assert_eq!(tap(&mut sm, 725), None);
+        for vk in [vk::LCONTROL, vk::LSHIFT, vk::RMENU, 0x43, 0x56] {
+            for (code, down) in [(vk::RCONTROL, true), (vk, true), (vk, false), (vk::RCONTROL, false)] {
+                assert_eq!(sm.handle(key(code, down, 800)), KeyDecision::pass());
+            }
+            assert_eq!(tap(&mut sm, 850), None);
+        }
+        assert_eq!(sm.handle(key(vk::RCONTROL, true, 950)), KeyDecision::pass());
+        assert_eq!(sm.handle(key(vk::RCONTROL, true, 1260)), KeyDecision::pass());
+        assert_eq!(sm.handle(key(vk::RCONTROL, false, 1270)), KeyDecision::pass());
+        assert_eq!(tap(&mut sm, 1320), None);
+        sm.update(HotkeyPreset::RightControlDoubleTap, false);
+        sm.update(HotkeyPreset::RightControlDoubleTap, true);
+        assert_eq!(tap(&mut sm, 1450), None);
+        let mut event = key(vk::CONTROL, true, 1570);
+        event.is_extended = true;
+        assert_eq!(sm.handle(event), KeyDecision::pass());
+        event.is_key_down = false;
+        event.timestamp_ms += 40;
+        assert_eq!(sm.handle(event).event, Some(HotkeyEvent::TogglePressed));
     }
 
     #[test]

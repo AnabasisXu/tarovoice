@@ -212,10 +212,26 @@ fn focus_card_resolves_once_and_new_session_resets_to_copy() {
 }
 
 #[test]
+fn right_ctrl_and_terminal_paste_are_independent_settings() {
+    use qingyu_core::{HotkeyPreset, HotkeyTriggerMode, TerminalPaste};
+    let mut page = Page::open(AppTab::Permissions);
+    assert_eq!(page.stored().terminal_paste, TerminalPaste::CtrlV);
+    page.click("右 Ctrl × 2");
+    assert_eq!(page.stored().hotkey_preset, HotkeyPreset::RightControlDoubleTap);
+    assert_eq!(page.stored().hotkey_mode, HotkeyTriggerMode::Toggle);
+    for shortcut in [TerminalPaste::ShiftInsert, TerminalPaste::CtrlShiftV, TerminalPaste::CtrlV] {
+        page.click(shortcut.label());
+        assert_eq!(page.stored().terminal_paste, shortcut);
+        assert_eq!(page.stored().hotkey_preset, HotkeyPreset::RightControlDoubleTap);
+    }
+}
+
+#[test]
 fn local_switch_persists_and_never_enables_uploads() {
     use qingyu_core::LocalQwenASRClient;
     let mut page = Page::open(AppTab::Engines);
     assert_eq!(page.stored().local_qwen_url, LocalQwenASRClient::SHARED_ADDRESS);
+    assert!(page.rect("SenseVoice · 轻量").right() < page.rect("Qwen3-ASR").left());
     page.click("SenseVoice · 轻量");
     assert_eq!(page.stored().local_qwen_url, LocalQwenASRClient::SENSE_VOICE_ADDRESS);
     assert_eq!(page.state.current_asr_title(), "SenseVoice");

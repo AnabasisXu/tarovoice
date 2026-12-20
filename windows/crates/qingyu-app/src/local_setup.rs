@@ -116,7 +116,7 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
             } else {
                 "Qwen3-ASR".to_owned()
             };
-            let choices = [(false, shared_name), (true, ui_text("SenseVoice · 轻量"))];
+            let choices = [(true, ui_text("SenseVoice · 轻量")), (false, shared_name)];
             if segmented_control(ui, theme, &mut use_lightweight, &choices, avail_w.min(370.0), 36.0) {
                 let url = if use_lightweight {
                     LocalQwenASRClient::SENSE_VOICE_ADDRESS

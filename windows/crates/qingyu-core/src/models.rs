@@ -1554,18 +1554,39 @@ impl HotkeyTriggerMode {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub enum TerminalPaste {
+    #[default]
+    CtrlV,
+    CtrlShiftV,
+    ShiftInsert,
+}
+
+impl TerminalPaste {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::CtrlV => "Ctrl+V",
+            Self::CtrlShiftV => "Ctrl+Shift+V",
+            Self::ShiftInsert => "Shift+Insert",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum HotkeyPreset {
     #[default]
     OptionSpace,
     ControlShiftSpace,
     RightOptionHold,
+    RightControlDoubleTap,
 }
 
 impl HotkeyPreset {
-    pub const ALL: [Self; 3] = [
+    pub const ALL: [Self; 4] = [
+        Self::RightOptionHold,
+        Self::RightControlDoubleTap,
         Self::OptionSpace,
         Self::ControlShiftSpace,
-        Self::RightOptionHold,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -1573,6 +1594,7 @@ impl HotkeyPreset {
             Self::OptionSpace => "optionSpace",
             Self::ControlShiftSpace => "controlShiftSpace",
             Self::RightOptionHold => "rightOptionHold",
+            Self::RightControlDoubleTap => "rightControlDoubleTap",
         }
     }
 
@@ -1581,6 +1603,7 @@ impl HotkeyPreset {
             Self::OptionSpace => ui_text("⌥ Space"),
             Self::ControlShiftSpace => ui_text("⌃⇧ Space"),
             Self::RightOptionHold => ui_text("右 Option（长按）"),
+            Self::RightControlDoubleTap => ui_text("右 Ctrl × 2"),
         }
     }
 
@@ -1589,6 +1612,7 @@ impl HotkeyPreset {
             Self::OptionSpace => ui_text("按一次开始，再按一次结束"),
             Self::ControlShiftSpace => ui_text("与大多数编辑器和输入法兼容"),
             Self::RightOptionHold => ui_text("按住说话，松开结束"),
+            Self::RightControlDoubleTap => ui_text("双击开始，再双击结束"),
         }
     }
 
@@ -1596,7 +1620,7 @@ impl HotkeyPreset {
         match self {
             Self::OptionSpace => ui_text("Option + 空格键"),
             Self::ControlShiftSpace => ui_text("Control + Shift + 空格键"),
-            Self::RightOptionHold => self.title(),
+            Self::RightOptionHold | Self::RightControlDoubleTap => self.title(),
         }
     }
 }
@@ -1825,6 +1849,7 @@ pub struct AppSettings {
     pub max_associations: usize,
     pub auto_learn_corrections: bool,
     pub restore_clipboard: bool,
+    pub terminal_paste: TerminalPaste,
     pub guard_focus_change: bool,
 
     pub hotkey_mode: HotkeyTriggerMode,
@@ -1891,6 +1916,7 @@ impl Default for AppSettings {
             max_associations: 5,
             auto_learn_corrections: false,
             restore_clipboard: true,
+            terminal_paste: TerminalPaste::default(),
             guard_focus_change: true,
 
             hotkey_mode: HotkeyTriggerMode::Toggle,
@@ -2408,6 +2434,9 @@ impl<'de> Deserialize<'de> for AppSettings {
         }
         if let Some(x) = decode_field(obj, "restoreClipboard") {
             s.restore_clipboard = x;
+        }
+        if let Some(x) = decode_field(obj, "terminalPaste") {
+            s.terminal_paste = x;
         }
         if let Some(x) = decode_field(obj, "guardFocusChange") {
             s.guard_focus_change = x;

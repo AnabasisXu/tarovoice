@@ -1,4 +1,17 @@
-use qingyu_core::FocusTarget;
+use qingyu_core::{FocusTarget, TerminalPaste};
+
+/// Only match the executable. A browser title can contain an arbitrary terminal name.
+#[cfg(any(windows, test))]
+fn paste_plan(executable: &str, preferred: TerminalPaste) -> (TerminalPaste, u64) {
+    let name = executable.to_ascii_lowercase();
+    let terminal = matches!(name.as_str(),
+        "windowsterminal.exe" | "windowsterminalpreview.exe" | "wt.exe" | "conhost.exe" |
+        "openconsole.exe" | "powershell.exe" | "pwsh.exe" | "cmd.exe" | "mintty.exe" |
+        "putty.exe" | "kitty.exe" | "wezterm-gui.exe" | "alacritty.exe" | "tabby.exe" |
+        "securecrt.exe" | "xshell.exe" | "mobaxterm.exe" | "termius.exe" |
+        "finalshell.exe" | "windterm.exe" | "rustdesk.exe" | "mstsc.exe" | "msrdc.exe");
+    if terminal { (preferred, 1500) } else { (TerminalPaste::CtrlV, 450) }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CaretRange {
@@ -18,7 +31,7 @@ pub struct FocusSnapshot {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InjectionOutcome {
-    Inserted {
+    PasteRequested {
         can_undo: bool,
         inserted_utf16_len: usize,
         expected_after_caret: Option<CaretRange>,
@@ -26,6 +39,7 @@ pub enum InjectionOutcome {
     },
     CopiedOnly(String),
     FocusMismatch,
+    ClipboardChanged,
     NoPermission(String),
     PasswordField,
     Failed(String),
@@ -64,7 +78,7 @@ mod imp {
     use std::sync::{Mutex, OnceLock};
     use std::time::Duration;
 
-    use qingyu_core::{ui_text, FocusTarget};
+    use qingyu_core::{ui_text, FocusTarget, TerminalPaste};
     use windows::Win32::Foundation::{
         GetLastError, GlobalFree, HANDLE, HGLOBAL, HWND, RPC_E_CHANGED_MODE,
     };
@@ -92,7 +106,7 @@ mod imp {
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
         VIRTUAL_KEY, VK_CONTROL, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_RCONTROL, VK_RMENU,
-        VK_RSHIFT, VK_RWIN, VK_V, VK_Z,
+        VK_RSHIFT, VK_RWIN, VK_V, VK_Z, VK_SHIFT, VK_INSERT, KEYEVENTF_EXTENDEDKEY,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow,
@@ -109,7 +123,6 @@ mod imp {
     use crate::INJECTED_EVENT_MARKER;
 
     const MAX_CARET_PROBE_CHARS: i32 = 100_000;
-    const CLIPBOARD_RESTORE_DELAY_MS: u64 = 450;
 
     static PENDING_RESTORE: OnceLock<Mutex<Option<(u32, String)>>> = OnceLock::new();
 
@@ -409,6 +422,19 @@ mod imp {
 
     fn write_clipboard_text_raw(text: &str) -> Result<(), String> {
         let _guard = ClipboardGuard::open()?;
+        write_open_clipboard(text)
+    }
+
+    fn restore_if_unchanged(previous: &str, seq: u32) {
+        // Check under the clipboard lock, including after retries to open a busy clipboard.
+        if let Ok(_guard) = ClipboardGuard::open() {
+            if unsafe { GetClipboardSequenceNumber() } == seq {
+                let _ = write_open_clipboard(previous);
+            }
+        }
+    }
+
+    fn write_open_clipboard(text: &str) -> Result<(), String> {
         unsafe { EmptyClipboard() }.map_err(|e| qingyu_core::ui_text_fmt("清空剪贴板失败：{0}", &[&e.to_string()]))?;
         let wide = to_wide(text);
         let byte_len = wide.len() * std::mem::size_of::<u16>();
@@ -448,11 +474,8 @@ mod imp {
                 ki: KEYBDINPUT {
                     wVk: vk,
                     wScan: 0,
-                    dwFlags: if key_up {
-                        KEYEVENTF_KEYUP
-                    } else {
-                        Default::default()
-                    },
+                    dwFlags: (if key_up { KEYEVENTF_KEYUP } else { Default::default() })
+                        | if vk == VK_INSERT { KEYEVENTF_EXTENDEDKEY } else { Default::default() },
                     time: 0,
                     dwExtraInfo: INJECTED_EVENT_MARKER,
                 },
@@ -498,21 +521,25 @@ mod imp {
         }
     }
 
-    fn send_ctrl_chord(key: VIRTUAL_KEY) -> bool {
-        let inputs = [
-            key_input(VK_CONTROL, false),
-            key_input(key, false),
-            key_input(key, true),
-            key_input(VK_CONTROL, true),
-        ];
-        let sent = unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) };
-        sent == inputs.len() as u32
+    fn send_chord(keys: &[VIRTUAL_KEY]) -> bool {
+        let inputs: Vec<_> = keys.iter().map(|&key| key_input(key, false))
+            .chain(keys.iter().rev().map(|&key| key_input(key, true))).collect();
+        let size = std::mem::size_of::<INPUT>() as i32;
+        let sent = unsafe { SendInput(&inputs, size) } as usize;
+        if sent == inputs.len() { return true; }
+        // In a partial dispatch only release keys that were actually pressed.
+        let held = sent.min(inputs.len().saturating_sub(sent));
+        if held > 0 {
+            unsafe { SendInput(&inputs[inputs.len() - held..], size); }
+        }
+        false
     }
 
     pub(super) fn paste_text(
         text: &str,
         expected: Option<&FocusSnapshot>,
         restore_clipboard: bool,
+        terminal_paste: TerminalPaste,
     ) -> InjectionOutcome {
         let current = capture_focus();
         let target_snap = if let Some(exp) = expected {
@@ -581,27 +608,36 @@ mod imp {
             None
         };
 
-        if let Err(err) = write_clipboard_text_raw(text) {
-            return InjectionOutcome::Failed(err);
-        }
-        let seq = unsafe { GetClipboardSequenceNumber() };
-
-        if let Some(exp) = expected {
-            if unsafe { GetForegroundWindow() }.0 as usize != exp.hwnd {
-                if let Some(prev) = saved_text {
-                    if unsafe { GetClipboardSequenceNumber() } == seq {
-                        let _ = write_clipboard_text_raw(&prev);
-                    }
-                }
-                return InjectionOutcome::FocusMismatch;
+        let seq = {
+            let _guard = match ClipboardGuard::open() {
+                Ok(guard) => guard,
+                Err(err) => return InjectionOutcome::Failed(err),
+            };
+            if unsafe { GetClipboardSequenceNumber() } != initial_seq {
+                return InjectionOutcome::ClipboardChanged;
             }
-        }
+            if let Err(err) = write_open_clipboard(text) {
+                return InjectionOutcome::Failed(err);
+            }
+            unsafe { GetClipboardSequenceNumber() }
+        };
 
+        let (shortcut, delay_ms) = super::paste_plan(&target_snap.target.bundle_id, terminal_paste);
+        let keys: &[VIRTUAL_KEY] = match shortcut {
+            TerminalPaste::CtrlV => &[VK_CONTROL, VK_V],
+            TerminalPaste::CtrlShiftV => &[VK_CONTROL, VK_SHIFT, VK_V],
+            TerminalPaste::ShiftInsert => &[VK_SHIFT, VK_INSERT],
+        };
         release_held_modifiers();
-        if !send_ctrl_chord(VK_V) {
-            return InjectionOutcome::NoPermission(ui_text(
-                "系统拒绝了自动粘贴，内容已保留在剪贴板，请手动 Ctrl+V 粘贴。",
-            ));
+        if unsafe { GetForegroundWindow() }.0 as usize != target_snap.hwnd {
+            if let Some(prev) = saved_text { restore_if_unchanged(&prev, seq); }
+            return InjectionOutcome::FocusMismatch;
+        }
+        if unsafe { GetClipboardSequenceNumber() } != seq {
+            return InjectionOutcome::ClipboardChanged;
+        }
+        if !send_chord(keys) {
+            return InjectionOutcome::NoPermission(ui_text("已复制到剪贴板，请手动粘贴。"));
         }
 
         if let Some(prev) = saved_text {
@@ -611,7 +647,7 @@ mod imp {
             let _ = std::thread::Builder::new()
                 .name("qingyu-clip-restore".to_string())
                 .spawn(move || {
-                    std::thread::sleep(Duration::from_millis(CLIPBOARD_RESTORE_DELAY_MS));
+                    std::thread::sleep(Duration::from_millis(delay_ms));
                     let should_restore = pending_restore()
                         .lock()
                         .ok()
@@ -624,8 +660,8 @@ mod imp {
                             }
                         })
                         .unwrap_or(false);
-                    if should_restore && unsafe { GetClipboardSequenceNumber() } == seq {
-                        let _ = write_clipboard_text_raw(&prev);
+                    if should_restore {
+                        restore_if_unchanged(&prev, seq);
                     }
                 });
         }
@@ -634,7 +670,7 @@ mod imp {
         let base_caret = expected.and_then(|s| s.caret).or(target_snap.caret);
         let expected_after_caret = compute_expected_after_caret(base_caret, inserted_utf16_len);
         let can_undo = expected_after_caret.is_some() && inserted_utf16_len > 0;
-        InjectionOutcome::Inserted {
+        InjectionOutcome::PasteRequested {
             can_undo,
             inserted_utf16_len,
             expected_after_caret,
@@ -672,7 +708,7 @@ mod imp {
             return Ok(false);
         }
         release_held_modifiers();
-        Ok(send_ctrl_chord(VK_Z))
+        Ok(send_chord(&[VK_CONTROL, VK_Z]))
     }
 }
 
@@ -786,14 +822,15 @@ impl TextInjector {
         text: &str,
         expected: Option<&FocusSnapshot>,
         restore_clipboard: bool,
+        terminal_paste: TerminalPaste,
     ) -> InjectionOutcome {
         #[cfg(windows)]
         {
-            imp::paste_text(text, expected, restore_clipboard)
+            imp::paste_text(text, expected, restore_clipboard, terminal_paste)
         }
         #[cfg(not(windows))]
         {
-            let _ = (expected, restore_clipboard);
+            let _ = (expected, restore_clipboard, terminal_paste);
             match Self::copy_to_clipboard(text) {
                 Ok(()) => InjectionOutcome::CopiedOnly(qingyu_core::ui_text(
                     "已复制到剪贴板，请手动粘贴。",
@@ -822,6 +859,18 @@ impl TextInjector {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn terminal_shortcuts_do_not_change_regular_app_paste() {
+        for key in [TerminalPaste::CtrlV, TerminalPaste::ShiftInsert, TerminalPaste::CtrlShiftV] {
+            for app in ["WindowsTerminal.exe", "mstsc.exe", "PuTTY.EXE", "Xshell.exe", "MobaXterm.exe"] {
+                assert_eq!(paste_plan(app, key), (key, 1500));
+            }
+            for app in ["", "chrome.exe", "PuTTY.exe - editor", "Code.exe", "notepad.exe"] {
+                assert_eq!(paste_plan(app, key), (TerminalPaste::CtrlV, 450));
+            }
+        }
+    }
 
     #[test]
     fn expected_after_caret_uses_utf16_units() {

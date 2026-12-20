@@ -72,6 +72,11 @@ final class SettingsInteractionTests: XCTestCase {
             return !matches(label).isEmpty
         }
 
+        func controlFrame(_ label: String) async throws -> NSRect {
+            _ = try await isShown(label)
+            return try XCTUnwrap(matches(label).first?.frame)
+        }
+
         func click(_ label: String, inSidebar: Bool = false,
                    file: StaticString = #filePath, line: UInt = #line) async throws {
             let deadline = ContinuousClock.now + .seconds(5)
@@ -181,6 +186,9 @@ final class SettingsInteractionTests: XCTestCase {
         try await withPage(.engines) { page in
             let vm = page.vm
             XCTAssertEqual(vm.settings.localQwenURL, LocalQwenASRClient.sharedAddress)
+            let lite = try await page.controlFrame(uiText("SenseVoice · 轻量"))
+            let shared = try await page.controlFrame("Qwen3-ASR")
+            XCTAssertLessThan(lite.midX, shared.midX)
             try await page.click(uiText("SenseVoice · 轻量"))
             XCTAssertEqual(saved(page).localQwenURL, LocalQwenASRClient.senseVoiceAddress)
             XCTAssertEqual(vm.currentASRTitle, "SenseVoice")

@@ -1233,3 +1233,8 @@
 "请按 {0} 配置本机 SenseVoice，先复用，默认 18413，冲突先告知，按需常驻，合成音验收。" = "Use {0} to set up local SenseVoice. Reuse services first, default to port 18413, flag conflicts, offer login startup and test with synthetic speech.";
 "设置本机 SenseVoice" = "Set up local SenseVoice";
 "把提示词发给本机 AI 助手，或按指南启动服务。" = "Send the prompt to a local AI assistant or follow the guide to start the service.";
+
+"右 Ctrl × 2" = "Right Ctrl × 2";
+"双击开始，再双击结束" = "Double-tap to start or stop";
+"已请求粘贴" = "Paste requested";
+"未上屏？复制本次听写后手动粘贴" = "Missing text? Copy this dictation and paste manually.";

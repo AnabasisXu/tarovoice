@@ -45,7 +45,7 @@ struct ReadmeBanner: View {
                     insertedIntoSandbox: true, outcomeTitle: uiText("已上屏"),
                     outcomeNote: uiText("已插入到试写区"), isClipboardFallback: false,
                     previousSandboxText: nil, location: .local),
-                    onUndo: {}, onRevertRaw: {}, onClose: {})
+                    onCopy: {}, onUndo: {}, onRevertRaw: {}, onClose: {})
             }
             .fixedSize()
             .frame(width: 530)
