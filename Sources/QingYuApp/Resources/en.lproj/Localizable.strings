@@ -595,6 +595,17 @@
 "8412 接口不兼容，已使用清语常驻服务 18412。" = "Port 8412 is incompatible. Using QingYu on 18412.";
 "地址无效" = "Invalid URL";
 "无法连接 {0}，请确认本机 Qwen3-ASR 服务正在运行" = "Can’t connect to {0}. Check that Qwen3-ASR is running.";
+"电脑算力已就绪" = "Desktop ASR ready";
+"电脑语音服务未启动" = "Desktop ASR offline";
+"桥接已连通，但电脑本机 8412 服务未运行" = "Bridge connected, but desktop 8412 ASR is not running.";
+"电脑正在加载模型" = "Desktop loading model";
+"桥接已连通，模型加载完成后会自动就绪。" = "Bridge connected. Ready once the model finishes loading.";
+"电脑模型异常" = "Desktop model error";
+"请检查电脑端本机语音服务。" = "Check the local ASR service on your computer.";
+"电脑服务未就绪" = "Desktop ASR not ready";
+"{0} 暂未就绪。" = "{0} is not ready yet.";
+"电脑 Qwen3-ASR 0.6B" = "Desktop Qwen3-ASR 0.6B";
+"无法连接电脑语音桥接服务 {0}，请确认电脑已启动移动端适配桥接" = "Can’t connect to desktop bridge {0}. Check that the mobile bridge is running on your computer.";
 "无响应内容" = "Empty response";
 "在线 ASR" = "Cloud ASR";
 "环境变量 {0}" = "Environment variable {0}";

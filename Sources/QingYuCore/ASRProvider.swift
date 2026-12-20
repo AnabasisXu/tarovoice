@@ -194,6 +194,7 @@ public final class LocalQwenASRClient: ASRTranscribing {
 
     private let localAgentEnabled: Bool
     public let allowPrivateLAN: Bool
+    public let uploadAudioBytes: Bool
 
     public static func isDefaultAddress(_ address: String) -> Bool {
         guard let url = URL(string: address.trimmingCharacters(in: .whitespacesAndNewlines)),
@@ -203,12 +204,36 @@ public final class LocalQwenASRClient: ASRTranscribing {
     }
 
     public init(baseURLString: String = LocalQwenASRClient.sharedAddress, timeoutSeconds: Double = 25,
-                session: URLSession = .shared, localAgentEnabled: Bool = false, allowPrivateLAN: Bool = false) {
+                session: URLSession = .shared, localAgentEnabled: Bool = false, allowPrivateLAN: Bool = false,
+                uploadAudioBytes: Bool = false) {
         self.localAgentEnabled = localAgentEnabled && Self.isDefaultAddress(baseURLString)
         self.allowPrivateLAN = allowPrivateLAN
+        self.uploadAudioBytes = uploadAudioBytes
         self.baseURLString = baseURLString.trimmingCharacters(in: .whitespacesAndNewlines)
         self.timeoutSeconds = max(3, timeoutSeconds)
         self.session = session
+    }
+
+    private func shouldUseMultipartUpload(for base: URL) -> Bool {
+        uploadAudioBytes || (allowPrivateLAN && !EngineEndpoint.loopback(base))
+    }
+
+    private struct MobileCapabilitiesReply: Decodable {
+        var service: String?
+        var ok: Bool?
+        var state: String?
+        var model: String?
+        var max_bytes: Int?
+        var max_duration_seconds: Int?
+        var detail: String?
+    }
+
+    private struct MobileTranscribeReply: Decodable {
+        var ok: Bool?
+        var text: String?
+        var model: String?
+        var latency_ms: Int?
+        var error: String?
     }
 
     private func validatedBaseURL() throws -> URL {
@@ -257,6 +282,32 @@ public final class LocalQwenASRClient: ASRTranscribing {
             return try await session.data(for: request, delegate: NoRedirectDelegate())
         }
         do {
+            // Mobile LAN / Tailscale bridge exposes /v1/capabilities with WAV upload metadata.
+            if allowPrivateLAN && !expectAgent {
+                if let (capData, capResp) = try? await get("v1/capabilities"),
+                   let capHTTP = capResp as? HTTPURLResponse,
+                   capHTTP.statusCode != 404,
+                   let cap = try? JSONDecoder().decode(MobileCapabilitiesReply.self, from: capData),
+                   cap.service == "tarovoice-mobile-bridge-v1" {
+                    if capHTTP.statusCode == 200, cap.ok == true {
+                        let model = cap.model?.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let modelName = (model?.isEmpty == false ? model! : "Qwen3-ASR")
+                        var health = result(.shared, uiText("电脑算力已就绪"), "\(modelName) · \(address)")
+                        health.isSenseVoice = modelName.localizedCaseInsensitiveContains("sensevoice")
+                        return health
+                    }
+                    switch cap.state {
+                    case "offline":
+                        return result(.offline, uiText("电脑语音服务未启动"), cap.detail ?? uiText("桥接已连通，但电脑本机 8412 服务未运行"))
+                    case "loading", "starting":
+                        return result(.loading, uiText("电脑正在加载模型"), uiText("桥接已连通，模型加载完成后会自动就绪。"))
+                    case "failed", "error":
+                        return result(.failed, uiText("电脑模型异常"), cap.detail ?? uiText("请检查电脑端本机语音服务。"))
+                    default:
+                        return result(.busy, uiText("电脑服务未就绪"), cap.detail ?? uiText("\(address) 暂未就绪。"))
+                    }
+                }
+            }
             let (data, response) = try await get("health")
             guard let http = response as? HTTPURLResponse else { return conflict() }
             let dedicated = Self.isSenseVoiceAddress(base.absoluteString)
@@ -371,6 +422,9 @@ public final class LocalQwenASRClient: ASRTranscribing {
             base = endpoint
             label = status.isSenseVoice ? "SenseVoice" : uiText("本机 Qwen3-ASR 0.6B")
         }
+        if shouldUseMultipartUpload(for: base) {
+            return try await postMultipartWAV(audioFileURL: audioFileURL, to: base, label: label)
+        }
         do {
             return try await post(path: path, to: base, label: label)
         } catch ASRError.serverError(503, "model not ready")
@@ -384,6 +438,71 @@ public final class LocalQwenASRClient: ASRTranscribing {
             guard status.localState == .shared else { throw ASRError.serviceUnavailable(status.detail) }
             return try await post(path: path, to: shared, label: status.isSenseVoice ? "SenseVoice" : displayName)
         }
+    }
+
+    private func postMultipartWAV(audioFileURL: URL, to base: URL, label: String) async throws -> ASRResult {
+        let wavData = try Data(contentsOf: audioFileURL)
+        guard !wavData.isEmpty else {
+            throw ASRError.missingAudioFile(audioFileURL.path)
+        }
+        let url = base.appendingPathComponent("v1").appendingPathComponent("transcribe")
+        let boundary = "TaroVoiceBoundary-\(UUID().uuidString.replacingOccurrences(of: "-", with: ""))"
+        var body = Data()
+        body.append("--\(boundary)\r\n".data(using: .utf8)!)
+        body.append("Content-Disposition: form-data; name=\"file\"; filename=\"audio.wav\"\r\n".data(using: .utf8)!)
+        body.append("Content-Type: audio/wav\r\n\r\n".data(using: .utf8)!)
+        body.append(wavData)
+        body.append("\r\n--\(boundary)--\r\n".data(using: .utf8)!)
+
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.timeoutInterval = max(timeoutSeconds, 30)
+        req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        req.httpBody = body
+
+        let start = Date()
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: req, delegate: NoRedirectDelegate())
+        } catch let err as URLError {
+            if err.code == .timedOut {
+                throw ASRError.timeout(timeoutSeconds)
+            }
+            if err.code == .cannotConnectToHost || err.code == .networkConnectionLost || err.code == .cannotFindHost {
+                throw ASRError.serviceUnavailable(uiText("无法连接电脑语音桥接服务 \(base.absoluteString)，请确认电脑已启动移动端适配桥接"))
+            }
+            throw err
+        }
+        let latency = Int(Date().timeIntervalSince(start) * 1000)
+        guard let http = response as? HTTPURLResponse else {
+            throw ASRError.invalidResponse
+        }
+
+        if let parsed = try? JSONDecoder().decode(MobileTranscribeReply.self, from: data) {
+            if http.statusCode == 200, parsed.ok != false {
+                let text = parsed.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                guard !text.isEmpty else { throw ASRError.emptyTranscript }
+                let model = parsed.model?.trimmingCharacters(in: .whitespacesAndNewlines)
+                let engineLabel = (model?.isEmpty == false) ? "电脑 · \(model!)" : label
+                return ASRResult(text: text, latencyMs: latency, engineLabel: engineLabel, location: .local)
+            }
+            let errText = parsed.error ?? ""
+            if errText.lowercased().contains("empty transcript") || http.statusCode == 422 {
+                throw ASRError.emptyTranscript
+            }
+            throw ASRError.serverError(http.statusCode, errText.isEmpty ? "HTTP \(http.statusCode)" : errText)
+        }
+
+        let raw = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if http.statusCode == 200 {
+            guard !raw.isEmpty else { throw ASRError.emptyTranscript }
+            return ASRResult(text: raw, latencyMs: latency, engineLabel: label, location: .local)
+        }
+        if raw.lowercased().contains("empty transcript") || http.statusCode == 422 {
+            throw ASRError.emptyTranscript
+        }
+        throw ASRError.serverError(http.statusCode, raw.isEmpty ? "HTTP \(http.statusCode)" : raw)
     }
 
     private func post(path: String, to base: URL, label: String) async throws -> ASRResult {

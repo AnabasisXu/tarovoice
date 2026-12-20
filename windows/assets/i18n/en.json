@@ -1255,5 +1255,16 @@
   "默认纯本机离线 < 5 ms": "100% local offline < 5 ms by default",
   "默认跟随 TaroBird 黑白 · 浅暖灰": "Defaults to TaroBird Mono · Warm Gray",
   "默认跟随 TaroBird 黑白 · 浅暖灰，深浅色随系统": "TaroBird’s warm gray by default. Light and dark modes follow macOS.",
-  "默认（无风格）": "Default (Neutral)"
+  "默认（无风格）": "Default (Neutral)",
+  "电脑算力已就绪": "Desktop ASR ready",
+  "电脑语音服务未启动": "Desktop ASR offline",
+  "桥接已连通，但电脑本机 8412 服务未运行": "Bridge connected, but desktop 8412 ASR is not running.",
+  "电脑正在加载模型": "Desktop loading model",
+  "桥接已连通，模型加载完成后会自动就绪。": "Bridge connected. Ready once the model finishes loading.",
+  "电脑模型异常": "Desktop model error",
+  "请检查电脑端本机语音服务。": "Check the local ASR service on your computer.",
+  "电脑服务未就绪": "Desktop ASR not ready",
+  "{0} 暂未就绪。": "{0} is not ready yet.",
+  "电脑 Qwen3-ASR 0.6B": "Desktop Qwen3-ASR 0.6B",
+  "无法连接电脑语音桥接服务 {0}，请确认电脑已启动移动端适配桥接": "Can’t connect to desktop bridge {0}. Check that the mobile bridge is running on your computer."
 }

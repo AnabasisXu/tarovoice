@@ -148,9 +148,27 @@ pub struct LocalQwenASRClient {
     pub timeout_seconds: f64,
     local_agent_enabled: bool,
     allow_private_lan: bool,
+    upload_audio_bytes: bool,
     resident_url: String,
     #[cfg(test)]
     treat_shared_as_default: bool,
+}
+
+#[derive(Deserialize)]
+struct MobileCapabilitiesReply {
+    service: Option<String>,
+    ok: Option<bool>,
+    state: Option<String>,
+    model: Option<String>,
+    detail: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct MobileTranscribeReply {
+    ok: Option<bool>,
+    text: Option<String>,
+    model: Option<String>,
+    error: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -208,6 +226,7 @@ impl LocalQwenASRClient {
         Self {
             local_agent_enabled: local_agent_enabled && Self::is_default_address(&raw),
             allow_private_lan: false,
+            upload_audio_bytes: false,
             base_url: raw,
             timeout_seconds: timeout_seconds.max(3.0),
             resident_url: Self::RESIDENT_ADDRESS.to_string(),
@@ -220,6 +239,17 @@ impl LocalQwenASRClient {
     pub fn with_private_lan(mut self, allow: bool) -> Self {
         self.allow_private_lan = allow;
         self
+    }
+
+    /// Forces multipart WAV upload to POST /v1/transcribe instead of local path JSON.
+    pub fn with_upload_audio_bytes(mut self, upload: bool) -> Self {
+        self.upload_audio_bytes = upload;
+        self
+    }
+
+    fn should_use_multipart_upload(&self, base: &Url) -> bool {
+        self.upload_audio_bytes
+            || (self.allow_private_lan && !EngineEndpoint::is_literal_loopback(base.as_str()))
     }
 
     pub fn default_client() -> Self {
@@ -239,6 +269,7 @@ impl LocalQwenASRClient {
             timeout_seconds: timeout_seconds.max(1.0),
             local_agent_enabled,
             allow_private_lan: false,
+            upload_audio_bytes: false,
             resident_url: resident.into().trim().to_string(),
             treat_shared_as_default,
         }
@@ -369,6 +400,50 @@ impl LocalQwenASRClient {
             );
         };
         let probe_timeout = Duration::from_secs_f64(self.timeout_seconds.min(5.0));
+
+        if self.allow_private_lan && !expect_agent {
+            let cap_url = join_route(base, "v1/capabilities");
+            if let Ok(cap_resp) = client
+                .get(cap_url)
+                .timeout(probe_timeout)
+                .header("Cache-Control", "no-cache")
+                .send()
+                .await
+            {
+                let cap_status = cap_resp.status().as_u16();
+                if cap_status != 404 {
+                    if let Ok(cap_bytes) = cap_resp.bytes().await {
+                        if let Ok(cap) = serde_json::from_slice::<MobileCapabilitiesReply>(&cap_bytes) {
+                            if cap.service.as_deref() == Some("tarovoice-mobile-bridge-v1") {
+                                if cap_status == 200 && cap.ok == Some(true) {
+                                    let model = cap
+                                        .model
+                                        .as_deref()
+                                        .map(str::trim)
+                                        .filter(|s| !s.is_empty())
+                                        .unwrap_or("Qwen3-ASR");
+                                    let mut health = result(
+                                        LocalServiceState::Shared,
+                                        ui_text("电脑算力已就绪"),
+                                        format!("{model} · {address}"),
+                                    );
+                                    health.is_sense_voice = model.to_ascii_lowercase().contains("sensevoice");
+                                    return health;
+                                }
+                                let detail = cap.detail.unwrap_or_else(|| format!("{address} 暂未就绪"));
+                                let state = match cap.state.as_deref() {
+                                    Some("offline") => LocalServiceState::Offline,
+                                    Some("loading" | "starting") => LocalServiceState::Loading,
+                                    Some("failed" | "error") => LocalServiceState::Failed,
+                                    _ => LocalServiceState::Busy,
+                                };
+                                return result(state, ui_text("电脑服务未就绪"), detail);
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
         let health_url = join_route(base, "health");
         let resp = match client
@@ -655,6 +730,11 @@ impl LocalQwenASRClient {
         };
 
         let timeout_secs = CloudASRSupport::effective_timeout(self.timeout_seconds, meta.len());
+        if self.should_use_multipart_upload(&target) {
+            return self
+                .post_multipart_wav(audio_file, &target, timeout_secs, sense_voice)
+                .await;
+        }
         match self.post(&path_str, &target, timeout_secs, sense_voice).await {
             Ok(res) => Ok(res),
             Err(ASRError::ServerError(503, body))
@@ -668,6 +748,113 @@ impl LocalQwenASRClient {
             }
             Err(err) => Err(err),
         }
+    }
+
+    async fn post_multipart_wav(
+        &self,
+        audio_file: &Path,
+        base: &Url,
+        timeout_secs: f64,
+        sense_voice: bool,
+    ) -> Result<ASRResult, ASRError> {
+        let wav_bytes = fs::read(audio_file)
+            .map_err(|_| ASRError::MissingAudioFile(audio_file.display().to_string()))?;
+        if wav_bytes.is_empty() {
+            return Err(ASRError::MissingAudioFile(audio_file.display().to_string()));
+        }
+        let client = Self::shared_http_client(base)?;
+        let url = join_route(base, "v1/transcribe");
+        let boundary = format!("TaroVoiceBoundary-{}", uuid::Uuid::new_v4().simple());
+        let mut body = Vec::with_capacity(wav_bytes.len() + 256);
+        body.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
+        body.extend_from_slice(
+            b"Content-Disposition: form-data; name=\"file\"; filename=\"audio.wav\"\r\n",
+        );
+        body.extend_from_slice(b"Content-Type: audio/wav\r\n\r\n");
+        body.extend_from_slice(&wav_bytes);
+        body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+
+        let start = Instant::now();
+        let resp = match client
+            .post(url)
+            .timeout(Duration::from_secs_f64(timeout_secs.max(30.0)))
+            .header(
+                "Content-Type",
+                format!("multipart/form-data; boundary={boundary}"),
+            )
+            .body(body)
+            .send()
+            .await
+        {
+            Ok(r) => r,
+            Err(err) => {
+                if err.is_connect() {
+                    let base_str = base.as_str().trim_end_matches('/');
+                    return Err(ASRError::ServiceUnavailable(ui_text_fmt(
+                        "无法连接电脑语音桥接服务 {0}，请确认电脑已启动移动端适配桥接",
+                        &[base_str],
+                    )));
+                }
+                if err.is_timeout() {
+                    return Err(ASRError::Timeout(timeout_secs));
+                }
+                return Err(ASRError::ServiceUnavailable(err.to_string()));
+            }
+        };
+        let latency = start.elapsed().as_millis() as i64;
+        let status = resp.status().as_u16();
+        let bytes = resp
+            .bytes()
+            .await
+            .map_err(|e| ASRError::ServiceUnavailable(e.to_string()))?;
+
+        if let Ok(parsed) = serde_json::from_slice::<MobileTranscribeReply>(&bytes) {
+            if status == 200 && parsed.ok != Some(false) {
+                let text = parsed.text.unwrap_or_default().trim().to_string();
+                if text.is_empty() {
+                    return Err(ASRError::EmptyTranscript);
+                }
+                let model = parsed
+                    .model
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(|m| format!("电脑 · {m}"))
+                    .unwrap_or_else(|| {
+                        if sense_voice {
+                            "SenseVoice".to_owned()
+                        } else {
+                            ui_text("电脑 Qwen3-ASR 0.6B")
+                        }
+                    });
+                return Ok(ASRResult::new(text, latency, model, EngineLocation::Local));
+            }
+            let err_text = parsed.error.unwrap_or_default();
+            if err_text.to_ascii_lowercase().contains("empty transcript") || status == 422 {
+                return Err(ASRError::EmptyTranscript);
+            }
+            return Err(ASRError::ServerError(
+                i64::from(status),
+                if err_text.is_empty() { format!("HTTP {status}") } else { err_text },
+            ));
+        }
+
+        let body_str = String::from_utf8_lossy(&bytes).trim().to_string();
+        if status == 200 {
+            if body_str.is_empty() {
+                return Err(ASRError::EmptyTranscript);
+            }
+            return Ok(ASRResult::new(
+                body_str,
+                latency,
+                ui_text("电脑 Qwen3-ASR 0.6B"),
+                EngineLocation::Local,
+            ));
+        }
+        if body_str.to_ascii_lowercase().contains("empty transcript") || status == 422 {
+            return Err(ASRError::EmptyTranscript);
+        }
+        Err(ASRError::ServerError(i64::from(status), body_str))
     }
 
     async fn post(&self, path: &str, base: &Url, timeout_secs: f64, sense_voice: bool) -> Result<ASRResult, ASRError> {
