@@ -1320,6 +1320,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var guardFocusChange: Bool = true
 
     public var customHotkey: CustomHotkey?
+    public var cancelHotkey: CustomHotkey?
     public var useCustomHotkey = false
     public var hotkeyMode: HotkeyTriggerMode = .toggle
     public var hotkeyPreset: HotkeyPreset = .optionSpace
@@ -1561,6 +1562,10 @@ public struct AppSettings: Codable, Equatable, Sendable {
         if let saved = try? c.decode(CustomHotkey.self, forKey: .customHotkey), saved.isValid {
             customHotkey = saved
             useCustomHotkey = (try? c.decode(Bool.self, forKey: .useCustomHotkey)) ?? false
+        }
+        if var cancel = try? c.decode(CustomHotkey.self, forKey: .cancelHotkey), cancel.isValid {
+            cancel.hold = false
+            cancelHotkey = cancel
         }
         hotkeyMode = (activeHotkey?.hold ?? (hotkeyPreset == .rightOptionHold)) ? .pushToTalk : .toggle
         showFloatingHUD = (try? c.decodeIfPresent(Bool.self, forKey: .showFloatingHUD)) ?? d.showFloatingHUD

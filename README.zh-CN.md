@@ -90,7 +90,9 @@ Mac 版已签名并公证，适用于 macOS 14 及以上。Windows 版暂未签�
 | ![逐项查看 GitHub 与 API 的修订](docs/assets/edit.png) | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/panels-dark.png"><img src="docs/assets/panels-light.png" alt="桌面浮标和菜单栏弹出栏" /></picture> |
 
 <details open>
-<summary><b>快捷键和远程终端 · v0.8.2</b></summary>
+<summary><b>快捷键和远程终端</b></summary>
+
+说到一半想取消，按 **Esc** 即可。按住说话时不用先松手，正在识别或上屏前润色时也能取消。在 **权限与快捷键 → 取消听写** 可以更改按键或恢复 Esc。
 
 打开 **权限与快捷键 → 录制快捷键**，按下单键或组合键，选「按住说话」或「按键切换」后保存。单独录入左、右 Control 都可以长按说话。切回预设会保留上次录制的键。
 

@@ -19,7 +19,7 @@ use qingyu_core::{
     EngineEndpoint, EngineHealth, EngineLocation, FocusGuard, FocusTarget, HUDPosition,
     HistoryRecord, CustomHotkey, HotkeyPreset, ImportPreviewResult, InsertionDecision, InterfaceLanguage,
     LexiconCategory, LexiconEntry, LexiconStore, LocalASRInstallation, LocalLLMProbeResult,
-    LocalQwenASRClient, OpenAICompatibleLLMRewriteProvider, PendingDraft, ProcessTextRequest,
+    LocalQwenASRClient, LocalServiceState, OpenAICompatibleLLMRewriteProvider, PendingDraft, ProcessTextRequest,
     ReleaseInfo, RewriteError, RewritePresetCatalog, RewriteProviderConfig, RewriteResult,
     RewriteTestOutcome, RewriteTriggerMode, RuleSessionOptions, SceneMode, SecretSlot, SecretStore,
     StoreSnapshot, TextDiff, UiPreferences, UpdateCheckError, VolcengineAuthMode, RELEASE_PAGE_URL,
@@ -40,7 +40,7 @@ use crate::icons::Icon;
 use crate::theme::Theme;
 use crate::widgets::{extract_host, is_loopback_host};
 
-pub const APP_VERSION: &str = "0.8.2";
+pub const APP_VERSION: &str = "0.8.3";
 const MAX_UNDO_STEPS: usize = 20;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -605,6 +605,8 @@ pub struct AppState {
     pub hotkey_manager: Option<HotkeyManager>,
     pub hotkey_registration_failed: bool,
     pub capturing_hotkey: bool,
+    pub capturing_cancel_key: bool,
+    armed_cancel: Option<(Uuid, CustomHotkey)>,
     pub hotkey_draft: Option<CustomHotkey>,
     pub system_tray: Option<SystemTray>,
     pub logo_texture: Option<TextureHandle>,
@@ -744,6 +746,8 @@ pub struct AppState {
     pub local_prompt_copied_at: Option<Instant>,
     pub health_request_id: Uuid,
     pub last_health_poll: Instant,
+    hud_recheck_for: Option<Uuid>,
+    resident_recovery_attempted: bool,
 
     // Update check & in-app downloader
     pub checking_updates: bool,
@@ -850,6 +854,8 @@ impl AppState {
             hotkey_manager: None,
             hotkey_registration_failed: false,
             capturing_hotkey: false,
+            capturing_cancel_key: false,
+            armed_cancel: None,
             hotkey_draft: None,
             system_tray: None,
             logo_texture: None,
@@ -966,6 +972,8 @@ impl AppState {
             local_prompt_copied_at: None,
             health_request_id: Uuid::new_v4(),
             last_health_poll: Instant::now() - Duration::from_secs(60),
+            hud_recheck_for: None,
+            resident_recovery_attempted: false,
             checking_updates: false,
             available_release: None,
             show_update_dialog: false,
@@ -1433,6 +1441,12 @@ impl AppState {
                 || guard.settings.asr_mode != self.settings.asr_mode
             {
                 self.health_request_id = Uuid::new_v4();
+                if self.hud_recheck_for.take() == Some(self.active_request_id) {
+                    if let HUDMode::Error(info) = &mut self.hud_mode {
+                        info.title = ui_text("引擎已切换");
+                        info.message.clear();
+                    }
+                }
                 self.is_checking_health = false;
                 self.local_service_message = None;
                 self.local_prompt_copied_at = None;
@@ -1493,6 +1507,7 @@ impl AppState {
 
     pub fn tick(&mut self, ctx: &egui::Context) {
         self.drain_messages(ctx);
+        self.sync_cancel_key();
 
         let now = Instant::now();
 
@@ -1554,17 +1569,23 @@ impl AppState {
             self.system_dark = system_prefers_dark();
         }
 
-        // Poll local ASR health on Onboarding / Engines when local mode is selected (3s offline, 15s ready)
+        // A tray-only app may receive no UI events for hours. Schedule the next check
+        // explicitly, and watch only the opted-in QingYu service in the background.
+        let watching = self.show_onboarding
+            || (self.main_window_visible && self.selected_tab == AppTab::Engines)
+            || self.showing_local_recheck();
         if self.system_hooks_enabled
             && self.settings.asr_mode == ASREngineMode::LocalQwenHTTP
-            && (self.show_onboarding || (self.main_window_visible && self.selected_tab == AppTab::Engines))
+            && (watching || self.manages_local_resident())
             && !self.is_checking_health
             && !self.changing_local_service
         {
-            let ready = self.engine_health.is_healthy && self.engine_health.location == EngineLocation::Local;
-            let interval = if ready { Duration::from_secs(15) } else { Duration::from_secs(3) };
-            if now.duration_since(self.last_health_poll) >= interval {
-                self.refresh_engine_health();
+            let interval = Duration::from_secs(if watching && !self.engine_health.is_healthy { 3 } else { 15 });
+            let remaining = interval.saturating_sub(now.duration_since(self.last_health_poll));
+            if remaining.is_zero() {
+                self.check_engine_health_in_background(!watching);
+            } else {
+                ctx.request_repaint_after(remaining);
             }
         }
 
@@ -1598,6 +1619,13 @@ impl AppState {
                             .set_local_agent_enabled(self.local_service_status.running || self.local_service_status.autostart_enabled);
                         self.is_checking_health = false;
                         self.last_health_poll = Instant::now();
+                        if !self.changing_local_service && self.manages_local_resident() && self.engine_health.is_healthy {
+                            self.resident_recovery_attempted = false;
+                        }
+                        if self.system_hooks_enabled && self.should_recover_resident() {
+                            self.start_local_resident(false);
+                        }
+                        self.update_local_recheck();
                     }
                 }
                 AppMsg::Transcribed {
@@ -2117,7 +2145,7 @@ impl AppState {
                         Ok(()) => {
                             self.local_service_message = None;
                             self.show_banner(
-                                ui_text(if enabled { "已开启本机千问常驻服务" } else { "已关闭本机千问常驻服务" }),
+                                ui_text(if enabled { "等待常驻服务连接" } else { "已关闭本机千问常驻服务" }),
                                 false,
                             );
                         }
@@ -2219,9 +2247,14 @@ impl AppState {
                 }
                 AppMsg::Hotkey(ev) => match ev {
                     HotkeyEvent::CancelCapture => self.end_hotkey_capture(),
+                    HotkeyEvent::CancelDictation(session) => {
+                        if session == self.active_request_id { self.cancel_dictation_by_key(); }
+                    }
                     HotkeyEvent::Captured(mut binding) => {
                         if self.capturing_hotkey {
-                            if !binding.is_modifier() {
+                            if self.capturing_cancel_key {
+                                binding.hold = false;
+                            } else if !binding.is_modifier() {
                                 binding.hold = self.settings.custom_hotkey.is_some_and(|k| k.hold);
                             }
                             self.hotkey_draft = Some(binding);
@@ -3524,6 +3557,27 @@ impl AppState {
         self.show_banner(ui_text("已保留上一段规则版到历史与剪贴板"), false);
     }
 
+    pub fn can_cancel_dictation(&self) -> bool {
+        !self.capturing_hotkey && matches!(self.hud_mode, HUDMode::Recording { .. } | HUDMode::Transcribing { .. })
+    }
+
+    pub fn sync_cancel_key(&mut self) {
+        let binding = self.can_cancel_dictation()
+            .then(|| (self.active_request_id, self.settings.active_cancel_hotkey()));
+        if binding != self.armed_cancel {
+            self.armed_cancel = binding;
+            if let Some(manager) = &self.hotkey_manager { manager.set_cancel(binding); }
+        }
+    }
+
+    pub fn cancel_dictation_by_key(&mut self) {
+        if !self.can_cancel_dictation() { return; }
+        // Unlike "skip polish", cancelling the entire dictation must never type the fallback.
+        self.pending_direct_polish = None;
+        self.cancel_transcription();
+        self.sync_cancel_key();
+    }
+
     pub fn cancel_transcription(&mut self) {
         if let HUDMode::Transcribing { location, is_polishing: false, .. } = self.hud_mode {
             if let Some((path, duration_ms, in_sandbox, dest)) = self.active_transcription_audio.take() {
@@ -4668,7 +4722,73 @@ impl AppState {
         }
     }
 
+    fn manages_local_resident(&self) -> bool {
+        self.settings.asr_mode == ASREngineMode::LocalQwenHTTP
+            && self.local_service_status.autostart_enabled
+            && local_is_default_address(&self.settings.local_qwen_url)
+    }
+
+    fn should_recover_resident(&self) -> bool {
+        // With autostart enabled the client probes 8412, then 18412. Offline
+        // means both refused the connection. A busy/loading server is still alive.
+        self.manages_local_resident()
+            && self.engine_health.local_state == Some(LocalServiceState::Offline)
+            && !self.local_service_status.running
+            && self.local_install.is_complete()
+            && !self.changing_local_service
+            && !self.resident_recovery_attempted
+    }
+
+    fn showing_local_recheck(&self) -> bool {
+        self.hud_recheck_for == Some(self.active_request_id)
+            && self.settings.asr_mode == ASREngineMode::LocalQwenHTTP
+            && matches!(&self.hud_mode, HUDMode::Error(info)
+                if info.can_recheck_engine && info.location == EngineLocation::Local)
+    }
+
+    fn update_local_recheck(&mut self) {
+        if !self.showing_local_recheck() {
+            return;
+        }
+        if let HUDMode::Error(info) = &mut self.hud_mode {
+            if self.changing_local_service {
+                info.title = ui_text("等待常驻服务连接");
+                info.message = ui_text("正在检测…");
+            } else {
+                info.title = self.engine_health.title.clone();
+                info.message = self.engine_health.detail.clone();
+                if self.engine_health.is_healthy {
+                    self.hud_recheck_for = None;
+                } else if let Some(error) = &self.local_service_message {
+                    info.message = error.clone();
+                }
+            }
+        }
+    }
+
+    pub fn recheck_engine(&mut self) {
+        if !self.changing_local_service {
+            // One automatic attempt per outage. An explicit click can retry
+            // after a failed launch without writing the user's login settings.
+            self.resident_recovery_attempted = false;
+            self.local_service_message = None;
+        }
+        self.hud_recheck_for = Some(self.active_request_id);
+        if self.showing_local_recheck() {
+            if let HUDMode::Error(info) = &mut self.hud_mode {
+                info.title = ui_text("检测中…");
+            }
+        } else {
+            self.hud_recheck_for = None;
+        }
+        self.refresh_engine_health();
+    }
+
     pub fn refresh_engine_health(&mut self) {
+        self.check_engine_health_in_background(false);
+    }
+
+    fn check_engine_health_in_background(&mut self, reuse_install: bool) {
         if self.preview.is_some() {
             return;
         }
@@ -4680,20 +4800,28 @@ impl AppState {
         let repaint = Arc::clone(&self.repaint_ctx);
         let hwnd_shared = Arc::clone(&self.main_hwnd_shared);
         let is_local = self.settings.asr_mode == ASREngineMode::LocalQwenHTTP;
+        let address = self.settings.local_qwen_url.clone();
+        let timeout = self.settings.asr_timeout_seconds;
+        let cached_install = reuse_install.then(|| self.local_install.clone());
         self.runtime.spawn(async move {
-            let (install, service) = if is_local {
+            let (install, service, health) = if is_local {
                 let st = LocalServiceController::status();
                 let view_st = LocalServiceViewStatus {
                     running: st.running,
                     autostart_enabled: st.autostart_enabled,
                 };
-                pipeline.set_local_agent_enabled(view_st.running || view_st.autostart_enabled);
-                (LocalASRInstallation::discover(), view_st)
+                // Do not mutate live routing until the UI accepts this request ID.
+                let client = LocalQwenASRClient::new(address, timeout, view_st.running || view_st.autostart_enabled);
+                let health = client.check_health().await;
+                // Avoid walking the model caches on every tray heartbeat.
+                let install = cached_install
+                    .filter(|_| health.local_state != Some(LocalServiceState::Offline))
+                    .unwrap_or_else(LocalASRInstallation::discover);
+                (install, view_st, health)
             } else {
-                (LocalASRInstallation::default(), LocalServiceViewStatus::default())
+                let client = pipeline.make_asr_client(None, None, true);
+                (LocalASRInstallation::default(), LocalServiceViewStatus::default(), client.check_health().await)
             };
-            let client = pipeline.make_asr_client(None, None, true);
-            let health = client.check_health().await;
             let _ = tx.send(AppMsg::HealthChecked {
                 request_id: req_id,
                 health,
@@ -4737,7 +4865,18 @@ impl AppState {
         }
     }
 
+    fn begin_resident_change(&mut self) {
+        // A status read begun before start/stop cannot decide whether to restart.
+        self.health_request_id = Uuid::new_v4();
+        self.is_checking_health = false;
+        self.changing_local_service = true;
+        self.resident_recovery_attempted = true;
+    }
+
     pub fn start_local_resident(&mut self, enable_autostart: bool) {
+        if self.changing_local_service {
+            return;
+        }
         let Some(python) = self.local_install.python.clone() else {
             self.local_service_message = Some(ui_text("未找到 Python 虚拟环境"));
             return;
@@ -4746,7 +4885,7 @@ impl AppState {
             self.local_service_message = Some(ui_text("未找到有效模型文件夹"));
             return;
         };
-        self.changing_local_service = true;
+        self.begin_resident_change();
         self.local_service_message = None;
         let tx = self.tx.clone();
         let repaint = Arc::clone(&self.repaint_ctx);
@@ -4756,12 +4895,12 @@ impl AppState {
                 .and_then(|script| {
                     LocalServiceController::start(&python, &model, &script)?;
                     if enable_autostart {
-                        let _ = LocalServiceController::set_autostart(
+                        LocalServiceController::set_autostart(
                             true,
                             Some(&python),
                             Some(&model),
                             Some(&script),
-                        );
+                        )?;
                     }
                     Ok(())
                 });
@@ -4779,13 +4918,16 @@ impl AppState {
     }
 
     pub fn stop_local_resident(&mut self) {
-        self.changing_local_service = true;
+        if self.changing_local_service {
+            return;
+        }
+        self.begin_resident_change();
         let tx = self.tx.clone();
         let repaint = Arc::clone(&self.repaint_ctx);
         let hwnd_shared = Arc::clone(&self.main_hwnd_shared);
         self.runtime.spawn_blocking(move || {
             let res = LocalServiceController::stop();
-            let _ = LocalServiceController::set_autostart(false, None, None, None);
+            let res = res.and(LocalServiceController::set_autostart(false, None, None, None));
             let _ = tx.send(AppMsg::LocalServiceToggled {
                 enabled: false,
                 result: res,
@@ -4810,8 +4952,10 @@ impl AppState {
         match res {
             Ok(()) => {
                 self.local_service_status.autostart_enabled = enabled;
+                self.resident_recovery_attempted = false;
                 self.pipeline
                     .set_local_agent_enabled(self.local_service_status.running || enabled);
+                self.refresh_engine_health();
             }
             Err(err) => {
                 self.local_service_message = Some(err.clone());
@@ -4832,8 +4976,22 @@ impl AppState {
         self.hotkey_draft = None;
     }
 
+    pub fn begin_cancel_capture(&mut self) {
+        self.begin_hotkey_capture();
+        self.capturing_cancel_key = self.capturing_hotkey;
+    }
+
+    pub fn select_cancel_key(&mut self, key: Option<CustomHotkey>) {
+        if key.is_some_and(|k| !k.is_valid() || self.settings.conflicts_with_trigger(k)) { return; }
+        self.settings.cancel_hotkey = key.map(|k| CustomHotkey { hold: false, ..k });
+        self.end_hotkey_capture();
+        self.persist_settings();
+        self.sync_cancel_key();
+    }
+
     pub fn end_hotkey_capture(&mut self) {
         self.capturing_hotkey = false;
+        self.capturing_cancel_key = false;
         self.hotkey_draft = None;
         if let Some(ref mgr) = self.hotkey_manager {
             mgr.configure(self.settings.hotkey_preset, self.settings.active_hotkey(), 0);
@@ -5324,6 +5482,111 @@ mod tests {
     }
 
     #[test]
+    fn resident_recovery_only_for_missing_opted_in_local_worker() {
+        let mut state = preview_state();
+        state.settings.asr_mode = ASREngineMode::LocalQwenHTTP;
+        state.settings.local_qwen_url = LocalQwenASRClient::SHARED_ADDRESS.into();
+        state.local_install = LocalASRInstallation {
+            python: Some("python.exe".into()),
+            model: Some("model".into()),
+        };
+        state.local_service_status = LocalServiceViewStatus { running: false, autostart_enabled: true };
+        state.engine_health = EngineHealth::new(
+            false, EngineLocation::Local, "offline", "", None, Some(LocalServiceState::Offline),
+        );
+        assert!(state.should_recover_resident());
+        for status in [
+            LocalServiceState::Shared, LocalServiceState::Resident, LocalServiceState::ResidentWithConflict,
+            LocalServiceState::Busy, LocalServiceState::Loading, LocalServiceState::Failed, LocalServiceState::Conflict,
+        ] {
+            state.engine_health.local_state = Some(status);
+            assert!(!state.should_recover_resident(), "{status:?}");
+        }
+        state.engine_health.local_state = Some(LocalServiceState::Offline);
+        state.local_service_status.running = true;
+        assert!(!state.should_recover_resident());
+        state.local_service_status.running = false;
+        state.local_service_status.autostart_enabled = false;
+        assert!(!state.should_recover_resident());
+        state.local_service_status.autostart_enabled = true;
+        state.changing_local_service = true;
+        assert!(!state.should_recover_resident());
+        state.changing_local_service = false;
+        state.resident_recovery_attempted = true;
+        assert!(!state.should_recover_resident());
+        state.recheck_engine();
+        assert!(state.should_recover_resident());
+        for address in [LocalQwenASRClient::SENSE_VOICE_ADDRESS, "http://127.0.0.1:9111"] {
+            state.settings.local_qwen_url = address.into();
+            assert!(!state.should_recover_resident());
+        }
+        state.settings.local_qwen_url = LocalQwenASRClient::SHARED_ADDRESS.into();
+        state.settings.asr_mode = ASREngineMode::OpenAI;
+        assert!(!state.should_recover_resident());
+        state.settings.asr_mode = ASREngineMode::LocalQwenHTTP;
+        state.local_install.python = None;
+        assert!(!state.should_recover_resident());
+    }
+
+    #[test]
+    fn manual_recheck_updates_only_current_error_and_keeps_retry_audio() {
+        let mut state = preview_state();
+        state.settings.asr_mode = ASREngineMode::LocalQwenHTTP;
+        state.hud_mode = HUDMode::Error(HUDErrorInfo {
+            kind: HUDErrorKind::EngineUnavailable,
+            title: "old".into(),
+            message: "offline".into(),
+            location: EngineLocation::Local,
+            can_retry_audio: true,
+            can_retry_recording: false,
+            can_open_mic_settings: false,
+            can_recheck_engine: true,
+            preserved_text: None,
+        });
+        let audio = PathBuf::from("retry-fixture.wav");
+        state.preserved_audio_path = Some(audio.clone());
+        state.recheck_engine();
+        let check = |request_id, ready| AppMsg::HealthChecked {
+            request_id,
+            health: if ready {
+                EngineHealth::new(true, EngineLocation::Local, "ready", "connected", None, Some(LocalServiceState::Resident))
+            } else {
+                EngineHealth::new(false, EngineLocation::Local, "loading", "starting", None, Some(LocalServiceState::Loading))
+            },
+            install: LocalASRInstallation::default(),
+            service: LocalServiceViewStatus { running: true, autostart_enabled: true },
+        };
+        let ctx = egui::Context::default();
+        state.tx.send(check(Uuid::new_v4(), true)).unwrap();
+        state.drain_messages(&ctx);
+        assert!(matches!(&state.hud_mode, HUDMode::Error(e) if e.title == ui_text("检测中…")));
+        state.tx.send(check(state.health_request_id, false)).unwrap();
+        state.drain_messages(&ctx);
+        assert!(matches!(&state.hud_mode, HUDMode::Error(e) if e.title == "loading"));
+        state.tx.send(check(state.health_request_id, true)).unwrap();
+        state.drain_messages(&ctx);
+        assert!(matches!(&state.hud_mode, HUDMode::Error(e)
+            if e.title == "ready" && e.message == "connected" && e.can_retry_audio));
+        assert_eq!(state.preserved_audio_path.as_ref(), Some(&audio));
+        assert!(state.hud_recheck_for.is_none());
+        state.recheck_engine();
+        let stale = state.health_request_id;
+        state.settings.local_qwen_url = "http://127.0.0.1:9998".into();
+        state.persist_settings();
+        state.tx.send(check(stale, true)).unwrap();
+        state.drain_messages(&ctx);
+        assert!(matches!(&state.hud_mode, HUDMode::Error(e) if e.title == ui_text("引擎已切换")));
+        state.recheck_engine();
+        state.active_request_id = Uuid::new_v4();
+        if let HUDMode::Error(ref mut e) = state.hud_mode {
+            e.title = "new error".into();
+        }
+        state.tx.send(check(state.health_request_id, true)).unwrap();
+        state.drain_messages(&ctx);
+        assert!(matches!(&state.hud_mode, HUDMode::Error(e) if e.title == "new error"));
+    }
+
+    #[test]
     fn changing_cloud_while_recording_retains_retry_and_defers_install() {
         let mut state = preview_state();
         let recorded = AudioDestination::resolve(&cloud_settings(), None);
@@ -5338,6 +5601,33 @@ mod tests {
         state.clear_preserved_audio();
         assert!(!path.exists());
         assert!(!state.is_dictation_busy());
+    }
+
+    #[test]
+    fn cancel_key_drops_pending_direct_insert_and_ignores_late_or_idle_events() {
+        let mut state = preview_state();
+        let session = state.build_showcase_session("不要上屏", SceneMode::General, "Demo", 1);
+        state.pending_direct_polish = Some((session, true));
+        state.hud_mode = HUDMode::Transcribing {
+            engine_label: "test".into(), location: EngineLocation::Local, is_polishing: true,
+        };
+        state.sync_cancel_key();
+        let id = state.active_request_id;
+        let ctx = egui::Context::default();
+        let count = state.history.len();
+        let before = state.sandbox_text.clone();
+        let polish_id = state.polish_request_id;
+        state.tx.send(AppMsg::Hotkey(HotkeyEvent::CancelDictation(Uuid::new_v4()))).unwrap();
+        state.drain_messages(&ctx);
+        assert!(state.pending_direct_polish.is_some());
+        state.tx.send(AppMsg::Hotkey(HotkeyEvent::CancelDictation(id))).unwrap();
+        state.drain_messages(&ctx);
+        assert!(state.pending_direct_polish.is_none() && state.armed_cancel.is_none());
+        assert!(matches!(state.hud_mode, HUDMode::Hidden));
+        assert_ne!(state.polish_request_id, polish_id);
+        assert_eq!(state.history.len(), count);
+        assert_eq!(state.sandbox_text, before);
+        assert!(!state.can_cancel_dictation());
     }
 
     #[test]

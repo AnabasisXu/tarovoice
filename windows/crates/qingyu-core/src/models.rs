@@ -1590,6 +1590,8 @@ pub struct CustomHotkey {
 }
 
 impl CustomHotkey {
+    pub const ESCAPE: Self = Self { key: 27, modifiers: 0, hold: false };
+
     pub fn is_modifier(self) -> bool {
         matches!(self.key, 91 | 92 | 160..=165)
     }
@@ -1609,6 +1611,7 @@ impl CustomHotkey {
             if self.modifiers & mask != 0 { label.push_str(name); }
         }
         let key = match self.key {
+            27 => "Esc".to_owned(),
             48..=57 | 65..=90 => (self.key as u8 as char).to_string(),
             96..=105 => format!("Num {}", self.key - 96),
             112..=131 => format!("F{}", self.key - 111),
@@ -1905,6 +1908,7 @@ pub struct AppSettings {
     pub hotkey_mode: HotkeyTriggerMode,
     pub hotkey_preset: HotkeyPreset,
     pub custom_hotkey: Option<CustomHotkey>,
+    pub cancel_hotkey: Option<CustomHotkey>,
     pub use_custom_hotkey: bool,
     #[serde(rename = "showFloatingHUD")]
     pub show_floating_hud: bool,
@@ -1974,6 +1978,7 @@ impl Default for AppSettings {
             hotkey_mode: HotkeyTriggerMode::Toggle,
             hotkey_preset: HotkeyPreset::OptionSpace,
             custom_hotkey: None,
+            cancel_hotkey: None,
             use_custom_hotkey: false,
             show_floating_hud: true,
             has_completed_onboarding: false,
@@ -2266,6 +2271,21 @@ impl AppSettings {
         self.custom_hotkey.filter(|_| self.use_custom_hotkey)
     }
 
+    pub fn conflicts_with_trigger(&self, key: CustomHotkey) -> bool {
+        let (code, modifiers, hold) = self.active_hotkey().map_or_else(|| match self.hotkey_preset {
+            HotkeyPreset::OptionSpace => (32, 2, false),
+            HotkeyPreset::ControlShiftSpace => (32, 5, false),
+            HotkeyPreset::RightOptionHold => (165, 0, true),
+            HotkeyPreset::RightControlDoubleTap => (163, 0, false),
+        }, |k| (k.key, k.modifiers, k.hold));
+        code == key.key && (modifiers == key.modifiers || hold)
+    }
+
+    pub fn active_cancel_hotkey(&self) -> CustomHotkey {
+        self.cancel_hotkey.filter(|k| k.is_valid() && !self.conflicts_with_trigger(*k))
+            .unwrap_or(CustomHotkey::ESCAPE)
+    }
+
     pub fn hotkey_title(&self) -> String {
         self.active_hotkey().map_or_else(|| self.hotkey_preset.title(), CustomHotkey::title)
     }
@@ -2515,6 +2535,8 @@ impl<'de> Deserialize<'de> for AppSettings {
         if let Some(x) = decode_field(obj, "hotkeyPreset") {
             s.hotkey_preset = x;
         }
+        s.cancel_hotkey = decode_field::<CustomHotkey>(obj, "cancelHotkey")
+            .filter(|k| k.is_valid()).map(|k| CustomHotkey { hold: false, ..k });
         s.custom_hotkey = decode_field::<CustomHotkey>(obj, "customHotkey").filter(|k| k.is_valid());
         s.use_custom_hotkey = s.custom_hotkey.is_some() && decode_field(obj, "useCustomHotkey").unwrap_or(false);
         s.hotkey_mode = if s.active_hotkey().map_or(s.hotkey_preset == HotkeyPreset::RightOptionHold, |k| k.hold) {

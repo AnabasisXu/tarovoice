@@ -436,14 +436,15 @@ fn render_candidate_stage(ui: &mut Ui, theme: &Theme, state: &mut AppState, _wid
         );
     });
 
-    if matches!(state.hud_mode, HUDMode::Recording { .. } | HUDMode::Transcribing { .. })
+    if state.can_cancel_dictation()
+        && state.settings.active_cancel_hotkey() == qingyu_core::CustomHotkey::ESCAPE
         && !state.show_onboarding
         && !state.frame_had_popup
         && !ui.memory(|m| m.any_popup_open())
         && ui.input_mut(|i| i.modifiers.is_none() && i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         && !actions.iter().any(|a| matches!(a, HudAction::Cancel))
     {
-        actions.push(HudAction::Cancel);
+        actions.push(HudAction::CancelByKey);
     }
     apply_hud_actions(state, actions, None);
 }
@@ -453,6 +454,7 @@ pub fn apply_hud_actions(state: &mut AppState, actions: Vec<HudAction>, ctx: Opt
         match action {
             HudAction::StopRecording => state.stop_recording_and_transcribe(),
             HudAction::Cancel => state.cancel_transcription(),
+            HudAction::CancelByKey => state.cancel_dictation_by_key(),
             HudAction::ToggleDrawer(d) => state.toggle_drawer(d),
             HudAction::EditText(t) => state.update_edited_text(t),
             HudAction::SwitchScene(s) => state.switch_candidate_scene(s),
@@ -478,7 +480,7 @@ pub fn apply_hud_actions(state: &mut AppState, actions: Vec<HudAction>, ctx: Opt
             HudAction::RetryAudio => state.retry_preserved_audio(),
             HudAction::RetryRecording => state.start_recording(state.preserved_audio_sandbox),
             HudAction::OpenMicSettings => state.open_mic_settings(),
-            HudAction::RecheckEngine => state.refresh_engine_health(),
+            HudAction::RecheckEngine => state.recheck_engine(),
             HudAction::CopyText(t) => {
                 let copied = state.copy_text(&t);
                 if let HUDMode::Committed(toast) = &mut state.hud_mode {

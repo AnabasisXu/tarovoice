@@ -21,7 +21,7 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
     let resident_running = state.local_service_status.running;
     let autostart = state.local_service_status.autostart_enabled;
     let installed = state.local_install.is_complete();
-    let offer_agent = standard && !resident_running && offline && installed;
+    let offer_agent = standard && !resident_running && !autostart && offline && installed;
     let needs_setup = if dedicated {
         matches!(local_state, Some(LocalServiceState::Offline | LocalServiceState::Conflict | LocalServiceState::Failed))
     } else {
@@ -77,7 +77,7 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
         if local_state == Some(LocalServiceState::ResidentWithConflict) {
             ui_text("原有程序仍在运行，无需更改它的设置。")
         } else if local_state == Some(LocalServiceState::Resident) {
-            ui_text("登录后自动启动，退出清语也能保持运行。")
+            if autostart { ui_text("登录后自动启动，退出清语也能保持运行。") } else { String::new() }
         } else if standard && autostart {
             ui_text("优先使用已有服务，清语常驻待命。")
         } else {
@@ -94,7 +94,7 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
     } else if resident_running || autostart {
         ui_text("正在自动检测。若长时间未连接，请检查运行环境和开机启动。")
     } else if offer_agent {
-        ui_text("开启后随登录启动，退出清语仍可使用。随时可以关闭。")
+        ui_text("点「启动」立即使用。选择「开启常驻」还会在登录时自动启动。")
     } else if state.local_install.model.is_some() {
         ui_text("还需配置运行环境。把提示词交给 AI 助手，已有模型可复用。")
     } else if state.local_install.python.is_some() {
@@ -236,21 +236,29 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
                 },
             );
         } else if offer_agent {
-            let mut pstyle = ButtonStyle::primary(theme);
-            pstyle.radius = 13;
-            pstyle.min_width = 220.0;
-            pstyle.min_height = 46.0;
-            let lbl = ui_text(if state.changing_local_service { "正在检测…" } else { "开启常驻" });
-            if styled_button(ui, theme, &lbl, Some(Icon::Power), None, pstyle, !state.changing_local_service)
-                .clicked()
-            {
-                state.start_local_resident(true);
-            }
+            // Offline users should be able to start once without also enabling logon.
+            ui.allocate_ui_with_layout(vec2(btn_area_w, 46.0), Layout::left_to_right(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 12.0;
+                for (label, autostart, mut style) in [
+                    ("启动", false, ButtonStyle::primary(theme)),
+                    ("开启常驻", true, ButtonStyle::accent_soft(theme)),
+                ] {
+                    style.radius = 13;
+                    style.min_width = (btn_area_w - 12.0) * 0.5;
+                    style.min_height = 46.0;
+                    let enabled = !state.changing_local_service;
+                    if styled_button(ui, theme, &ui_text(label), None, None, style, enabled).clicked() {
+                        state.start_local_resident(autostart);
+                    }
+                }
+            });
         } else if installed && standard && (ready || resident_running || autostart) {
             // Resident autostart toggle + start/stop controls
             ui.horizontal(|ui| {
                 let mut auto = state.local_service_status.autostart_enabled;
-                if compact_switch(ui, theme, "local_res_autostart", &mut auto).changed() {
+                if ui.add_enabled_ui(!state.changing_local_service, |ui| {
+                    compact_switch(ui, theme, "local_res_autostart", &mut auto).changed()
+                }).inner {
                     state.set_local_resident_autostart(auto);
                 }
                 ui.label(
@@ -264,10 +272,10 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
                     if styled_button(ui, theme, &ui_text("停止"), Some(Icon::Power), None, st, !state.changing_local_service).clicked() {
                         state.stop_local_resident();
                     }
-                } else {
+                } else if !matches!(local_state, Some(LocalServiceState::Resident | LocalServiceState::ResidentWithConflict)) {
                     let st = ButtonStyle::accent_soft(theme);
                     if styled_button(ui, theme, &ui_text("启动"), Some(Icon::Power), None, st, !state.changing_local_service).clicked() {
-                        state.start_local_resident(state.local_service_status.autostart_enabled);
+                        state.start_local_resident(false);
                     }
                 }
             });
@@ -355,8 +363,7 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
             state.stop_local_resident();
         }
         if clicked_recheck {
-            state.local_service_message = None;
-            state.refresh_engine_health();
+            state.recheck_engine();
         }
     });
 }

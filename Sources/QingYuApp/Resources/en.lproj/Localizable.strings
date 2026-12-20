@@ -1262,3 +1262,8 @@
 
 "识别语言（留空自动）" = "Language (blank for auto)";
 "润色改变了原语种，已保留为候选" = "The rewrite changed languages. Saved as an alternative.";
+"取消听写" = "Cancel dictation";
+"恢复 Esc" = "Reset to Esc";
+"更改按键" = "Change key";
+"仅在录音、识别或上屏前润色时生效。" = "Only active during recording, transcription or polishing before insertion.";
+"与听写快捷键重复" = "Already used to start dictation";

@@ -1726,7 +1726,14 @@ pub fn disclosure_header(ui: &mut Ui, theme: &Theme, open: &mut bool, label: &st
 /// window, as a native title bar would.
 pub fn modal_backdrop(ctx: &egui::Context, theme: &Theme, id: &str) -> bool {
     let screen = ctx.screen_rect();
-    egui::Area::new(Id::new(format!("{id}_backdrop")))
+    let backdrop = Id::new(format!("{id}_backdrop"));
+    // Clicking the scrim raises its Area and egui remembers that z-order after
+    // dismissal. Keep the dialog above its scrim on every open, including reuse.
+    ctx.set_sublayer(
+        egui::LayerId::new(egui::Order::Foreground, backdrop),
+        egui::LayerId::new(egui::Order::Foreground, Id::new(id)),
+    );
+    egui::Area::new(backdrop)
         .order(egui::Order::Foreground)
         .fade_in(false)
         .fixed_pos(screen.min)

@@ -184,12 +184,33 @@ impl LocalServiceController {
             cmd.creation_flags(CREATE_NO_WINDOW);
         }
 
-        let child = cmd
+        let pid_file = pid_file_path();
+        let previous = read_pid_file(&pid_file);
+        let mut child = cmd
             .spawn()
             .map_err(|e| qingyu_core::ui_text_fmt("无法启动本机语音服务：{0}", &[&e.to_string()]))?;
-        let pid = child.id();
-        write_file_atomically(&pid_file_path(), pid.to_string().as_bytes())?;
-        Ok(pid)
+        // The venv launcher can have a different PID from the server. Only the
+        // worker that actually binds 18412 publishes its PID, including at logon.
+        // This runs on the blocking pool; never wait here for model loading.
+        let started = std::time::Instant::now();
+        loop {
+            if let Some(exit) = child.try_wait()
+                .map_err(|e| qingyu_core::ui_text_fmt("无法启动本机语音服务：{0}", &[&e.to_string()]))?
+            {
+                return Err(qingyu_core::ui_text_fmt("无法启动本机语音服务：{0}", &[&exit.to_string()]));
+            }
+            if let Some(pid) = read_pid_file(&pid_file) {
+                if Some(pid) != previous || pid == child.id() {
+                    return Ok(pid);
+                }
+            }
+            if started.elapsed() >= std::time::Duration::from_secs(2) {
+                // Slow Python startup or locked marker. Continue checking HTTP
+                // health in the app; never overwrite another listener's PID.
+                return Ok(child.id());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(40));
+        }
     }
 
     pub fn stop() -> Result<(), String> {

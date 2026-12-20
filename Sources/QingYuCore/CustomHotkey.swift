@@ -31,15 +31,17 @@ public struct CustomHotkey: Codable, Equatable, Sendable {
         return map
     }()
 
-    public var macCode: UInt16? { Self.macKeys.first { $0.value == key }?.key }
+    public static let escape = CustomHotkey(key: 27, modifiers: 0, hold: false)
+    public var macCode: UInt16? { key == 27 ? 53 : Self.macKeys.first { $0.value == key }?.key }
     public var isModifier: Bool { (160...165).contains(key) || key == 91 || key == 92 }
-    public var isValid: Bool { macCode != nil && modifiers < 16 && (!isModifier || modifiers == 0) }
+    public var isValid: Bool { key != 27 && macCode != nil && modifiers < 16 && (!isModifier || modifiers == 0) }
     public var title: String {
         let prefix = [(1,"⌃"), (2,"⌥"), (4,"⇧"), (8,"⌘")].compactMap {
             Int(modifiers) & $0.0 != 0 ? $0.1 : nil
         }.joined()
         let name: String
         switch key {
+        case 27: name = "Esc"
         case 48...57, 65...90: name = String(UnicodeScalar(key)!)
         case 96...105: name = "Num \(key - 96)"
         case 112...131: name = "F\(key - 111)"
@@ -63,6 +65,39 @@ public struct CustomHotkey: Codable, Equatable, Sendable {
 
 public extension AppSettings {
     var activeHotkey: CustomHotkey? { useCustomHotkey ? customHotkey : nil }
+    var triggerBinding: CustomHotkey {
+        if let activeHotkey { return activeHotkey }
+        switch hotkeyPreset {
+        case .optionSpace: return .init(key: 32, modifiers: 2, hold: false)
+        case .controlShiftSpace: return .init(key: 32, modifiers: 5, hold: false)
+        case .rightOptionHold: return .init(key: 165, modifiers: 0, hold: true)
+        case .rightControlDoubleTap: return .init(key: 163, modifiers: 0, hold: false)
+        }
+    }
+
+    func conflictsWithTrigger(_ key: CustomHotkey) -> Bool {
+        let trigger = triggerBinding
+        return key.key == trigger.key && (key.modifiers == trigger.modifiers || trigger.hold)
+    }
+
+    var activeCancelHotkey: CustomHotkey {
+        guard let binding = cancelHotkey, binding.isValid, !conflictsWithTrigger(binding) else { return .escape }
+        return CustomHotkey(key: binding.key, modifiers: binding.modifiers, hold: false)
+    }
+
+    /// The user may still be holding the dictation key when they press Cancel.
+    var heldTriggerModifiers: UInt8 {
+        let trigger = triggerBinding
+        guard trigger.hold else { return 0 }
+        switch trigger.key {
+        case 162, 163: return 1
+        case 164, 165: return 2
+        case 160, 161: return 4
+        case 91, 92: return 8
+        default: return trigger.modifiers
+        }
+    }
+
     var hotkeyTitle: String { activeHotkey?.title ?? hotkeyPreset.title }
     var hotkeyHint: String {
         if hotkeyMode == .pushToTalk { return uiText("按住说话，松开结束") }

@@ -159,8 +159,13 @@ class Worker:
                 self.session = None
                 gc.collect()
                 torch = sys.modules.get("torch")
-                if torch is not None and hasattr(torch, "cuda") and torch.cuda.is_available():
-                    torch.cuda.empty_cache()
+                # Releasing cached VRAM is best effort. A driver error here used
+                # to escape reconcile().result() and shut down the HTTP server.
+                try:
+                    if torch is not None and hasattr(torch, "cuda") and torch.cuda.is_available():
+                        torch.cuda.empty_cache()
+                except (RuntimeError, OSError):
+                    pass
             return
         self.free_checks += 1
         if self.free_checks < 2 or self.session is not None or time.monotonic() < self.retry_after:
@@ -237,8 +242,31 @@ class Handler(BaseHTTPRequestHandler):
         self.send_result(200 if text else 422, text or "empty transcript")
 
 
+def publish_worker_pid(script, local_app_data):
+    """Logon starts Python directly. Only the managed copy owns agent.pid."""
+    if not local_app_data:
+        return
+    root = os.path.join(local_app_data, "QingYuIME", "LocalASR")
+    if os.path.normcase(os.path.abspath(os.path.dirname(script))) != os.path.normcase(os.path.abspath(root)):
+        return
+    target = os.path.join(root, "agent.pid")
+    pid = str(os.getpid())
+    temp = target + "." + pid + ".tmp"
+    try:
+        with open(temp, "w", encoding="ascii") as output:
+            output.write(pid)
+        os.replace(temp, target)
+    except OSError:
+        # A locked PID file must not take down an already-bound service.
+        try:
+            os.remove(temp)
+        except OSError:
+            pass
+
+
 def serve(path):
     with ThreadingHTTPServer(RESIDENT, Handler) as server, ThreadPoolExecutor(max_workers=1) as executor:
+        publish_worker_pid(__file__, os.environ.get("LOCALAPPDATA"))
         server.worker = Worker(path, starting=tarobird_starting)
         server.executor = executor
         threading.Thread(target=server.serve_forever, daemon=True).start()

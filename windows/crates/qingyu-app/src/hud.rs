@@ -22,6 +22,7 @@ use crate::widgets::{
 pub enum HudAction {
     StopRecording,
     Cancel,
+    CancelByKey,
     ToggleDrawer(HUDDrawer),
     EditText(String),
     SwitchScene(SceneMode),

@@ -90,7 +90,9 @@ Mac 版は署名・公証済みです。Windows 版は未署名です。
 | ![GitHub と API の表記修正](docs/assets/edit-ja.png) | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/panels-dark-ja.png"><img src="docs/assets/panels-light-ja.png" alt="入力モードの切り替え" /></picture> |
 
 <details open>
-<summary><b>ショートカットとリモート端末 · v0.8.2</b></summary>
+<summary><b>ショートカットとリモート端末</b></summary>
+
+録音中、文字起こし中、入力前の文章調整中に **Esc** を押すと、音声入力をキャンセルできます。押したまま話す場合も、先にキーを離す必要はありません。「権限とキー設定」でキャンセルキーを変更できます。
 
 **権限とキー設定 → ショートカットを記録** で使いたいキーを押し、「押して話す」か「切り替え」を選んで保存します。左右どちらかの Control だけでも登録できます。プリセットに戻しても、記録した設定は残ります。
 

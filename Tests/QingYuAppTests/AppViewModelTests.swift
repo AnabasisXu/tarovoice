@@ -54,6 +54,46 @@ final class AppViewModelTests: XCTestCase {
     }
 
     @MainActor
+    func testCancelShortcutDoesNotSubmitOrAffectIdleInput() throws {
+        var settings = try JSONDecoder().decode(AppSettings.self, from: Data("{}".utf8))
+        XCTAssertEqual(settings.activeCancelHotkey, .escape)
+        XCTAssertEqual(settings.activeCancelHotkey.title, "Esc")
+        settings.cancelHotkey = settings.triggerBinding
+        XCTAssertEqual(settings.activeCancelHotkey, .escape)
+        settings.hotkeyPreset = .rightOptionHold
+        XCTAssertEqual(settings.heldTriggerModifiers, 2)
+        settings.useCustomHotkey = true
+        settings.customHotkey = .init(key: 163, modifiers: 0, hold: true)
+        XCTAssertEqual(settings.heldTriggerModifiers, 1)
+
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let vm = AppViewModel(dataDirectory: dir, enableSystemHooks: false, secretStore: InMemorySecretStore())
+        defer { vm.shutDown() }
+        let manager = HotkeyManager()
+        var submissions = 0
+        manager.onHoldEnd = { submissions += 1 }
+        manager.handlePress(true, hold: true)
+        vm.hudMode = .recording(appName: "test", scene: .general, location: .local)
+        XCTAssertTrue(vm.canCancelDictation)
+        manager.cancelHeldPress()
+        vm.cancelDictationByKey()
+        manager.handlePress(false, hold: true)
+        XCTAssertEqual(submissions, 0)
+        XCTAssertEqual(vm.hudMode, .hidden)
+        XCTAssertFalse(vm.canCancelDictation)
+        manager.handlePress(true, hold: true)
+        manager.handlePress(false, hold: true)
+        XCTAssertEqual(submissions, 1)
+        vm.sandboxText = "keep"
+        vm.hudMode = .transcribing(engineLabel: "test", location: .local)
+        vm.cancelDictationByKey()
+        XCTAssertEqual(vm.hudMode, .hidden)
+        XCTAssertEqual(vm.sandboxText, "keep")
+        XCTAssertTrue(vm.history.isEmpty)
+    }
+
+    @MainActor
     func testCarbonHoldReleaseAndRepeat() {
         let manager = HotkeyManager()
         var actions: [String] = []
@@ -666,6 +706,18 @@ final class AppViewModelTests: XCTestCase {
         vm.dismissHUD()
         XCTAssertTrue(vm.sandboxText.contains("取消润色不能丢字"), "Cancelling during pending direct polish must commit rule text")
         XCTAssertTrue(vm.history.contains { $0.finalText.contains("取消润色不能丢字") })
+
+        // The explicit dictation shortcut must discard even the rule fallback.
+        vm.sandboxText = ""
+        let count = vm.history.count
+        vm.simulateRawText("整段取消不应上屏", scene: .general, showPanel: false, previewOnly: false)
+        for _ in 0..<75 where !vm.canCancelDictation { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(vm.canCancelDictation)
+        vm.cancelDictationByKey()
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(vm.hudMode, .hidden)
+        XCTAssertEqual(vm.history.count, count)
+        XCTAssertEqual(vm.sandboxText, "")
 
         // 3. P1-6: Undoing an LLM rewrite edit marks polishRejected and resets primaryStyle.
         let polishedSession = await vm.pipeline.buildRuleSession(

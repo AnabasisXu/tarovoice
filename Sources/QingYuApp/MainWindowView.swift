@@ -37,6 +37,9 @@ struct MainWindowView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(QingYuTheme.canvas)
+                // The banner changes in the same update as delete/undo. Its transition
+                // must not animate the restored rows or move their click targets.
+                .animation(nil, value: viewModel.statusBanner)
 
                 if let banner = viewModel.statusBanner {
                     HStack(spacing: 10) {
