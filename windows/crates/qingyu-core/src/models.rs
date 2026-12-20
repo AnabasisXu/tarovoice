@@ -2602,6 +2602,8 @@ pub struct EngineHealth {
     pub local_state: Option<LocalServiceState>,
     #[serde(default)]
     pub is_sense_voice: bool,
+    #[serde(default)]
+    pub is_xasr: bool,
     pub is_healthy: bool,
     pub location: EngineLocation,
     pub title: String,
@@ -2624,6 +2626,7 @@ impl EngineHealth {
         Self {
             local_state,
             is_sense_voice: false,
+            is_xasr: false,
             is_healthy,
             location,
             title: title.into(),

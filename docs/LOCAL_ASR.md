@@ -1,6 +1,6 @@
 # 本机语音识别
 
-在欢迎页或「识别与润色 → 本机识别」选择引擎。默认沿用 Qwen3-ASR。需要在 CPU 上运行轻量模型时，可选 [SenseVoice](#sensevoice)。切换只修改清语连接的本机地址，原来的服务和模型都会保留。如果已填写自定义地址，可继续使用，点「服务地址 → 恢复默认地址」可回到预设选择。
+在欢迎页或「识别与润色 → 本机识别」选择引擎。默认沿用 Qwen3-ASR。需要中英流式听写时，可选 [X-ASR](#x-asr)。需要在 CPU 上运行轻量模型时，可选 [SenseVoice](#sensevoice)。切换只修改清语连接的本机地址，原来的服务和模型都会保留。如果已填写自定义地址，可继续使用，点「服务地址 → 恢复默认地址」可回到预设选择。
 
 ## 在 Mac 上使用本机千问
 
@@ -130,9 +130,36 @@ try {
 
 用同一批合成音做对比时，给 `eval/run_eval.py` 传入 `--base-url http://127.0.0.1:18413`。脚本会对所选端口的进程采样。数字写法不同也可能影响得分，例如「一千二百」与「1200」，请结合逐条输出判断。
 
+## X-ASR
+
+X-ASR 480 ms INT8 支持中文、英文和中英混说，**暂不支持日语**。需要日语听写时请选择 SenseVoice 或 Qwen3-ASR。切换引擎不改变界面语言和润色设置。录音时本机服务会提前处理已经写入的音频。松手后，清语把完整结果交给原有词库和润色流程，中间结果不会写入输入框。
+
+### 配置与验收
+
+在欢迎页或「识别与润色 → 本机识别」选「X-ASR」。点「复制安装提示词」后可把文字交给本机 AI 助手。助手只需执行本节，跳过千问和 SenseVoice 的安装步骤。
+
+1. **先复用。** 检测 `http://127.0.0.1:18414/health`。兼容服务返回 `{"ok":true,"service":"qingyu-xasr-v1","model":"X-ASR-zh-en-480ms-int8"}`。已就绪就直接验收。若端口被其他程序占用，先告知用户，保留原服务。可以另选空闲端口，在清语的「服务地址」填入对应的回环地址。已有兼容 X-ASR 服务在共享端口 `8412` 时，也可直接选共享地址。
+2. **准备模型。** 复用已有 [X-ASR 480 ms 中英标点 INT8 模型](https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-x-asr-480ms-streaming-zipformer-transducer-zh-en-punct-int8-2026-06-05.tar.bz2)。需要下载时，压缩包 SHA-256 为 `fa5f63d618e5a01526e275a358bb7772e403f84808a4769fba52cffd8160bf74`。解压后选择直接包含 `encoder.int8.onnx`、`decoder.onnx`、`joiner.int8.onnx`、`tokens.txt` 的目录。
+3. **启动服务。** [本机服务脚本](../scripts/xasr-worker.cjs) 需要 Node.js 和可加载 `OnlineRecognizer` 的 `sherpa-onnx-node`（实测 1.13.8）。模型和运行时单独准备。在仓库根目录执行 `node scripts/xasr-worker.cjs "模型目录" 18414`。服务只监听本机，手动启动时保持终端运行，按 Ctrl+C 停止。需要登录后常驻时，可用当前用户的 macOS LaunchAgent 或 Windows 登录任务启动同一个脚本，使用绝对路径并保留运行时所需的模块搜索路径。先停止手动启动的副本。清语自带的千问常驻开关不管理 X-ASR。
+4. **验收。** 点「重新检测」，确认显示 X-ASR 和实际端口。用中英文合成 WAV 听写，核对句尾、取消后重录以及重复提交。若配置了常驻，重新启动该任务再验收一次，告诉用户服务位置和停用方式。
+
+Mac 和 Windows 的 CLI 可临时指定本机预设，Windows 上使用 `qingyu-cli.exe`。参数 `--local-engine qwen|sensevoice|xasr` 仅影响本次 `health` 或 `transcribe`，不更改桌面端配置。X-ASR 预设对应 18414。
+
+~~~sh
+qingyu-cli providers --json
+qingyu-cli health --local-engine xasr --json
+qingyu-cli transcribe "sample.wav" --local-engine xasr --json
+~~~
+
+### 流式接口
+
+桌面端为每次录音创建独立的 16 kHz 单声道 PCM16 WAV。可选的 `POST /stream/start` 和最终的 `POST /transcribe` 都接收同一份 JSON，包含本机 WAV 的绝对路径。服务按文件增量读取，取消时随临时文件删除丢弃会话。结束时立即送入 2 秒零值采样并结束输入，避免丢掉尾字，不需要额外等待 2 秒。未提前读到音频、服务重启或重新识别时，仍可直接提交完整 WAV。返回头 `X-ASR-Streamed-Samples` 表示提前处理的采样数，普通文件转写为 0。
+
+用 `node eval/test_xasr.cjs` 可离线验证接口。用 `node eval/test_xasr.cjs "模型目录" "sample.wav"` 可对比真实模型流式和完整文件结果，测试样本使用标准 44 字节文件头的 16 kHz 单声道 PCM16 合成语音。
+
 ## 已有服务的接口约定
 
 - TaroBird 内置服务的 GET /health 返回 HTTP 200 和纯文本 `ok`。清语再读同一服务的 GET /status，检查 JSON 中的服务标识、协议版本和运行状态。重启中、请求超时或暂时繁忙时稍后复检。若 TaroBird 的标准登录项已登记，清语常驻会在连续两次无法连接时为它预留约 18 秒加载时间，期间一旦检测到就绪即可复用。
-- 兼容其他本机服务的 GET /health 返回 HTTP 200 和 JSON，示例为 {"ok":true,"model":"Qwen3-ASR-0.6B"}。加载时返回 {"ok":false,"state":"loading"}。模型名称可用完整路径。默认共享地址支持 Qwen ASR 和 SenseVoice，单独的 ok 标记不能证明可以听写。
+- 兼容其他本机服务的 GET /health 返回 HTTP 200 和 JSON，示例为 {"ok":true,"model":"Qwen3-ASR-0.6B"}。加载时返回 {"ok":false,"state":"loading"}。模型名称可用完整路径。默认共享地址支持 Qwen ASR、SenseVoice 和带有上述服务标识的 X-ASR，单独的 ok 标记不能证明可以听写。
 - POST /transcribe 接收 application/json，请求体示例为 {"path":"/tmp/qingyu-recording.wav"}。文件是本机 WAV 绝对路径，录音格式为 16 kHz 单声道 PCM16。返回 HTTP 200 和 UTF-8 纯文本。无语音可返回空文本，或 4xx 及 empty transcript。
 - 服务只绑定本机回环地址。清语不会接受本机接口的 HTTP 重定向。使用 OpenAI multipart 上传协议的服务可在「自定义兼容」中配置。

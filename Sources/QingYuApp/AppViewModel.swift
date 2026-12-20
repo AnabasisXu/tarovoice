@@ -454,8 +454,15 @@ final class AppViewModel: ObservableObject {
         return LocalQwenASRClient.isSenseVoiceAddress(settings.localQwenURL)
     }
 
+    var usesXASR: Bool {
+        LocalQwenASRClient.isXASRAddress(settings.localQwenURL) ||
+            (engineHealth.isHealthy && engineHealth.location == .local && engineHealth.isXASR)
+    }
+
+    var localASRLabel: String? { usesXASR ? "X-ASR" : usesSenseVoice ? "SenseVoice" : nil }
+
     var currentASRTitle: String {
-        settings.asrMode == .localQwenHTTP && usesSenseVoice ? "SenseVoice" : settings.asrMode.shortTitle
+        settings.asrMode == .localQwenHTTP ? localASRLabel ?? settings.asrMode.shortTitle : settings.asrMode.shortTitle
     }
 
     var engineStatusLine: String {
@@ -1431,7 +1438,9 @@ final class AppViewModel: ObservableObject {
             setHUDMode(.error(info), openPanel: true)
             return
         }
-        let loc = pipeline.makeASRClient(for: bundleID, metadataOnly: true).engineLocation
+        let captureClient = pipeline.makeASRClient(for: bundleID, metadataOnly: true)
+        let loc = captureClient.engineLocation
+        let streamClient = usesXASR ? captureClient as? LocalQwenASRClient : nil
         recordingDestination = AudioDestination(settings: store.settings, location: loc)
         recordingCommitStyle = settings.commitStyle
         sandboxInputAtCapture = activeRecordingTargetSandbox ? sandboxRawInput : nil
@@ -1440,6 +1449,9 @@ final class AppViewModel: ObservableObject {
             do {
                 try await recorder.start()
                 guard !Task.isCancelled else { return }
+                if let streamClient, let file = recorder.currentURL {
+                    Task { await streamClient.startXASRStream(file) }
+                }
                 refreshPermissions()
                 setHUDMode(.recording(appName: appName, scene: scene, location: loc), openPanel: true)
                 if settings.aiPolishEnabled && !pipeline.isPrivateApp(bundleID: bundleID) {
@@ -1555,7 +1567,7 @@ final class AppViewModel: ObservableObject {
             target: target, destination: original ?? selected, focus: recordingFocus)
         let sceneOverride: SceneMode? = inSandbox ? sandboxScene : nil
 
-        let label = client.engineLocation == .local && usesSenseVoice ? "SenseVoice" : client.displayName
+        let label = client is LocalQwenASRClient ? localASRLabel ?? client.displayName : client.displayName
         setHUDMode(.transcribing(engineLabel: label, location: client.engineLocation), openPanel: !inSandbox || isFloatingPanelVisible)
 
         transcriptionTask?.cancel()

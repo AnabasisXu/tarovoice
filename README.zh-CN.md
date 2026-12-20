@@ -47,7 +47,7 @@ Mac 版已签名并公证，适用于 macOS 14 及以上。Windows 版暂未签�
 
 ## 开始使用
 
-1. **选一个识别引擎。** 已在用 TaroBird 的本机服务，先点「重新检测」。新用户可选 SenseVoice 或千问，点「复制安装提示词」交给本机 AI 助手配置和测试。模型与运行环境需要单独安装。也可以照着[本机安装指南](docs/LOCAL_ASR.md)操作。
+1. **选一个识别引擎。** 已在用 TaroBird 的本机服务，先点「重新检测」。新用户可选 SenseVoice、X-ASR 或千问，点「复制安装提示词」交给本机 AI 助手配置和测试。模型与运行环境需要单独安装。也可以照着[本机安装指南](docs/LOCAL_ASR.md)操作。
 2. **打开麦克风权限。** Mac 跨应用上屏还需要辅助功能权限。在输入框里按 <kbd>Option</kbd> + <kbd>Space</kbd>，Windows 上按 <kbd>Alt</kbd> + <kbd>Space</kbd>。说完再按一次。
 3. **接着写就行。** 新安装默认直接上屏。需要先检查文字，在浮标弹出栏关掉「直接上屏」。浮窗挡住光标时，把它移到顺手的位置，本次使用期间会记住。
 
@@ -62,6 +62,7 @@ Mac 版已签名并公证，适用于 macOS 14 及以上。Windows 版暂未签�
 | 你想怎么用 | 建议选择 | 连接方式 |
 | --- | --- | --- |
 | 短消息快速出字 | [SenseVoice · 轻量](docs/LOCAL_ASR.md#sensevoice) | 可在 CPU 上运行，独立服务使用 `18413`，可与千问同时运行。 |
+| 中英混说，边录边识别 | [X-ASR](docs/LOCAL_ASR.md#x-asr) | 独立服务使用 `18414`，暂不支持日语。 |
 | 复用 TaroBird 的服务 | [Qwen3-ASR](docs/LOCAL_ASR.md) | 默认检查 `8412`。清语可选的千问常驻服务使用 `18412`。 |
 | 已有云端 API Key | [八种在线接入方式](docs/PROVIDERS.md) | 阿里千问、豆包、Gemini、Google STT、OpenAI、Groq、Deepgram 或兼容接口，费用以服务商为准。 |
 

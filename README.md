@@ -47,7 +47,7 @@ Apple silicon · macOS 14+　/　Windows 10 or 11 · x64 · unsigned
 
 ## Get started
 
-1. **Choose your speech engine.** If TaroBird already runs a compatible service, click **Check again**. Otherwise, pick **SenseVoice** or **Qwen3-ASR** in setup. **Copy AI prompt** gives your local assistant instructions for installing and testing it. Models and runtimes are separate downloads. [Manual setup](docs/LOCAL_ASR.md)
+1. **Choose your speech engine.** If TaroBird already runs a compatible service, click **Check again**. Otherwise, pick **SenseVoice**, **X-ASR** or **Qwen3-ASR** in setup. **Copy AI prompt** gives your local assistant instructions for installing and testing it. Models and runtimes are separate downloads. [Manual setup](docs/LOCAL_ASR.md)
 2. **Allow the microphone.** On Mac, enable Accessibility to paste into other apps. Put the cursor in a text field. Press <kbd>Option</kbd> + <kbd>Space</kbd> on Mac or <kbd>Alt</kbd> + <kbd>Space</kbd> on Windows. Speak, then press the same shortcut to finish.
 3. **Keep typing.** Auto-insert is on for new installs. For a final look before pasting, turn it off in the floating panel. Drag the panel away from the text and it will stay there for this session.
 
@@ -62,6 +62,7 @@ Apple silicon · macOS 14+　/　Windows 10 or 11 · x64 · unsigned
 | What you want | What to choose | How to connect |
 | --- | --- | --- |
 | Lightweight CPU dictation | [SenseVoice · Lite](docs/LOCAL_ASR.md#sensevoice) | Dedicated local service on `18413`. Can run alongside Qwen. |
+| Streaming in Chinese and English | [X-ASR](docs/LOCAL_ASR.md#x-asr) | Processes speech during recording on port `18414`. No Japanese recognition. |
 | Reuse a TaroBird installation | [Qwen3-ASR](docs/LOCAL_ASR.md) | The default checks `8412` for a compatible service. QingYu’s optional local Qwen worker uses `18412`. |
 | Use an API key | [Eight API options](docs/PROVIDERS.md) | Alibaba Qwen, Doubao, Gemini, Google Cloud STT, OpenAI, Groq, Deepgram or a compatible endpoint. Provider fees may apply. |
 

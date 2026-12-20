@@ -82,7 +82,7 @@ struct EnginesView: View {
                         Text(uiText("正在使用"))
                             .font(.qingYu(.caption))
                             .foregroundStyle(QingYuTheme.inkTertiary)
-                        Text(activeMode == .localQwenHTTP && viewModel.usesSenseVoice ? "SenseVoice" : activeMode.title)
+                        Text(activeMode == .localQwenHTTP ? viewModel.localASRLabel ?? activeMode.title : activeMode.title)
                             .font(.qingYu(.section, weight: .semibold))
                             .foregroundStyle(QingYuTheme.ink)
                     }

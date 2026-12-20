@@ -140,7 +140,7 @@ impl ASRProvider for ASRClient {
     }
 }
 
-/// Shared local HTTP transport for Qwen3-ASR and SenseVoice (default `127.0.0.1:8412`,
+/// Shared local HTTP transport for Qwen3-ASR, SenseVoice and X-ASR (default `127.0.0.1:8412`,
 /// resident fallback `127.0.0.1:18412`). Never sends audio outside literal loopback.
 #[derive(Clone, Debug)]
 pub struct LocalQwenASRClient {
@@ -195,6 +195,28 @@ impl LocalQwenASRClient {
     pub fn is_sense_voice_address(address: &str) -> bool {
         let address = address.trim();
         address.strip_suffix('/').unwrap_or(address) == Self::SENSE_VOICE_ADDRESS
+    }
+
+    pub const XASR_ADDRESS: &'static str = "http://127.0.0.1:18414";
+
+    pub fn is_xasr_address(address: &str) -> bool {
+        let address = address.trim();
+        address.strip_suffix('/').unwrap_or(address) == Self::XASR_ADDRESS
+    }
+
+    /// Optional head start. Finalization always goes through /transcribe.
+    pub async fn start_xasr_stream(&self, file: &Path) {
+        let Ok(base) = self.validated_base_url() else { return };
+        if !EngineEndpoint::loopback(&base) || self.should_use_multipart_upload(&base) {
+            return;
+        }
+        let health = self.probe(&base, false).await;
+        if !health.is_healthy || !health.is_xasr || !file.is_file() { return; }
+        let Ok(client) = Self::shared_http_client(&base) else { return };
+        let _ = client.post(join_route(&base, "stream/start"))
+            .timeout(Duration::from_secs(2))
+            .json(&json!({"path": standardized_local_path(file)}))
+            .send().await;
     }
 
     pub const RESIDENT_ADDRESS: &'static str = "http://127.0.0.1:18412";
@@ -276,7 +298,9 @@ impl LocalQwenASRClient {
     }
 
     pub fn display_name(&self) -> String {
-        if Self::is_sense_voice_address(&self.base_url) {
+        if Self::is_xasr_address(&self.base_url) {
+            "X-ASR".to_owned()
+        } else if Self::is_sense_voice_address(&self.base_url) {
             "SenseVoice".to_owned()
         } else {
             ui_text("本机 Qwen3-ASR 0.6B")
@@ -483,7 +507,8 @@ impl LocalQwenASRClient {
         };
 
         let dedicated = Self::is_sense_voice_address(base.as_str());
-        if !expect_agent && !dedicated
+        let xasr_port = Self::is_xasr_address(base.as_str());
+        if !expect_agent && !dedicated && !xasr_port
             && status_code == 200
             && String::from_utf8_lossy(&data).trim() == "ok"
         {
@@ -619,7 +644,11 @@ impl LocalQwenASRClient {
         let model_lower = model.to_ascii_lowercase();
         let is_sense_voice = model_lower.replace(['-', '_'], "").contains("sensevoice");
         let shared_qwen = model_lower.contains("qwen") && model_lower.contains("asr");
-        if !is_sense_voice && (dedicated || (self.is_default_shared(base) && !is_agent && !shared_qwen)) {
+        let xasr = reply.service.as_deref() == Some("qingyu-xasr-v1")
+            && model_lower.replace(['-', '_'], "").starts_with("xasr");
+        if (xasr_port && !xasr) || (dedicated && !is_sense_voice)
+            || (self.is_default_shared(base) && !is_agent && !shared_qwen && !is_sense_voice && !xasr)
+        {
             return result(
                 LocalServiceState::Conflict,
                 ui_text("服务待确认"),
@@ -640,6 +669,7 @@ impl LocalQwenASRClient {
             format!("{name} · {address}"),
         );
         health.is_sense_voice = is_sense_voice;
+        health.is_xasr = xasr;
         health
     }
 
@@ -719,6 +749,7 @@ impl LocalQwenASRClient {
         let shared = self.validated_base_url()?;
         let (target, is_resident, sense_voice) = if self.local_agent_enabled
             || self.is_default_shared(&shared) || Self::is_sense_voice_address(&self.base_url)
+            || Self::is_xasr_address(&self.base_url)
         {
             let (endpoint, is_res, status) = self.resolve(&shared).await;
             if !status.is_healthy {
@@ -888,6 +919,8 @@ impl LocalQwenASRClient {
         };
         let latency = start.elapsed().as_millis() as i64;
         let status = resp.status().as_u16();
+        let xasr = Self::is_xasr_address(base.as_str())
+            || resp.headers().get("X-ASR-Model").is_some_and(|v| v == "X-ASR");
         let sense_voice = sense_voice || resp.headers().get("X-ASR-Model").is_some_and(|v| v == "SenseVoice");
         let bytes = resp
             .bytes()
@@ -902,7 +935,7 @@ impl LocalQwenASRClient {
             return Ok(ASRResult::new(
                 body,
                 latency,
-                if sense_voice { "SenseVoice".to_owned() } else { ui_text("本机 Qwen3-ASR 0.6B") },
+                if xasr { "X-ASR".to_owned() } else if sense_voice { "SenseVoice".to_owned() } else { ui_text("本机 Qwen3-ASR 0.6B") },
                 EngineLocation::Local,
             ));
         }

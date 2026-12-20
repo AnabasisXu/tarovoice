@@ -317,6 +317,16 @@ private enum PreviewSnapshotRenderer {
         guard saveMainWindow(vmOnboard, width: 1220, height: 808,
                              to: dirURL.appendingPathComponent("engines-tarobird.png")) else { return false }
 
+        vmOnboard.settings.localQwenURL = LocalQwenASRClient.xasrAddress
+        vmOnboard.engineHealth = EngineHealth(isHealthy: false, title: uiText("服务未启动"),
+            detail: uiText("未连接到 \("127.0.0.1:18414")"), localState: .offline)
+        guard localWelcome("welcome-xasr-setup") else { return false }
+        vmOnboard.engineHealth = EngineHealth(isHealthy: true, title: uiText("本机已就绪"),
+            detail: "X-ASR-zh-en-480ms-int8 · 127.0.0.1:18414", localState: .shared)
+        vmOnboard.engineHealth.isXASR = true
+        guard saveMainWindow(vmOnboard, width: 1220, height: 808,
+                             to: dirURL.appendingPathComponent("engines-xasr.png")) else { return false }
+
         vmOnboard.settings.localQwenURL = LocalQwenASRClient.senseVoiceAddress
         vmOnboard.engineHealth = EngineHealth(isHealthy: false, title: uiText("服务未启动"),
             detail: uiText("未连接到 \("127.0.0.1:18413")"), localState: .offline)

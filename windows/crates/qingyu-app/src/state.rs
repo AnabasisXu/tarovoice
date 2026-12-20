@@ -1125,7 +1125,16 @@ impl AppState {
         LocalQwenASRClient::is_sense_voice_address(&self.settings.local_qwen_url)
     }
 
+    pub fn uses_xasr(&self) -> bool {
+        LocalQwenASRClient::is_xasr_address(&self.settings.local_qwen_url)
+            || (self.engine_health.is_healthy && self.engine_health.location == EngineLocation::Local
+                && self.engine_health.is_xasr)
+    }
+
     pub fn current_asr_title(&self) -> String {
+        if self.settings.asr_mode == ASREngineMode::LocalQwenHTTP && self.uses_xasr() {
+            return "X-ASR".to_owned();
+        }
         if self.settings.asr_mode == ASREngineMode::LocalQwenHTTP && self.uses_sense_voice() {
             "SenseVoice".to_owned()
         } else {
@@ -2436,6 +2445,12 @@ impl AppState {
                 .as_ref()
                 .is_some_and(|f| self.settings.is_private_app(&f.target.bundle_id));
         self.recorder.set_preserve_on_panic(!in_sandbox && !is_private_target);
+        if destination.mode == ASREngineMode::LocalQwenHTTP && self.uses_xasr() {
+            if let Some(path) = self.recorder.current_path() {
+                let client = LocalQwenASRClient::new(&self.settings.local_qwen_url, 3.0, false);
+                self.runtime.spawn(async move { client.start_xasr_stream(&path).await });
+            }
+        }
 
         self.locked_focus = focus;
         self.recording_in_sandbox = in_sandbox;
@@ -2571,7 +2586,9 @@ impl AppState {
         // Report the engine that will really run: local for private apps even when a cloud provider
         // is selected, and the current one if the user moved to a local engine while recording.
         self.hud_mode = HUDMode::Transcribing {
-            engine_label: if current_dest.mode == ASREngineMode::LocalQwenHTTP && self.uses_sense_voice() {
+            engine_label: if current_dest.mode == ASREngineMode::LocalQwenHTTP && self.uses_xasr() {
+                "X-ASR".to_owned()
+            } else if current_dest.mode == ASREngineMode::LocalQwenHTTP && self.uses_sense_voice() {
                 "SenseVoice".to_owned()
             } else {
                 current_dest.mode.short_title()

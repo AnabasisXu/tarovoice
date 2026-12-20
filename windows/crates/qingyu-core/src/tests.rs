@@ -198,8 +198,8 @@ async fn unused_loopback_url() -> String {
 
 #[test]
 fn test_i18n_counts_and_lookups() {
-    assert_eq!(translation_count(InterfaceLanguage::En), 1268);
-    assert_eq!(translation_count(InterfaceLanguage::Ja), 1268);
+    assert_eq!(translation_count(InterfaceLanguage::En), 1273);
+    assert_eq!(translation_count(InterfaceLanguage::Ja), 1273);
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::ZhHans, false), "AI 润色");
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::En, false), "AI polish");
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::Ja, false), "AI 整形");
@@ -972,6 +972,32 @@ fn test_store_imports_and_conflicts() {
 }
 
 // MARK: - LocalQwenASRClient & Cloud ASR
+
+#[tokio::test]
+async fn xasr_starts_only_after_a_compatible_health_reply() {
+    let dir = TempDir::new("xasr-start");
+    let wav = dir.path().join("sample.wav");
+    fs::write(&wav, make_pcm16_wav(16_000, 1, &[0u8; 320])).unwrap();
+    for compatible in [false, true] {
+        let (url, seen) = spawn_mock_server(move |req| match req.target.as_str() {
+            "/health" if compatible => MockResponse::json(200, json!({
+                "ok":true, "service":"qingyu-xasr-v1", "model":"X-ASR-zh-en-480ms-int8"
+            })),
+            "/health" => MockResponse::json(200, json!({"ok":true, "model":"SenseVoice"})),
+            "/stream/start" => MockResponse::text(202, "OK"),
+            _ => MockResponse::text(404, "nope"),
+        }).await;
+        let client = LocalQwenASRClient::new(url, 5.0, false);
+        client.start_xasr_stream(&wav).await;
+        let requests = seen.lock().unwrap();
+        assert_eq!(requests.len(), if compatible { 2 } else { 1 });
+        assert_eq!(requests[0].target, "/health");
+        if compatible { assert_eq!(requests[1].target, "/stream/start"); }
+    }
+    let client = LocalQwenASRClient::new(LocalQwenASRClient::XASR_ADDRESS, 5.0, true);
+    assert_eq!(client.display_name(), "X-ASR");
+    assert!(xasr_setup_prompt().contains("18414"));
+}
 
 #[tokio::test]
 async fn sense_voice_reuses_shared_service_without_starting_qwen() {

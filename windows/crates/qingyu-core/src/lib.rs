@@ -38,7 +38,7 @@ pub use i18n::{
 };
 pub use local_install::{
     is_valid_model_dir, sense_voice_setup_prompt, setup_prompt, SENSE_VOICE_MODEL_URL, LocalASRInstallation, LOCAL_ASR_GUIDE_URL,
-    MODEL_DOWNLOAD_URL,
+    MODEL_DOWNLOAD_URL, XASR_MODEL_URL, xasr_setup_prompt,
 };
 pub use models::{
     default_private_apps, endpoint_origin, is_bundle_identifier, normalize_private_app_entry,

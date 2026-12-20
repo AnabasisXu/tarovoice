@@ -4,6 +4,11 @@ import QingYuCore
 enum LocalSetup {
     static let modelURL = URL(string: "https://huggingface.co/Qwen/Qwen3-ASR-0.6B/tree/main")!
     static let guideURL = URL(string: "https://github.com/cloveric/tarovoice/blob/main/docs/LOCAL_ASR.md")!
+    static let xasrModelURL = URL(string: "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-x-asr-480ms-streaming-zipformer-transducer-zh-en-punct-int8-2026-06-05.tar.bz2")!
+    static let xasrGuideURL = URL(string: "#x-asr", relativeTo: guideURL)!.absoluteURL
+    static var xasrPrompt: String {
+        uiText("请按 \(xasrGuideURL.absoluteString) 配置本机 X-ASR 中英流式识别，先复用，默认 18414，冲突先告知，按需常驻，合成音验收。")
+    }
     static let senseVoiceModelURL = URL(string: "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/tree/2365baeacb507f821a0c8120fcee3d484dba7a07")!
     static let senseVoiceGuideURL = URL(string: "#sensevoice", relativeTo: guideURL)!.absoluteURL
     static var senseVoicePrompt: String {
@@ -22,13 +27,14 @@ struct LocalSetupView: View {
     private var agent: LocalAgentStatus { viewModel.localAgent }
     private var install: LocalASRInstallation { viewModel.installation }
     private var standard: Bool { LocalQwenASRClient.isDefaultAddress(viewModel.settings.localQwenURL) }
-    private var dedicated: Bool { LocalQwenASRClient.isSenseVoiceAddress(viewModel.settings.localQwenURL) }
+    private var xasr: Bool { LocalQwenASRClient.isXASRAddress(viewModel.settings.localQwenURL) }
+    private var dedicated: Bool { xasr || LocalQwenASRClient.isSenseVoiceAddress(viewModel.settings.localQwenURL) }
     private var guide: URL {
-        viewModel.usesSenseVoice ? LocalSetup.senseVoiceGuideURL : LocalSetup.guideURL
+        viewModel.usesXASR ? LocalSetup.xasrGuideURL : viewModel.usesSenseVoice ? LocalSetup.senseVoiceGuideURL : LocalSetup.guideURL
     }
-    private var modelURL: URL { dedicated ? LocalSetup.senseVoiceModelURL : LocalSetup.modelURL }
-    private var setupPrompt: String { viewModel.usesSenseVoice ? LocalSetup.senseVoicePrompt : LocalSetup.prompt }
-    private var showSenseVoiceSetup: Bool {
+    private var modelURL: URL { xasr ? LocalSetup.xasrModelURL : dedicated ? LocalSetup.senseVoiceModelURL : LocalSetup.modelURL }
+    private var setupPrompt: String { viewModel.usesXASR ? LocalSetup.xasrPrompt : viewModel.usesSenseVoice ? LocalSetup.senseVoicePrompt : LocalSetup.prompt }
+    private var showDedicatedSetup: Bool {
         dedicated && (offline || health.localState == .failed || health.localState == .conflict)
     }
     private var offline: Bool { health.localState == .offline }
@@ -41,6 +47,9 @@ struct LocalSetupView: View {
 
     private var title: String {
         if ready && health.localState == .residentWithConflict { return uiText("端口冲突，已切换到清语常驻") }
+        if ready && viewModel.usesXASR { return uiText("X-ASR 已就绪") }
+        if xasr && offline { return uiText("设置本机 X-ASR") }
+        if xasr && health.localState == nil { return uiText("正在检测 X-ASR") }
         if ready && viewModel.usesSenseVoice { return uiText("SenseVoice 已就绪") }
         if dedicated && offline { return uiText("设置本机 SenseVoice") }
         if dedicated && health.localState == nil { return uiText("正在检测 SenseVoice") }
@@ -56,7 +65,7 @@ struct LocalSetupView: View {
     }
 
     private var description: String {
-        if dedicated && health.localState == nil { return LocalQwenASRClient.senseVoiceAddress }
+        if dedicated && health.localState == nil { return viewModel.settings.localQwenURL }
         if ready || warning || (!offline && health.localState != nil) || !standard { return health.detail }
         return uiText("Qwen3-ASR-0.6B · 语音在这台 Mac 上识别")
     }
@@ -86,30 +95,35 @@ struct LocalSetupView: View {
         VStack(alignment: quietWhenReady ? .leading : .center, spacing: 12) {
             if standard || dedicated {
                 Picker(uiText("本机识别"), selection: Binding(
-                    get: { dedicated },
-                    set: { useLightweight in
+                    get: { xasr ? LocalQwenASRClient.xasrAddress : dedicated ? LocalQwenASRClient.senseVoiceAddress : LocalQwenASRClient.sharedAddress },
+                    set: { address in
                         // AppKit may deliver a segmented selection while SwiftUI is updating this view.
                         let previous = viewModel.settings.localQwenURL
-                        guard useLightweight != LocalQwenASRClient.isSenseVoiceAddress(previous) else { return }
+                        guard address != previous else { return }
                         Task { @MainActor in
                             guard viewModel.settings.asrMode == .localQwenHTTP,
                                   viewModel.settings.localQwenURL == previous else { return }
-                            viewModel.settings.localQwenURL = useLightweight
-                                ? LocalQwenASRClient.senseVoiceAddress : LocalQwenASRClient.sharedAddress
+                            viewModel.settings.localQwenURL = address
                             viewModel.persistSettings()
                             await viewModel.refreshEngineHealth()
                         }
                     }
                 )) {
-                    Text(uiText("SenseVoice · 轻量")).tag(true)
-                    Text(standard && viewModel.usesSenseVoice ? uiText("共享服务 · 8412") : "Qwen3-ASR").tag(false)
+                    Text(uiText("SenseVoice · 轻量")).tag(LocalQwenASRClient.senseVoiceAddress)
+                    Text("X-ASR").tag(LocalQwenASRClient.xasrAddress)
+                    Text(standard && viewModel.localASRLabel != nil ? uiText("共享服务 · 8412") : "Qwen3-ASR").tag(LocalQwenASRClient.sharedAddress)
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .controlSize(.large)
-                .frame(maxWidth: 370)
+                .frame(maxWidth: 490)
             }
-            if viewModel.usesSenseVoice && !viewModel.settings.aiPolishEnabled && !warning {
+            if viewModel.usesXASR {
+                Text(uiText("中英混说 · 边说边识别，暂不支持日语。"))
+                    .font(.qingYu(.note, weight: .medium))
+                    .foregroundStyle(QingYuTheme.inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if viewModel.usesSenseVoice && !viewModel.settings.aiPolishEnabled && !warning {
                 let tip = uiText("SenseVoice 出字快，建议开启 AI 润色，帮助纠错和断句。")
                 if compact {
                     Button { viewModel.enginesUI.page = .polish } label: {
@@ -140,7 +154,7 @@ struct LocalSetupView: View {
 
     @ViewBuilder private var setupLinks: some View {
         Link(uiText("安装指南"), destination: guide)
-        if ready && viewModel.usesSenseVoice {
+        if ready && viewModel.localASRLabel != nil {
             Button(copied == true ? uiText("已复制提示词") : uiText("复制安装提示词")) {
                 copied = viewModel.copyText(setupPrompt)
             }
@@ -167,7 +181,7 @@ struct LocalSetupView: View {
                 .font(.qingYu(.body, weight: ready ? .medium : .regular))
                 .foregroundStyle(warning ? QingYuTheme.warning : ready ? QingYuTheme.success : QingYuTheme.inkSecondary)
             }
-            if needsSetup || showSenseVoiceSetup {
+            if needsSetup || showDedicatedSetup {
                 HStack(spacing: 12) {
                     Button {
                         copied = viewModel.copyText(setupPrompt)

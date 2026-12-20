@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use qingyu_core::{
     ASREngineMode, CandidateSession, ChineseFormatter, DictationPipeline, LexiconStore,
-    ProcessTextRequest, SceneMode, TranscribeRequest,
+    LocalQwenASRClient, ProcessTextRequest, SceneMode, TranscribeRequest,
 };
 use qingyu_platform::{default_secret_store, is_persistent_store_available};
 use serde_json::{json, Value};
@@ -29,6 +29,7 @@ struct ParsedArgs {
     command: Command,
     data_dir: Option<PathBuf>,
     local_agent: bool,
+    local_engine: Option<&'static str>,
     scene: SceneMode,
     json: bool,
 }
@@ -58,6 +59,7 @@ where
             command: Command::Help,
             data_dir: None,
             local_agent: false,
+            local_engine: None,
             scene: SceneMode::General,
             json: false,
         });
@@ -65,6 +67,7 @@ where
 
     let mut data_dir: Option<PathBuf> = None;
     let mut local_agent = false;
+    let mut local_engine = None;
     let mut scene = SceneMode::General;
     let mut json = false;
     let mut positionals: Vec<String> = Vec::new();
@@ -77,6 +80,7 @@ where
                     command: Command::Help,
                     data_dir,
                     local_agent,
+                    local_engine,
                     scene,
                     json,
                 });
@@ -86,12 +90,22 @@ where
                     command: Command::Version,
                     data_dir,
                     local_agent,
+                    local_engine,
                     scene,
                     json,
                 });
             }
             "--json" => json = true,
             "--local-agent" => local_agent = true,
+            "--local-engine" => {
+                i += 1;
+                local_engine = Some(match raw.get(i).map(|v| v.to_ascii_lowercase()).as_deref() {
+                    Some("xasr") => LocalQwenASRClient::XASR_ADDRESS,
+                    Some("sensevoice") => LocalQwenASRClient::SENSE_VOICE_ADDRESS,
+                    Some("qwen") => LocalQwenASRClient::SHARED_ADDRESS,
+                    _ => return Err("请指定 --local-engine qwen|sensevoice|xasr".into()),
+                });
+            }
             "--data-dir" => {
                 i += 1;
                 let val = raw
@@ -129,6 +143,7 @@ where
             command: Command::Help,
             data_dir,
             local_agent,
+            local_engine,
             scene,
             json,
         });
@@ -165,6 +180,7 @@ where
         command,
         data_dir,
         local_agent,
+        local_engine,
         scene,
         json,
     })
@@ -183,6 +199,7 @@ fn usage_text() -> &'static str {
   qingyu-cli predict \"<上文>\"
 可选参数:
   --data-dir <目录>   指定独立词库与配置目录
+  --local-engine qwen|sensevoice|xasr  仅对本次 health 或 transcribe 生效
   --local-agent       本机默认地址不可用时检测清语常驻服务
   -h, --help          显示帮助信息
   -V, --version       显示版本号"
@@ -344,8 +361,13 @@ async fn main() -> ExitCode {
                         })
                     })
                     .collect();
-                print_json(&json!({ "providers": list }));
+                print_json(&json!({ "providers": list, "localPresets": {
+                    "qwen": LocalQwenASRClient::SHARED_ADDRESS,
+                    "sensevoice": LocalQwenASRClient::SENSE_VOICE_ADDRESS,
+                    "xasr": LocalQwenASRClient::XASR_ADDRESS
+                }}));
             } else {
+                println!("本机选项 --local-engine qwen | sensevoice | xasr（中英流式，暂不支持日语）");
                 for mode in ASREngineMode::ALL {
                     let cfg = mode.default_config();
                     let kind = if mode.is_cloud() { "云端" } else { "本机" };
@@ -367,7 +389,14 @@ async fn main() -> ExitCode {
         _ => {}
     }
 
-    let store = Arc::new(Mutex::new(LexiconStore::open(parsed.data_dir, true)));
+    let mut store = LexiconStore::open(parsed.data_dir, true);
+    if let (Some(address), Command::Health | Command::Transcribe { .. }) =
+        (parsed.local_engine, &parsed.command)
+    {
+        store.settings.asr_mode = ASREngineMode::LocalQwenHTTP;
+        store.settings.local_qwen_url = address.to_owned();
+    }
+    let store = Arc::new(Mutex::new(store));
     let secrets = is_persistent_store_available().then(default_secret_store);
     let pipeline = DictationPipeline::new(Arc::clone(&store), secrets);
     pipeline.set_local_agent_enabled(parsed.local_agent);
@@ -516,6 +545,9 @@ mod tests {
         assert_eq!(parse_args(["-h"]).unwrap().command, Command::Help);
         assert_eq!(parse_args(["--version"]).unwrap().command, Command::Version);
 
+        let x = parse_args(["health", "--local-engine", "xasr", "--json"]).unwrap();
+        assert_eq!(x.local_engine, Some(LocalQwenASRClient::XASR_ADDRESS));
+        assert!(parse_args(["transcribe", "a.wav", "--local-engine", "other"]).is_err());
         let p = parse_args(["providers", "--json"]).unwrap();
         assert_eq!(p.command, Command::Providers);
         assert!(p.json);
