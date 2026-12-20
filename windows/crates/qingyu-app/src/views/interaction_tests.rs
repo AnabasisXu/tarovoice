@@ -229,6 +229,29 @@ fn local_switch_persists_and_never_enables_uploads() {
 }
 
 #[test]
+fn sense_voice_setup_links_follow_service_state_even_with_qwen_installed() {
+    use qingyu_core::{EngineHealth, EngineLocation, LocalServiceState};
+    let mut page = Page::open(AppTab::Engines);
+    page.click("SenseVoice · 轻量");
+    page.state.local_install.model = Some("qwen".into());
+    page.state.local_install.python = Some("python".into());
+    for state in [LocalServiceState::Offline, LocalServiceState::Conflict, LocalServiceState::Failed, LocalServiceState::Shared] {
+        let ready = state == LocalServiceState::Shared;
+        page.state.engine_health = EngineHealth::new(ready, EngineLocation::Local,
+            "SenseVoice", "127.0.0.1:18413", None, Some(state));
+        page.state.engine_health.is_sense_voice = ready;
+        page.frame(Vec::new());
+        page.frame(Vec::new());
+        assert!(page.shows("复制安装提示词"));
+        assert_eq!(page.shows("模型下载页"), !ready);
+        assert!(!page.shows("选择模型文件夹") && !page.shows("开启常驻"));
+    }
+    page.state.local_prompt_copied_at = Some(std::time::Instant::now());
+    page.click("Qwen3-ASR");
+    assert!(page.state.local_prompt_copied_at.is_none());
+}
+
+#[test]
 fn browsing_a_speech_service_does_not_switch_to_it() {
     let mut page = Page::open(AppTab::Engines);
     let mode = ASREngineMode::AliyunQwen;

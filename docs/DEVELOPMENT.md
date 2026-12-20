@@ -29,13 +29,13 @@ cd tarovoice
 # 2. 启动应用（数据独立存于 ./data，不污染其他目录）
 ./scripts/run.sh
 
-# 3.（可选）打包成可直接拖拽安装的 DMG（dist/QingYu-v0.8.0-arm64.dmg）
-./scripts/build-dmg.sh 0.8.0
+# 3.（可选）打包成可直接拖拽安装的 DMG（dist/QingYu-v0.8.1-arm64.dmg）
+./scripts/build-dmg.sh 0.8.1
 
 # 4.（可选，维护者发布）使用本机 Apple Developer ID 签名并公证
 # SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" \
 # NOTARY_PROFILE="your-notarytool-profile" \
-#   ./scripts/build-dmg.sh 0.8.0
+#   ./scripts/build-dmg.sh 0.8.1
 ```
 
 ---
@@ -64,11 +64,11 @@ cd tarovoice
 
 | 检查项 | 命令 | 结果 |
 | :--- | :--- | :--- |
-| 核心库单元测试（含云端协议 Mock 与 158 条 AI 润色质量基线） | `swift test` (`QingYuCoreTests`) | **60 / 60 通过** |
-| 应用状态、直接上屏与密钥不落盘测试 | `swift test` (`QingYuAppTests`) | **34 / 34 通过** |
+| 核心库单元测试（含云端协议 Mock 与 158 条 AI 润色质量基线） | `swift test` (`QingYuCoreTests`) | **69 / 69 通过** |
+| 应用状态、直接上屏与密钥不落盘测试 | `swift test` (`QingYuAppTests`) | **54 / 54 通过** |
 | Swift 6 严格并发模式编译 | `swift build -Xswiftc -swift-version -Xswiftc 6` | **通过** |
-| Windows 纯 Rust 工作区单元测试（含 158 条共用 AI 润色质量基线） | `cargo test --workspace --locked` | **91 / 91 通过** |
-| Python 评测脚本与常驻服务单元测试 | `python3 -B -m unittest discover -s eval -p 'test*.py'` | **11 / 11 通过** |
+| Windows 版 Rust 工作区单元测试（在 Mac 上运行，含 158 条共用 AI 润色质量基线） | `cargo test --workspace --locked` | **121 / 121 通过** |
+| Python 评测脚本与常驻服务单元测试 | `python3 -B -m unittest discover -s eval -p 'test*.py'` | **13 / 13 通过** |
 | Release 打包、签名与 DMG 校验 | `build-app.sh release` + `codesign` + `build-dmg.sh` | **通过（本地构建与磁盘镜像校验，正式包见 GitHub Releases）** |
 
 ### 2. 本机 Qwen3-ASR 0.6B 合成语音基线（⚠️ 非真实人声）

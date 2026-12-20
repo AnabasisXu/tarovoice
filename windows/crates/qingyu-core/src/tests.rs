@@ -198,8 +198,8 @@ async fn unused_loopback_url() -> String {
 
 #[test]
 fn test_i18n_counts_and_lookups() {
-    assert_eq!(translation_count(InterfaceLanguage::En), 1227);
-    assert_eq!(translation_count(InterfaceLanguage::Ja), 1227);
+    assert_eq!(translation_count(InterfaceLanguage::En), 1229);
+    assert_eq!(translation_count(InterfaceLanguage::Ja), 1229);
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::ZhHans, false), "AI 润色");
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::En, false), "AI polish");
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::Ja, false), "AI 整形");
@@ -1532,6 +1532,17 @@ fn test_local_install_validation_and_discovery() {
     assert!(prompt.contains("pip install qwen-asr"));
     assert!(prompt.contains("qingyu_local_win.py"));
     assert!(!prompt.contains("/Users/"));
+}
+
+#[test]
+fn sense_voice_setup_is_independent_of_qwen() {
+    let prompt = sense_voice_setup_prompt();
+    assert!(prompt.contains(&format!("{LOCAL_ASR_GUIDE_URL}#sensevoice")));
+    assert!(prompt.contains("SenseVoice") && prompt.contains("18413"));
+    assert!(!prompt.contains("18412") && !prompt.contains("qingyu_local_win.py"));
+    assert!(!prompt.contains('\n'));
+    assert!(SENSE_VOICE_MODEL_URL.contains("sense-voice"));
+    assert_ne!(SENSE_VOICE_MODEL_URL, MODEL_DOWNLOAD_URL);
 }
 
 // MARK: - HUD Position & Update Check

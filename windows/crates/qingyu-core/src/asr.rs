@@ -391,7 +391,8 @@ impl LocalQwenASRClient {
             }
         };
 
-        if !expect_agent
+        let dedicated = Self::is_sense_voice_address(base.as_str());
+        if !expect_agent && !dedicated
             && status_code == 200
             && String::from_utf8_lossy(&data).trim() == "ok"
         {
@@ -526,11 +527,8 @@ impl LocalQwenASRClient {
         let name = model.rsplit(['/', '\\']).next().unwrap_or(model);
         let model_lower = model.to_ascii_lowercase();
         let is_sense_voice = model_lower.replace(['-', '_'], "").contains("sensevoice");
-        if self.is_default_shared(base)
-            && !is_agent
-            && !is_sense_voice
-            && !(model_lower.contains("qwen") && model_lower.contains("asr"))
-        {
+        let shared_qwen = model_lower.contains("qwen") && model_lower.contains("asr");
+        if !is_sense_voice && (dedicated || (self.is_default_shared(base) && !is_agent && !shared_qwen)) {
             return result(
                 LocalServiceState::Conflict,
                 ui_text("服务待确认"),

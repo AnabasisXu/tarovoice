@@ -3,6 +3,18 @@ import XCTest
 @testable import QingYuApp
 
 final class LocalASRTests: XCTestCase {
+    func testSenseVoiceSetupIsIndependentOfQwen() {
+        let prompt = LocalSetup.senseVoicePrompt
+        XCTAssertTrue(prompt.contains(LocalSetup.guideURL.absoluteString + "#sensevoice"))
+        XCTAssertTrue(prompt.contains("18413"))
+        XCTAssertTrue(prompt.contains("SenseVoice"))
+        XCTAssertFalse(prompt.contains("千问"))
+        XCTAssertFalse(prompt.contains("18412"))
+        XCTAssertFalse(prompt.contains("\n"))
+        XCTAssertTrue(LocalSetup.senseVoiceModelURL.absoluteString.contains("sense-voice"))
+        XCTAssertNotEqual(LocalSetup.modelURL, LocalSetup.senseVoiceModelURL)
+    }
+
     func testSeparateRuntimeAndWeightsDiscovery() throws {
         let fs = FileManager.default
         let home = fs.temporaryDirectory.appendingPathComponent(UUID().uuidString)

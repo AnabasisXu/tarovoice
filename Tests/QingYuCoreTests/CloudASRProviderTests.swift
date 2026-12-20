@@ -603,6 +603,23 @@ extension CloudASRProviderTests {
         XCTAssertEqual(StubURLProtocol.captured.map { $0.0.url?.port }, [18413])
     }
 
+    func testSenseVoicePresetDoesNotUseAnotherEngineOnItsPort() async {
+        for reply in [sharedReply, agentReply, "ok", #"{"ok":true,"model":"unrelated"}"#] {
+            let client = localClient(address: LocalQwenASRClient.senseVoiceAddress, primary: reply, backup: agentReply)
+            let status = await client.checkHealth()
+            XCTAssertEqual(status.localState, .conflict)
+            do {
+                _ = try await client.transcribe(audioFileURL: wavURL, contextHints: [], language: nil)
+                XCTFail("Used another service on the SenseVoice port")
+            } catch {
+                XCTAssertTrue(StubURLProtocol.captured.allSatisfy { $0.0.url?.port == 18413 && $0.0.url?.path == "/health" })
+            }
+        }
+        let custom = localClient(address: "http://127.0.0.1:19001", primary: #"{"ok":true,"model":"custom"}"#)
+        let status = await custom.checkHealth()
+        XCTAssertTrue(status.isHealthy)
+    }
+
     func testTaroBirdPlainHealthAndStatusShareWithOrWithoutAgent() async throws {
         for agent in [false, true] {
             let client = taroBirdClient(agent: agent, status: taroBirdStatus)

@@ -3,7 +3,7 @@ use std::time::Instant;
 use egui::{vec2, Align, Color32, CursorIcon, Layout, RichText, Sense, Ui};
 use qingyu_core::{
     setup_prompt, ui_text, EngineLocation, LocalQwenASRClient, LocalServiceState, LOCAL_ASR_GUIDE_URL,
-    MODEL_DOWNLOAD_URL,
+    sense_voice_setup_prompt, MODEL_DOWNLOAD_URL, SENSE_VOICE_MODEL_URL,
 };
 
 use crate::icons::{draw_icon, Icon};
@@ -22,7 +22,11 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
     let autostart = state.local_service_status.autostart_enabled;
     let installed = state.local_install.is_complete();
     let offer_agent = standard && !resident_running && offline && installed;
-    let needs_setup = standard && offline && !resident_running && !autostart && !offer_agent;
+    let needs_setup = if dedicated {
+        matches!(local_state, Some(LocalServiceState::Offline | LocalServiceState::Conflict | LocalServiceState::Failed))
+    } else {
+        standard && offline && !resident_running && !autostart && !offer_agent
+    };
     let warning = local_state.is_some_and(LocalServiceState::has_conflict)
         || local_state == Some(LocalServiceState::Failed)
         || state.local_service_message.is_some();
@@ -31,6 +35,8 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
         ui_text("端口冲突，已切换到清语常驻")
     } else if ready && state.uses_sense_voice() {
         ui_text("SenseVoice 已就绪")
+    } else if dedicated && offline {
+        ui_text("设置本机 SenseVoice")
     } else if dedicated && local_state.is_none() {
         ui_text("正在检测 SenseVoice")
     } else if ready {
@@ -64,7 +70,7 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
     };
 
     let hint = if dedicated && offline {
-        ui_text("请按指南启动 SenseVoice 服务，再点「重新检测」。")
+        ui_text("把提示词发给本机 AI 助手，或按指南启动服务。")
     } else if let Some(ref msg) = state.local_service_message {
         msg.clone()
     } else if ready {
@@ -179,7 +185,7 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
         let btn_area_w = avail_w.min(440.0);
         if needs_setup {
             let copied = state.local_prompt_copied_at.is_some();
-            let show_download = state.local_install.model.is_none();
+            let show_download = dedicated || state.local_install.model.is_none();
             let each_w = if show_download { (btn_area_w - 12.0) * 0.5 } else { btn_area_w.min(240.0) };
             ui.allocate_ui_with_layout(
                 vec2(if show_download { btn_area_w } else { each_w }, 46.0),
@@ -193,11 +199,7 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
                     let lbl = ui_text(if copied { "已复制提示词" } else { "复制安装提示词" });
                     let ic = if copied { Icon::Check } else { Icon::Copy };
                     if styled_button(ui, theme, &lbl, Some(ic), None, pstyle, true).clicked() {
-                        let prompt = setup_prompt();
-                        if state.copy_text(&prompt) {
-                            state.local_prompt_copied_at = Some(Instant::now());
-                            state.show_banner(ui_text("已复制安装提示词"), false);
-                        }
+                        copy_setup_prompt(state, dedicated);
                     }
 
                     if show_download {
@@ -217,7 +219,7 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
                         if styled_button(ui, theme, &ui_text("模型下载页"), Some(Icon::ArrowUpRight), None, sstyle, true)
                             .clicked()
                         {
-                            state.open_external_url(MODEL_DOWNLOAD_URL);
+                            state.open_external_url(if dedicated { SENSE_VOICE_MODEL_URL } else { MODEL_DOWNLOAD_URL });
                         }
                     }
                 },
@@ -266,6 +268,8 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
         let mut clicked_stop = false;
         let mut clicked_recheck = false;
         let guide_lbl = ui_text("安装指南");
+        let show_prompt_link = ready && state.uses_sense_voice();
+        let prompt_lbl = ui_text(if state.local_prompt_copied_at.is_some() { "已复制提示词" } else { "复制安装提示词" });
         let model_lbl = ui_text("选择模型文件夹");
         let stop_lbl = ui_text("关闭清语常驻");
         let recheck_lbl = ui_text(if state.is_checking_health { "检测中…" } else { "重新检测" });
@@ -273,6 +277,10 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
         let measure = |s: &str| ui.painter().layout_no_wrap(s.to_string(), font.clone(), theme.accent).size().x;
         let mut links_w = measure(&guide_lbl) + measure(&recheck_lbl) + 17.0;
         let mut link_count = 2usize;
+        if show_prompt_link {
+            links_w += measure(&prompt_lbl);
+            link_count += 1;
+        }
         if standard && (needs_setup || offer_agent || installed) {
             links_w += measure(&model_lbl);
             link_count += 1;
@@ -303,6 +311,9 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
 
             if link_btn(ui, &guide_lbl, None) {
                 clicked_guide = true;
+            }
+            if show_prompt_link && link_btn(ui, &prompt_lbl, None) {
+                copy_setup_prompt(state, true);
             }
             if standard && (needs_setup || offer_agent || installed) {
                 if link_btn(ui, &model_lbl, None) {
@@ -337,4 +348,12 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
             state.refresh_engine_health();
         }
     });
+}
+
+fn copy_setup_prompt(state: &mut AppState, sense_voice: bool) {
+    let prompt = if sense_voice { sense_voice_setup_prompt() } else { setup_prompt() };
+    if state.copy_text(&prompt) {
+        state.local_prompt_copied_at = Some(Instant::now());
+        state.show_banner(ui_text("已复制安装提示词"), false);
+    }
 }

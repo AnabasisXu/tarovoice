@@ -229,7 +229,8 @@ public final class LocalQwenASRClient: ASRTranscribing {
         do {
             let (data, response) = try await get("health")
             guard let http = response as? HTTPURLResponse else { return conflict() }
-            if !expectAgent, http.statusCode == 200,
+            let dedicated = Self.isSenseVoiceAddress(base.absoluteString)
+            if !expectAgent, !dedicated, http.statusCode == 200,
                String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines) == "ok" {
                 // Do not mistake a generic "ok" from an unrelated process for an ASR server.
                 let status: Data
@@ -283,8 +284,8 @@ public final class LocalQwenASRClient: ASRTranscribing {
             let name = URL(fileURLWithPath: model).lastPathComponent
             let normalized = model.lowercased().filter { $0 != "-" && $0 != "_" }
             let isSenseVoice = normalized.contains("sensevoice")
-            if Self.isDefaultAddress(base.absoluteString) && !isAgent && !isSenseVoice &&
-                !(model.localizedCaseInsensitiveContains("qwen") && model.localizedCaseInsensitiveContains("asr")) {
+            let sharedQwen = model.localizedCaseInsensitiveContains("qwen") && model.localizedCaseInsensitiveContains("asr")
+            if !isSenseVoice && (dedicated || (Self.isDefaultAddress(base.absoluteString) && !isAgent && !sharedQwen)) {
                 return result(.conflict, uiText("服务待确认"), uiText("\(port) 返回了其他模型，请检查服务地址或模型名称。"))
             }
             var health = result(isAgent ? .resident : .shared, isAgent ? uiText("清语常驻中") : uiText("本机已就绪"), "\(name) · \(address)")

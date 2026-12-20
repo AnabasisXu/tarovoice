@@ -40,7 +40,7 @@ use crate::icons::Icon;
 use crate::theme::Theme;
 use crate::widgets::{extract_host, is_loopback_host};
 
-pub const APP_VERSION: &str = "0.8.0";
+pub const APP_VERSION: &str = "0.8.1";
 const MAX_UNDO_STEPS: usize = 20;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -1425,6 +1425,7 @@ impl AppState {
                 self.health_request_id = Uuid::new_v4();
                 self.is_checking_health = false;
                 self.local_service_message = None;
+                self.local_prompt_copied_at = None;
                 self.engine_health = EngineHealth::unknown();
             }
             guard.settings = self.settings.clone();

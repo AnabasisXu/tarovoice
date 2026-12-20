@@ -87,6 +87,38 @@ python3 -c 'import json, pathlib; print(json.dumps({"path": str(pathlib.Path("qi
 
 Mac 和 Windows 都可以连接已有的 SenseVoice 服务。共享端口 `8412` 返回 `{"ok":true,"model":"SenseVoiceSmall-int8"}` 时，清语会显示 SenseVoice 并复用它，无需启动第二份模型。想同时保留千问，可让两个服务分别监听 `8412` 和 `18413`。
 
+### 请 AI 助手配置 SenseVoice
+
+在欢迎页或「识别与润色 → 本机识别」选「SenseVoice · 轻量」，点「复制安装提示词」，发给能操作这台电脑的 AI 助手。**复制只生成文字**。已经运行的服务也能从「安装指南」旁再次复制提示词。助手请按本节配置 SenseVoice，跳过上面的千问安装步骤。
+
+1. **先检测。** 检查本机 `18413` 和共享的 `8412`（GET `/health`）。服务就绪且模型名包含 SenseVoice 时直接复用。若复用的是 `8412`，请在清语选左侧共享地址，看到「共享服务 · 8412」及 SenseVoice 模型名即可。千问占用 `8412` 或 `18412` 不影响 SenseVoice。服务正在加载时等它就绪。
+2. **配置端口。** 没有可复用的服务时，按下一节补齐缺少的文件，启动 `127.0.0.1:18413`。若该端口已被其他程序使用，先说明情况，保留原进程，另选空闲回环端口。告诉用户在「服务地址」填入完整基础地址并重新检测。无需云端密钥。
+3. **按需常驻。** 保存可重复使用的启动脚本，记录运行时、服务脚本、模型目录的绝对路径和端口。用户需要登录后自动启动时，Mac 可用当前用户的 LaunchAgent，Windows 可用当前用户的登录任务。复用现成服务时沿用它原有的启动方式。手动运行和登录启动二选一，避免同一服务启动两次。清语内的千问常驻开关不管理 SenseVoice。
+4. **验收。** 在实际端口确认 `/health` 返回 `ok=true` 及 SenseVoice 模型名，再用一条本机合成的 16 kHz 单声道 PCM16 WAV 测试 `POST /transcribe`。Mac 可用上文的验收命令并把 `BASE` 改为实际地址。Windows 可用系统语音合成和下方示例。核对识别文本与清语的「SenseVoice 已就绪」状态。若配置了常驻，验证由登录任务启动后也能识别。最后告知实际端口、模型位置、启动方式和停用方法。
+
+Windows PowerShell 示例，使用系统现有语音合成一句话。可按本机语音包语言调整句子。
+
+~~~powershell
+Add-Type -AssemblyName System.Speech
+$base = 'http://127.0.0.1:18413'
+$wav = Join-Path ([IO.Path]::GetTempPath()) ("qingyu-" + [guid]::NewGuid() + ".wav")
+$voice = New-Object System.Speech.Synthesis.SpeechSynthesizer
+try {
+    $format = [System.Speech.AudioFormat.SpeechAudioFormatInfo]::new(16000,
+        [System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen,
+        [System.Speech.AudioFormat.AudioChannel]::Mono)
+    $voice.SetOutputToWaveFile($wav, $format)
+    $voice.Speak("Of course it can.")
+    $voice.SetOutputToNull()
+    Invoke-RestMethod "$base/health"
+    $body = [Text.Encoding]::UTF8.GetBytes((@{ path = $wav } | ConvertTo-Json -Compress))
+    Invoke-RestMethod "$base/transcribe" -Method Post -ContentType 'application/json' -Body $body
+} finally {
+    $voice.Dispose()
+    Remove-Item -LiteralPath $wav -ErrorAction SilentlyContinue
+}
+~~~
+
 ### 在本机启动可选服务
 
 仓库附带 [SenseVoice 示例服务](../scripts/sensevoice-worker.cjs)，使用 CPU 双线程，支持清语录制的 16 kHz 单声道 PCM16 WAV。应用本身无需 Node.js。运行这个示例需要 Node.js 和当前环境可加载的 `sherpa-onnx-node`（实测 1.13.8）。模型与运行环境需另备。
@@ -94,7 +126,7 @@ Mac 和 Windows 都可以连接已有的 SenseVoice 服务。共享端口 `8412`
 1. 从 [SenseVoiceSmall ONNX 模型目录](https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/tree/2365baeacb507f821a0c8120fcee3d484dba7a07) 取 `model.int8.onnx` 和 `tokens.txt`，放在仓库的 `data/models/sensevoice-int8/`。两个文件合计约 228 MiB。
 2. 在仓库根目录运行 `node scripts/sensevoice-worker.cjs`。如已下载到别处，可用 `node scripts/sensevoice-worker.cjs "模型目录" 18413`。看到 `SenseVoice ready` 后保持终端运行。端口已被占用时，先确认是否已有兼容服务。
 3. 在「本机识别」选择「SenseVoice · 轻量」，点「重新检测」。显示「SenseVoice 已就绪」后可在试写区验证。若用其他端口，在「服务地址」填入对应地址。
-4. 测试完成后按 Ctrl+C 结束示例服务，模型会留在原处。它不会随清语自动启动。要继续用千问，切回 Qwen3-ASR 即可。
+4. 手动启动时请保持服务运行。需要停止时按 Ctrl+C，模型会留在原处。它不会随清语自动启动。要继续用千问，切回 Qwen3-ASR 即可。
 
 用同一批合成音做对比时，给 `eval/run_eval.py` 传入 `--base-url http://127.0.0.1:18413`。脚本会对所选端口的进程采样。数字写法不同也可能影响得分，例如「一千二百」与「1200」，请结合逐条输出判断。
 

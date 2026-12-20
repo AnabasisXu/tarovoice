@@ -1226,7 +1226,10 @@
 "切换到本机识别" = "Use local ASR";
 "SenseVoice 已就绪" = "SenseVoice is ready";
 "正在检测 SenseVoice" = "Checking SenseVoice";
-"请按指南启动 SenseVoice 服务，再点「重新检测」。" = "Start SenseVoice using the guide, then click Check again.";
 "共享服务 · 8412" = "Shared · 8412";
 "SenseVoice · 轻量" = "SenseVoice · Lite";
 "无法连接 {0}，请确认本机语音服务正在运行" = "Can’t connect to {0}. Check that local ASR is running.";
+
+"请按 {0} 配置本机 SenseVoice，先复用，默认 18413，冲突先告知，按需常驻，合成音验收。" = "Use {0} to set up local SenseVoice. Reuse services first, default to port 18413, flag conflicts, offer login startup and test with synthetic speech.";
+"设置本机 SenseVoice" = "Set up local SenseVoice";
+"把提示词发给本机 AI 助手，或按指南启动服务。" = "Send the prompt to a local AI assistant or follow the guide to start the service.";
