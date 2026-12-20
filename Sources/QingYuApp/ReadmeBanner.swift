@@ -4,8 +4,10 @@ import QingYuCore
 /// The message is an example. The recording bar is the same view used on the desktop.
 struct ReadmeBanner: View {
     static let size = CGSize(width: 1200, height: 448)
-    private let ink = Color(red: 0.16, green: 0.12, blue: 0.10)
-    private let orange = Color(red: 0.86, green: 0.27, blue: 0.04)
+    @Environment(\.colorScheme) private var scheme
+    private var dark: Bool { scheme == .dark }
+    private var ink: Color { ReadmePaper.ink(scheme) }
+    private var orange: Color { dark ? Color(red: 1, green: 0.49, blue: 0.24) : ReadmePaper.orange }
 
     private var copy: (line1: String, line2: String, app: String, first: String, last: String) {
         switch InterfaceLanguage.active.resolved() {
@@ -69,8 +71,8 @@ struct ReadmeBanner: View {
                 }
                 .padding(.horizontal, 30).padding(.vertical, 25)
                 .frame(width: 514, alignment: .leading)
-                .background(.white.opacity(0.96), in: RoundedRectangle(cornerRadius: 25))
-                .shadow(color: ink.opacity(0.15), radius: 28, y: 14)
+                .background(RoundedRectangle(cornerRadius: 25).fill(dark ? Color(red: 0.13, green: 0.115, blue: 0.105) : .white)
+                    .shadow(color: .black.opacity(dark ? 0.3 : 0.12), radius: 18, y: 9))
 
                 RecordingCapsuleView(appName: copy.app, scene: .chat, location: .local, elapsed: 2.8,
                     levels: [0.34, 0.56, 0.82, 0.64, 0.92, 0.88, 0.58, 0.42, 0.78, 0.9, 0.6, 0.36, 0.52, 0.22],
@@ -83,9 +85,12 @@ struct ReadmeBanner: View {
         .frame(width: Self.size.width, height: Self.size.height)
         .background {
             ZStack {
-                LinearGradient(colors: [Color(red: 1, green: 0.985, blue: 0.955),
-                                         Color(red: 1, green: 0.94, blue: 0.87),
-                                         Color(red: 1, green: 0.74, blue: 0.56)],
+                LinearGradient(colors: dark ? [Color(red: 0.12, green: 0.095, blue: 0.08),
+                                               Color(red: 0.19, green: 0.12, blue: 0.085),
+                                               Color(red: 0.47, green: 0.2, blue: 0.075)]
+                                            : [Color(red: 1, green: 0.965, blue: 0.925),
+                                               Color(red: 1, green: 0.93, blue: 0.855),
+                                               Color(red: 1, green: 0.74, blue: 0.56)],
                                startPoint: .leading, endPoint: .trailing)
                 Canvas { context, size in
                     for i in 0..<52 {
@@ -96,13 +101,13 @@ struct ReadmeBanner: View {
                                       control1: CGPoint(x: 540, y: 398 + 52 * t),
                                       control2: CGPoint(x: 567, y: 60 + 350 * t))
                         wave.addCurve(to: CGPoint(x: size.width + 10, y: -75 + 300 * t),
-                                      control1: CGPoint(x: 938, y: 140 + 250 * t),
+                                      control1: CGPoint(x: 938, y: 140 + 217 * t),
                                       control2: CGPoint(x: 1102, y: 128 + 370 * t))
                         context.stroke(wave, with: .color(orange.opacity(0.32)), lineWidth: 1.2)
                     }
                 }
             }
         }
-        .clipped()
+        .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
     }
 }

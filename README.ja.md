@@ -2,26 +2,11 @@
 
 [English](README.md) &nbsp; · &nbsp; [简体中文](README.zh-CN.md) &nbsp; · &nbsp; **日本語**
 
-<a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/hero-banner-ja.png" width="100%" alt="清語でチームチャットに音声入力する様子。macOS と Windows に対応" /></a>
+<a href="https://github.com/cloveric/tarovoice/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/hero-banner-dark-ja.webp"><img src="docs/assets/home/hero-banner-ja.webp" width="100%" alt="清語でチームチャットに音声入力する様子。macOS と Windows に対応"></picture></a>
 
 # 清語 · Mac と Windows のための音声入力
 
-ショートカットを押して話すと、カーソルの位置に文章が入ります。人名やプロジェクト名は履歴で直して、覚えてほしい表記だけを辞書に追加できます。
-
-<p>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.3"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.8.3" /></a>
-  <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14+" /></a>
-  <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/windows.svg" height="22" alt="Windows 10 / 11" /></a>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.3"><img src="docs/assets/badges/verified-ja.svg" height="22" alt="Apple 公証済み" /></a>
-  <a href="LICENSE"><img src="docs/assets/badges/license.svg" height="22" alt="Apache 2.0" /></a>
-  <br />
-  <a href="docs/LOCAL_ASR.md"><img src="docs/assets/badges/local.svg" height="22" alt="SenseVoice + Qwen3-ASR" /></a>
-  <a href="docs/PROVIDERS.md"><img src="docs/assets/badges/asr-ja.svg" height="22" alt="8 種類の API" /></a>
-  <a href="Package.swift"><img src="docs/assets/badges/swift.svg" height="22" alt="Swift" /></a>
-  <a href="windows/README.md"><img src="docs/assets/badges/rust.svg" height="22" alt="Rust and egui" /></a>
-  <a href="https://github.com/cloveric/tarovoice/actions/workflows/ci.yml"><img src="https://github.com/cloveric/tarovoice/actions/workflows/ci.yml/badge.svg?branch=main" height="22" alt="Mac CI" /></a>
-  <a href="https://github.com/cloveric/tarovoice/actions/workflows/windows-ci.yml"><img src="https://github.com/cloveric/tarovoice/actions/workflows/windows-ci.yml/badge.svg?branch=main" height="22" alt="Windows CI" /></a>
-</p>
+ショートカットを押して話すと、カーソルの位置に文章が入ります。清語はオープンソースで、音声認識をパソコンの中だけで行えます。聞き間違えた名前は一度直せば、次から正しく書きます。
 
 <a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.3/QingYu-v0.8.3-arm64.dmg"><img src="docs/assets/badges/download-ja.svg" width="244" height="56" alt="Mac 版 · Apple シリコン" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.3/QingYu-v0.8.3-win-x64-setup.exe"><img src="docs/assets/badges/download-win-ja.svg" width="244" height="56" alt="Windows x64 版" /></a>
 
@@ -29,11 +14,35 @@
 
 Mac 版は署名・公証済みです。Windows 版は未署名です。
 
+<p>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.3"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.8.3" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14+" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/windows.svg" height="22" alt="Windows 10 / 11" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.3"><img src="docs/assets/badges/verified-ja.svg" height="22" alt="Apple 公証済み" /></a>
+  <a href="LICENSE"><img src="docs/assets/badges/license.svg" height="22" alt="Apache 2.0" /></a>
+</p>
+
+[最近の更新](#最近の更新) · [使い始める](#使い始める) · [エンジン](#エンジンを選ぶ) · [表記の学習](#表記を覚えさせる) · [AI 整形](#ai-整形) · [ショートカット](#ショートカットと入力) · [そのほか](#そのほかの機能) · [プライバシー](#データとプライバシー) · [ビルド](#ビルド)
+
 </div>
 
-[使い始める](#使い始める) · [エンジンを選ぶ](#エンジンを選ぶ) · [表記を覚えさせる](#表記を覚えさせる) · [AI 整形](#ai-整形) · [データとプライバシー](#データとプライバシー) · [ビルド](#ビルド)
+<p align="center">
+  <a href="#ai-整形"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-language-dark-ja.webp"><img src="docs/assets/home/card-language-ja.webp" width="49%" alt="話した言語のまま、文字に。日本語、英語、中国語が混ざっていても、AI 整形後も元の言語のままです。"></picture></a>
+  <a href="#表記を覚えさせる"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-learn-dark-ja.webp"><img src="docs/assets/home/card-learn-ja.webp" width="49%" alt="一度直せば、次から正しく。HY を AGY に直して覚える語を選びます。WHY の中の文字は変わりません。"></picture></a>
+  <a href="#ai-整形"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-polish-dark-ja.webp"><img src="docs/assets/home/card-polish-ja.webp" width="49%" alt="話し言葉を、送れる文章に。整え方は 3 段階、トーンは 6 種類。ローカルモデルでも自分の API キーでも使えます。"></picture></a>
+  <a href="#エンジンを選ぶ"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-local-dark-ja.webp"><img src="docs/assets/home/card-local-ja.webp" width="49%" alt="パソコンの中だけで文字起こし。SenseVoice は CPU で動き、Qwen3-ASR や 8 種類の API も選べます。"></picture></a>
+  <a href="#ショートカットと入力"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-shortcut-dark-ja.webp"><img src="docs/assets/home/card-shortcut-ja.webp" width="49%" alt="キーは自分で決める。押して話すか、押して開始・もう一度で終了。Esc でキャンセルできます。"></picture></a>
+  <a href="#そのほかの機能"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-theme-dark-ja.webp"><img src="docs/assets/home/card-theme-ja.webp" width="49%" alt="4 つの配色、ライトもダークも。文字を大きくすることもでき、Mac でも Windows でも同じです。"></picture></a>
+</p>
 
-> **v0.8.3 の新機能** · 話し直したいときは **Esc** でキャンセル。文字起こし中や入力前の文章調整中も使えます。「権限とキー設定」でキーを変更できます。Windows では常駐中のローカル Qwen が停止したときに再起動を試みます。
+## 最近の更新
+
+- **v0.8.3** · 録音中、文字起こし中、文章調整中に Esc でキャンセルできます。キーは変更できます。Windows ではローカル Qwen を一度だけ起動するか、ログイン時に常駐させるかを選べ、常駐中に止まると復旧を試みます。辞書の編集画面が灰色のまま入力できなくなる問題も修正しました。
+- **v0.8.2** · AI 整形が話した言語を保つようになりました。好きなキーをショートカットに登録でき、右 Ctrl の 2 回押しも使えます。Windows では端末やリモートデスクトップ用の貼り付けキーを選べます。Mac 用コマンドラインツールを単体でダウンロードできます。
+- **v0.8.1** · SenseVoice をローカルで動かし、Qwen3-ASR と併用できます。AI アシスタントに渡す設定手順をコピーできます。Windows のフォーカス確認カードはキーボードで操作できます。
+- **v0.8.0** · 履歴を修正し、覚えさせる語を選べます。後から取り消すこともできます。辞書と予測入力のページを見やすく整理しました。
+
+[すべての変更履歴](CHANGELOG.md)（中国語）
 
 ## 使い始める
 
@@ -57,25 +66,13 @@ Mac 版は署名・公証済みです。Windows 版は未署名です。
 
 初期設定をスキップしても **認識と文章整形 → ローカル認識** から設定できます。`8412` で動作する互換 SenseVoice サービスも利用できます。画面は日本語、中国語、英語に対応し、認識できる言語はモデルによって異なります。
 
-| 初めてのローカル設定 | モデルとポートを確認 |
-| --- | --- |
-| ![設定手順を AI に渡す画面](docs/assets/onboarding-light-ja.png) | ![SenseVoice の接続状態](docs/assets/engines-light-ja.png) |
-
 ## 表記を覚えさせる
-
-<table>
-<tr><td width="49%" valign="top">
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/history-edit-dark-ja.png" /><img src="docs/assets/history-edit-ja.png" width="100%" alt="認識した内容と実際の入力を見比べて修正" /></picture>
-</td><td valign="top">
 
 **AGY が HY になったのは、音声認識のとき？ それとも文章を整えたとき？**
 
 **履歴 → 修正** で元の認識結果と入力された文章を比較できます。`HY` を `AGY` に直し、覚えさせたい修正にチェックを入れます。次回から一致する単語を修正し、`WHY` の中の文字はそのまま残します。
 
 一文字だけの修正には周囲の語も使えます。後から辞書に追加したり、修正文を残して学習だけを取り消したりできます。送信済みのメッセージは変わりません。
-
-</td></tr>
-</table>
 
 ## AI 整形
 
@@ -85,12 +82,7 @@ Mac 版は署名・公証済みです。Windows 版は未署名です。
 - **自分のキーで利用** · DeepSeek、Qwen、Doubao、Gemini、OpenAI、Groq、互換サービス。
 - **文章の仕上がり** · 整形の強さと文体を選び、独自の指示を追加できます。応答が遅いときはローカルの結果を先に使い、後から届いた修正案を採用するか選べます。
 
-| 変更を一つずつ取り消す | フローティングバーとメニューバー |
-| --- | --- |
-| ![GitHub と API の表記修正](docs/assets/edit-ja.png) | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/panels-dark-ja.png"><img src="docs/assets/panels-light-ja.png" alt="入力モードの切り替え" /></picture> |
-
-<details open>
-<summary><b>ショートカットとリモート端末</b></summary>
+## ショートカットと入力
 
 録音中、文字起こし中、入力前の文章調整中に **Esc** を押すと、音声入力をキャンセルできます。押したまま話す場合も、先にキーを離す必要はありません。「権限とキー設定」でキャンセルキーを変更できます。
 
@@ -102,7 +94,16 @@ Mac では右 Option、Windows では右 Alt の長押しも選べます。右 C
 
 [キー設定](docs/assets/shortcuts-ja.png) · [ライト](docs/assets/hud-light-ja.png) · [ダーク](docs/assets/hud-dark-ja.png) · [辞書](docs/assets/lexicon-light-ja.png) · [お試し入力](docs/assets/sandbox-light-ja.png)
 
-</details>
+## そのほかの機能
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/platforms-dark-ja.webp"><img src="docs/assets/home/platforms-ja.webp" width="100%" alt="Mac の辞書と Windows の AI 整形設定"></picture>
+
+- **辞書** · 人名やプロジェクト名を登録し、語句やピンインで検索できます。JSON で読み込みと書き出しができます。
+- **シーン** · チャット、コード、メール、メモごとに整え方が変わります。使用中のアプリに合わせて自動で選ぶこともできます。
+- **句読点** · 標準、スペース区切り、句読点なしの 3 種類から選べます。
+- **予測入力** · 候補を押すだけで、よく使う文を続けられます。自分のルールも追加できます。
+- **フローティングボタンとメニューバー** · メイン画面を開かずに、音声入力の開始、モードの切り替え、最近の結果のコピーができます。
+- **アプリ内アップデート** · GitHub Releases を確認し、ダウンロードを検証してからインストールします。
 
 ## データとプライバシー
 
@@ -111,6 +112,8 @@ Mac では右 Option、Windows では右 Alt の長押しも選べます。右 C
 - プライベートアプリでは端末内で認識と整形を行い、履歴を残さず、入力前に確認します。キーは OS の資格情報ストア、セッションのみ、環境変数のいずれかで管理できます。[詳細](SECURITY.md)
 
 ## ビルド
+
+<a href="https://github.com/cloveric/tarovoice/actions/workflows/ci.yml"><img src="https://github.com/cloveric/tarovoice/actions/workflows/ci.yml/badge.svg?branch=main" height="22" alt="Mac CI" /></a> <a href="https://github.com/cloveric/tarovoice/actions/workflows/windows-ci.yml"><img src="https://github.com/cloveric/tarovoice/actions/workflows/windows-ci.yml/badge.svg?branch=main" height="22" alt="Windows CI" /></a>
 
 Mac 版は SwiftUI と AppKit を使い、外部の Swift パッケージには依存しません。[Windows 版](windows/README.md)は Rust と egui で動作します。[ソース](https://github.com/cloveric/tarovoice)のルートで、該当するコマンドを実行してください。
 

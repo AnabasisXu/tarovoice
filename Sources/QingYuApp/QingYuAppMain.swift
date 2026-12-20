@@ -41,7 +41,7 @@ struct QingYuAppMain: App {
             }
             Foundation.exit(ok ? 0 : 1)
         }
-        if let idx = args.firstIndex(of: "--render-previews"), idx + 1 < args.count {
+        if let idx = args.firstIndex(where: { $0 == "--render-previews" || $0 == "--render-homepage" }), idx + 1 < args.count {
             let previewLanguage = args.firstIndex(of: "--language").flatMap { index in
                 args.indices.contains(index + 1) ? InterfaceLanguage(rawValue: args[index + 1]) : nil
             }
@@ -50,7 +50,8 @@ struct QingYuAppMain: App {
             let ok = MainActor.assumeIsolated { () -> Bool in
                 let app = NSApplication.shared
                 app.setActivationPolicy(.prohibited)
-                return PreviewSnapshotRenderer.render(to: outDir)
+                return args[idx] == "--render-homepage" ? PreviewSnapshotRenderer.renderHomepage(to: outDir)
+                    : PreviewSnapshotRenderer.render(to: outDir)
             }
             Foundation.exit(ok ? 0 : 1)
         }
@@ -94,6 +95,8 @@ struct QingYuAppMain: App {
 private final class PreviewWindow: NSWindow {
     override var isKeyWindow: Bool { true }
     override var isMainWindow: Bool { true }
+    /// Draws text at the size of the saved image, also when the Mac only has a standard display.
+    override var backingScaleFactor: CGFloat { 2 }
     /// Keeps titled windows off screen too.
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
     #if !MAC_APP_STORE
@@ -372,9 +375,6 @@ private enum PreviewSnapshotRenderer {
                           selectedStyle: session.primaryStyle, asrEngineLabel: uiText("本机千问"), asrLatencyMs: 637)
         }
         vmPanel.setLauncher(.compact)
-        let banner = ReadmeBanner()
-        guard saveOffscreenWindow(banner, size: ReadmeBanner.size, dark: false,
-                                  to: dirURL.appendingPathComponent("hero-banner.png")) else { return false }
         func panels(_ dark: Bool) -> Bool {
             // Check the same desktop root while it changes state, without ordering a panel on screen.
             let host = NSHostingView(rootView: FloatingHUDView(viewModel: vmPanel, isDesktop: true))
@@ -452,6 +452,100 @@ private enum PreviewSnapshotRenderer {
         guard saveOffscreenWindow(drawer, size: NSSize(width: 690, height: 550), dark: true,
               to: dirURL.appendingPathComponent("large-drawer.png")) else { return false }
         return r1 && r2 && r3 && r4 && r5 && r6 && step2OK && r7 && r8 && r9
+    }
+
+    /// The homepage images. A `windows.png` or `windows-dark.png` in the directory adds the two-platform one.
+    static func renderHomepage(to directory: String) -> Bool {
+        let dirURL = URL(fileURLWithPath: directory, isDirectory: true)
+        try? FileManager.default.createDirectory(at: dirURL, withIntermediateDirectories: true)
+        let tempData = FileManager.default.temporaryDirectory
+            .appendingPathComponent("qingyu-readme-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempData) }
+
+        func model(_ name: String, sense: Bool = false) -> AppViewModel {
+            let vm = AppViewModel(dataDirectory: tempData.appendingPathComponent(name), enableSystemHooks: false,
+                                  secretStore: InMemorySecretStore())
+            vm.micPermission = .authorized
+            vm.accessibilityTrusted = true
+            vm.settings.asrMode = .localQwenHTTP
+            if sense { vm.settings.localQwenURL = LocalQwenASRClient.senseVoiceAddress }
+            vm.engineHealth = EngineHealth(isHealthy: true, location: .local, title: uiText("本机已就绪"),
+                detail: sense ? "SenseVoiceSmall-int8 · 127.0.0.1:18413" : "Qwen3-ASR-0.6B · 127.0.0.1:8412",
+                latencyMs: 2, localState: .shared)
+            vm.engineHealth.isSenseVoice = sense
+            return vm
+        }
+
+        let samples = [readmeText("下午和 design team 过一下 onboarding。", "Let’s review the onboarding flow with design.", "午後、design チームと onboarding を確認します。"),
+                       readmeText("資料は金曜までに送ります。", "资料我周五前发给你。", "资料我周五前发给你。"),
+                       readmeText("Thanks, see you on Monday.", "資料は金曜までに送ります。", "Thanks, see you on Monday.")]
+        let sessions = samples.map { text in
+            CandidateSession(rawText: text, asrLatencyMs: 410,
+                             activeAppName: InterfaceLanguage.active.resolved() == .chinese ? uiText("微信") : uiText("备忘录"),
+                             candidates: [CandidateItem(rank: 1, style: .polished, text: text)], engineLocation: .local)
+        }
+
+        let learn = model("learn")
+        let revision: (raw: String, sent: String, revised: String) = (
+            readmeText("请用 AGY 做时机测试。", "Send the notes to AGY.", "AGY に議事録を送ります。"),
+            readmeText("请用 HY 做时机测试。", "Send the notes to HY.", "HY に議事録を送ります。"),
+            readmeText("请用 AGY 做实机测试。", "Send the notes to AGY.", "AGY に議事録を送ります。"))
+        let record = HistoryRecord(activeAppName: uiText("备忘录"), scene: .general, rawText: revision.raw,
+            finalText: revision.sent, selectedStyle: .polished, asrEngineLabel: "Qwen3-ASR", asrLatencyMs: 530)
+
+        let shortcut = model("shortcut")
+        shortcut.settings.customHotkey = CustomHotkey(key: 165, modifiers: 0, hold: true)
+        shortcut.settings.useCustomHotkey = true
+        let local = model("local", sense: true)
+
+        let panel = model("panel")
+        panel.history = [uiText("明天下午三点半开产品评审会。"), uiText("记得带上相机和备用电池。")].map {
+            HistoryRecord(activeAppName: uiText("备忘录"), scene: .notes, rawText: $0, finalText: $0,
+                          selectedStyle: .polished, asrEngineLabel: uiText("本机千问"), asrLatencyMs: 637)
+        }
+        defer { QingYuTheme.currentPalette = .monoWarmGray }
+        var panels: [NSImage] = []
+        for (palette, dark) in [(AppPalette.whiteBlue, false), (.whiteViolet, false), (.whiteOrange, false), (.monoWarmGray, true)] {
+            QingYuTheme.currentPalette = palette
+            let view = QuickPanel(viewModel: panel)
+                .background(RoundedRectangle(cornerRadius: 20).fill(QingYuTheme.hudBackground))
+                .fixedSize()
+            let size = NSHostingView(rootView: view).fittingSize
+            guard let image = capture(view, size: size, dark: dark, transparent: true)?.image(size) else { return false }
+            panels.append(image)
+        }
+        QingYuTheme.currentPalette = .monoWarmGray
+
+        let lexicon = model("lexicon")
+        if InterfaceLanguage.active.resolved() != .chinese {
+            lexicon.entries = lexicon.entries.filter { entry in
+                entry.category == .tech && ([entry.term, entry.note] + entry.aliases).allSatisfy { $0.allSatisfy(\.isASCII) }
+            }
+            lexicon.store.replaceEntries(lexicon.entries)
+        }
+        lexicon.selectedSection = .lexicon
+
+        for dark in [false, true] {
+            let suffix = dark ? "-dark" : ""
+            guard saveOffscreenWindow(ReadmeBanner(), size: ReadmeBanner.size, dark: dark, transparent: true,
+                                      to: dirURL.appendingPathComponent("hero-banner\(suffix).png")) else { return false }
+            func card(_ name: String, _ view: some View) -> Bool {
+                saveOffscreenWindow(view, size: ReadmeCard<EmptyView>.size, dark: dark, transparent: true,
+                                    to: dirURL.appendingPathComponent("card-\(name)\(suffix).png"))
+            }
+            guard card("learn", ReadmeLearnCard(viewModel: learn, record: record, draft: revision.revised)),
+                  card("language", ReadmeLanguageCard(sessions: sessions)),
+                  card("shortcut", ReadmeShortcutCard(viewModel: shortcut)),
+                  card("local", ReadmeLocalCard(viewModel: local)),
+                  card("polish", ReadmePolishCard()),
+                  card("theme", ReadmeThemeCard(panels: panels)) else { return false }
+            guard let windows = NSImage(contentsOf: dirURL.appendingPathComponent("windows\(suffix).png")) else { continue }
+            let macSize = NSSize(width: 1180, height: 740)
+            guard let mac = capture(MainWindowView(viewModel: lexicon), size: macSize, dark: dark, titled: true)?.image(macSize),
+                  saveOffscreenWindow(ReadmePlatforms(mac: mac, windows: windows), size: ReadmePlatforms.size, dark: dark,
+                                      transparent: true, to: dirURL.appendingPathComponent("platforms\(suffix).png")) else { return false }
+        }
+        return true
     }
 
     private static func makeHUDShowcase(session: CandidateSession, enumSession: CandidateSession, dark: Bool) -> some View {
@@ -636,9 +730,17 @@ private enum PreviewSnapshotRenderer {
 
     private static func saveOffscreenWindow<V: View>(_ view: V, size: NSSize, dark: Bool, transparent: Bool = false,
                                                      titled: Bool = false, to url: URL) -> Bool {
+        guard let png = capture(view, size: size, dark: dark, transparent: transparent, titled: titled)?
+            .representation(using: .png, properties: [:]) else { return false }
+        return (try? png.write(to: url, options: .atomic)) != nil
+    }
+
+    private static func capture<V: View>(_ view: V, size: NSSize, dark: Bool, transparent: Bool = false,
+                                         titled: Bool = false) -> NSBitmapImageRep? {
         let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         let hosting = NSHostingView(rootView: view.environment(\.colorScheme, dark ? .dark : .light)
             .environment(\.locale, InterfaceLanguage.active.locale)
+            .environment(\.displayScale, 2)
             .environment(\.controlActiveState, .key))
         hosting.frame = NSRect(origin: .zero, size: size)
         hosting.appearance = appearance
@@ -684,14 +786,19 @@ private enum PreviewSnapshotRenderer {
             bytesPerRow: 0,
             bitsPerPixel: 0
         ) else {
-            return false
+            return nil
         }
         rep.size = size
         let root = titled ? hosting.superview ?? hosting : hosting
         root.cacheDisplay(in: root.bounds, to: rep)
-        guard let png = rep.representation(using: .png, properties: [:]) else {
-            return false
-        }
-        return (try? png.write(to: url, options: .atomic)) != nil
+        return rep
+    }
+}
+
+private extension NSBitmapImageRep {
+    func image(_ size: NSSize) -> NSImage {
+        let image = NSImage(size: size)
+        image.addRepresentation(self)
+        return image
     }
 }
