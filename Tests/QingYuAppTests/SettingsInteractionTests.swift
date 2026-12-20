@@ -54,7 +54,7 @@ final class SettingsInteractionTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(60))
         }
 
-        private static let controls: Set<String> = ["AXButton", "AXCheckBox", "AXSwitch", "AXDisclosureTriangle", "AXPopUpButton", "AXRadioButton"]
+        private static let controls: Set<String> = ["AXLink", "AXButton", "AXCheckBox", "AXSwitch", "AXDisclosureTriangle", "AXPopUpButton", "AXRadioButton"]
 
         /// Controls with this label, right of the sidebar. List entries may add a state, as in “DeepSeek、已配置”.
         private func matches(_ label: String, inSidebar: Bool = false) -> [Element] {
@@ -184,6 +184,17 @@ final class SettingsInteractionTests: XCTestCase {
             try await page.click(uiText("SenseVoice · 轻量"))
             XCTAssertEqual(saved(page).localQwenURL, LocalQwenASRClient.senseVoiceAddress)
             XCTAssertEqual(vm.currentASRTitle, "SenseVoice")
+            vm.installation = LocalASRInstallation(python: page.directory, model: page.directory)
+            for state in [LocalServiceState.offline, .conflict, .failed, .shared] {
+                let ready = state == .shared
+                vm.engineHealth = EngineHealth(isHealthy: ready, title: "ASR", detail: "127.0.0.1:18413", localState: state)
+                vm.engineHealth.isSenseVoice = ready
+                try await page.settle()
+                let prompt = try await page.isShown(uiText("复制安装提示词"))
+                let download = try await page.isShown(uiText("模型下载页"), expecting: !ready)
+                XCTAssertTrue(prompt)
+                XCTAssertEqual(download, !ready)
+            }
             XCTAssertEqual(vm.settings.asrMode, .localQwenHTTP)
             XCTAssertFalse(vm.settings.allowExternalAudioUpload)
             try await page.click("Qwen3-ASR")
