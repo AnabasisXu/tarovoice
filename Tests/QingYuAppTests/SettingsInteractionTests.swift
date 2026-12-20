@@ -179,6 +179,28 @@ final class SettingsInteractionTests: XCTestCase {
     }
 
     @MainActor
+    func testCancelKeyEditorKeepsTheStartShortcutAndResetsToEscape() async throws {
+        try await withPage(.permissions) { page in
+            let original = saved(page).hotkeyTitle
+            XCTAssertEqual(saved(page).activeCancelHotkey, .escape)
+            try await page.click(uiText("更改按键"))
+            XCTAssertTrue(page.vm.capturingCancelKey)
+            let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero,
+                modifierFlags: [.control, .shift], timestamp: 1, windowNumber: page.window.windowNumber,
+                context: nil, characters: "K", charactersIgnoringModifiers: "k", isARepeat: false, keyCode: 40))
+            page.vm.recordShortcut(event)
+            try await page.click(uiText("保存"))
+            XCTAssertEqual(saved(page).activeCancelHotkey, CustomHotkey(key: 75, modifiers: 5, hold: false))
+            try await page.click(uiText("更改按键"))
+            try await page.click(uiText("取消"))
+            XCTAssertEqual(saved(page).activeCancelHotkey.title, "⌃⇧K")
+            try await page.click(uiText("恢复 Esc"))
+            XCTAssertEqual(saved(page).activeCancelHotkey, .escape)
+            XCTAssertEqual(saved(page).hotkeyTitle, original)
+        }
+    }
+
+    @MainActor
     func testHistoryEditorCanOpenAndCancelWithoutLearning() async throws {
         try await withPage(.history, prepare: { vm in
             vm.store.appendHistory(HistoryRecord(activeAppName: "Demo", scene: .general,

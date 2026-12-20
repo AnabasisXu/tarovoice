@@ -212,6 +212,32 @@ fn focus_card_resolves_once_and_new_session_resets_to_copy() {
 }
 
 #[test]
+fn cancel_key_editor_is_independent_and_can_restore_escape() {
+    use qingyu_core::CustomHotkey;
+    let mut page = Page::open(AppTab::Permissions);
+    let original = page.stored().hotkey_title();
+    let key = CustomHotkey { key: 75, modifiers: 5, hold: false };
+    page.click("更改按键");
+    assert!(page.state.capturing_cancel_key);
+    page.state.hotkey_draft = Some(CustomHotkey { key: 32, modifiers: 2, hold: false });
+    page.frame(vec![]);
+    assert!(page.shows("与听写快捷键重复"));
+    assert!(!page.shows("保存"));
+    page.state.hotkey_draft = Some(key);
+    page.frame(vec![]);
+    page.click("保存");
+    assert_eq!(page.stored().active_cancel_hotkey(), key);
+    assert!(page.shows("Ctrl+Shift+K"));
+    page.click("更改按键");
+    page.click("取消");
+    assert_eq!(page.stored().active_cancel_hotkey(), key);
+    page.click("恢复 Esc");
+    assert!(page.shows("Esc"));
+    assert_eq!(page.stored().active_cancel_hotkey(), CustomHotkey::ESCAPE);
+    assert_eq!(page.stored().hotkey_title(), original);
+}
+
+#[test]
 fn custom_shortcut_can_be_saved_cancelled_and_reselected() {
     use qingyu_core::{CustomHotkey, HotkeyTriggerMode};
     let mut page = Page::open(AppTab::Permissions);

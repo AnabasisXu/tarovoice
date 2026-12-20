@@ -680,6 +680,7 @@ impl eframe::App for QingYuEframeApp {
 
         // Secondary immediate viewport: system tray popover
         self.render_tray_viewport(ctx, &theme);
+        self.state.sync_cancel_key();
     }
 
     #[cfg(windows)]
@@ -796,7 +797,13 @@ impl QingYuEframeApp {
                 && vctx.input_mut(|i| i.modifiers.is_none() && i.consume_key(egui::Modifiers::NONE, Key::Escape))
             {
                 if show_live_hud {
-                    hud_actions.push(crate::hud::HudAction::Cancel);
+                    if self.state.can_cancel_dictation() {
+                        if self.state.settings.active_cancel_hotkey() == qingyu_core::CustomHotkey::ESCAPE {
+                            hud_actions.push(crate::hud::HudAction::CancelByKey);
+                        }
+                    } else if !self.state.capturing_hotkey {
+                        hud_actions.push(crate::hud::HudAction::Cancel);
+                    }
                 } else if self.state.launcher == LauncherState::Expanded {
                     panel_actions.push(QuickPanelAction::SetLauncher(LauncherState::Compact));
                 }

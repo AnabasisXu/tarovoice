@@ -80,6 +80,8 @@ struct PermissionsView: View {
                             }
 
                             CustomShortcutRow(viewModel: viewModel)
+                            Divider()
+                            CancelShortcutRow(viewModel: viewModel)
                             if viewModel.hotkeyRegistrationFailed {
                                 Label(uiText("快捷键注册失败，请检查按键冲突或切换组合后重试"), systemImage: "exclamationmark.triangle")
                                     .foregroundStyle(QingYuTheme.warning)
@@ -366,7 +368,7 @@ struct CustomShortcutRow: View {
     @ObservedObject var viewModel: AppViewModel
 
     var body: some View {
-        let recording = viewModel.capturingHotkey
+        let recording = viewModel.capturingHotkey && !viewModel.capturingCancelKey
         let binding = recording ? viewModel.hotkeyDraft : viewModel.settings.customHotkey
         let active = !recording && viewModel.settings.activeHotkey != nil
         VStack(alignment: .leading, spacing: 5) {
@@ -406,7 +408,8 @@ struct CustomShortcutRow: View {
             }
             .controlSize(.large)
             .frame(minHeight: 36)
-            if let message = viewModel.shortcutError {
+            .disabled(viewModel.capturingCancelKey)
+            if let message = viewModel.shortcutError, !viewModel.capturingCancelKey {
                 Text(message).font(.qingYu(.note)).foregroundStyle(QingYuTheme.warning)
             } else if recording, let binding, binding.modifiers == 0, !binding.isModifier, !(112...131).contains(binding.key) {
                 Text(uiText("单独用这个键会影响正常打字，建议加修饰键。"))
@@ -414,5 +417,45 @@ struct CustomShortcutRow: View {
             }
         }
         .onDisappear { viewModel.cancelHotkeyCapture() }
+    }
+}
+
+private struct CancelShortcutRow: View {
+    @ObservedObject var viewModel: AppViewModel
+
+    var body: some View {
+        let recording = viewModel.capturingCancelKey
+        let current = viewModel.settings.activeCancelHotkey
+        let draft = recording ? viewModel.hotkeyDraft : current
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 10) {
+                Label(uiText("取消听写"), systemImage: "xmark.circle")
+                    .font(.qingYu(.action, weight: .medium))
+                if let draft {
+                    Text(draft.title).font(.qingYu(.body, weight: .semibold)).foregroundStyle(QingYuTheme.accent)
+                }
+                Spacer(minLength: 0)
+                if recording {
+                    Button(uiText("取消")) { viewModel.cancelHotkeyCapture() }
+                    if let draft, viewModel.shortcutError == nil {
+                        Button(uiText("保存")) { viewModel.chooseCancelHotkey(draft) }
+                            .buttonStyle(.borderedProminent).tint(QingYuTheme.accent)
+                    }
+                } else {
+                    if viewModel.settings.cancelHotkey != nil {
+                        Button(uiText("恢复 Esc")) { viewModel.chooseCancelHotkey(nil) }
+                    }
+                    Button(uiText("更改按键")) { viewModel.beginHotkeyCapture(forCancellation: true) }
+                }
+            }
+            .disabled(viewModel.capturingHotkey && !recording)
+            .controlSize(.large).frame(minHeight: 36)
+            if recording, let message = viewModel.shortcutError {
+                Text(message).font(.qingYu(.note)).foregroundStyle(QingYuTheme.warning)
+            } else {
+                Text(uiText(recording ? "按下快捷键，Esc 取消" : "仅在录音、识别或上屏前润色时生效。"))
+                    .font(.qingYu(.note)).foregroundStyle(QingYuTheme.inkSecondary)
+            }
+        }
     }
 }

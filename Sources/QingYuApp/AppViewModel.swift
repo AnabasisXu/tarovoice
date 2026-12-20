@@ -195,7 +195,9 @@ final class AppViewModel: ObservableObject {
     @Published var installation = LocalASRInstallation()
     @Published var changingAgent = false
     @Published var agentMessage: String?
-    @Published var hudMode: HUDMode = .hidden
+    @Published var hudMode: HUDMode = .hidden {
+        didSet { syncCancellationHotkey() }
+    }
     @Published var activeDrawer: HUDDrawer? = nil
     @Published var isFloatingPanelVisible = false
     var reopenMainWindow: (() -> Void)?
@@ -215,6 +217,7 @@ final class AppViewModel: ObservableObject {
     @Published var accessibilityTrusted: Bool = false
     @Published var hotkeyRegistrationFailed = false
     @Published private(set) var capturingHotkey = false
+    @Published private(set) var capturingCancelKey = false
     @Published private(set) var hotkeyDraft: CustomHotkey?
     @Published private(set) var shortcutError: String?
     private var pendingModifier: UInt16?
@@ -249,11 +252,17 @@ final class AppViewModel: ObservableObject {
     private let secretStore: SecretStoring
     private let injector = TextInjector()
     private let hotkeyManager = HotkeyManager()
+    private let cancelKeyManager = HotkeyManager()
+    private let heldCancelKeyManager = HotkeyManager()
+    private var registeredCancelKey: CustomHotkey?
+    private var registeredHeldModifiers: UInt8 = 0
     private var hudController: FloatingHUDController?
     private var localKeyMonitor: Any?
     let systemHooksEnabled: Bool
     private var healthRequestID = UUID()
-    private var startTask: Task<Void, Never>?
+    private var startTask: Task<Void, Never>? {
+        didSet { syncCancellationHotkey() }
+    }
     private var pasteTask: Task<Void, Never>?
     private var recordingDestination: AudioDestination?
     private var recordingFocus: TextInjector.InputFocus?
@@ -427,6 +436,8 @@ final class AppViewModel: ObservableObject {
         if !launchingUpdater { cleanupUpdateWorkDir() }
         capturingHotkey = false
         cancellables.removeAll()
+        cancelKeyManager.unregisterAll()
+        heldCancelKeyManager.unregisterAll()
         hotkeyManager.unregisterAll()
         bannerDismissTask?.cancel()
         if let localKeyMonitor {
@@ -991,15 +1002,18 @@ final class AppViewModel: ObservableObject {
         if systemHooksEnabled && !shortcutAlreadyRegistered && !capturingHotkey && (hotkeyChanged || hotkeyRegistrationFailed) {
             hotkeyRegistrationFailed = !hotkeyManager.configure(preset: settings.hotkeyPreset, custom: settings.activeHotkey)
         }
+        syncCancellationHotkey()
         updateSandboxLiveAssociations()
     }
 
-    func beginHotkeyCapture() {
+    func beginHotkeyCapture(forCancellation: Bool = false) {
+        capturingCancelKey = forCancellation
         shortcutWindow = NSApp?.keyWindow
         shortcutError = nil
         pendingModifier = nil
         hotkeyDraft = nil
         capturingHotkey = true
+        syncCancellationHotkey()
         hotkeyManager.unregisterAll()
     }
 
@@ -1007,6 +1021,8 @@ final class AppViewModel: ObservableObject {
         shortcutError = nil
         guard capturingHotkey else { return }
         capturingHotkey = false
+        capturingCancelKey = false
+        defer { syncCancellationHotkey() }
         pendingModifier = nil
         hotkeyDraft = nil
         shortcutWindow = nil
@@ -1019,6 +1035,13 @@ final class AppViewModel: ObservableObject {
         if event.keyCode == 53 {
             cancelHotkeyCapture()
             return
+        }
+        defer {
+            if capturingCancelKey, var binding = hotkeyDraft {
+                binding.hold = false
+                hotkeyDraft = binding
+                shortcutError = settings.conflictsWithTrigger(binding) ? uiText("与听写快捷键重复") : nil
+            }
         }
         if event.type == .flagsChanged {
             shortcutError = nil
@@ -1036,6 +1059,20 @@ final class AppViewModel: ObservableObject {
         }
     }
 
+    func chooseCancelHotkey(_ shortcut: CustomHotkey?) {
+        if let shortcut {
+            guard shortcut.isValid, !settings.conflictsWithTrigger(shortcut) else {
+                shortcutError = uiText("与听写快捷键重复")
+                return
+            }
+            settings.cancelHotkey = CustomHotkey(key: shortcut.key, modifiers: shortcut.modifiers, hold: false)
+        } else {
+            settings.cancelHotkey = nil
+        }
+        cancelHotkeyCapture()
+        persistSettings()
+    }
+
     func chooseCustomHotkey(_ shortcut: CustomHotkey) {
         guard shortcut.isValid else { return }
         // Probe the new registration before replacing a working saved binding.
@@ -1046,6 +1083,7 @@ final class AppViewModel: ObservableObject {
             return
         }
         capturingHotkey = false
+        capturingCancelKey = false
         shortcutWindow = nil
         shortcutError = nil
         hotkeyDraft = nil
@@ -2916,7 +2954,46 @@ final class AppViewModel: ObservableObject {
 
     // MARK: - Hotkeys & Local IME Keyboard Navigation
 
+    var canCancelDictation: Bool {
+        if startTask != nil { return true }
+        switch hudMode {
+        case .recording, .transcribing: return true
+        default: return false
+        }
+    }
+
+    // Explicitly cancelling the dictation must not commit the rule text. The
+    // existing "skip polish" button still keeps the draft and inserts it.
+    func cancelDictationByKey() {
+        guard canCancelDictation, !capturingHotkey else { return }
+        hotkeyManager.cancelHeldPress()
+        if case .transcribing(_, _, true) = hudMode { cancelPolishTasks() }
+        cancelTranscription()
+    }
+
+    private func syncCancellationHotkey() {
+        guard systemHooksEnabled else { return }
+        let binding = canCancelDictation && !capturingHotkey ? settings.activeCancelHotkey : nil
+        let held: UInt8
+        if case .recording = hudMode { held = settings.heldTriggerModifiers }
+        else { held = startTask == nil ? 0 : settings.heldTriggerModifiers }
+        guard registeredCancelKey != binding || registeredHeldModifiers != held else { return }
+        registeredCancelKey = binding
+        registeredHeldModifiers = held
+        cancelKeyManager.unregisterAll()
+        heldCancelKeyManager.unregisterAll()
+        guard let binding else { return }
+        let primary = cancelKeyManager.configureCancellation(binding, heldModifiers: binding.isModifier ? held : 0)
+        var whileHeld = true
+        if !binding.isModifier, held & ~binding.modifiers != 0 {
+            whileHeld = heldCancelKeyManager.configureCancellation(binding, heldModifiers: held)
+        }
+        if !primary || !whileHeld { showBanner(uiText("当前快捷键与其他应用冲突，请换一个组合")) }
+    }
+
     private func setupHotkeys() {
+        cancelKeyManager.onToggle = { [weak self] in self?.cancelDictationByKey() }
+        heldCancelKeyManager.onToggle = cancelKeyManager.onToggle
         hotkeyManager.onToggle = { [weak self] in
             self?.toggleRecording(inSandbox: false)
         }
@@ -2952,8 +3029,9 @@ final class AppViewModel: ObservableObject {
                 case .recording, .transcribing: isActiveSession = true
                 default: isActiveSession = false
                 }
-                if event.keyCode == 53, mods.isEmpty, isMainWin, self.selectedSection == .sandbox, isActiveSession {
-                    self.cancelTranscription()
+                if event.keyCode == 53, mods.isEmpty, self.settings.activeCancelHotkey == .escape,
+                   isMainWin, self.selectedSection == .sandbox, isActiveSession {
+                    self.cancelDictationByKey()
                     return nil
                 }
                 return event
@@ -2962,8 +3040,8 @@ final class AppViewModel: ObservableObject {
 
             switch self.hudMode {
             case .recording, .transcribing:
-                if event.keyCode == 53, mods.isEmpty { // Escape
-                    self.cancelTranscription()
+                if event.keyCode == 53, mods.isEmpty, self.settings.activeCancelHotkey == .escape {
+                    self.cancelDictationByKey()
                     return nil
                 }
             case .candidates:

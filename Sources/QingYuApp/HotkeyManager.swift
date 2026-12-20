@@ -78,7 +78,13 @@ final class HotkeyManager {
     nonisolated(unsafe) private var eventHandlerRef: EventHandlerRef?
     nonisolated(unsafe) private var globalFlagsMonitor: Any?
     nonisolated(unsafe) private var localFlagsMonitor: Any?
+    // The start and cancel registrations share the application's event target.
+    // Never accept an event queued for a previous registration.
+    private static var nextID: UInt32 = 0
+    private var registeredID: UInt32 = 0
     private var keyHeld = false
+    private var cancelledHold = false
+    private var allowedHeldModifiers: UInt8 = 0
     private var holdMode = false
     private var modifierCode = UInt16(kVK_RightOption)
     private var cleanTap = false
@@ -137,7 +143,30 @@ final class HotkeyManager {
         return hotKeyRef != nil
     }
 
+    func configureCancellation(_ shortcut: CustomHotkey, heldModifiers: UInt8 = 0) -> Bool {
+        unregisterAll()
+        guard shortcut == .escape || shortcut.isValid, let code = shortcut.macCode else { return false }
+        holdMode = false
+        if shortcut.isModifier {
+            modifierCode = code
+            allowedHeldModifiers = heldModifiers
+            installModifierMonitors(doubleTap: false)
+            return localFlagsMonitor != nil && globalFlagsMonitor != nil
+        }
+        let binding = CustomHotkey(key: shortcut.key, modifiers: shortcut.modifiers | heldModifiers, hold: false)
+        registerCarbonHotKey(keyCode: UInt32(code), modifiers: binding.carbonModifiers)
+        return hotKeyRef != nil
+    }
+
+    func cancelHeldPress() {
+        cancelledHold = keyHeld && holdMode
+        cleanTap = false
+        controlTaps = RightControlTaps()
+    }
+
     func unregisterAll() {
+        registeredID = 0
+        allowedHeldModifiers = 0
         if let ref = hotKeyRef {
             UnregisterEventHotKey(ref)
             hotKeyRef = nil
@@ -154,7 +183,8 @@ final class HotkeyManager {
             NSEvent.removeMonitor(m)
             localFlagsMonitor = nil
         }
-        let mustStop = keyHeld && holdMode
+        let mustStop = keyHeld && holdMode && !cancelledHold
+        cancelledHold = false
         keyHeld = false
         cleanTap = false
         if mustStop { onHoldEnd?() }
@@ -172,13 +202,17 @@ final class HotkeyManager {
             guard GetEventParameter(event, EventParamName(kEventParamDirectObject),
                                     EventParamType(typeEventHotKeyID), nil,
                                     MemoryLayout<EventHotKeyID>.size, nil, &identifier) == noErr,
-                  identifier.signature == 0x51595531, identifier.id == 1 else {
+                  identifier.signature == 0x51595531 else {
                 return OSStatus(eventNotHandledErr)
             }
             let manager = Unmanaged<HotkeyManager>.fromOpaque(context).takeUnretainedValue()
             let down = GetEventKind(event) == UInt32(kEventHotKeyPressed)
-            MainActor.assumeIsolated { manager.handlePress(down, hold: manager.holdMode) }
-            return noErr
+            let id = identifier.id
+            return MainActor.assumeIsolated {
+                guard id == manager.registeredID else { return OSStatus(eventNotHandledErr) }
+                manager.handlePress(down, hold: manager.holdMode)
+                return noErr
+            }
         }
 
         guard InstallEventHandler(
@@ -190,7 +224,9 @@ final class HotkeyManager {
             &eventHandlerRef
         ) == noErr else { return }
 
-        let hotKeyID = EventHotKeyID(signature: OSType(0x51595531), id: 1) // 'QYU1'
+        Self.nextID &+= 1
+        registeredID = Self.nextID
+        let hotKeyID = EventHotKeyID(signature: OSType(0x51595531), id: registeredID) // 'QYU1'
         if RegisterEventHotKey(keyCode, modifiers, hotKeyID, GetApplicationEventTarget(), 0, &hotKeyRef) != noErr {
             unregisterAll()
         }
@@ -229,7 +265,8 @@ final class HotkeyManager {
         if holdMode {
             handlePress(down, hold: true)
         } else if down {
-            cleanTap = event.modifierFlags.intersection([.control, .option, .command, .shift]).rawValue.nonzeroBitCount == 1
+            let flags = CustomHotkey.capture(event)?.modifiers ?? 0
+            cleanTap = flags.nonzeroBitCount == 1 || (flags & ~allowedHeldModifiers).nonzeroBitCount == 1
         } else if cleanTap {
             cleanTap = false
             onToggle?()
@@ -240,6 +277,10 @@ final class HotkeyManager {
         guard down != keyHeld else { return }
         holdMode = hold
         keyHeld = down
+        if !down && cancelledHold {
+            cancelledHold = false
+            return
+        }
         if holdMode {
             if down { onHoldStart?() } else { onHoldEnd?() }
         } else if down {

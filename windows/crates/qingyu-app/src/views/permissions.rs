@@ -18,10 +18,11 @@ use crate::widgets::{
 const PRESET_ORDER: [HotkeyPreset; 4] = HotkeyPreset::ALL;
 
 pub fn shortcut_editor(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
-    let recording = state.capturing_hotkey;
+    let recording = state.capturing_hotkey && !state.capturing_cancel_key;
     let draft = if recording { state.hotkey_draft } else { state.settings.custom_hotkey };
     let active = !recording && state.settings.active_hotkey().is_some();
     ui.horizontal_wrapped(|ui| {
+        if state.capturing_cancel_key { ui.disable(); }
         ui.spacing_mut().item_spacing.x = 10.0;
         if let Some(mut k) = draft.filter(|k| k.is_valid()) {
             let color = if active { theme.accent } else { theme.ink };
@@ -59,6 +60,48 @@ pub fn shortcut_editor(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
     if recording && draft.is_some_and(|k| k.is_valid() && k.modifiers == 0 && !k.is_modifier() && !(112..=131).contains(&k.key)) {
         ui.label(RichText::new(ui_text("单独用这个键会影响正常打字，建议加修饰键。")).font(theme.font(TypeScale::Note)).color(theme.warning));
     }
+}
+
+fn cancel_key_editor(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
+    let recording = state.capturing_cancel_key;
+    let key = if recording { state.hotkey_draft } else { Some(state.settings.active_cancel_hotkey()) };
+    let conflict = recording && key.is_some_and(|k| state.settings.conflicts_with_trigger(k));
+    ui.horizontal_wrapped(|ui| {
+        if state.capturing_hotkey && !recording { ui.disable(); }
+        ui.spacing_mut().item_spacing.x = 10.0;
+        draw_icon(ui, Icon::Keyboard, 17.0, theme.ink_secondary);
+        ui.label(RichText::new(ui_text("取消听写")).font(theme.font(TypeScale::Action)).color(theme.ink));
+        if let Some(k) = key.filter(|k| !recording || k.is_valid()) {
+            ui.label(RichText::new(k.title()).font(theme.font_bold(TypeScale::Body)).color(theme.accent));
+        }
+        if recording {
+            if secondary_button(ui, theme, &ui_text("取消"), None).clicked() {
+                state.end_hotkey_capture();
+            }
+            if let Some(k) = key.filter(|k| k.is_valid() && !conflict) {
+                if primary_button(ui, theme, &ui_text("保存"), None).clicked() {
+                    state.select_cancel_key(Some(k));
+                }
+            }
+        } else {
+            if secondary_button(ui, theme, &ui_text("更改按键"), None).clicked() {
+                state.begin_cancel_capture();
+            }
+            if state.settings.cancel_hotkey.is_some() && secondary_button(ui, theme, &ui_text("恢复 Esc"), None).clicked() {
+                state.select_cancel_key(None);
+            }
+        }
+    });
+    let (hint, color) = if conflict {
+        ("与听写快捷键重复", theme.warning)
+    } else if recording && key.is_some_and(|k| !k.is_valid()) {
+        ("未识别这个按键，请换一个", theme.warning)
+    } else if recording {
+        ("按下快捷键，Esc 取消", theme.ink_secondary)
+    } else {
+        ("仅在录音、识别或上屏前润色时生效。", theme.ink_secondary)
+    };
+    ui.label(RichText::new(ui_text(hint)).font(theme.font(TypeScale::Note)).color(color));
 }
 
 pub fn title_bar(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
@@ -191,6 +234,7 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                     }
 
                     crate::views::permissions::shortcut_editor(ui, theme, state);
+                    cancel_key_editor(ui, theme, state);
                     if state.hotkey_registration_failed {
                         ui.horizontal(|ui| {
                             draw_icon(ui, Icon::AlertTriangle, 14.0, theme.warning);

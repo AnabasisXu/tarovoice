@@ -40,7 +40,7 @@ use crate::icons::Icon;
 use crate::theme::Theme;
 use crate::widgets::{extract_host, is_loopback_host};
 
-pub const APP_VERSION: &str = "0.8.2";
+pub const APP_VERSION: &str = "0.8.3";
 const MAX_UNDO_STEPS: usize = 20;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -605,6 +605,8 @@ pub struct AppState {
     pub hotkey_manager: Option<HotkeyManager>,
     pub hotkey_registration_failed: bool,
     pub capturing_hotkey: bool,
+    pub capturing_cancel_key: bool,
+    armed_cancel: Option<(Uuid, CustomHotkey)>,
     pub hotkey_draft: Option<CustomHotkey>,
     pub system_tray: Option<SystemTray>,
     pub logo_texture: Option<TextureHandle>,
@@ -852,6 +854,8 @@ impl AppState {
             hotkey_manager: None,
             hotkey_registration_failed: false,
             capturing_hotkey: false,
+            capturing_cancel_key: false,
+            armed_cancel: None,
             hotkey_draft: None,
             system_tray: None,
             logo_texture: None,
@@ -1503,6 +1507,7 @@ impl AppState {
 
     pub fn tick(&mut self, ctx: &egui::Context) {
         self.drain_messages(ctx);
+        self.sync_cancel_key();
 
         let now = Instant::now();
 
@@ -2242,9 +2247,14 @@ impl AppState {
                 }
                 AppMsg::Hotkey(ev) => match ev {
                     HotkeyEvent::CancelCapture => self.end_hotkey_capture(),
+                    HotkeyEvent::CancelDictation(session) => {
+                        if session == self.active_request_id { self.cancel_dictation_by_key(); }
+                    }
                     HotkeyEvent::Captured(mut binding) => {
                         if self.capturing_hotkey {
-                            if !binding.is_modifier() {
+                            if self.capturing_cancel_key {
+                                binding.hold = false;
+                            } else if !binding.is_modifier() {
                                 binding.hold = self.settings.custom_hotkey.is_some_and(|k| k.hold);
                             }
                             self.hotkey_draft = Some(binding);
@@ -3545,6 +3555,27 @@ impl AppState {
         self.record_commit_history(&session, &raw, &text, style);
         let _ = self.copy_text(&text);
         self.show_banner(ui_text("已保留上一段规则版到历史与剪贴板"), false);
+    }
+
+    pub fn can_cancel_dictation(&self) -> bool {
+        !self.capturing_hotkey && matches!(self.hud_mode, HUDMode::Recording { .. } | HUDMode::Transcribing { .. })
+    }
+
+    pub fn sync_cancel_key(&mut self) {
+        let binding = self.can_cancel_dictation()
+            .then(|| (self.active_request_id, self.settings.active_cancel_hotkey()));
+        if binding != self.armed_cancel {
+            self.armed_cancel = binding;
+            if let Some(manager) = &self.hotkey_manager { manager.set_cancel(binding); }
+        }
+    }
+
+    pub fn cancel_dictation_by_key(&mut self) {
+        if !self.can_cancel_dictation() { return; }
+        // Unlike "skip polish", cancelling the entire dictation must never type the fallback.
+        self.pending_direct_polish = None;
+        self.cancel_transcription();
+        self.sync_cancel_key();
     }
 
     pub fn cancel_transcription(&mut self) {
@@ -4945,8 +4976,22 @@ impl AppState {
         self.hotkey_draft = None;
     }
 
+    pub fn begin_cancel_capture(&mut self) {
+        self.begin_hotkey_capture();
+        self.capturing_cancel_key = self.capturing_hotkey;
+    }
+
+    pub fn select_cancel_key(&mut self, key: Option<CustomHotkey>) {
+        if key.is_some_and(|k| !k.is_valid() || self.settings.conflicts_with_trigger(k)) { return; }
+        self.settings.cancel_hotkey = key.map(|k| CustomHotkey { hold: false, ..k });
+        self.end_hotkey_capture();
+        self.persist_settings();
+        self.sync_cancel_key();
+    }
+
     pub fn end_hotkey_capture(&mut self) {
         self.capturing_hotkey = false;
+        self.capturing_cancel_key = false;
         self.hotkey_draft = None;
         if let Some(ref mgr) = self.hotkey_manager {
             mgr.configure(self.settings.hotkey_preset, self.settings.active_hotkey(), 0);
@@ -5556,6 +5601,33 @@ mod tests {
         state.clear_preserved_audio();
         assert!(!path.exists());
         assert!(!state.is_dictation_busy());
+    }
+
+    #[test]
+    fn cancel_key_drops_pending_direct_insert_and_ignores_late_or_idle_events() {
+        let mut state = preview_state();
+        let session = state.build_showcase_session("不要上屏", SceneMode::General, "Demo", 1);
+        state.pending_direct_polish = Some((session, true));
+        state.hud_mode = HUDMode::Transcribing {
+            engine_label: "test".into(), location: EngineLocation::Local, is_polishing: true,
+        };
+        state.sync_cancel_key();
+        let id = state.active_request_id;
+        let ctx = egui::Context::default();
+        let count = state.history.len();
+        let before = state.sandbox_text.clone();
+        let polish_id = state.polish_request_id;
+        state.tx.send(AppMsg::Hotkey(HotkeyEvent::CancelDictation(Uuid::new_v4()))).unwrap();
+        state.drain_messages(&ctx);
+        assert!(state.pending_direct_polish.is_some());
+        state.tx.send(AppMsg::Hotkey(HotkeyEvent::CancelDictation(id))).unwrap();
+        state.drain_messages(&ctx);
+        assert!(state.pending_direct_polish.is_none() && state.armed_cancel.is_none());
+        assert!(matches!(state.hud_mode, HUDMode::Hidden));
+        assert_ne!(state.polish_request_id, polish_id);
+        assert_eq!(state.history.len(), count);
+        assert_eq!(state.sandbox_text, before);
+        assert!(!state.can_cancel_dictation());
     }
 
     #[test]
