@@ -2978,6 +2978,48 @@ impl EngineEndpoint {
         }
     }
 
+    /// True for RFC1918 LAN IPs (10/8, 172.16/12, 192.168/16), Tailscale CGNAT (100.64/10),
+    /// and mDNS `.local` hostnames — used on mobile to reach a home Mac/Windows local ASR server.
+    pub fn private_lan(url: &Url) -> bool {
+        let Some(host_str) = url.host_str() else {
+            return false;
+        };
+        let name = host_str
+            .to_ascii_lowercase()
+            .trim_matches(|c| c == '[' || c == ']' || c == '.')
+            .to_string();
+        if name.ends_with(".local") && name != "local" {
+            return true;
+        }
+        if let Some(Host::Ipv4(v4)) = url.host() {
+            let [a, b, _, _] = v4.octets();
+            if a == 10 {
+                return true;
+            }
+            if a == 172 && (16..=31).contains(&b) {
+                return true;
+            }
+            if a == 192 && b == 168 {
+                return true;
+            }
+            if a == 100 && (64..=127).contains(&b) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Mobile-friendly endpoint check: permits standard `allowed` plus HTTP on private LAN / Tailscale.
+    pub fn allowed_for_mobile(url: &Url) -> bool {
+        if Self::allowed(url) {
+            return true;
+        }
+        if !url.username().is_empty() || url.password().is_some() {
+            return false;
+        }
+        Self::private_lan(url) && matches!(url.scheme(), "http" | "https")
+    }
+
     /// Same as [`parse_allowed`], plus rejects `?` and `#` on configured endpoint templates.
     pub fn parse_config_endpoint(raw: &str) -> Option<Url> {
         let trimmed = raw.trim();
