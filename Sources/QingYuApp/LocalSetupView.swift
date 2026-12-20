@@ -88,10 +88,17 @@ struct LocalSetupView: View {
                 Picker(uiText("本机识别"), selection: Binding(
                     get: { dedicated },
                     set: { useLightweight in
-                        viewModel.settings.localQwenURL = useLightweight
-                            ? LocalQwenASRClient.senseVoiceAddress : LocalQwenASRClient.sharedAddress
-                        viewModel.persistSettings()
-                        Task { await viewModel.refreshEngineHealth() }
+                        // AppKit may deliver a segmented selection while SwiftUI is updating this view.
+                        let previous = viewModel.settings.localQwenURL
+                        guard useLightweight != LocalQwenASRClient.isSenseVoiceAddress(previous) else { return }
+                        Task { @MainActor in
+                            guard viewModel.settings.asrMode == .localQwenHTTP,
+                                  viewModel.settings.localQwenURL == previous else { return }
+                            viewModel.settings.localQwenURL = useLightweight
+                                ? LocalQwenASRClient.senseVoiceAddress : LocalQwenASRClient.sharedAddress
+                            viewModel.persistSettings()
+                            await viewModel.refreshEngineHealth()
+                        }
                     }
                 )) {
                     Text(standard && viewModel.usesSenseVoice ? uiText("共享服务 · 8412") : "Qwen3-ASR").tag(false)
