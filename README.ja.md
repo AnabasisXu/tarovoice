@@ -9,10 +9,10 @@
 ショートカットを押して話すと、カーソルの位置に文章が入ります。人名やプロジェクト名は履歴で直して、覚えてほしい表記だけを辞書に追加できます。
 
 <p>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.1"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.8.1" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.2"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.8.2" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14+" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/windows.svg" height="22" alt="Windows 10 / 11" /></a>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.1"><img src="docs/assets/badges/verified-ja.svg" height="22" alt="Apple 公証済み" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.2"><img src="docs/assets/badges/verified-ja.svg" height="22" alt="Apple 公証済み" /></a>
   <a href="LICENSE"><img src="docs/assets/badges/license.svg" height="22" alt="Apache 2.0" /></a>
   <br />
   <a href="docs/LOCAL_ASR.md"><img src="docs/assets/badges/local.svg" height="22" alt="SenseVoice + Qwen3-ASR" /></a>
@@ -23,9 +23,9 @@
   <a href="https://github.com/cloveric/tarovoice/actions/workflows/windows-ci.yml"><img src="https://github.com/cloveric/tarovoice/actions/workflows/windows-ci.yml/badge.svg?branch=main" height="22" alt="Windows CI" /></a>
 </p>
 
-<a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.1/QingYu-v0.8.1-arm64.dmg"><img src="docs/assets/badges/download-ja.svg" width="244" height="56" alt="Mac 版 · Apple シリコン" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.1/QingYu-v0.8.1-win-x64-setup.exe"><img src="docs/assets/badges/download-win-ja.svg" width="244" height="56" alt="Windows x64 版" /></a>
+<a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.2/QingYu-v0.8.2-arm64.dmg"><img src="docs/assets/badges/download-ja.svg" width="244" height="56" alt="Mac 版 · Apple シリコン" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.2/QingYu-v0.8.2-win-x64-setup.exe"><img src="docs/assets/badges/download-win-ja.svg" width="244" height="56" alt="Windows x64 版" /></a>
 
-[Windows ポータブル版](https://github.com/cloveric/tarovoice/releases/download/v0.8.1/QingYu-v0.8.1-win-x64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.8.1/SHA256SUMS.txt) &nbsp; · &nbsp; [リリースノート](https://github.com/cloveric/tarovoice/releases/tag/v0.8.1)
+[Windows ポータブル版](https://github.com/cloveric/tarovoice/releases/download/v0.8.2/QingYu-v0.8.2-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.8.2/QingYu-CLI-v0.8.2-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.8.2/SHA256SUMS.txt) &nbsp; · &nbsp; [リリースノート](https://github.com/cloveric/tarovoice/releases/tag/v0.8.2)
 
 Mac 版は署名・公証済みです。Windows 版は未署名です。
 
@@ -33,7 +33,7 @@ Mac 版は署名・公証済みです。Windows 版は未署名です。
 
 [使い始める](#使い始める) · [エンジンを選ぶ](#エンジンを選ぶ) · [表記を覚えさせる](#表記を覚えさせる) · [AI 整形](#ai-整形) · [データとプライバシー](#データとプライバシー) · [ビルド](#ビルド)
 
-> **v0.8.2 のプレビュー** · ショートカットの記録、Control の長押し、右 Ctrl の 2 回押しに対応します。上のダウンロードは v0.8.1 です。画面は開発版のものです。
+> **v0.8.2 の新機能** · 日本語・英語・中国語を、話した言語のまま AI で整えます。好きなキーを登録するほか、Control の長押しや右 Ctrl の 2 回押しでも音声入力できます。
 
 ## 使い始める
 
