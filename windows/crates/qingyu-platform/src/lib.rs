@@ -1,6 +1,7 @@
 pub mod audio;
 pub mod hotkey;
 pub mod injector;
+pub mod inline_preview;
 pub mod local_service;
 pub mod locale;
 pub mod secrets;

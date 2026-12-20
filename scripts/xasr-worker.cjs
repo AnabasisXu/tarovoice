@@ -58,7 +58,10 @@ function createWorker(recognizer) {
   const sessions = new Map();
   function drop(name) {
     const s = sessions.get(name);
-    if (s) clearInterval(s.timer);
+    if (s) {
+      clearInterval(s.timer);
+      s.preview?.end();
+    }
     sessions.delete(name);
     return s;
   }
@@ -69,7 +72,10 @@ function createWorker(recognizer) {
     if (!s.sound && samples.some(value => value !== 0)) s.sound = true;
     s.sampleRate = sampleRate;
     s.stream.acceptWaveform({sampleRate, samples});
-    while (recognizer.isReady(s.stream)) recognizer.decode(s.stream);
+    while (recognizer.isReady(s.stream)) {
+      recognizer.decode(s.stream);
+      s.decoded = true;
+    }
   }
   function read(name, s, final) {
     const fd = fs.openSync(name, 'r');
@@ -104,19 +110,38 @@ function createWorker(recognizer) {
       return {s, reused};
     } finally { fs.closeSync(fd); }
   }
+  function publish(entry, state) {
+    const out = entry.preview;
+    if (!out || !state.decoded || out.writableNeedDrain) return;
+    state.decoded = false;
+    // Only the changing end of the hypothesis fits in the single-line preview.
+    // Preview errors never invalidate the decoder used by /transcribe.
+    try {
+      const text = Array.from(recognizer.getResult(state.stream).text.trim()
+        .replace(/([，。！、？；：]) +(?=[\u3400-\u9fff])/gu, '$1')).slice(-96).join('');
+      if (text !== entry.last) {
+        out.write(JSON.stringify({text}) + '\n');
+        entry.last = text;
+      }
+    } catch { out.end(); entry.preview = null; }
+  }
   function start(name) {
-    if (sessions.has(name)) return;
+    if (sessions.has(name)) return sessions.get(name);
     const entry = {state: null, started: Date.now()};
     entry.timer = setInterval(() => {
       try {
         if (!fs.existsSync(name) || Date.now() - (entry.state?.updated ?? entry.started) > 30000)
           return drop(name);
         const result = read(name, entry.state, false);
-        if (result) entry.state = result.s;
+        if (result) {
+          entry.state = result.s;
+          publish(entry, result.s);
+        }
       } catch { drop(name); } // Retry the finalized WAV at /transcribe.
     }, 120);
     entry.timer.unref();
     sessions.set(name, entry);
+    return entry;
   }
   function finish(name) {
     const entry = drop(name);
@@ -139,7 +164,7 @@ function createWorker(recognizer) {
       res.end(body);
     }
     if (req.method === 'GET' && req.url === '/health')
-      return reply(200, JSON.stringify({ok: true, service, model}), 'application/json');
+      return reply(200, JSON.stringify({ok: true, service, model, preview: 'ndjson-v1'}), 'application/json');
     if (req.method !== 'POST' || !['/stream/start','/transcribe'].includes(req.url))
       return reply(404, 'Not found');
     if (req.headers.origin || !/^application\/json\b/i.test(req.headers['content-type'] || ''))
@@ -155,8 +180,16 @@ function createWorker(recognizer) {
       if (typeof name !== 'string' || !path.isAbsolute(name) || !/\.wav$/i.test(name) ||
           /^[\\/]{2}/.test(name) || !fs.statSync(name).isFile()) return reply(400, 'Invalid WAV');
       if (req.url === '/stream/start') {
-        start(name);
-        return reply(202, 'OK');
+        const entry = start(name);
+        if (req.headers.accept !== 'application/x-ndjson' || entry.preview)
+          return reply(202, 'OK');
+        res.writeHead(200, {'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store'});
+        res.flushHeaders();
+        entry.preview = res;
+        entry.last = '';
+        // Closing the UI must not cancel the streaming head start.
+        res.on('close', () => { if (entry.preview === res) entry.preview = null; });
+        return;
       }
       const {text, reused} = finish(name);
       res.setHeader('X-ASR-Model', 'X-ASR');

@@ -380,6 +380,9 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                             title_row(ui, theme, None, &ui_text("版本与更新"), tag_size, |ui| {
                                 pill_tag(ui, theme, &version, theme.accent, theme.accent_soft, Color32::TRANSPARENT, None);
                             });
+                            if ui.link(ui_text("在 GitHub 加星")).clicked() {
+                                crate::invitation::open_repository(state);
+                            }
                             if checkbox_row(
                                 ui,
                                 theme,

@@ -66,6 +66,13 @@ pub fn hud_border_color(theme: &Theme, mode: &HUDMode) -> Color32 {
     }
 }
 
+pub fn paint_preview(ui: &Ui, theme: &Theme, rect: Rect, draft: &str) {
+    let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+    let line = painter.layout_no_wrap(draft.to_owned(), theme.font(TypeScale::Editor), theme.ink_secondary);
+    let x = rect.left().min(rect.right() - line.size().x);
+    painter.galley(pos2(x, rect.center().y - line.size().y / 2.0), line, theme.ink_secondary);
+}
+
 pub fn format_elapsed(secs: f32) -> String {
     let tenths_total = (secs.max(0.0) * 10.0) as u32;
     let mins = tenths_total / 600;
@@ -216,8 +223,15 @@ pub fn render_hud_mode(
             app_name,
             scene,
             location,
-            ..
+            preview,
         } => {
+            if is_desktop && !preview.is_empty() {
+                Frame::new().fill(theme.hud_background).corner_radius(12.0)
+                    .inner_margin(Margin::symmetric(12, 6)).show(ui, |ui| {
+                        let (rect, _) = ui.allocate_exact_size(vec2(364.0, 24.0), Sense::hover());
+                        paint_preview(ui, theme, rect, preview);
+                    });
+            }
             render_recording_capsule(
                 ui,
                 theme,

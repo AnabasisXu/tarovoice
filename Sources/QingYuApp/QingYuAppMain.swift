@@ -188,6 +188,10 @@ private enum PreviewSnapshotRenderer {
         vmLex.selectedLexiconID = vmLex.entries.dropFirst(2).first?.id
         vmLex.lexiconUndoStack.append(LexiconUndoItem(label: uiText("新增「清语测试」"), previousEntries: vmLex.entries))
 
+        guard saveOffscreenWindow(ProjectInvitationBanner(open: {}, dismiss: {})
+            .padding(24).frame(width: 810, height: 130).background(QingYuTheme.canvas),
+            size: NSSize(width: 810, height: 130), dark: false,
+            to: dirURL.appendingPathComponent("project-invitation.png")) else { return false }
         let r1 = saveOffscreenWindow(hudLight, size: NSSize(width: 1190, height: 1140), dark: false, to: dirURL.appendingPathComponent("v03-hud-light.png"))
         let r2 = saveOffscreenWindow(hudDark, size: NSSize(width: 1190, height: 1140), dark: true, to: dirURL.appendingPathComponent("v03-hud-dark.png"))
         let r3 = saveMainWindow(vmSandbox, width: 1180, height: 800, to: dirURL.appendingPathComponent("v03-sandbox-light.png"))
@@ -324,6 +328,7 @@ private enum PreviewSnapshotRenderer {
         vmOnboard.engineHealth = EngineHealth(isHealthy: true, title: uiText("本机已就绪"),
             detail: "X-ASR-zh-en-480ms-int8 · 127.0.0.1:18414", localState: .shared)
         vmOnboard.engineHealth.isXASR = true
+        vmOnboard.engineHealth.supportsXASRPreview = true
         guard saveMainWindow(vmOnboard, width: 1220, height: 808,
                              to: dirURL.appendingPathComponent("engines-xasr.png")) else { return false }
 

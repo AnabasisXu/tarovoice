@@ -1238,6 +1238,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var appearanceMode: AppearanceMode = .system
     public var prefersLargeText: Bool = false
     public var asrMode: ASREngineMode = .localQwenHTTP
+    public var xasrInlinePreview = false
     public var localQwenURL: String = "http://127.0.0.1:8412"
     public var asrTimeoutSeconds: Double = 25
 
@@ -1462,6 +1463,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         appearanceMode = (try? c.decodeIfPresent(AppearanceMode.self, forKey: .appearanceMode)) ?? d.appearanceMode
         prefersLargeText = (try? c.decodeIfPresent(Bool.self, forKey: .prefersLargeText)) ?? d.prefersLargeText
         asrMode = (try? c.decodeIfPresent(ASREngineMode.self, forKey: .asrMode)) ?? d.asrMode
+        xasrInlinePreview = (try? c.decode(Bool.self, forKey: .xasrInlinePreview)) ?? false
         localQwenURL = (try? c.decodeIfPresent(String.self, forKey: .localQwenURL)) ?? d.localQwenURL
         asrTimeoutSeconds = (try? c.decodeIfPresent(Double.self, forKey: .asrTimeoutSeconds)) ?? d.asrTimeoutSeconds
         allowExternalAudioUpload = (try? c.decodeIfPresent(Bool.self, forKey: .allowExternalAudioUpload)) ?? d.allowExternalAudioUpload
@@ -1583,6 +1585,7 @@ public struct EngineHealth: Equatable, Sendable {
     public var localState: LocalServiceState?
     public var isSenseVoice: Bool = false
     public var isXASR: Bool = false
+    public var supportsXASRPreview = false
     public var isHealthy: Bool
     public var location: EngineLocation
     public var title: String

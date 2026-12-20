@@ -149,6 +149,8 @@ pub fn render_main_window(ctx: &egui::Context, theme: &Theme, state: &mut AppSta
             }
         });
 
+    crate::invitation::render(ctx, theme, state, sidebar_w);
+
     // Bottom floating status banner
     if let Some((msg, can_undo, _)) = state.status_banner.clone() {
         let show_undo = can_undo && state.selected_tab == AppTab::Lexicon && state.latest_undo_label().is_some();

@@ -7,6 +7,77 @@ import QingYuCore
 
 final class AppViewModelTests: XCTestCase {
     @MainActor
+    func testProjectInvitationUsesDistinctDaysAndIgnoresDemos() {
+        func history(_ count: Int, days: Int) -> [HistoryRecord] {
+            (0..<count).map { i in
+                HistoryRecord(timestamp: Calendar.current.date(byAdding: .day, value: -(i % days), to: Date())!,
+                              activeAppName: "Test", scene: .general, rawText: "", finalText: "",
+                              selectedStyle: .raw, asrEngineLabel: "X-ASR", asrLatencyMs: 10)
+            }
+        }
+        XCTAssertFalse(ProjectInvitation.eligible(history(9, days: 3)))
+        XCTAssertFalse(ProjectInvitation.eligible(history(12, days: 2)))
+        var records = history(10, days: 3)
+        XCTAssertTrue(ProjectInvitation.eligible(records))
+        records[0].engineLocation = .simulated
+        XCTAssertFalse(ProjectInvitation.eligible(records))
+        XCTAssertEqual(ProjectInvitation.repository.absoluteString, "https://github.com/cloveric/tarovoice")
+    }
+
+    @MainActor
+    func testXASRPreviewIsTemporaryAndPreservesSurroundingText() async throws {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.prohibited)
+        let field = NSTextView(frame: NSRect(x: 0, y: 0, width: 360, height: 80))
+        field.string = "前缀 🍐 后缀"
+        field.setSelectedRange(NSRange(location: 6, length: 0))
+        let selection = field.selectedRange()
+        let panel = XASRInlinePreview.makePanel()
+        defer { panel.close() }
+        XCTAssertTrue(panel.ignoresMouseEvents)
+        XCTAssertTrue(panel.styleMask.contains(.nonactivatingPanel))
+        let label = try XCTUnwrap(panel.contentView as? NSTextField)
+        let draft = XASRInlinePreview(target: nil, focus: nil) { label.stringValue = $0 }
+        draft.update("时机")
+        XCTAssertEqual(label.stringValue, "时机")
+        draft.update("实机测试\nX-ASR")
+        XCTAssertEqual(label.stringValue, "实机测试 X-ASR")
+        draft.clear()
+        XCTAssertTrue(label.stringValue.isEmpty)
+        XCTAssertEqual(field.string, "前缀 🍐 后缀")
+        XCTAssertEqual(field.selectedRange(), selection)
+
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let vm = AppViewModel(dataDirectory: dir, enableSystemHooks: false, secretStore: InMemorySecretStore())
+        defer { vm.shutDown() }
+        vm.settings.localQwenURL = LocalQwenASRClient.xasrAddress
+        XCTAssertTrue(vm.canPreviewXASR)
+        vm.settings.asrMode = .openai
+        XCTAssertFalse(vm.canPreviewXASR)
+        vm.settings.asrMode = .localQwenHTTP
+        vm.settings.localQwenURL = LocalQwenASRClient.sharedAddress
+        XCTAssertFalse(vm.canPreviewXASR)
+        vm.engineHealth = EngineHealth(isHealthy: true, title: "X-ASR", detail: "")
+        vm.engineHealth.isXASR = true
+        XCTAssertTrue(vm.canPreviewXASR)
+    }
+
+    @MainActor
+    func testXASRPreviewTracksCaretWithinFieldAcrossMonitors() {
+        let screen = CGRect(x: -1440, y: 150, width: 1440, height: 900)
+        let field = CGRect(x: -520, y: 300, width: 300, height: 40)
+        func frame(_ x: CGFloat, _ y: CGFloat) -> CGRect? {
+            XASRInlinePreview.frame(caret: CGRect(x: x, y: y, width: 0, height: 20), field: field,
+                                    primaryTop: 900, screen: screen, width: 160, height: 24)
+        }
+        XCTAssertEqual(frame(-512, 310), CGRect(x: -512, y: 568, width: 160, height: 24))
+        XCTAssertEqual(frame(-220, 310)?.maxX, -220)
+        XCTAssertNil(frame(-580, 310))
+        XCTAssertNil(frame(-480, 280))
+    }
+
+    @MainActor
     func testCustomShortcutRecordingCancelModeAndRoundTrip() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }

@@ -110,7 +110,7 @@ struct LocalSetupView: View {
                     }
                 )) {
                     Text(uiText("SenseVoice · 轻量")).tag(LocalQwenASRClient.senseVoiceAddress)
-                    Text("X-ASR").tag(LocalQwenASRClient.xasrAddress)
+                    Text(uiText("X-ASR · 流式")).tag(LocalQwenASRClient.xasrAddress)
                     Text(standard && viewModel.localASRLabel != nil ? uiText("共享服务 · 8412") : "Qwen3-ASR").tag(LocalQwenASRClient.sharedAddress)
                 }
                 .pickerStyle(.segmented)
@@ -118,7 +118,20 @@ struct LocalSetupView: View {
                 .controlSize(.large)
                 .frame(maxWidth: 490)
             }
-            if viewModel.usesXASR {
+            if viewModel.canPreviewXASR {
+                Toggle(uiText("在输入框实时预览"), isOn: Binding(
+                    get: { viewModel.settings.xasrInlinePreview },
+                    set: { viewModel.settings.xasrInlinePreview = $0; viewModel.persistSettings() }
+                ))
+                .toggleStyle(.switch)
+                .accessibilityLabel(uiText("在输入框实时预览"))
+                .font(.qingYu(.action, weight: .medium))
+                .fixedSize()
+                .help(uiText("结束时才写入定稿。无法定位光标时，在录音浮窗预览。"))
+                if viewModel.settings.xasrInlinePreview && health.isHealthy && !health.supportsXASRPreview {
+                    Link(uiText("请更新本机 X-ASR 服务以启用预览"), destination: LocalSetup.xasrGuideURL)
+                        .font(.qingYu(.note))
+                }
                 Text(uiText("中英混说 · 边说边识别，暂不支持日语。"))
                     .font(.qingYu(.note, weight: .medium))
                     .foregroundStyle(QingYuTheme.inkSecondary)

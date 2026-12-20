@@ -13,7 +13,8 @@ enum InjectionOutcome {
 @MainActor
 final class TextInjector {
     // Compare AX identities and selection metadata only. Never read the field's value.
-    struct InputFocus {
+    // Immutable AX references may also be queried on the preview worker.
+    struct InputFocus: @unchecked Sendable {
         let element: AXUIElement
         let window: AXUIElement?
         let selection: CFRange?
@@ -37,6 +38,10 @@ final class TextInjector {
 
     static func inputFocus(for target: FocusTarget) -> InputFocus? {
         guard isAccessibilityTrusted(), target.matches(frontmostTarget()) else { return nil }
+        return readFocus(for: target)
+    }
+
+    nonisolated static func readFocus(for target: FocusTarget) -> InputFocus? {
         let app = AXUIElementCreateApplication(target.pid)
         AXUIElementSetMessagingTimeout(app, 0.08)
         func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {

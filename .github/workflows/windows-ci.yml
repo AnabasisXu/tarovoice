@@ -80,9 +80,9 @@ jobs:
 
       - name: Test, build & package Windows release
         run: |
-          ./windows/scripts/build-windows.ps1 -Version "0.8.5"
-          if (-not (Test-Path "windows/dist/QingYu-v0.8.5-win-x64-setup.exe")) {
-            throw "Expected NSIS installer windows/dist/QingYu-v0.8.5-win-x64-setup.exe was not generated."
+          ./windows/scripts/build-windows.ps1 -Version "0.8.6"
+          if (-not (Test-Path "windows/dist/QingYu-v0.8.6-win-x64-setup.exe")) {
+            throw "Expected NSIS installer windows/dist/QingYu-v0.8.6-win-x64-setup.exe was not generated."
           }
 
       - name: Upload Windows artifacts
