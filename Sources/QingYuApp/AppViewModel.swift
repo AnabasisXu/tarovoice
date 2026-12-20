@@ -2504,10 +2504,10 @@ final class AppViewModel: ObservableObject {
         var destinationSession = session
         destinationSession.isPrivateApp = session.isPrivateApp || pipeline.isPrivateApp(bundleID: target.bundleID)
         hudController?.setEditable(false)
-        let activated = TextInjector.activateProcess(target)
+        let activation = TextInjector.activateProcess(target)
         pasteTask = Task {
             defer { if !Task.isCancelled { pasteTask = nil } }
-            if activated { try? await Task.sleep(nanoseconds: 160_000_000) }
+            let activated = await activation.wait { self.hudMode == expectedMode }
             guard !Task.isCancelled, hudMode == expectedMode else { return }
             guard activated, target.matches(TextInjector.frontmostTarget()) else {
                 fallbackCopyWithError(text: text, session: destinationSession, style: style,

@@ -107,8 +107,72 @@ final class TextInjector {
         application(for: target) != nil
     }
 
-    static func activateProcess(_ target: FocusTarget) -> Bool {
-        application(for: target)?.activate(options: []) ?? false
+    /// Begin the switch in the button event, before yielding to the next run loop.
+    static func activateProcess(_ target: FocusTarget) -> Activation {
+        Activation(target, source: frontmostTarget()) {
+            guard let app = application(for: target) else { return false }
+            if NSApp?.isActive == true {
+                NSApp.yieldActivation(to: app)
+                return app.activate(from: .current, options: [])
+            }
+            return app.activate(options: [])
+        }
+    }
+
+    @MainActor
+    struct Activation {
+        let target: FocusTarget
+        let source: FocusTarget?
+        private let started = ContinuousClock.now
+        private let retryAfter: Duration?
+
+        init(_ target: FocusTarget, source: FocusTarget?, request: () -> Bool) {
+            self.target = target
+            self.source = source
+            // AppKit reports whether it sent a request, not which app now has focus.
+            retryAfter = target.matches(source) ? nil : (request() ? .milliseconds(160) : .milliseconds(20))
+        }
+
+        func wait(stillCurrent: () -> Bool) async -> Bool {
+            await wait(
+                frontmost: TextInjector.frontmostTarget,
+                retry: {
+                    // A nonactivating HUD may be unable to hand off activation via AppKit.
+                    guard TextInjector.isAccessibilityTrusted(), TextInjector.isProcessAlive(target) else { return }
+                    let element = AXUIElementCreateApplication(target.pid)
+                    AXUIElementSetMessagingTimeout(element, 0.08)
+                    _ = AXUIElementSetAttributeValue(element, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+                },
+                stillCurrent: stillCurrent,
+                elapsed: { started.duration(to: .now) },
+                pause: { try? await Task.sleep(for: $0) }
+            )
+        }
+
+        func wait(
+            frontmost: () -> FocusTarget?,
+            retry: () -> Void,
+            stillCurrent: () -> Bool,
+            elapsed: () -> Duration,
+            pause: (Duration) async -> Void
+        ) async -> Bool {
+            var retried = false
+            while !Task.isCancelled, stillCurrent(), elapsed() < .seconds(1) {
+                let current = frontmost()
+                if target.matches(current) { return true }
+                // Never reactivate after the user has moved on to a third app.
+                guard let retryAfter else { return false }
+                if let current, current.pid != ProcessInfo.processInfo.processIdentifier,
+                   source?.matches(current) != true { return false }
+                if !retried, elapsed() >= retryAfter {
+                    retried = true
+                    retry()
+                    continue
+                }
+                await pause(.milliseconds(20))
+            }
+            return false
+        }
     }
 
     @discardableResult
