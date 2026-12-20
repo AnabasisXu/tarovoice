@@ -8,17 +8,17 @@
 
 Press a shortcut, speak, and the text lands at your cursor. **QingYu** is open source, can transcribe entirely on your computer, and remembers the spellings you teach it.
 
-<a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.3/QingYu-v0.8.3-arm64.dmg"><img src="docs/assets/badges/download-en.svg" width="244" height="56" alt="Download for Mac · Apple silicon" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.3/QingYu-v0.8.3-win-x64-setup.exe"><img src="docs/assets/badges/download-win-en.svg" width="244" height="56" alt="Download for Windows x64" /></a>
+<a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.4/QingYu-v0.8.4-arm64.dmg"><img src="docs/assets/badges/download-en.svg" width="244" height="56" alt="Download for Mac · Apple silicon" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.4/QingYu-v0.8.4-win-x64-setup.exe"><img src="docs/assets/badges/download-win-en.svg" width="244" height="56" alt="Download for Windows x64" /></a>
 
-[Windows portable ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.8.3/QingYu-v0.8.3-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.8.3/QingYu-CLI-v0.8.3-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.8.3/SHA256SUMS.txt) &nbsp; · &nbsp; [Release notes](https://github.com/cloveric/tarovoice/releases/tag/v0.8.3)
+[Windows portable ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.8.4/QingYu-v0.8.4-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.8.4/QingYu-CLI-v0.8.4-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.8.4/SHA256SUMS.txt) &nbsp; · &nbsp; [Release notes](https://github.com/cloveric/tarovoice/releases/tag/v0.8.4)
 
 Apple silicon · macOS 14+　/　Windows 10 or 11 · x64 · unsigned
 
 <p>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.3"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.8.3" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.4"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.8.4" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14+" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/windows.svg" height="22" alt="Windows 10 / 11" /></a>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.3"><img src="docs/assets/badges/verified-en.svg" height="22" alt="Apple notarized" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.4"><img src="docs/assets/badges/verified-en.svg" height="22" alt="Apple notarized" /></a>
   <a href="LICENSE"><img src="docs/assets/badges/license.svg" height="22" alt="Apache 2.0" /></a>
 </p>
 
@@ -37,6 +37,7 @@ Apple silicon · macOS 14+　/　Windows 10 or 11 · x64 · unsigned
 
 ## What’s new
 
+- **v0.8.4** · On Mac, QingYu waits for the original app to return to the foreground before pasting. On Windows, starting dictation from the tray or floating launcher keeps the original input window even when another app takes focus.
 - **v0.8.3** · Press Esc to cancel while recording, transcribing or polishing. You can change the key. On Windows, start local Qwen once or at every login, and QingYu tries to recover its own worker if it stops. The dictionary editor no longer gets stuck behind a gray overlay.
 - **v0.8.2** · AI polish keeps English, Chinese and Japanese in the language you spoke. Record your own shortcut, or double-tap right Ctrl. On Windows, choose the paste key for terminals and remote desktops. The Mac command-line tool has its own download.
 - **v0.8.1** · Run SenseVoice locally, next to Qwen3-ASR. Copy a setup prompt for your AI assistant. On Windows, the focus card works from the keyboard.

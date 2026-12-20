@@ -8,17 +8,17 @@
 
 ショートカットを押して話すと、カーソルの位置に文章が入ります。清語はオープンソースで、音声認識をパソコンの中だけで行えます。聞き間違えた名前は一度直せば、次から正しく書きます。
 
-<a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.3/QingYu-v0.8.3-arm64.dmg"><img src="docs/assets/badges/download-ja.svg" width="244" height="56" alt="Mac 版 · Apple シリコン" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.3/QingYu-v0.8.3-win-x64-setup.exe"><img src="docs/assets/badges/download-win-ja.svg" width="244" height="56" alt="Windows x64 版" /></a>
+<a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.4/QingYu-v0.8.4-arm64.dmg"><img src="docs/assets/badges/download-ja.svg" width="244" height="56" alt="Mac 版 · Apple シリコン" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.4/QingYu-v0.8.4-win-x64-setup.exe"><img src="docs/assets/badges/download-win-ja.svg" width="244" height="56" alt="Windows x64 版" /></a>
 
-[Windows ポータブル版](https://github.com/cloveric/tarovoice/releases/download/v0.8.3/QingYu-v0.8.3-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.8.3/QingYu-CLI-v0.8.3-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.8.3/SHA256SUMS.txt) &nbsp; · &nbsp; [リリースノート](https://github.com/cloveric/tarovoice/releases/tag/v0.8.3)
+[Windows ポータブル版](https://github.com/cloveric/tarovoice/releases/download/v0.8.4/QingYu-v0.8.4-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.8.4/QingYu-CLI-v0.8.4-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.8.4/SHA256SUMS.txt) &nbsp; · &nbsp; [リリースノート](https://github.com/cloveric/tarovoice/releases/tag/v0.8.4)
 
 Mac 版は署名・公証済みです。Windows 版は未署名です。
 
 <p>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.3"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.8.3" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.4"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.8.4" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14+" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/windows.svg" height="22" alt="Windows 10 / 11" /></a>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.3"><img src="docs/assets/badges/verified-ja.svg" height="22" alt="Apple 公証済み" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.4"><img src="docs/assets/badges/verified-ja.svg" height="22" alt="Apple 公証済み" /></a>
   <a href="LICENSE"><img src="docs/assets/badges/license.svg" height="22" alt="Apache 2.0" /></a>
 </p>
 
@@ -37,6 +37,7 @@ Mac 版は署名・公証済みです。Windows 版は未署名です。
 
 ## 最近の更新
 
+- **v0.8.4** · Mac では元のアプリが最前面に戻ってから貼り付けます。Windows ではタスクトレイやフローティングボタンから音声入力を開始した直後に別のウィンドウが手前に出ても、元の入力先を保持します。
 - **v0.8.3** · 録音中、文字起こし中、文章調整中に Esc でキャンセルできます。キーは変更できます。Windows ではローカル Qwen を一度だけ起動するか、ログイン時に常駐させるかを選べ、常駐中に止まると復旧を試みます。辞書の編集画面が灰色のまま入力できなくなる問題も修正しました。
 - **v0.8.2** · AI 整形が話した言語を保つようになりました。好きなキーをショートカットに登録でき、右 Ctrl の 2 回押しも使えます。Windows では端末やリモートデスクトップ用の貼り付けキーを選べます。Mac 用コマンドラインツールを単体でダウンロードできます。
 - **v0.8.1** · SenseVoice をローカルで動かし、Qwen3-ASR と併用できます。AI アシスタントに渡す設定手順をコピーできます。Windows のフォーカス確認カードはキーボードで操作できます。
