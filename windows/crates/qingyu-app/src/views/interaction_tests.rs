@@ -595,3 +595,62 @@ fn editing_history_teaches_a_phrase_and_undo_preserves_revision() {
     assert!(!page.state.entries.iter().any(|e| e.history_aliases.iter().any(|a| a=="时机测试")));
     assert_eq!(page.state.history[0].display_text(), "用 AGY 做实机测试。");
 }
+
+#[test]
+fn offline_local_setup_distinguishes_start_from_login_and_shared_service() {
+    use qingyu_core::{EngineHealth, EngineLocation, LocalQwenASRClient, LocalServiceState};
+
+    let mut page = Page::open(AppTab::Engines);
+    page.state.engines_ui.page = EnginesPage::Speech;
+    page.state.settings.local_qwen_url = LocalQwenASRClient::SHARED_ADDRESS.into();
+    page.state.local_install.python = Some("python.exe".into());
+    page.state.local_install.model = Some("model".into());
+    page.state.local_service_status = Default::default();
+    page.state.engine_health = EngineHealth::new(
+        false, EngineLocation::Local, "offline", "", None, Some(LocalServiceState::Offline),
+    );
+    page.frame(Vec::new());
+    page.frame(Vec::new());
+    assert!(page.rect("启动").right() < page.rect("开启常驻").left());
+    page.state.local_service_status.autostart_enabled = true;
+    page.frame(Vec::new());
+    assert!(page.shows("启动") && !page.shows("开启常驻"));
+    page.state.engine_health = EngineHealth::new(
+        true, EngineLocation::Local, "ready", "18412", None, Some(LocalServiceState::Resident),
+    );
+    page.frame(Vec::new());
+    assert!(!page.shows("启动"), "a resident started at logon may not have a PID file yet");
+    page.state.settings.local_qwen_url = LocalQwenASRClient::SENSE_VOICE_ADDRESS.into();
+    page.state.engine_health = EngineHealth::new(
+        false, EngineLocation::Local, "offline", "", None, Some(LocalServiceState::Offline),
+    );
+    page.frame(Vec::new());
+    assert!(!page.shows("启动") && !page.shows("开启常驻"));
+}
+
+#[test]
+fn dictionary_editor_accepts_typing_after_dismissing_the_backdrop() {
+    let mut page = Page::open(AppTab::Lexicon);
+    let entry = page.state.entries.iter().find(|e| e.term == "清语").unwrap().clone();
+    page.state.lexicon_search = entry.term.clone();
+    page.frame(Vec::new());
+    page.frame(Vec::new());
+    let y = page.find("清语").last().unwrap().center().y;
+    let pencil = pos2(SCREEN.x - 24.0 - 1.0 - 16.0 - 44.0 - 12.0 - 44.0 - 12.0 - 2.0 - 14.0 - 30.0, y);
+    page.click_at(pencil);
+    assert!(page.shows("编辑词条"));
+    page.click_at(pos2(30.0, 400.0));
+    assert!(page.state.lexicon_editor.is_none());
+    page.click_at(pencil);
+    assert!(page.shows("编辑词条"));
+    let label = page.rect("标准词条");
+    let field = pos2(label.left() + 60.0, label.bottom() + 20.0);
+    let card = egui::LayerId::new(egui::Order::Foreground, egui::Id::new("lexicon_editor_modal"));
+    assert_eq!(page.ctx.layer_id_at(field), Some(card), "the backdrop must stay behind the editor");
+    page.click_at(field);
+    page.frame(vec![Event::Text("测试".into())]);
+    assert_eq!(page.state.lexicon_editor.as_ref().unwrap().term, "清语测试");
+    page.click("保存");
+    assert!(page.state.lexicon_editor.is_none());
+    assert!(page.state.entries.iter().any(|e| e.id == entry.id && e.term == "清语测试"));
+}

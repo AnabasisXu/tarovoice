@@ -113,8 +113,7 @@ fn render_speech_page(ui: &mut Ui, theme: &Theme, state: &mut AppState, w: f32) 
             },
         );
         if recheck {
-            state.local_service_message = None;
-            state.refresh_engine_health();
+            state.recheck_engine();
         }
     });
 

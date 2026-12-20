@@ -495,7 +495,7 @@ fn render_sidebar_footer(ui: &mut Ui, theme: &Theme, state: &mut AppState, width
     })
     .on_hover_text(&health.detail);
     if refresh {
-        state.refresh_engine_health();
+        state.recheck_engine();
     }
 
     // 4. Version, updates and the setup guide

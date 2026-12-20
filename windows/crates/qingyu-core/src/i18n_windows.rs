@@ -106,6 +106,7 @@ pub(crate) const WINDOWS_TEXT: &[(&str, &str, &str)] = &[
     ("开机常驻本机千问 (18412)", "Run local Qwen at sign-in (18412)", "サインイン時にローカル Qwen を起動（18412）"),
     ("停止", "Stop", "停止"),
     ("启动", "Start", "起動"),
+    ("点「启动」立即使用。选择「开启常驻」还会在登录时自动启动。", "Choose Start to run now. Run at login also starts the service when you sign in.", "「起動」で今すぐ使えます。常駐を有効にするとログイン時にも起動します。"),
     ("无法创建目录：{0}", "Can’t create the folder: {0}", "フォルダーを作成できません：{0}"),
     ("写入临时文件失败：{0}", "Can’t write a temporary file: {0}", "一時ファイルに書き込めません：{0}"),
     ("替换文件失败：{0}", "Can’t replace the file: {0}", "ファイルを置き換えできません：{0}"),

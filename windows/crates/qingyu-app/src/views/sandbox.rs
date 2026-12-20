@@ -478,7 +478,7 @@ pub fn apply_hud_actions(state: &mut AppState, actions: Vec<HudAction>, ctx: Opt
             HudAction::RetryAudio => state.retry_preserved_audio(),
             HudAction::RetryRecording => state.start_recording(state.preserved_audio_sandbox),
             HudAction::OpenMicSettings => state.open_mic_settings(),
-            HudAction::RecheckEngine => state.refresh_engine_health(),
+            HudAction::RecheckEngine => state.recheck_engine(),
             HudAction::CopyText(t) => {
                 let copied = state.copy_text(&t);
                 if let HUDMode::Committed(toast) = &mut state.hud_mode {
