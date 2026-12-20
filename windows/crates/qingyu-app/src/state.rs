@@ -186,6 +186,7 @@ fn append_sandbox_text(previous: &str, text: &str) -> String {
 pub enum HUDMode {
     Hidden,
     Recording {
+        preview: String,
         app_name: String,
         scene: SceneMode,
         location: EngineLocation,
@@ -614,6 +615,7 @@ pub struct AppState {
     // Mirror copies of store state kept in sync for lock-free UI rendering
     pub settings: AppSettings,
     pub ui_preferences: UiPreferences,
+    pub project_invitation: crate::invitation::Invitation,
     pub entries: Vec<LexiconEntry>,
     pub associations: Vec<AssociationRule>,
     pub history: Vec<HistoryRecord>,
@@ -646,6 +648,7 @@ pub struct AppState {
     pub hud_last_size: egui::Vec2,
     pub frame_had_popup: bool,
     pub candidate_warning: Option<(String, Instant)>,
+    xasr_preview: Option<crate::xasr_preview::XasrPreview>,
     pub locked_focus: Option<FocusSnapshot>,
     pub recording_destination: Option<AudioDestination>,
     pub recording_in_sandbox: bool,
@@ -860,6 +863,7 @@ impl AppState {
             system_tray: None,
             logo_texture: None,
             settings,
+            project_invitation: Default::default(),
             ui_preferences,
             entries,
             associations,
@@ -888,6 +892,7 @@ impl AppState {
             hud_last_size: egui::vec2(522.0, 200.0),
             frame_had_popup: false,
             candidate_warning: None,
+            xasr_preview: None,
             locked_focus: None,
             recording_destination: None,
             recording_in_sandbox: true,
@@ -1129,6 +1134,10 @@ impl AppState {
         LocalQwenASRClient::is_xasr_address(&self.settings.local_qwen_url)
             || (self.engine_health.is_healthy && self.engine_health.location == EngineLocation::Local
                 && self.engine_health.is_xasr)
+    }
+
+    pub fn can_preview_xasr(&self) -> bool {
+        self.settings.asr_mode == ASREngineMode::LocalQwenHTTP && self.uses_xasr()
     }
 
     pub fn current_asr_title(&self) -> String {
@@ -1445,10 +1454,13 @@ impl AppState {
     }
 
     pub fn persist_settings(&mut self) {
+        if !self.settings.xasr_inline_preview { self.end_xasr_preview(); }
         if let Ok(mut guard) = self.store.lock() {
             if guard.settings.local_qwen_url != self.settings.local_qwen_url
                 || guard.settings.asr_mode != self.settings.asr_mode
             {
+                self.xasr_preview = None;
+                if let HUDMode::Recording { preview, .. } = &mut self.hud_mode { preview.clear(); }
                 self.health_request_id = Uuid::new_v4();
                 if self.hud_recheck_for.take() == Some(self.active_request_id) {
                     if let HUDMode::Error(info) = &mut self.hud_mode {
@@ -1516,6 +1528,13 @@ impl AppState {
 
     pub fn tick(&mut self, ctx: &egui::Context) {
         self.drain_messages(ctx);
+        if let Some(live) = &mut self.xasr_preview {
+            if let HUDMode::Recording { preview, .. } = &mut self.hud_mode {
+                live.refresh(preview);
+            } else {
+                self.xasr_preview = None;
+            }
+        }
         self.sync_cancel_key();
 
         let now = Instant::now();
@@ -2448,7 +2467,12 @@ impl AppState {
         if destination.mode == ASREngineMode::LocalQwenHTTP && self.uses_xasr() {
             if let Some(path) = self.recorder.current_path() {
                 let client = LocalQwenASRClient::new(&self.settings.local_qwen_url, 3.0, false);
-                self.runtime.spawn(async move { client.start_xasr_stream(&path).await });
+                if self.can_preview_xasr() && self.settings.xasr_inline_preview {
+                    self.xasr_preview = Some(crate::xasr_preview::XasrPreview::start(
+                        &self.runtime, client, path, focus.clone()));
+                } else {
+                    self.runtime.spawn(async move { client.start_xasr_stream(&path).await });
+                }
             }
         }
 
@@ -2461,6 +2485,7 @@ impl AppState {
         self.abort_active_task();
         self.abort_polish_task();
         self.hud_mode = HUDMode::Recording {
+            preview: String::new(),
             app_name,
             scene,
             location,
@@ -2481,7 +2506,13 @@ impl AppState {
         self.update_tray_labels();
     }
 
+    fn end_xasr_preview(&mut self) {
+        self.xasr_preview = None;
+        if let HUDMode::Recording { preview, .. } = &mut self.hud_mode { preview.clear(); }
+    }
+
     pub fn stop_recording_and_transcribe(&mut self) {
+        self.end_xasr_preview();
         if !self.recorder.is_recording() {
             return;
         }
@@ -3631,6 +3662,7 @@ impl AppState {
     }
 
     pub fn dismiss_hud(&mut self) {
+        self.end_xasr_preview();
         if let Some((session, in_sandbox)) = self.pending_direct_polish.take() {
             self.direct_polish_committed = true;
             self.abort_polish_task();
@@ -5336,6 +5368,7 @@ impl AppState {
     }
 
     pub fn shutdown(&mut self) {
+        self.end_xasr_preview();
         self.preserve_pending_direct_polish();
         self.abort_active_task();
         self.abort_polish_task();

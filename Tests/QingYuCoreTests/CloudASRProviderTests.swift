@@ -617,6 +617,30 @@ extension CloudASRProviderTests {
         return LocalQwenASRClient(session: session, localAgentEnabled: agent)
     }
 
+    func testXASRPreviewIsOptInAndAcceptsRevisedHypotheses() async throws {
+        let client = LocalQwenASRClient(baseURLString: LocalQwenASRClient.xasrAddress, session: session)
+        StubURLProtocol.reset { request, _ in
+            let health = request.url?.path == "/health"
+            let result = health ? #"{"ok":true,"service":"qingyu-xasr-v1","model":"X-ASR","preview":"ndjson-v1"}"#
+                : "{\"text\":\"时机\"}\ninvalid\n{\"text\":\"实机测试 X\"}\n"
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil,
+                headerFields: ["Content-Type": health ? "application/json" : "application/x-ndjson"])!, Data(result.utf8))
+        }
+        actor Updates {
+            var values = [String]()
+            func add(_ text: String) { values.append(text) }
+        }
+        let received = Updates()
+        await client.startXASRStream(wavURL)
+        await client.startXASRStream(wavURL) { await received.add($0) }
+        let values = await received.values
+        XCTAssertEqual(values, ["时机", "实机测试 X"])
+        let requests = StubURLProtocol.captured.filter { $0.0.url?.path == "/stream/start" }
+        XCTAssertEqual(requests.count, 2)
+        XCTAssertNil(requests.first?.0.value(forHTTPHeaderField: "Accept"))
+        XCTAssertEqual(requests.last?.0.value(forHTTPHeaderField: "Accept"), "application/x-ndjson")
+    }
+
     func testXASRProbesBeforeStreamingAndNeverFallsBackToQwen() async throws {
         let endpoint = LocalQwenASRClient.xasrAddress + "/"
         let valid = #"{"ok":true,"service":"qingyu-xasr-v1","model":"X-ASR-zh-en-480ms-int8"}"#

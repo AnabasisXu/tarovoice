@@ -131,7 +131,7 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
             };
             let choices = [
                 (LocalQwenASRClient::SENSE_VOICE_ADDRESS, ui_text("SenseVoice · 轻量")),
-                (LocalQwenASRClient::XASR_ADDRESS, "X-ASR".to_owned()),
+                (LocalQwenASRClient::XASR_ADDRESS, ui_text("X-ASR · 流式")),
                 (LocalQwenASRClient::SHARED_ADDRESS, shared_name),
             ];
             if segmented_control(ui, theme, &mut url, &choices, avail_w.min(490.0), 36.0) {
@@ -142,7 +142,23 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
             }
         }
 
-        if state.uses_xasr() {
+        if state.can_preview_xasr() {
+            let mut enabled = state.settings.xasr_inline_preview;
+            ui.horizontal(|ui| {
+                let label = ui.add(egui::Label::new(RichText::new(ui_text("在输入框实时预览"))
+                    .font(theme.font(TypeScale::Action)).color(theme.ink)).sense(Sense::click()));
+                let switch = compact_switch(ui, theme, "xasr_preview", &mut enabled);
+                if label.clicked() { enabled = !enabled; }
+                label.union(switch).on_hover_text(ui_text("结束时才写入定稿。无法定位光标时，在录音浮窗预览。"));
+            });
+            if enabled != state.settings.xasr_inline_preview {
+                state.settings.xasr_inline_preview = enabled;
+                state.persist_settings();
+            }
+            if enabled && ready && !state.engine_health.supports_xasr_preview
+                && ui.link(ui_text("请更新本机 X-ASR 服务以启用预览")).clicked() {
+                state.open_external_url(&format!("{LOCAL_ASR_GUIDE_URL}#x-asr"));
+            }
             ui.label(RichText::new(ui_text("中英混说 · 边说边识别，暂不支持日语。"))
                 .font(theme.font(TypeScale::Note)).color(theme.ink_secondary));
         } else if state.uses_sense_voice() && !state.settings.ai_polish_enabled && !warning {

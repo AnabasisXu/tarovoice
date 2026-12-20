@@ -229,6 +229,17 @@ struct PermissionsView: View {
                     )
                 }
 
+                Button {
+                    if NSWorkspace.shared.open(ProjectInvitation.repository) {
+                        UserDefaults.standard.set(true, forKey: ProjectInvitation.key)
+                    }
+                } label: {
+                    Label(uiText("在 GitHub 加星"), systemImage: "star")
+                        .font(.qingYu(.action, weight: .medium))
+                        .foregroundStyle(QingYuTheme.accent)
+                }
+                .buttonStyle(.plain)
+
                 if AppViewModel.updatesViaStore {
                     Text(uiText("通过 App Store 获取更新。"))
                         .font(.qingYu(.action))

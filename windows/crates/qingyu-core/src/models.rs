@@ -1842,6 +1842,8 @@ pub struct AppSettings {
     pub appearance_mode: AppearanceMode,
     pub prefers_large_text: bool,
     pub asr_mode: ASREngineMode,
+    #[serde(default)]
+    pub xasr_inline_preview: bool,
     #[serde(rename = "localQwenURL")]
     pub local_qwen_url: String,
     pub asr_timeout_seconds: f64,
@@ -1922,6 +1924,7 @@ impl Default for AppSettings {
             appearance_mode: AppearanceMode::System,
             prefers_large_text: false,
             asr_mode: ASREngineMode::LocalQwenHTTP,
+            xasr_inline_preview: false,
             local_qwen_url: "http://127.0.0.1:8412".to_string(),
             asr_timeout_seconds: 25.0,
 
@@ -2336,6 +2339,7 @@ impl<'de> Deserialize<'de> for AppSettings {
         if let Some(x) = decode_field(obj, "asrMode") {
             s.asr_mode = x;
         }
+        s.xasr_inline_preview = decode_field(obj, "xasrInlinePreview").unwrap_or(false);
         if let Some(x) = decode_field(obj, "localQwenURL") {
             s.local_qwen_url = x;
         }
@@ -2557,6 +2561,7 @@ impl<'de> Deserialize<'de> for AppSettings {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct UiPreferences {
+    pub github_invitation_shown: bool,
     pub interface_language: InterfaceLanguage,
     pub automatically_check_for_updates: bool,
     #[serde(with = "iso8601_utc_opt", skip_serializing_if = "Option::is_none")]
@@ -2569,6 +2574,7 @@ impl Default for UiPreferences {
     fn default() -> Self {
         Self {
             interface_language: InterfaceLanguage::System,
+            github_invitation_shown: false,
             automatically_check_for_updates: true,
             last_release_check: None,
             cached_release: None,
@@ -2604,6 +2610,8 @@ pub struct EngineHealth {
     pub is_sense_voice: bool,
     #[serde(default)]
     pub is_xasr: bool,
+    #[serde(skip)]
+    pub supports_xasr_preview: bool,
     pub is_healthy: bool,
     pub location: EngineLocation,
     pub title: String,
@@ -2627,6 +2635,7 @@ impl EngineHealth {
             local_state,
             is_sense_voice: false,
             is_xasr: false,
+            supports_xasr_preview: false,
             is_healthy,
             location,
             title: title.into(),

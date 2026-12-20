@@ -265,6 +265,11 @@ final class AppViewModel: ObservableObject {
     }
     private var pasteTask: Task<Void, Never>?
     private var recordingDestination: AudioDestination?
+    private var previewTask: Task<Void, Never>?
+    private var inlinePreview: XASRInlinePreview?
+    @Published private(set) var previewFallback = ""
+    var sandboxPreview: String { activeRecordingTargetSandbox ? previewFallback : "" }
+
     private var recordingFocus: TextInjector.InputFocus?
     private var recordingCommitStyle: CommitStyle?
     private var sandboxInputAtCapture: String?
@@ -458,6 +463,8 @@ final class AppViewModel: ObservableObject {
         LocalQwenASRClient.isXASRAddress(settings.localQwenURL) ||
             (engineHealth.isHealthy && engineHealth.location == .local && engineHealth.isXASR)
     }
+
+    var canPreviewXASR: Bool { settings.asrMode == .localQwenHTTP && usesXASR }
 
     var localASRLabel: String? { usesXASR ? "X-ASR" : usesSenseVoice ? "SenseVoice" : nil }
 
@@ -999,6 +1006,7 @@ final class AppViewModel: ObservableObject {
             || settings.allowExternalAudioUpload != store.settings.allowExternalAudioUpload
             || settings.consentedCloudProviders != store.settings.consentedCloudProviders
             || settings.cloudProviderConfigs != store.settings.cloudProviderConfigs
+        if engineChanged || !settings.xasrInlinePreview { endXASRPreview() }
         if engineChanged {
             agentMessage = nil
             engineHealth = .unknown
@@ -1298,7 +1306,36 @@ final class AppViewModel: ObservableObject {
         showBanner(uiText("已保留上一段规则版到历史与剪贴板"))
     }
 
+    private func endXASRPreview() {
+        previewTask?.cancel()
+        previewTask = nil
+        inlinePreview?.clear()
+        inlinePreview = nil
+    }
+
+    private func beginXASRStream(_ client: LocalQwenASRClient, file: URL) {
+        guard canPreviewXASR && settings.xasrInlinePreview else {
+            Task { await client.startXASRStream(file) }
+            return
+        }
+        let preview = XASRInlinePreview(target: capturedTarget, focus: recordingFocus) { [weak self] text in
+            guard let self, text != previewFallback else { return }
+            let resize = text.isEmpty != previewFallback.isEmpty
+            previewFallback = text
+            if resize { refreshFloatingPanelSizeIfVisible() }
+        }
+        inlinePreview = preview
+        previewTask = Task {
+            await client.startXASRStream(file) { text in
+                guard !Task.isCancelled else { return }
+                await preview.update(text)
+            }
+            if !Task.isCancelled { preview.clear() }
+        }
+    }
+
     func dismissHUD(discardPreservedAudio: Bool = true) {
+        endXASRPreview()
         if commitPendingDirectPolishIfAny() {
             return
         }
@@ -1450,7 +1487,7 @@ final class AppViewModel: ObservableObject {
                 try await recorder.start()
                 guard !Task.isCancelled else { return }
                 if let streamClient, let file = recorder.currentURL {
-                    Task { await streamClient.startXASRStream(file) }
+                    beginXASRStream(streamClient, file: file)
                 }
                 refreshPermissions()
                 setHUDMode(.recording(appName: appName, scene: scene, location: loc), openPanel: true)
@@ -1490,6 +1527,7 @@ final class AppViewModel: ObservableObject {
     }
 
     func stopRecordingAndTranscribe() {
+        endXASRPreview()
         // A key-up can arrive while macOS is still resolving microphone access.
         startTask?.cancel()
         startTask = nil

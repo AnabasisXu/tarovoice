@@ -41,6 +41,14 @@ struct MainWindowView: View {
                 // must not animate the restored rows or move their click targets.
                 .animation(nil, value: viewModel.statusBanner)
 
+                if viewModel.systemHooksEnabled && viewModel.hudMode == .hidden &&
+                    !viewModel.hasPendingDictation && !viewModel.showOnboarding && !viewModel.showUpdateSheet &&
+                    !viewModel.editingHistory && !viewModel.capturingHotkey && viewModel.statusBanner == nil {
+                    ProjectInvitation(history: viewModel.history)
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, 18)
+                }
+
                 if let banner = viewModel.statusBanner {
                     HStack(spacing: 10) {
                         Image(systemName: "info.circle.fill")

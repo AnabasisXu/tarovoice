@@ -16,8 +16,10 @@ function mock() {
         inputFinished() { this.finished = true; },
       };
     },
-    isReady: () => false,
+    isReady: s => !s.finished && s.samples.length > (s.decoded || 0),
+    decode(s) { s.decoded = s.samples.length; },
     getResult(s) {
+      if (!s.finished) return {text: '实机 test'};
       assert(s.finished);
       assert.equal(s.samples.length, 80000); // 3 s of audio and 2 s of immediate padding.
       assert.equal(s.samples[0], 0.5);
@@ -50,18 +52,23 @@ async function run() {
     const url = 'http://127.0.0.1:' + server.address().port;
     const sample = path.join(tmp, '中文 sample.wav');
     const cancelled = path.join(tmp, 'cancel.wav');
-    const post = (route, name = sample) => fetch(url + '/' + route, {
-      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({path: name}),
+    const post = (route, name = sample, preview = false) => fetch(url + '/' + route, {
+      method: 'POST', headers: {'Content-Type': 'application/json', Accept: preview ? 'application/x-ndjson' : '*/*'}, body: JSON.stringify({path: name}),
     });
-    assert.equal((await (await fetch(url + '/health')).json()).service, 'qingyu-xasr-v1');
+    const health = await (await fetch(url + '/health')).json();
+    assert.equal(health.service, 'qingyu-xasr-v1');
+    assert.equal(health.preview, 'ndjson-v1');
     assert.equal((await post('stream/start', 'relative.wav')).status, 400);
     const partial = Buffer.from(wav.subarray(0, Math.min(48045, wav.length - 2)));
     partial.writeUInt32LE(0, 4);
     partial.writeUInt32LE(0, 40);
     fs.writeFileSync(cancelled, partial);
-    assert.equal((await post('stream/start', cancelled)).status, 202);
+    const cancelStream = await post('stream/start', cancelled, true);
+    const cancelFinished = cancelStream.text();
+    assert.equal(cancelStream.status, 200);
     await delay(180);
     fs.unlinkSync(cancelled);
+    await cancelFinished;
     fs.writeFileSync(sample, partial.subarray(0, 42));
     assert.equal((await post('stream/start')).status, 202);
     await delay(160);
@@ -81,6 +88,25 @@ async function run() {
     assert.equal(retry.headers.get('X-ASR-Streamed-Samples'), '0');
     assert.equal(await retry.text(), transcript);
     assert.equal((await post('transcribe', cancelled)).status, 400);
+    const preview = await post('stream/start', sample, true);
+    assert.equal(preview.headers.get('content-type'), 'application/x-ndjson');
+    const reader = preview.body.getReader();
+    const first = reader.read();
+    await delay(850);
+    const live = await post('transcribe');
+    assert.equal(await live.text(), transcript);
+    let stream = '';
+    for (let chunk = await first; !chunk.done; chunk = await reader.read())
+      stream += Buffer.from(chunk.value).toString('utf8');
+    const updates = stream.trim().split('\n').filter(Boolean).map(line => JSON.parse(line).text);
+    if (!dir || wav.length > 64044) assert(updates.some(Boolean), 'no draft from a long clip');
+    assert(updates.every((s, i) => s !== updates[i - 1]));
+    const disconnected = await post('stream/start', sample, true);
+    await disconnected.body.cancel();
+    await delay(460);
+    const afterDisconnect = await post('transcribe');
+    assert(Number(afterDisconnect.headers.get('X-ASR-Streamed-Samples')) > 0);
+    assert.equal(await afterDisconnect.text(), transcript);
     const extra = Buffer.concat([wav.subarray(0, 36), Buffer.from('JUNK\x01\0\0\0Z\0'), wav.subarray(36)]);
     extra.writeUInt32LE(extra.length - 8, 4);
     fs.writeFileSync(sample, extra);
@@ -105,7 +131,7 @@ async function run() {
       assert.equal(imported.status, 200, await imported.text());
       assert.equal((await fetch(url + '/health')).status, 200);
     }
-    console.log(JSON.stringify({transcript, streamedSamples: count, finishMs: ms}));
+    console.log(JSON.stringify({transcript, updates, streamedSamples: count, finishMs: ms}));
   } finally {
     server.close();
     fs.rmSync(tmp, {recursive: true, force: true});

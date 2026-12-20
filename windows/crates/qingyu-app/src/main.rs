@@ -3,6 +3,7 @@
 mod fonts;
 mod hud;
 mod icons;
+mod invitation;
 mod local_setup;
 mod onboarding;
 mod quick_panel;
@@ -10,6 +11,7 @@ mod state;
 mod theme;
 mod views;
 mod widgets;
+mod xasr_preview;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};

@@ -173,6 +173,7 @@ struct MobileTranscribeReply {
 
 #[derive(Deserialize)]
 struct HealthReply {
+    preview: Option<String>,
     ok: Option<bool>,
     model: Option<String>,
     service: Option<String>,
@@ -206,6 +207,10 @@ impl LocalQwenASRClient {
 
     /// Optional head start. Finalization always goes through /transcribe.
     pub async fn start_xasr_stream(&self, file: &Path) {
+        self.stream_xasr(file, None).await;
+    }
+
+    pub async fn stream_xasr(&self, file: &Path, preview: Option<tokio::sync::watch::Sender<String>>) {
         let Ok(base) = self.validated_base_url() else { return };
         if !EngineEndpoint::loopback(&base) || self.should_use_multipart_upload(&base) {
             return;
@@ -213,10 +218,33 @@ impl LocalQwenASRClient {
         let health = self.probe(&base, false).await;
         if !health.is_healthy || !health.is_xasr || !file.is_file() { return; }
         let Ok(client) = Self::shared_http_client(&base) else { return };
-        let _ = client.post(join_route(&base, "stream/start"))
-            .timeout(Duration::from_secs(2))
-            .json(&json!({"path": standardized_local_path(file)}))
-            .send().await;
+        let request = client.post(join_route(&base, "stream/start"))
+            .json(&json!({"path": standardized_local_path(file)}));
+        let Some(tx) = preview.filter(|_| health.supports_xasr_preview) else {
+            let _ = request.timeout(Duration::from_secs(2)).send().await;
+            return;
+        };
+        let Ok(mut response) = request.header("Accept", "application/x-ndjson").send().await else { return };
+        if response.status() != 200 || response.headers().get("Content-Type")
+            .and_then(|h| h.to_str().ok()).and_then(|s| s.split(';').next()) != Some("application/x-ndjson") {
+            return;
+        }
+        #[derive(Deserialize)]
+        struct Partial { text: String }
+        let mut line = Vec::new();
+        while let Ok(Some(chunk)) = response.chunk().await {
+            for &byte in &chunk {
+                if byte == b'\n' {
+                    if let Ok(update) = serde_json::from_slice::<Partial>(&line) {
+                        if tx.send(update.text).is_err() { return; }
+                    }
+                    line.clear();
+                } else {
+                    if line.len() >= 4096 { return; }
+                    line.push(byte);
+                }
+            }
+        }
     }
 
     pub const RESIDENT_ADDRESS: &'static str = "http://127.0.0.1:18412";
@@ -670,6 +698,7 @@ impl LocalQwenASRClient {
         );
         health.is_sense_voice = is_sense_voice;
         health.is_xasr = xasr;
+        health.supports_xasr_preview = xasr && reply.preview.as_deref() == Some("ndjson-v1");
         health
     }
 

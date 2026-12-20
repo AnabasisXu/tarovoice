@@ -200,7 +200,8 @@ public final class LocalQwenASRClient: ASRTranscribing {
     }
 
     /// Optional head start. The normal /transcribe call still owns the result.
-    public func startXASRStream(_ file: URL) async {
+    public func startXASRStream(_ file: URL,
+                                onPreview: (@Sendable (String) async -> Void)? = nil) async {
         guard let base = try? validatedBaseURL(), EngineEndpoint.loopback(base),
               !shouldUseMultipartUpload(for: base) else { return }
         let status = await probe(base, expectAgent: false)
@@ -210,7 +211,32 @@ public final class LocalQwenASRClient: ASRTranscribing {
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONEncoder().encode(["path": file.standardizedFileURL.path])
-        _ = try? await session.data(for: req, delegate: NoRedirectDelegate())
+        guard let onPreview, status.supportsXASRPreview else {
+            _ = try? await session.data(for: req, delegate: NoRedirectDelegate())
+            return
+        }
+        req.timeoutInterval = 60
+        req.setValue("application/x-ndjson", forHTTPHeaderField: "Accept")
+        struct Partial: Decodable { let text: String }
+        do {
+            let (bytes, response) = try await session.bytes(for: req, delegate: NoRedirectDelegate())
+            defer { bytes.task.cancel() }
+            guard (response as? HTTPURLResponse)?.statusCode == 200,
+                  response.mimeType == "application/x-ndjson" else { return }
+            var line = Data()
+            for try await byte in bytes {
+                if byte == 10 {
+                    guard !Task.isCancelled else { return }
+                    if let update = try? JSONDecoder().decode(Partial.self, from: line) {
+                        await onPreview(update.text)
+                    }
+                    line.removeAll(keepingCapacity: true)
+                } else {
+                    guard line.count < 4096 else { return }
+                    line.append(byte)
+                }
+            }
+        } catch { /* The final transcript is independent of this optional channel. */ }
     }
 
     private let localAgentEnabled: Bool
@@ -273,6 +299,7 @@ public final class LocalQwenASRClient: ASRTranscribing {
     private struct HealthReply: Decodable {
         var ok: Bool?
         var model: String?
+        var preview: String?
         var service: String?
         var state: String?
     }
@@ -396,6 +423,7 @@ public final class LocalQwenASRClient: ASRTranscribing {
             var health = result(isAgent ? .resident : .shared, isAgent ? uiText("清语常驻中") : uiText("本机已就绪"), "\(name) · \(address)")
             health.isSenseVoice = isSenseVoice
             health.isXASR = xasr
+            health.supportsXASRPreview = xasr && reply.preview == "ndjson-v1"
             return health
         } catch let err as URLError where [.cannotConnectToHost, .cannotFindHost].contains(err.code) {
             return result(.offline, uiText("服务未启动"), uiText("未连接到 \(address)"))

@@ -198,8 +198,8 @@ async fn unused_loopback_url() -> String {
 
 #[test]
 fn test_i18n_counts_and_lookups() {
-    assert_eq!(translation_count(InterfaceLanguage::En), 1273);
-    assert_eq!(translation_count(InterfaceLanguage::Ja), 1273);
+    assert_eq!(translation_count(InterfaceLanguage::En), 1281);
+    assert_eq!(translation_count(InterfaceLanguage::Ja), 1281);
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::ZhHans, false), "AI 润色");
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::En, false), "AI polish");
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::Ja, false), "AI 整形");
@@ -974,6 +974,32 @@ fn test_store_imports_and_conflicts() {
 // MARK: - LocalQwenASRClient & Cloud ASR
 
 #[tokio::test]
+async fn xasr_preview_requires_opt_in_and_handles_revisions() {
+    let dir = TempDir::new("xasr-preview");
+    let wav = dir.path().join("sample.wav");
+    fs::write(&wav, make_pcm16_wav(16_000, 1, &[0u8; 320])).unwrap();
+    let (url, seen) = spawn_mock_server(move |req| match req.target.as_str() {
+        "/health" => MockResponse::json(200, json!({
+            "ok":true, "service":"qingyu-xasr-v1", "model":"X-ASR", "preview":"ndjson-v1"
+        })),
+        "/stream/start" => MockResponse {
+            status: 200,
+            headers: vec![("Content-Type".to_owned(), "application/x-ndjson".to_owned())],
+            body: "{\"text\":\"时机\"}\ninvalid\n{\"text\":\"实机测试 X\"}\n".as_bytes().to_vec(),
+        },
+        _ => MockResponse::text(404, "nope"),
+    }).await;
+    let client = LocalQwenASRClient::new(url, 5.0, false);
+    client.start_xasr_stream(&wav).await;
+    let (tx, rx) = tokio::sync::watch::channel(String::new());
+    client.stream_xasr(&wav, Some(tx)).await;
+    assert_eq!(&*rx.borrow(), "实机测试 X");
+    let requests = seen.lock().unwrap();
+    assert_ne!(requests[1].headers.get("accept").map(String::as_str), Some("application/x-ndjson"));
+    assert_eq!(requests[3].headers["accept"], "application/x-ndjson");
+}
+
+#[tokio::test]
 async fn xasr_starts_only_after_a_compatible_health_reply() {
     let dir = TempDir::new("xasr-start");
     let wav = dir.path().join("sample.wav");
@@ -1506,6 +1532,7 @@ async fn test_pipeline_privacy_and_rewrite() {
 
     // UiPreferences serde round-trip.
     let prefs = UiPreferences {
+        github_invitation_shown: true,
         interface_language: InterfaceLanguage::Ja,
         automatically_check_for_updates: false,
         last_release_check: Some(Utc::now()),
