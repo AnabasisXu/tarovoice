@@ -699,7 +699,7 @@
 "笔记" = "Notes";
 "自动" = "Auto";
 "根据当前前台应用自动切换语气与标点" = "Match tone and punctuation to the active app";
-"自然流畅的中文书面语，保留原意" = "Natural written Chinese, preserving meaning";
+"保留原意和原语种，整理为自然流畅的书面语" = "Keep the original language and meaning in polished prose";
 "更轻快口语化，单句默认省略末尾句号" = "Conversational, no final period on single sentences";
 "严格保留英文技术术语、标识符与代码格式" = "Keep code and technical terms";
 "礼貌得体，适合对外沟通与汇报" = "Polite language for email and reports";
@@ -1259,3 +1259,6 @@
 
 "左 Command" = "Left Command";
 "右 Command" = "Right Command";
+
+"识别语言（留空自动）" = "Language (blank for auto)";
+"润色改变了原语种，已保留为候选" = "The rewrite changed languages. Saved as an alternative.";

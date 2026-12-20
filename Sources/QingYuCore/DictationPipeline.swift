@@ -354,7 +354,7 @@ public final class DictationPipeline {
         let asr = try await client.transcribe(
             audioFileURL: url,
             contextHints: [],
-            language: client is LocalQwenASRClient ? "zh" : nil
+            language: nil
         )
         try Task.checkCancellation()
         return (asr, Self.asrDestinationChanged(from: initialSettings, to: store.settings))

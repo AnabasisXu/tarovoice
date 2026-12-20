@@ -43,7 +43,7 @@ public enum SceneMode: String, CaseIterable, Codable, Identifiable, Sendable {
     var promptSubtitle: String {
         switch self {
         case .auto: return "根据当前前台应用自动切换语气与标点"
-        case .general: return "自然流畅的中文书面语，保留原意"
+        case .general: return "保留原意和原语种，整理为自然流畅的书面语"
         case .chat: return "更轻快口语化，单句默认省略末尾句号"
         case .coding: return "严格保留英文技术术语、标识符与代码格式"
         case .email: return "礼貌得体，适合对外沟通与汇报"
@@ -847,7 +847,7 @@ public struct CloudASRConfig: Codable, Equatable, Sendable {
         model: String,
         resourceID: String = "",
         volcAuthMode: VolcengineAuthMode = .apiKey,
-        language: String = "zh",
+        language: String = "",
         enableITN: Bool = true,
         enableDDC: Bool = false,
         credentialMode: CredentialStorageMode = .keychain,
@@ -872,7 +872,7 @@ public struct CloudASRConfig: Codable, Equatable, Sendable {
         model = (try? c.decodeIfPresent(String.self, forKey: .model)) ?? ""
         resourceID = (try? c.decodeIfPresent(String.self, forKey: .resourceID)) ?? ""
         volcAuthMode = (try? c.decodeIfPresent(VolcengineAuthMode.self, forKey: .volcAuthMode)) ?? .apiKey
-        language = (try? c.decodeIfPresent(String.self, forKey: .language)) ?? "zh"
+        language = (try? c.decodeIfPresent(String.self, forKey: .language)) ?? ""
         enableITN = (try? c.decodeIfPresent(Bool.self, forKey: .enableITN)) ?? true
         enableDDC = (try? c.decodeIfPresent(Bool.self, forKey: .enableDDC)) ?? false
         credentialMode = (try? c.decodeIfPresent(CredentialStorageMode.self, forKey: .credentialMode)) ?? .keychain
@@ -1019,7 +1019,6 @@ public enum ASREngineMode: String, CaseIterable, Codable, Identifiable, Sendable
             return CloudASRConfig(
                 endpoint: "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
                 model: "qwen3-asr-flash",
-                language: "zh",
                 enableITN: true,
                 credentialMode: .keychain,
                 apiKeyEnvVar: "DASHSCOPE_API_KEY"
@@ -1030,7 +1029,6 @@ public enum ASREngineMode: String, CaseIterable, Codable, Identifiable, Sendable
                 model: "bigmodel",
                 resourceID: "volc.bigasr.auc_turbo",
                 volcAuthMode: .apiKey,
-                language: "zh",
                 enableITN: true,
                 credentialMode: .keychain,
                 apiKeyEnvVar: "VOLC_ASR_API_KEY",
@@ -1040,7 +1038,6 @@ public enum ASREngineMode: String, CaseIterable, Codable, Identifiable, Sendable
             return CloudASRConfig(
                 endpoint: "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
                 model: "gemini-3.5-flash-lite",
-                language: "zh",
                 enableITN: true,
                 credentialMode: .keychain,
                 apiKeyEnvVar: "GEMINI_API_KEY"
@@ -1058,7 +1055,6 @@ public enum ASREngineMode: String, CaseIterable, Codable, Identifiable, Sendable
             return CloudASRConfig(
                 endpoint: "https://api.openai.com/v1/audio/transcriptions",
                 model: "gpt-4o-mini-transcribe",
-                language: "zh",
                 enableITN: true,
                 credentialMode: .keychain,
                 apiKeyEnvVar: "OPENAI_API_KEY"
@@ -1067,7 +1063,6 @@ public enum ASREngineMode: String, CaseIterable, Codable, Identifiable, Sendable
             return CloudASRConfig(
                 endpoint: "https://api.groq.com/openai/v1/audio/transcriptions",
                 model: "whisper-large-v3-turbo",
-                language: "zh",
                 enableITN: true,
                 credentialMode: .keychain,
                 apiKeyEnvVar: "GROQ_API_KEY"
@@ -1085,7 +1080,6 @@ public enum ASREngineMode: String, CaseIterable, Codable, Identifiable, Sendable
             return CloudASRConfig(
                 endpoint: "https://api.openai.com/v1/audio/transcriptions",
                 model: "gpt-4o-mini-transcribe",
-                language: "zh",
                 enableITN: true,
                 credentialMode: .keychain,
                 apiKeyEnvVar: "OPENAI_API_KEY"

@@ -122,7 +122,7 @@ impl SceneMode {
     pub fn prompt_subtitle(self) -> &'static str {
         match self {
             Self::Auto => "根据当前前台应用自动切换语气与标点",
-            Self::General => "自然流畅的中文书面语，保留原意",
+            Self::General => "保留原意和原语种，整理为自然流畅的书面语",
             Self::Chat => "更轻快口语化，单句默认省略末尾句号",
             Self::Coding => "严格保留英文技术术语、标识符与代码格式",
             Self::Email => "礼貌得体，适合对外沟通与汇报",
@@ -1171,7 +1171,7 @@ impl Default for CloudASRConfig {
             model: String::new(),
             resource_id: String::new(),
             volc_auth_mode: VolcengineAuthMode::ApiKey,
-            language: "zh".to_string(),
+            language: String::new(),
             enable_itn: true,
             enable_ddc: false,
             credential_mode: CredentialStorageMode::Keychain,

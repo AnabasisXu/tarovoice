@@ -594,7 +594,11 @@ impl ChineseFormatter {
         let mut llm_applied = false;
         if let (Some(ext_norm), Some(ext)) = (external_norm_owned.as_deref(), external_clean) {
             if !ext.is_empty() && (ext != rule_working || !restorations.is_empty()) {
-                let quality_note = if settings.rewrite_strict_guard {
+                let quality_note = if let Some(note) = Self::language_review_note(
+                    &after_safe_aliases, ext_norm, &settings.rewrite_custom_instruction,
+                ) {
+                    Some(note)
+                } else if settings.rewrite_strict_guard {
                     Self::llm_rewrite_quality_note_with_options(
                         &after_safe_aliases,
                         ext_norm,
@@ -1034,9 +1038,19 @@ impl ChineseFormatter {
 
     pub fn apply_cjk_spacing(text: &str) -> String {
         let mask = mask_protected_spans(text);
-        let mut result = mask.masked.clone();
-        for (re, rep) in cjk_spacing_regexes() {
-            result = re.replace_all(&result, *rep).into_owned();
+        let mut result = String::with_capacity(mask.masked.len());
+        // Japanese normally keeps units like 午後3時 together. Scope this
+        // exception to the current sentence in mixed-language dictation.
+        for part in mask.masked.split_inclusive(['。', '！', '？', '!', '?', '\n']) {
+            if part.chars().any(Self::is_kana) {
+                result.push_str(part);
+            } else {
+                let mut spaced = part.to_owned();
+                for (re, rep) in cjk_spacing_regexes() {
+                    spaced = re.replace_all(&spaced, *rep).into_owned();
+                }
+                result.push_str(&spaced);
+            }
         }
         mask.restore(&result)
     }
@@ -2198,8 +2212,10 @@ fn make_formal(text: &str) -> String {
         result = result.replace(k, v);
     }
     if let Some(last) = result.chars().last() {
-        if !matches!(last, '。' | '！' | '？' | '!' | '?' | '；' | ';' | '…') {
-            result.push('。');
+        if !"。！？!?；;….」』”".contains(last) {
+            let latin = !PinyinHelper::contains_cjk(text) && !text.chars().any(ChineseFormatter::is_kana)
+                && text.chars().any(|c| c.is_ascii_alphabetic());
+            result.push(if latin { '.' } else { '。' });
         }
     }
     mask.restore(&result)

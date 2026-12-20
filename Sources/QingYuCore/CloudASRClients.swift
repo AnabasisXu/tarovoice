@@ -120,7 +120,7 @@ public final class AliyunQwenASRClient: ASRTranscribing {
     public init(
         endpoint: String,
         model: String = "qwen3-asr-flash",
-        language: String = "zh",
+        language: String = "",
         enableITN: Bool = true,
         credentials: ResolvedCloudCredentials,
         allowExternalUpload: Bool,
@@ -438,9 +438,9 @@ public final class GoogleGeminiASRClient: ASRTranscribing {
         let audioData = try CloudASRSupport.readAudioData(at: audioFileURL)
         let (mime, _) = CloudASRSupport.mimeType(for: audioFileURL)
 
-        var prompt = "请准确逐字转写以下音频。保留原意、中文与英文专有名词，不要回答问题、不要扩写或添加解释，只输出转写后的纯文本。"
+        var prompt = "按音频原语种逐字转写，混合语言也保持原样，不翻译。保留专有名词，不回答问题，不扩写或添加解释，只输出转写后的纯文本。"
         let lang = (language?.isEmpty == false) ? language! : defaultLanguage
-        if !lang.isEmpty { prompt += "\n主要语种提示：\(lang)。保持原语种，不翻译。" }
+        if !lang.isEmpty { prompt += "\n主要语种提示：\(lang)。" }
         if !contextHints.isEmpty {
             prompt += "\n可能出现的专有名词（仅供参考）：" + contextHints.prefix(40).joined(separator: "、")
         }
@@ -544,7 +544,9 @@ public final class GoogleCloudSTTASRClient: ASRTranscribing {
             "languageCode": lang,
             "enableAutomaticPunctuation": true
         ]
-        if !lang.lowercased().hasPrefix("en") {
+        if lang.lowercased() == "cmn-hans-cn" {
+            config["alternativeLanguageCodes"] = ["en-US", "ja-JP"]
+        } else if !lang.lowercased().hasPrefix("en") {
             config["alternativeLanguageCodes"] = ["en-US"]
         }
         if model != "default" {

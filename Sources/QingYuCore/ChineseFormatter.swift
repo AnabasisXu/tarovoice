@@ -358,14 +358,16 @@ public enum ChineseFormatter {
         }
         var llmApplied = false
         if let extNorm = externalNormalized, let ext = externalClean, !ext.isEmpty, ext != ruleWorking || !restorations.isEmpty {
-            let qualityNote: String? = settings.rewriteStrictGuard
+            let qualityNote = languageReviewNote(
+                from: afterSafeAliases, to: extNorm, instruction: settings.rewriteCustomInstruction
+            ) ?? (settings.rewriteStrictGuard
                 ? llmRewriteQualityNote(
                     from: afterSafeAliases,
                     to: extNorm,
                     intensity: settings.rewriteIntensity,
                     toneStyle: settings.rewriteToneStyle
                 )
-                : (effectiveCharCount(extNorm) == 0 ? uiText("润色结果为空") : nil)
+                : (effectiveCharCount(extNorm) == 0 ? uiText("润色结果为空") : nil))
             let isAcceptable = (qualityNote == nil)
             edits.append(TextEditItem(
                 id: nextID("llm"),
@@ -1104,18 +1106,38 @@ public enum ChineseFormatter {
 
     public static func applyCJKSpacing(_ text: String) -> String {
         let mask = maskProtectedSpans(text)
-        var result = mask.masked
-        let rules: [(String, String)] = [
-            ("([\\p{Han}])([A-Za-z0-9])", "$1 $2"),
-            ("([A-Za-z0-9%+#])([\\p{Han}])", "$1 $2")
-        ]
-        for (pattern, template) in rules {
-            if let regex = try? NSRegularExpression(pattern: pattern) {
-                let range = NSRange(result.startIndex..<result.endIndex, in: result)
-                result = regex.stringByReplacingMatches(in: result, range: range, withTemplate: template)
+        let rules = [
+            "([\\p{Han}])([A-Za-z0-9])", "([A-Za-z0-9%+#])([\\p{Han}])"
+        ].compactMap { try? NSRegularExpression(pattern: $0) }
+        func spaced(_ sentence: Substring) -> String {
+            var result = String(sentence)
+            for regex in rules {
+                let range = NSRange(result.startIndex..., in: result)
+                result = regex.stringByReplacingMatches(in: result, range: range, withTemplate: "$1 $2")
+            }
+            return result
+        }
+        // Keep Japanese units such as 午後3時 intact. Decide per sentence so
+        // switching languages later in the same dictation still works.
+        if !mask.masked.unicodeScalars.contains(where: Self.isKana) {
+            return mask.restore(spaced(mask.masked[...]))
+        }
+        var output = ""
+        var start = mask.masked.startIndex
+        var hasKana = false
+        for i in mask.masked.indices {
+            let ch = mask.masked[i]
+            if ch.unicodeScalars.contains(where: Self.isKana) {
+                hasKana = true
+            }
+            if "。！？!?\n".contains(ch) || mask.masked.index(after: i) == mask.masked.endIndex {
+                let part = mask.masked[start...i]
+                output += hasKana ? String(part) : spaced(part)
+                start = mask.masked.index(after: i)
+                hasKana = false
             }
         }
-        return mask.restore(result)
+        return mask.restore(output)
     }
 
     private static func cleanupWhitespace(_ text: String) -> String {
@@ -1289,8 +1311,10 @@ public enum ChineseFormatter {
         for (k, v) in replacements {
             result = result.replacingOccurrences(of: k, with: v)
         }
-        if let last = result.last, !"。！？!?；;…".contains(last) {
-            result.append("。")
+        if let last = result.last, !"。！？!?；;….」』”".contains(last) {
+            let usePeriod = !PinyinHelper.containsCJK(text) && !text.unicodeScalars.contains(where: Self.isKana)
+                && text.unicodeScalars.contains { $0.isASCII && CharacterSet.letters.contains($0) }
+            result.append(usePeriod ? "." : "。")
         }
         return mask.restore(result)
     }

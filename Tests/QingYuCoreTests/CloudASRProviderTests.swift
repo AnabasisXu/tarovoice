@@ -105,6 +105,44 @@ final class CloudASRProviderTests: XCTestCase {
         return d
     }
 
+    func testAutomaticASRDoesNotSendChineseHints() async throws {
+        let qwen = ASREngineMode.aliyunQwen.defaultConfig
+        let credentials = ResolvedCloudCredentials(primary: "fixture")
+        for model in [qwen.model, "qwen-audio-3.1-asr-flash"] {
+            let native = model != qwen.model
+            StubURLProtocol.reset { req, body in
+                let json = try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(body)) as? [String: Any])
+                let options = try XCTUnwrap(json[native ? "parameters" : "asr_options"] as? [String: Any])
+                XCTAssertNil(options["language"])
+                XCTAssertNil(options["language_hints"])
+                let response = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+                let result = native ? #"{"output":{"sentence":{"text":"Hello."}}}"#
+                    : #"{"choices":[{"message":{"content":"Hello."}}]}"#
+                return (response, Data(result.utf8))
+            }
+            let client = AliyunQwenASRClient(endpoint: qwen.endpoint, model: model, credentials: credentials,
+                                             allowExternalUpload: true, session: session)
+            let result = try await client.transcribe(audioFileURL: wavURL, contextHints: [], language: nil)
+            XCTAssertEqual(result.text, "Hello.")
+        }
+
+        StubURLProtocol.reset { req, body in
+            let json = try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(body)) as? [String: Any])
+            let contents = try XCTUnwrap(json["contents"] as? [[String: Any]])
+            let parts = try XCTUnwrap(contents.first?["parts"] as? [[String: Any]])
+            let prompt = try XCTUnwrap(parts.first?["text"] as? String)
+            XCTAssertTrue(prompt.contains("不翻译"))
+            XCTAssertFalse(prompt.contains("主要语种提示"))
+            let response = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, Data(#"{"candidates":[{"content":{"parts":[{"text":"はい。"}]}}]}"#.utf8))
+        }
+        let gemini = ASREngineMode.googleGemini.defaultConfig
+        let client = GoogleGeminiASRClient(endpointTemplate: gemini.endpoint, model: gemini.model,
+                                          credentials: credentials, allowExternalUpload: true, session: session)
+        let result = try await client.transcribe(audioFileURL: wavURL, contextHints: [], language: nil)
+        XCTAssertEqual(result.text, "はい。")
+    }
+
     func testAliyunQwenChatCompletionsInputAudioContract() async throws {
         let token = "demo-aliyun-placeholder-001"
         StubURLProtocol.reset { req, body in
@@ -130,6 +168,7 @@ final class CloudASRProviderTests: XCTestCase {
 
         let client = AliyunQwenASRClient(
             endpoint: ASREngineMode.aliyunQwen.defaultConfig.endpoint,
+            language: "zh",
             credentials: ResolvedCloudCredentials(primary: token),
             allowExternalUpload: true,
             session: session
@@ -159,7 +198,7 @@ final class CloudASRProviderTests: XCTestCase {
                 return (resp, Data(#"{"output":{"sentence":{"text":"明天下午三点开会。"}}}"#.utf8))
             }
             let client = AliyunQwenASRClient(endpoint: "https://\(host)/compatible-mode/v1/chat/completions",
-                model: model, credentials: .init(primary: "fixture"), allowExternalUpload: true, session: session)
+                model: model, language: "zh", credentials: .init(primary: "fixture"), allowExternalUpload: true, session: session)
             let result = try await client.transcribe(audioFileURL: wavURL, contextHints: [], language: nil)
             XCTAssertEqual(result.text, "明天下午三点开会。")
         }
@@ -280,6 +319,7 @@ final class CloudASRProviderTests: XCTestCase {
             XCTAssertEqual(cfg["encoding"] as? String, "LINEAR16")
             XCTAssertEqual(cfg["sampleRateHertz"] as? Int, 16000)
             XCTAssertEqual(cfg["languageCode"] as? String, "cmn-Hans-CN")
+            XCTAssertEqual(cfg["alternativeLanguageCodes"] as? [String], ["en-US", "ja-JP"])
             let resp = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
             return (resp, #"{"results":[{"alternatives":[{"transcript":"谷歌语音"}]}]}"#.data(using: .utf8)!)
         }
@@ -353,7 +393,7 @@ final class CloudASRProviderTests: XCTestCase {
             XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer fixture")
             let multipart = String(decoding: try XCTUnwrap(body), as: UTF8.self)
             XCTAssertTrue(multipart.contains("name=\"model\"\r\n\r\nwhisper-large-v3-turbo\r\n"))
-            XCTAssertTrue(multipart.contains("name=\"language\"\r\n\r\nzh\r\n"))
+            XCTAssertFalse(multipart.contains("name=\"language\""))
             XCTAssertTrue(multipart.contains("filename=\"audio.wav\""))
             let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
             return (response, Data(#"{"text":"听写成功。"}"#.utf8))

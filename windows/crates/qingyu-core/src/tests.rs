@@ -198,8 +198,8 @@ async fn unused_loopback_url() -> String {
 
 #[test]
 fn test_i18n_counts_and_lookups() {
-    assert_eq!(translation_count(InterfaceLanguage::En), 1250);
-    assert_eq!(translation_count(InterfaceLanguage::Ja), 1250);
+    assert_eq!(translation_count(InterfaceLanguage::En), 1252);
+    assert_eq!(translation_count(InterfaceLanguage::Ja), 1252);
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::ZhHans, false), "AI 润色");
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::En, false), "AI polish");
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::Ja, false), "AI 整形");
@@ -1177,7 +1177,7 @@ async fn test_cloud_asr_providers_and_no_context_hint_leak() {
     let ali_compat = AliyunQwenASRClient::new(
         ASREngineMode::AliyunQwen.default_config().endpoint,
         "qwen3-asr-flash",
-        "zh",
+        "",
         true,
         creds.clone(),
         true,
@@ -1189,7 +1189,7 @@ async fn test_cloud_asr_providers_and_no_context_hint_leak() {
     let ali_native = AliyunQwenASRClient::new(
         ASREngineMode::AliyunQwen.default_config().endpoint,
         "qwen-audio-3.1-asr-flash",
-        "zh",
+        "",
         true,
         creds,
         true,
@@ -1205,6 +1205,9 @@ async fn test_cloud_asr_providers_and_no_context_hint_leak() {
             assert!(!String::from_utf8_lossy(&r.body).contains("PRIVATE_HOTWORD_XYZ"));
         }
         let native_body: serde_json::Value = serde_json::from_slice(&reqs[1].body).unwrap();
+        let chat_body: serde_json::Value = serde_json::from_slice(&reqs[0].body).unwrap();
+        assert!(chat_body["asr_options"].get("language").is_none());
+        assert!(native_body["parameters"].get("language_hints").is_none());
         assert_eq!(native_body["parameters"]["sample_rate"], "16000");
     }
 
@@ -1267,7 +1270,7 @@ async fn test_cloud_asr_providers_and_no_context_hint_leak() {
     let gem = GoogleGeminiASRClient::new(
         ASREngineMode::GoogleGemini.default_config().endpoint,
         "gemini-3.5-flash-lite",
-        "zh",
+        "",
         gcreds.clone(),
         true,
         10.0,
@@ -1278,6 +1281,9 @@ async fn test_cloud_asr_providers_and_no_context_hint_leak() {
         let r = &gem_reqs.lock().unwrap()[0];
         assert_eq!(r.headers.get("x-goog-api-key").map(String::as_str), Some("AIza-gem"));
         assert!(!r.target.contains("AIza-gem"));
+        let body: serde_json::Value = serde_json::from_slice(&r.body).unwrap();
+        let prompt = body["contents"][0]["parts"][0]["text"].as_str().unwrap();
+        assert!(prompt.contains("不翻译") && !prompt.contains("主要语种提示"));
         assert!(!String::from_utf8_lossy(&r.body).contains("PRIVATE_HOTWORD_XYZ"));
     }
 
@@ -1301,7 +1307,7 @@ async fn test_cloud_asr_providers_and_no_context_hint_leak() {
         let body: serde_json::Value = serde_json::from_slice(&r.body).unwrap();
         assert_eq!(body["config"]["encoding"], "LINEAR16");
         assert_eq!(body["config"]["sampleRateHertz"], 16000);
-        assert_eq!(body["config"]["alternativeLanguageCodes"], json!(["en-US"]));
+        assert_eq!(body["config"]["alternativeLanguageCodes"], json!(["en-US", "ja-JP"]));
         assert!(!String::from_utf8_lossy(&r.body).contains("PRIVATE_HOTWORD_XYZ"));
     }
 
@@ -2721,4 +2727,73 @@ fn spelling_case_and_competing_outputs() {
     assert_eq!(run("打开 HY。", Some("现在打开 A G Y。")),"现在打开 AGY。");
     assert_eq!(run("打开 HY。", Some("使用 AGY 或 HY。")),"使用 AGY 或 HY。");
     assert_eq!(run("打开 HY。", Some("使用 HY 或 HY。")),"使用 HY 或 HY。");
+}
+
+#[test]
+fn test_multilingual_prompt_and_output() {
+    let input = "请说 Of course, it can. 明日はどうですか？";
+    for scene in SceneMode::ALL {
+        for intensity in RewriteIntensity::ALL {
+            for tone in RewriteToneStyle::ALL {
+                let msgs = build_rewrite_messages_full(input, scene, &[], intensity, tone, "");
+                let list = msgs.as_array().unwrap();
+                let system = list[0]["content"].as_str().unwrap();
+                let user = list.last().unwrap()["content"].as_str().unwrap();
+                assert!(system.contains("保持原语种，不要翻译"));
+                assert!(!system.contains("中文书面语") && !user.contains("中文书面语"));
+                assert!(user.ends_with(&format!("<transcript>{input}</transcript>")));
+                for sample in ["Can you send me the link?", "明日3時にGitHubで確認します。"] {
+                    assert!(list.iter().any(|msg| msg["role"] == "assistant" && msg["content"] == sample));
+                }
+            }
+        }
+    }
+
+    let cases: Vec<serde_json::Value> = serde_json::from_str(include_str!(
+        "../../../../eval/dictation_language_cases.json"
+    )).unwrap();
+    for item in cases {
+        let raw = item["input"].as_str().unwrap();
+        let output = item["output"].as_str().unwrap();
+        let use_ai = item["useAI"].as_bool().unwrap();
+        let mut settings = AppSettings::default();
+        settings.rewrite_custom_instruction = item["instruction"].as_str().unwrap_or("").into();
+        let result = ChineseFormatter::format(raw, SceneMode::General, &settings, &[], Some(output));
+        assert_eq!(result.primary_style == CandidateStyle::AiPolished, use_ai, "{raw}");
+        if !use_ai {
+            let local = ChineseFormatter::format(raw, SceneMode::General, &settings, &[], None);
+            assert_eq!(result.primary_text, local.primary_text, "{raw}");
+            assert!(result.candidates.iter().any(|c| c.style == CandidateStyle::AiPolished && c.text == output), "{raw}");
+        }
+    }
+}
+
+#[test]
+fn test_japanese_spacing_and_english_sentence_endings() {
+    assert_eq!(
+        ChineseFormatter::apply_cjk_spacing("明日の午後3時に会議です。用GitHub提交"),
+        "明日の午後3時に会議です。用 GitHub 提交"
+    );
+    let format = |raw| ChineseFormatter::format(raw, SceneMode::General, &AppSettings::default(), &[], None);
+    assert!(format("Hello world.").candidates.iter().all(|c| !c.text.contains(".。")));
+    assert!(format("Hello world").candidates.iter().any(|c| c.text == "Hello world."));
+}
+
+#[test]
+fn test_cloud_automatic_and_explicit_languages() {
+    for mode in ASREngineMode::ALL {
+        let expected = match mode {
+            ASREngineMode::LocalQwenHTTP => continue,
+            ASREngineMode::GoogleCloudSTT => "cmn-Hans-CN",
+            ASREngineMode::Deepgram => "multi",
+            _ => "",
+        };
+        let mut cfg = mode.default_config();
+        assert_eq!(cfg.language, expected);
+        for lang in ["zh", "en", "ja"] {
+            cfg.language = lang.into();
+            let data = serde_json::to_string(&cfg).unwrap();
+            assert_eq!(serde_json::from_str::<CloudASRConfig>(&data).unwrap().language, lang);
+        }
+    }
 }

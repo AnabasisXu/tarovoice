@@ -1,6 +1,64 @@
 import Foundation
 
 extension ChineseFormatter {
+    static func isKana(_ scalar: UnicodeScalar) -> Bool {
+        switch scalar.value {
+        case 0x3041...0x3096, 0x30A1...0x30FA, 0xFF66...0xFF9D: return true
+        default: return false
+        }
+    }
+
+    // Compare the scripts of the actual texts, independent of the UI locale.
+    // Leave ordinary changes to individual terms in mixed speech alone.
+    static func languageReviewNote(from input: String, to output: String, instruction: String) -> String? {
+        func counts(_ text: String) -> (han: Int, kana: Int, words: Int, letters: Int) {
+            var han = 0, kana = 0, words = 0, letters = 0, run = 0
+            for ch in text.unicodeScalars {
+                if ch.isASCII && CharacterSet.letters.contains(ch) {
+                    letters += 1
+                    run += 1
+                    if run == 2 { words += 1 }
+                } else {
+                    run = 0
+                    if isKana(ch) { kana += 1 }
+                    if PinyinHelper.isCJKScalar(ch) { han += 1 }
+                }
+            }
+            return (han, kana, words, letters)
+        }
+        let a = counts(input), b = counts(output)
+        let addedCJK = b.han + b.kana >= a.han + a.kana + 2
+        let lostEnglish = (a.letters >= 6 && b.letters * 2 < a.letters && addedCJK)
+            || (a.han + a.kana == 0 && a.letters >= 2 && b.letters == 0 && b.han + b.kana > 0)
+        let lostJapanese = a.kana >= 3 && b.kana == 0 && (b.han >= 2 || b.words >= 1)
+        let lostChinese = a.han >= 2 && a.kana == 0
+            && (b.kana >= 3 || (b.words >= a.words + 2 && b.han * 2 < a.han))
+        guard lostEnglish || lostJapanese || lostChinese else { return nil }
+        return requestsTranslation(instruction) ? nil : uiText("润色改变了原语种，已保留为候选")
+    }
+
+    // Only inspect the custom setting. A separate exception ("don't translate
+    // names") must not cancel a preceding request to translate the sentence.
+    private static func requestsTranslation(_ instruction: String) -> Bool {
+        let rule = instruction.trimmingCharacters(in: .whitespacesAndNewlines).prefix(200)
+            .lowercased().replacingOccurrences(of: "’", with: "'")
+        let preserve = ["不", "别", "別", "无需", "無需", "禁止", "勿", "do not", "don't", "never", "no translat",
+                        "without translat", "しない", "しなく", "しません", "せず"]
+        let translate = ["翻译", "翻譯", "译成", "译为", "譯成", "譯為", "译英", "译中", "译日",
+                         "translate", "translation", "翻訳", "に訳", "英訳", "和訳"]
+        return rule.split(whereSeparator: { "，,。.!！?？;；\n".contains($0) }).contains { clause in
+            if preserve.contains(where: { clause.contains($0) }) { return false }
+            if translate.contains(where: { clause.contains($0) }) { return true }
+            let specifiesOutput = ["输出", "輸出", "改成", "改为", "改為", "转成", "轉成"]
+                .contains { clause.contains($0) }
+            if specifiesOutput && ["中文", "英文", "日文", "汉语", "漢語", "英语", "英語", "日语", "日語", "日本語"]
+                .contains(where: { clause.contains($0) }) { return true }
+            return ["in english", "in chinese", "in japanese", "into english", "into chinese", "into japanese",
+                    "用英文写", "用中文写", "用日文写", "用英文回复", "用中文回复", "用日文回复",
+                    "英語で", "中国語で", "日本語で"].contains { clause.contains($0) }
+        }
+    }
+
     /// Counts non-whitespace, non-punctuation characters (Unicode letters & numbers)
     /// used for intuitive auto-polish length thresholds (40 / 60 / 100).
     public static func effectiveCharCount(_ text: String) -> Int {

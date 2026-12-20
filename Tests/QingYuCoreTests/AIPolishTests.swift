@@ -218,11 +218,11 @@ final class AIPolishTests: XCTestCase {
 
     func testPromptBuilderAndCleanModelOutput() throws {
         let msgs = RewritePromptBuilder.buildMessages(preparedText: "帮我查一下", scene: .chat, matchedTerms: ["GitHub"])
-        XCTAssertEqual(msgs.count, 6) // system + 2 few-shot pairs + user
+        XCTAssertEqual(msgs.count, 10) // system + four short example pairs + user
         XCTAssertEqual(msgs[0]["role"], "system")
         XCTAssertEqual(msgs[0]["content"], RewritePromptBuilder.systemPrompt)
-        XCTAssertTrue(msgs[5]["content"]?.contains("<transcript>帮我查一下</transcript>") == true)
-        XCTAssertTrue(msgs[5]["content"]?.contains("GitHub") == true)
+        XCTAssertTrue(msgs.last?["content"]?.contains("<transcript>帮我查一下</transcript>") == true)
+        XCTAssertTrue(msgs.last?["content"]?.contains("GitHub") == true)
 
         let c1 = RewritePromptBuilder.cleanModelOutput("<think>内部思考</think>\n整理后的文本")
         XCTAssertTrue(c1.strippedThink)
