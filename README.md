@@ -4,13 +4,13 @@
 
 # QingYu · TaroVoice
 
-Multilingual dictation for Mac and Windows. Run Qwen locally or use your own API key, with millisecond local formatting and optional low-latency AI polish.
+Multilingual dictation for Mac and Windows. Run Qwen or SenseVoice on your device, or connect a cloud provider with your own key. Format text locally and turn on AI polish when you need it.
 
 <p>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.0"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.8.0" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.1"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.8.1" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14 or later" /></a>
   <a href="docs/PROVIDERS.md"><img src="docs/assets/badges/asr-en.svg" height="22" alt="Local ASR and 8 API options" /></a>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.0"><img src="docs/assets/badges/verified-en.svg" height="22" alt="Notarized by Apple" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.1"><img src="docs/assets/badges/verified-en.svg" height="22" alt="Notarized by Apple" /></a>
   <br />
   <a href="Package.swift"><img src="docs/assets/badges/swift.svg" height="22" alt="Swift 5 and 6" /></a>
   <a href="Package.swift"><img src="docs/assets/badges/deps-en.svg" height="22" alt="No third-party Swift packages" /></a>
@@ -20,19 +20,19 @@ Multilingual dictation for Mac and Windows. Run Qwen locally or use your own API
 
 <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/hero-banner-en.png" width="100%" alt="QingYu dictation on Mac, from recording to inserted text" /></a>
 
-<a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.0/QingYu-v0.8.0-arm64.dmg"><img src="docs/assets/badges/download-en.svg" width="244" height="56" alt="Download QingYu for Mac · Apple silicon · 5.0 MB DMG" /></a>&nbsp;&nbsp;<a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.0/QingYu-v0.8.0-win-x64-setup.exe"><img src="docs/assets/badges/download-win-en.svg" width="244" height="56" alt="Download QingYu for Windows · Windows x64 · 5.7 MB EXE" /></a>
+<a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.1/QingYu-v0.8.1-arm64.dmg"><img src="docs/assets/badges/download-en.svg" width="244" height="56" alt="Download QingYu for Mac · Apple silicon · 5.0 MB DMG" /></a>&nbsp;&nbsp;<a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.1/QingYu-v0.8.1-win-x64-setup.exe"><img src="docs/assets/badges/download-win-en.svg" width="244" height="56" alt="Download QingYu for Windows · Windows x64 · 5.8 MB EXE" /></a>
 
-[Quick&nbsp;start](#quick-start) &nbsp; &nbsp; [AI&nbsp;Polish](#optional-ai-backend-polish) &nbsp; &nbsp; [Windows](windows/README.md) &nbsp; &nbsp; [Screenshots](#qingyu-in-action) &nbsp; &nbsp; [Local&nbsp;setup](docs/LOCAL_ASR.md) &nbsp; &nbsp; [Cloud&nbsp;APIs](docs/PROVIDERS.md) &nbsp; &nbsp; [Checksums](https://github.com/cloveric/tarovoice/releases/tag/v0.8.0) &nbsp; &nbsp; [Changelog](CHANGELOG.md)
+[Quick&nbsp;start](#quick-start) &nbsp; &nbsp; [AI&nbsp;Polish](#optional-ai-backend-polish) &nbsp; &nbsp; [Windows](windows/README.md) &nbsp; &nbsp; [Screenshots](#qingyu-in-action) &nbsp; &nbsp; [Local&nbsp;setup](docs/LOCAL_ASR.md) &nbsp; &nbsp; [Cloud&nbsp;APIs](docs/PROVIDERS.md) &nbsp; &nbsp; [Checksums](https://github.com/cloveric/tarovoice/releases/tag/v0.8.1) &nbsp; &nbsp; [Changelog](CHANGELOG.md)
 
 </div>
 
-> **New in v0.8.0** · Edit a past dictation and pick the corrections you want QingYu to remember. A one-character fix in Chinese keeps its surrounding phrase. Compare the transcript with what was inserted, and undo learning without losing your edit.
+> **New in v0.8.1** · Run [SenseVoice](docs/LOCAL_ASR.md#sensevoice) on your CPU alongside Qwen. Choose **Local ASR → SenseVoice · Lite → Copy AI prompt** to get setup help. Reopen a history edit to teach QingYu a missed name and keep its spelling through AI polish.
 
 ## Quick start
 
-1. Open the DMG and drag QingYu to Applications. Quit an older copy before replacing it.
-2. Reuse an existing TaroBird service or [prepare local Qwen3-ASR](docs/LOCAL_ASR.md) and select **Run at login**. You can also choose an [online provider](docs/PROVIDERS.md) and authorize it with your own key. Online providers may charge for usage.
-3. Allow microphone access and Accessibility for cross-app insertion. Press <kbd>Option</kbd> + <kbd>Space</kbd> to speak and press again to finish. QingYu inserts the transcript into the active text field by default. Upgrades preserve your preferences.
+1. Quit an older copy first. On Mac, open the DMG and drag QingYu to Applications. On Windows, run the installer or unpack the portable ZIP.
+2. Reuse an existing TaroBird service or [set up local Qwen3-ASR or SenseVoice](docs/LOCAL_ASR.md). You can also choose an [online provider](docs/PROVIDERS.md) and authorize it with your own key. Online providers may charge for usage.
+3. Allow microphone access. On Mac, allow Accessibility for cross-app insertion. Press <kbd>Option</kbd> + <kbd>Space</kbd> on Mac or <kbd>Alt</kbd> + <kbd>Space</kbd> on Windows to speak and press again to finish. QingYu inserts the transcript into the active text field by default. Upgrades preserve your preferences.
 
 To try the local formatter without a model or a key, choose **Skip to practice** on the welcome screen. Paste a sentence from the left column and click **Format**.
 
@@ -120,7 +120,7 @@ swift test
 ./scripts/run.sh
 ```
 
-Version 0.8.0 passed 112 Swift tests, 12 Python tests and 106 Windows Rust tests (including 158 shared AI polish quality cases). Cloud protocol tests use offline mocks. The 16 synthetic audio samples are regression fixtures. Results with live speech and third-party editors may vary.
+Version 0.8.1 passed 123 Swift tests, 13 Python tests and 118 Windows Rust tests (including 173 shared AI polish quality cases). Cloud protocol tests use offline mocks. The 16 synthetic audio samples are regression fixtures. Results with live speech and third-party editors may vary.
 
 [Build notes and CLI](docs/DEVELOPMENT.md) · [Architecture](docs/DESIGN.md) · [Evaluation](eval/README.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
