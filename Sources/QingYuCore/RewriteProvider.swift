@@ -491,7 +491,7 @@ public final class OpenAICompatibleRewriter: TextRewriting {
             let built = try buildRequestBody(
                 preparedText: preparedText,
                 scene: scene,
-                matchedTerms: matchedTerms,
+                matchedTerms: isLoopback ? matchedTerms : [],
                 includeThinkingPatch: includeThinking,
                 includeTemperature: includeTemp
             )
@@ -551,7 +551,7 @@ public final class OpenAICompatibleRewriter: TextRewriting {
         req.httpMethod = "POST"
         req.timeoutInterval = max(0.2, timeout)
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        if !apiKey.isEmpty {
+        if !isLoopback && !apiKey.isEmpty {
             req.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         }
         req.httpBody = try JSONSerialization.data(withJSONObject: body)

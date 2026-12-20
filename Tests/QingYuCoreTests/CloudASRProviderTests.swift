@@ -588,9 +588,19 @@ extension CloudASRProviderTests {
             let result = try await client.transcribe(audioFileURL: wavURL, contextHints: [], language: nil)
             XCTAssertEqual(result.text, "听写成功")
             let requests = StubURLProtocol.captured.map(\.0)
-            XCTAssertEqual(requests.map { $0.url?.path }, (agent ? ["/health", "/status"] : []) + ["/health", "/status", "/transcribe"])
+            XCTAssertEqual(requests.map { $0.url?.path }, ["/health", "/status", "/health", "/status", "/transcribe"])
             XCTAssertTrue(requests.allSatisfy { $0.url?.port == 8412 })
             XCTAssertTrue(requests.dropLast().allSatisfy { $0.httpMethod == "GET" && $0.cachePolicy == .reloadIgnoringLocalCacheData })
+        }
+    }
+
+    func testConflictingDefaultPortNeverReceivesFilePath() async {
+        let client = taroBirdClient(agent: false, status: "{}", postBody: "Demo Service Home")
+        do {
+            _ = try await client.transcribe(audioFileURL: wavURL, contextHints: [], language: nil)
+            XCTFail("Unrelated HTTP service accepted as ASR")
+        } catch {
+            XCTAssertFalse(StubURLProtocol.captured.contains { $0.0.httpMethod == "POST" })
         }
     }
 

@@ -1196,3 +1196,22 @@
 "清空后无法恢复。" = "This can’t be undone.";
 "无需密钥" = "No key";
 "需要密钥" = "Needs a key";
+
+"历史纠错" = "History corrections";
+"未能保存修订" = "Unable to save changes";
+"修订已保存，重复或冲突项未学习" = "Saved. Duplicate or conflicting corrections were skipped.";
+"修订已保存并记入词库" = "Saved and added to your dictionary";
+"修订已保存" = "Changes saved";
+"保存修订" = "Save changes";
+"撤销学习" = "Undo learning";
+"修订" = "Edit";
+"修订听写" = "Edit dictation";
+"上屏时：{0}" = "Inserted text: {0}";
+"记住以下纠正" = "Remember these corrections";
+"识别原文中已有" = "In the transcript";
+"仅在整理后出现" = "After editing";
+
+"重试上一段" = "Retry previous clip";
+"上一段录音可在历史页重试" = "Retry the previous recording in History";
+"上一段听写已保存到历史记录" = "Previous dictation saved to History";
+"请先完成当前听写或编辑，再重启安装" = "Finish dictating or editing before restarting.";

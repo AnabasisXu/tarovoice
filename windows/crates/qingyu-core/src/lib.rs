@@ -3,6 +3,7 @@ pub mod cloud_asr;
 pub mod diff;
 pub mod focus_guard;
 pub mod formatter;
+pub mod history;
 pub mod hud_position;
 pub mod i18n;
 mod i18n_windows;

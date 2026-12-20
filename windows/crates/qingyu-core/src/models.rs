@@ -291,6 +291,8 @@ pub struct LexiconEntry {
     pub category: LexiconCategory,
     #[serde(default)]
     pub aliases: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub history_aliases: Vec<String>,
     #[serde(default = "default_one")]
     pub frequency: i64,
     #[serde(default, with = "iso8601_utc_opt", skip_serializing_if = "Option::is_none")]
@@ -345,6 +347,7 @@ impl LexiconEntry {
             initials: computed.initials,
             category,
             aliases: dedup_aliases,
+            history_aliases: Vec::new(),
             frequency: frequency.max(0),
             last_used_at,
             pinned,
@@ -974,12 +977,18 @@ pub struct HistoryRecord {
     pub scene: SceneMode,
     pub raw_text: String,
     pub final_text: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub revised_text: Option<String>,
     pub selected_style: CandidateStyle,
     pub asr_engine_label: String,
     pub engine_location: EngineLocation,
     pub asr_latency_ms: i64,
     pub applied_replacements: Vec<AppliedReplacement>,
     pub applied_edits: Vec<TextEditItem>,
+}
+
+impl HistoryRecord {
+    pub fn display_text(&self) -> &str { self.revised_text.as_deref().unwrap_or(&self.final_text) }
 }
 
 impl<'de> Deserialize<'de> for HistoryRecord {
@@ -1034,6 +1043,7 @@ impl<'de> Deserialize<'de> for HistoryRecord {
             scene,
             raw_text,
             final_text,
+            revised_text: v.get("revisedText").and_then(|x| x.as_str()).map(str::to_owned),
             selected_style,
             asr_engine_label,
             engine_location,
@@ -2032,7 +2042,7 @@ impl AppSettings {
         let preset = crate::rewrite_presets::RewritePresetCatalog::shared().preset(id);
         if let Some(saved) = self.rewrite_provider_configs.get(id) {
             let mut cfg = saved.clone();
-            if cfg.api_key_env_var.trim().is_empty() && !preset.env_var.is_empty() {
+            if cfg.legacy_endpoint.is_none() && cfg.api_key_env_var.trim().is_empty() && !preset.env_var.is_empty() {
                 cfg.api_key_env_var = preset.env_var.clone();
             }
             return cfg;
@@ -2069,6 +2079,16 @@ impl AppSettings {
         preset_id: Option<&str>,
     ) {
         let id = preset_id.unwrap_or(&self.rewrite_preset_id).to_string();
+        if config.endpoint.contains(['?', '#', '@']) { return; }
+        let old = self.rewrite_config(Some(&id));
+        let prior = self.effective_rewrite_endpoint(Some(&id), Some(&old));
+        let mut config = config;
+        config.legacy_endpoint = old.legacy_endpoint;
+        if self.effective_rewrite_endpoint(Some(&id), Some(&config)) != prior {
+            config.legacy_endpoint.get_or_insert(prior);
+            config.reuse_asr_key = false;
+            if config.api_key_env_var == old.api_key_env_var { config.api_key_env_var.clear(); }
+        }
         self.rewrite_provider_configs.insert(id.clone(), config.clone());
         if id == self.rewrite_preset_id {
             self.sync_legacy_rewrite_fields(Some(&config));

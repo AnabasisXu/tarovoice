@@ -320,7 +320,7 @@ public final class LocalQwenASRClient: ASRTranscribing {
         }
 
         var base = try validatedBaseURL()
-        if localAgentEnabled {
+        if localAgentEnabled || Self.isDefaultAddress(baseURLString) {
             let (endpoint, status) = await resolve(base)
             try Task.checkCancellation()
             guard status.isHealthy else { throw ASRError.serviceUnavailable(status.detail) }

@@ -413,7 +413,7 @@ public final class LexiconStore {
     }
 
     public func upsertEntry(_ entry: LexiconEntry) {
-        let normalized = LexiconEntry(
+        var normalized = LexiconEntry(
             id: entry.id,
             term: entry.term,
             category: entry.category,
@@ -427,6 +427,9 @@ public final class LexiconStore {
         guard !normalized.term.isEmpty else { return }
 
         if let idx = entries.firstIndex(where: { $0.id == normalized.id }) {
+            if normalized.term == entries[idx].term {
+                normalized.historyAliases = entries[idx].historyAliases?.filter(normalized.aliases.contains)
+            }
             entries[idx] = normalized
         } else if let idx = entries.firstIndex(where: { $0.term.caseInsensitiveCompare(normalized.term) == .orderedSame }) {
             var existing = entries[idx]
@@ -552,6 +555,24 @@ public final class LexiconStore {
             associations.insert(rule, at: 0)
         }
         saveAssociations()
+    }
+
+    /// Writes a separate revision so a late undo/replace of the original commit cannot erase it.
+    public func reviseHistory(id: UUID, text: String, selected: Set<HistoryCorrection>) -> Int? {
+        guard let i = history.firstIndex(where: { $0.id == id }),
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        let pairs = HistoryCorrection.suggestions(history[i].displayText, text).filter(selected.contains)
+        var changed = history
+        changed[i].revisedText = text == history[i].finalText ? nil : text
+        var next = entries
+        let count = pairs.filter { $0.teach(&next) }.count
+        guard writeJSON(changed, to: historyURL) else { return nil }
+        history = changed
+        if count > 0 {
+            guard writeJSON(next, to: entriesURL) else { return 0 }
+            entries = next
+        }
+        return count
     }
 
     public func appendHistory(_ record: HistoryRecord) {

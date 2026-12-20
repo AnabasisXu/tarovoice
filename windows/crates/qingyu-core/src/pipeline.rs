@@ -314,20 +314,6 @@ impl DictationPipeline {
             (id, cfg)
         };
         let preset = RewritePresetCatalog::shared().preset(&id);
-        if cfg.reuse_asr_key {
-            if let Some(asr_mode) = preset.reusable_asr() {
-                let asr_creds = self.resolve_credentials(asr_mode, None, metadata_only);
-                return ResolvedLLMCredentials {
-                    api_key: if metadata_only { None } else { asr_creds.primary },
-                    has_key: asr_creds.has_primary,
-                    source_label: ui_text_fmt("复用 {0} Key", &[&asr_mode.short_title()]),
-                    missing_hint: ui_text_fmt(
-                        "尚未保存 {0} 语音识别 Key，请先配置或取消复用",
-                        &[&asr_mode.short_title()],
-                    ),
-                };
-            }
-        }
         if {
             let raw = cfg.endpoint.trim();
             let ep = if raw.is_empty() { preset.endpoint.trim() } else { raw };
@@ -342,6 +328,21 @@ impl DictationPipeline {
                 missing_hint: String::new(),
             };
         }
+        if cfg.reuse_asr_key {
+            if let Some(asr_mode) = preset.reusable_asr() {
+                let asr_creds = self.resolve_credentials(asr_mode, None, metadata_only);
+                return ResolvedLLMCredentials {
+                    api_key: if metadata_only { None } else { asr_creds.primary },
+                    has_key: asr_creds.has_primary,
+                    source_label: ui_text_fmt("复用 {0} Key", &[&asr_mode.short_title()]),
+                    missing_hint: ui_text_fmt(
+                        "尚未保存 {0} 语音识别 Key，请先配置或取消复用",
+                        &[&asr_mode.short_title()],
+                    ),
+                };
+            }
+        }
+        let id = cfg.account(&id);
         let short = preset.localized_short_title();
         match cfg.credential_mode {
             CredentialStorageMode::Environment => {

@@ -94,7 +94,7 @@ impl ChineseFormatter {
 
         let lower_raw = trimmed.to_lowercase();
         let lower_prep = prepared.to_lowercase();
-        for entry in entries {
+        for entry in entries.iter().filter(|entry| entry.enabled) {
             if terms.len() >= max_terms {
                 break;
             }
@@ -123,7 +123,7 @@ impl ChineseFormatter {
             String::new()
         };
 
-        for entry in entries {
+        for entry in entries.iter().filter(|entry| entry.enabled) {
             if terms.len() >= max_terms {
                 break;
             }
@@ -297,6 +297,31 @@ impl ChineseFormatter {
             return None;
         }
 
+        if !analysis.has_self_correction {
+            static NEGATIVE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+            let re = NEGATIVE.get_or_init(|| regex::Regex::new(r"(?i)\b(?:not|never|no|cannot)\b|n['’]t\b|ないで|しない|ません|禁止").unwrap());
+            if re.is_match(orig_trim) != re.is_match(rep_trim) {
+                return Some(ui_text("涉及否定含义变化，请核对原意"));
+            }
+            fn clauses(s: &str) -> Vec<&str> {
+                s.split(['，','。','！','？','；',';','!','?','\n']).map(str::trim).filter(|v| !v.is_empty()).collect()
+            }
+            let before = clauses(orig_trim);
+            let after = clauses(rep_trim);
+            if before.len() > 1 && before.len() == after.len() {
+                for (old, new) in before.into_iter().zip(after) {
+                    let x = extract_clause_features(old);
+                    let y = extract_clause_features(new);
+                    if !x.negations.is_empty() && y.negations.is_empty() {
+                        return Some(ui_text("涉及否定含义变化，请核对原意"));
+                    }
+                    if (!x.all_numbers().is_empty() && !y.all_numbers().is_empty() && x.all_numbers().is_disjoint(&y.all_numbers()))
+                        || (!x.temporals.weekdays.is_empty() && !y.temporals.weekdays.is_empty() && x.temporals.weekdays != y.temporals.weekdays) {
+                        return Some(ui_text("涉及数字或时间变化，请核对原意"));
+                    }
+                }
+            }
+        }
         if !required.negations.is_subset(&out.negations)
             || !out.negations.is_subset(&allowed.negations)
         {

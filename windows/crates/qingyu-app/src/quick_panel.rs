@@ -553,7 +553,7 @@ fn render_recent_dictations(
                         if bg != Color32::TRANSPARENT {
                             p.rect_filled(r, CornerRadius::same(if idx == 0 || idx + 1 == items.len() { 8 } else { 0 }), bg);
                         }
-                        let g = elided_galley(p, &item.final_text, theme.font(TypeScale::Action), theme.ink, w - 52.0);
+                        let g = elided_galley(p, item.display_text(), theme.font(TypeScale::Action), theme.ink, w - 52.0);
                         p.galley(pos2(r.left() + 12.0, r.center().y - g.size().y * 0.5), g, theme.ink);
                         let ic_rect = Rect::from_center_size(pos2(r.right() - 20.0, r.center().y), vec2(15.0, 15.0));
                         paint_icon(
@@ -564,7 +564,7 @@ fn render_recent_dictations(
                         );
                     }
                     if resp.clicked() && interactive {
-                        actions.push(QuickPanelAction::CopyHistory(item.id, item.final_text.clone()));
+                        actions.push(QuickPanelAction::CopyHistory(item.id, item.display_text().to_owned()));
                     }
                 }
             });

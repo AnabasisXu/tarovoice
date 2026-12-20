@@ -68,6 +68,7 @@ impl RewritePreset {
 
     pub fn default_config(&self) -> RewriteProviderConfig {
         RewriteProviderConfig {
+            legacy_endpoint: None,
             endpoint: self.endpoint.clone(),
             model: self.default_model.clone(),
             credential_mode: if self.is_local {
@@ -189,6 +190,8 @@ impl RewritePresetCatalog {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RewriteProviderConfig {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub legacy_endpoint: Option<String>,
     pub endpoint: String,
     pub model: String,
     pub credential_mode: CredentialStorageMode,
@@ -203,6 +206,7 @@ pub struct RewriteProviderConfig {
 impl Default for RewriteProviderConfig {
     fn default() -> Self {
         Self {
+            legacy_endpoint: None,
             endpoint: String::new(),
             model: String::new(),
             credential_mode: CredentialStorageMode::Keychain,
@@ -221,6 +225,7 @@ impl<'de> Deserialize<'de> for RewriteProviderConfig {
             return Err(serde::de::Error::custom("expected RewriteProviderConfig object"));
         };
         let mut cfg = Self::default();
+        cfg.legacy_endpoint = obj.get("legacyEndpoint").and_then(Value::as_str).map(str::to_owned);
         if let Some(x) = obj.get("endpoint").and_then(Value::as_str) {
             cfg.endpoint = x.to_string();
         }
@@ -249,6 +254,14 @@ impl<'de> Deserialize<'de> for RewriteProviderConfig {
 }
 
 impl RewriteProviderConfig {
+    pub fn account(&self, id: &str) -> String {
+        let endpoint = if self.endpoint.trim().is_empty() {
+            RewritePresetCatalog::shared().preset(id).endpoint.trim()
+        } else { self.endpoint.trim() };
+        if self.legacy_endpoint.as_deref().is_some_and(|old| old != endpoint) {
+            format!("{id}|{endpoint}")
+        } else { id.to_owned() }
+    }
     pub fn is_loopback_endpoint(&self) -> bool {
         EngineEndpoint::parse_allowed(self.endpoint.trim())
             .is_some_and(|u| EngineEndpoint::loopback(&u))

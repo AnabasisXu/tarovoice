@@ -271,6 +271,21 @@ final class AppViewModel: ObservableObject {
 
     private var activeRecordingTargetSandbox = true
     private var capturedTarget: FocusTarget?
+    struct PendingRecording {
+        let url: URL
+        let durationMs: Int
+        let sandbox: Bool
+        let target: FocusTarget?
+        let destination: AudioDestination
+        let focus: TextInjector.InputFocus?
+    }
+    private var finishing: [URL: Task<Void, Never>] = [:]
+    @Published private(set) var pendingRecordings: [PendingRecording] = []
+    var editingHistory = false
+    var hasPendingDictation: Bool {
+        recorder.isRecording || startTask != nil || pasteTask != nil || preservedAudioURL != nil ||
+            !finishing.isEmpty || !pendingRecordings.isEmpty
+    }
     private var preservedAudioURL: URL?
     private var preservedAudioDurationMs: Int = 0
     private var preservedAudioSandbox: Bool = true
@@ -380,6 +395,13 @@ final class AppViewModel: ObservableObject {
     }
 
     func shutDown() {
+        for (file, task) in finishing {
+            task.cancel()
+            try? FileManager.default.removeItem(at: file)
+        }
+        finishing.removeAll()
+        for clip in pendingRecordings { try? FileManager.default.removeItem(at: clip.url) }
+        pendingRecordings.removeAll()
         reopenMainWindow = nil
         launcher = .closed
         preservePendingDirectPolishIfAny()
@@ -562,9 +584,9 @@ final class AppViewModel: ObservableObject {
             guard !envName.isEmpty else { return false }
             return !(ProcessInfo.processInfo.environment[envName]?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
         case .sessionOnly:
-            return secretStore.hasLLMSecret(presetID: presetID, storage: .sessionOnly)
+            return secretStore.hasLLMSecret(presetID: cfg.account(presetID), storage: .sessionOnly)
         case .keychain:
-            let key = LLMSecretCacheKey(presetID: presetID, storage: .keychain)
+            let key = LLMSecretCacheKey(presetID: cfg.account(presetID), storage: .keychain)
             return llmSecretPresenceCache[key] ?? false
         }
     }
@@ -572,15 +594,15 @@ final class AppViewModel: ObservableObject {
     func refreshLLMSecretPresence(for presetID: String) {
         let cfg = settings.rewriteConfig(for: presetID)
         guard cfg.credentialMode == .keychain else { return }
-        let key = LLMSecretCacheKey(presetID: presetID, storage: .keychain)
-        llmSecretPresenceCache[key] = secretStore.hasLLMSecret(presetID: presetID, storage: .keychain)
+        let key = LLMSecretCacheKey(presetID: cfg.account(presetID), storage: .keychain)
+        llmSecretPresenceCache[key] = secretStore.hasLLMSecret(presetID: cfg.account(presetID), storage: .keychain)
     }
 
     func refreshAllLLMSecretPresence() {
         refreshAllCloudSecretPresence()
         for preset in RewritePresetCatalog.shared.presets where !preset.isLocal {
-            let key = LLMSecretCacheKey(presetID: preset.id, storage: .keychain)
-            llmSecretPresenceCache[key] = secretStore.hasLLMSecret(presetID: preset.id, storage: .keychain)
+            let key = LLMSecretCacheKey(presetID: settings.rewriteConfig(for: preset.id).account(preset.id), storage: .keychain)
+            llmSecretPresenceCache[key] = secretStore.hasLLMSecret(presetID: settings.rewriteConfig(for: preset.id).account(preset.id), storage: .keychain)
         }
     }
 
@@ -598,8 +620,8 @@ final class AppViewModel: ObservableObject {
             return false
         }
         do {
-            try secretStore.saveLLM(trimmed, presetID: presetID, storage: cfg.credentialMode)
-            llmSecretPresenceCache[LLMSecretCacheKey(presetID: presetID, storage: cfg.credentialMode)] = true
+            try secretStore.saveLLM(trimmed, presetID: cfg.account(presetID), storage: cfg.credentialMode)
+            llmSecretPresenceCache[LLMSecretCacheKey(presetID: cfg.account(presetID), storage: cfg.credentialMode)] = true
             let whereText = cfg.credentialMode == .keychain ? uiText("macOS 钥匙串") : uiText("本次会话内存")
             showBanner(uiText("已将「\(preset.localizedShortTitle)」润色密钥存入\(whereText)"))
             return true
@@ -613,8 +635,8 @@ final class AppViewModel: ObservableObject {
         let cfg = settings.rewriteConfig(for: presetID)
         let preset = RewritePresetCatalog.shared.preset(id: presetID)
         do {
-            try secretStore.deleteLLM(presetID: presetID, storage: cfg.credentialMode)
-            llmSecretPresenceCache[LLMSecretCacheKey(presetID: presetID, storage: cfg.credentialMode)] = false
+            try secretStore.deleteLLM(presetID: cfg.account(presetID), storage: cfg.credentialMode)
+            llmSecretPresenceCache[LLMSecretCacheKey(presetID: cfg.account(presetID), storage: cfg.credentialMode)] = false
             showBanner(uiText("已清除「\(preset.localizedShortTitle)」润色密钥"))
         } catch {
             showBanner(error.localizedDescription)
@@ -628,9 +650,6 @@ final class AppViewModel: ObservableObject {
         isTestingRewrite = false
         localLLMProbeTask?.cancel()
         localLLMProbeTask = nil
-        updateDownloadTask?.cancel()
-        updateDownloadTask = nil
-        if !launchingUpdater { cleanupUpdateWorkDir() }
         localLLMProbeRequestID = UUID()
         isProbingLocalLLM = false
         settings.selectRewritePreset(presetID)
@@ -646,7 +665,12 @@ final class AppViewModel: ObservableObject {
         let old = settings.rewriteConfig(for: presetID)
         var cfg = old
         mutate(&cfg)
+        guard !cfg.endpoint.contains(where: { "?#@".contains($0) }) else {
+            showBanner(uiText("请勿在接口地址中填写查询参数、账号或密钥"))
+            return
+        }
         settings.setRewriteConfig(cfg, for: presetID)
+        if cfg.endpoint != old.endpoint { refreshLLMSecretPresence(for: presetID) }
         if cfg != old && settings.rewritePresetID == presetID {
             rewriteTestTask?.cancel()
             rewriteTestTask = nil
@@ -679,9 +703,9 @@ final class AppViewModel: ObservableObject {
             guard !envName.isEmpty else { return false }
             return !(ProcessInfo.processInfo.environment[envName]?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
         case .sessionOnly:
-            return secretStore.hasLLMSecret(presetID: id, storage: .sessionOnly)
+            return secretStore.hasLLMSecret(presetID: cfg.account(id), storage: .sessionOnly)
         case .keychain:
-            return llmSecretPresenceCache[LLMSecretCacheKey(presetID: id, storage: .keychain)] ?? false
+            return llmSecretPresenceCache[LLMSecretCacheKey(presetID: cfg.account(id), storage: .keychain)] ?? false
         }
     }
 
@@ -737,6 +761,7 @@ final class AppViewModel: ObservableObject {
             }
         } else {
             settings.aiPolishEnabled = false
+            if !commitPendingDirectPolishIfAny() { cancelPolish() }
             lastPolishStatus = nil
             lastPolishFailed = false
             settings.syncLegacyRewriteFields()
@@ -1194,9 +1219,45 @@ final class AppViewModel: ObservableObject {
         }
     }
 
+    // A completed ASR request belongs to its original recording. It must never type
+    // over the next utterance or change the current paste/undo target.
+    private func detachPreviousRecording() {
+        guard let url = preservedAudioURL, let destination = recordingDestination else { return }
+        if case .transcribing(_, _, false) = hudMode, let task = transcriptionTask {
+            finishing[url] = task
+            transcriptionTask = nil
+        } else {
+            pendingRecordings.append(PendingRecording(url: url, durationMs: preservedAudioDurationMs,
+                sandbox: preservedAudioSandbox, target: capturedTarget, destination: destination, focus: recordingFocus))
+        }
+        preservedAudioURL = nil
+    }
+
+    func retryPendingRecording() {
+        guard !pendingRecordings.isEmpty, !recorder.isRecording, startTask == nil, pasteTask == nil else { return }
+        switch hudMode {
+        case .hidden, .committed, .error: break
+        default: return
+        }
+        let clip = pendingRecordings.removeFirst()
+        detachPreviousRecording()
+        dismissHUD()
+        capturedTarget = clip.target
+        activeRecordingTargetSandbox = clip.sandbox
+        recordingDestination = clip.destination
+        recordingFocus = clip.focus
+        recordingCommitStyle = .candidateBar
+        preservedAudioURL = clip.url
+        preservedAudioDurationMs = clip.durationMs
+        preservedAudioSandbox = clip.sandbox
+        runTranscription(url: clip.url, durationMs: clip.durationMs, inSandbox: clip.sandbox,
+                         target: clip.target, deleteOnSuccess: true)
+    }
+
     func startRecording(inSandbox: Bool) {
         guard !recorder.isRecording, startTask == nil else { return }
         preservePendingDirectPolishIfAny()
+        detachPreviousRecording()
         dismissHUD()
 
         let selfBundle = Bundle.main.bundleIdentifier ?? ""
@@ -1350,6 +1411,8 @@ final class AppViewModel: ObservableObject {
         let client = pipeline.makeASRClient(for: bundleID, metadataOnly: true)
         let selected = AudioDestination(settings: store.settings, location: client.engineLocation)
         let original = deleteOnSuccess ? recordingDestination : selected
+        let previous = PendingRecording(url: url, durationMs: durationMs, sandbox: inSandbox,
+            target: target, destination: original ?? selected, focus: recordingFocus)
         let sceneOverride: SceneMode? = inSandbox ? sandboxScene : nil
 
         setHUDMode(.transcribing(engineLabel: client.displayName, location: client.engineLocation), openPanel: !inSandbox || isFloatingPanelVisible)
@@ -1383,6 +1446,24 @@ final class AppViewModel: ObservableObject {
                     sceneOverride: sceneOverride
                 )
                 guard !Task.isCancelled else { return }
+                if finishing.removeValue(forKey: url) != nil {
+                    if ruleSession.isPrivateApp || pipeline.isPrivateApp(bundleID: bundleID) {
+                        pendingRecordings.append(previous)
+                        showBanner(uiText("上一段录音可在历史页重试"))
+                    } else {
+                        let lastID = lastHistoryRecordID
+                        recordHistory(text: ruleSession.editedText, session: ruleSession, style: ruleSession.primaryStyle)
+                        lastHistoryRecordID = lastID
+                        if store.lastPersistenceError != nil {
+                            pendingRecordings.append(previous)
+                            showBanner(uiText("上一段录音可在历史页重试"))
+                        } else {
+                            try? FileManager.default.removeItem(at: url)
+                            showBanner(uiText("上一段听写已保存到历史记录"))
+                        }
+                    }
+                    return
+                }
                 if deleteOnSuccess { clearPreservedAudio() }
                 if inSandbox && sandboxRawInput == rawInputAtStart { sandboxRawInput = ruleSession.rawText }
                 let openPanel = !inSandbox || isFloatingPanelVisible
@@ -1404,6 +1485,11 @@ final class AppViewModel: ObservableObject {
                 return
             } catch {
                 guard !Task.isCancelled else { return }
+                if finishing.removeValue(forKey: url) != nil {
+                    pendingRecordings.append(previous)
+                    showBanner(uiText("上一段录音可在历史页重试"))
+                    return
+                }
                 let info = makeHUDError(from: error, location: client.engineLocation, canRetryAudio: deleteOnSuccess && preservedAudioURL != nil)
                 setHUDMode(.error(info), openPanel: !inSandbox || isFloatingPanelVisible)
                 showBanner(info.title)
@@ -1924,7 +2010,7 @@ final class AppViewModel: ObservableObject {
             return
         }
         session.editedText = recomputed
-        session.hasManualEdits = recomputed != result
+        session.hasManualEdits = recomputed != result || (session.isPolishing && edit.kind != .llmRewrite)
         if edit.kind == .llmRewrite {
             if edit.applied {
                 session.polishRejected = false
@@ -2136,6 +2222,10 @@ final class AppViewModel: ObservableObject {
         guard pasteTask == nil else { return }
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             dismissHUD()
+            return
+        }
+        if automatic && settings.commitStyle == .candidateBar {
+            setHUDMode(.candidates(session), openPanel: !inSandbox || isFloatingPanelVisible)
             return
         }
         if inSandbox {
@@ -2672,6 +2762,22 @@ final class AppViewModel: ObservableObject {
         let copied = injector.copyToClipboard(text)
         showBanner(copied ? uiText("已复制到剪贴板") : uiText("剪贴板写入失败，请重试"))
         return copied
+    }
+
+    @discardableResult
+    func reviseHistory(_ record: HistoryRecord, text: String, selected: Set<HistoryCorrection>) -> Bool {
+        let previous = store.entries
+        guard let count = store.reviseHistory(id: record.id, text: text, selected: selected) else {
+            showBanner(store.lastPersistenceError ?? uiText("未能保存修订"))
+            return false
+        }
+        if count > 0 { pushLexiconUndo(uiText("历史纠错"), previous: previous) }
+        syncFromStore()
+        updateSandboxLiveAssociations()
+        let result = count < selected.count ? uiText("修订已保存，重复或冲突项未学习")
+            : count > 0 ? uiText("修订已保存并记入词库") : uiText("修订已保存")
+        showBanner(store.lastPersistenceError ?? result)
+        return true
     }
 
     func clearHistory() {

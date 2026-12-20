@@ -26,6 +26,7 @@ extension ChineseFormatter {
         guard !trimmed.isEmpty else { return ("", []) }
 
         let codingMode = (scene == .coding)
+        let entries = entries.filter(\.enabled)
         let aliasPlan = collectAliasEdits(in: trimmed, entries: entries)
         let appliedAliases = aliasPlan.map { item -> TextEditItem in
             var copy = item
@@ -226,6 +227,28 @@ extension ChineseFormatter {
             return nil
         }
 
+        // A set alone cannot distinguish repeated negatives or numbers swapped between clauses.
+        if !analysis.hasSelfCorrection {
+            let foreignNegative = #"\b(?:not|never|no|cannot)\b|n['’]t\b|ないで|しない|ません|禁止"#
+            let a = origTrim.range(of: foreignNegative, options: [.regularExpression, .caseInsensitive]) != nil
+            let b = repTrim.range(of: foreignNegative, options: [.regularExpression, .caseInsensitive]) != nil
+            if a != b { return uiText("涉及否定含义变化，请核对原意") }
+            let split: (String) -> [String] = { $0.components(separatedBy: CharacterSet(charactersIn: "，。！？；;!?\n"))
+                .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } }
+            let orig = split(origTrim), output = split(repTrim)
+            if orig.count == output.count && orig.count > 1 {
+                for (old, new) in zip(orig, output) {
+                    let x = extractClauseFeatures(old), y = extractClauseFeatures(new)
+                    if !x.negations.isEmpty && y.negations.isEmpty {
+                        return uiText("涉及否定含义变化，请核对原意")
+                    }
+                    if (!x.allNumbers.isEmpty && !y.allNumbers.isEmpty && x.allNumbers.isDisjoint(with: y.allNumbers))
+                        || (!x.temporals.weekdays.isEmpty && !y.temporals.weekdays.isEmpty && x.temporals.weekdays != y.temporals.weekdays) {
+                        return uiText("涉及数字或时间变化，请核对原意")
+                    }
+                }
+            }
+        }
         if !required.negations.isSubset(of: out.negations) || !out.negations.isSubset(of: allowed.negations) {
             return uiText("涉及否定含义变化，请核对原意")
         }

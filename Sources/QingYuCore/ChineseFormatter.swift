@@ -106,6 +106,7 @@ public enum ChineseFormatter {
         if let reason = numberOrNegationRisk(from: alias, to: entry.term) {
             return (.high, reason)
         }
+        if entry.historyAliases?.contains(alias) == true { return (.low, nil) }
         // Pure-ASCII alias whose stripped letters differ from the stripped term letters (e.g. "A T I" vs "API")
         // could accidentally rewrite a different acronym like ATI; offer as a high-risk suggestion instead.
         let aliasCompact = alias.lowercased().filter { $0.isASCII && $0.isLetter }
@@ -347,7 +348,7 @@ public enum ChineseFormatter {
         let externalNormalized = externalPolishedText?
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .isEmpty == false
-            ? finalizeTypography(externalPolishedText!.trimmingCharacters(in: .whitespacesAndNewlines), settings: settings, codingMode: codingMode)
+            ? finalizeTypography(applyingLearnedCorrections(externalPolishedText!.trimmingCharacters(in: .whitespacesAndNewlines), entries: entries), settings: settings, codingMode: codingMode)
             : nil
         let externalClean = externalNormalized.map { norm -> String in
             effectivePunct == .standard ? norm : applyPunctuationStyle(norm, style: effectivePunct)
@@ -718,6 +719,15 @@ public enum ChineseFormatter {
     }
 
     // MARK: - 1. Lexicon Alias Replacement
+
+    private static func applyingLearnedCorrections(_ text: String, entries: [LexiconEntry]) -> String {
+        let learned = entries.filter { $0.enabled && $0.historyAliases?.isEmpty == false }
+        guard !learned.isEmpty else { return text }
+        let edits = collectAliasEdits(in: text, entries: learned).filter { edit in
+            edit.applied && learned.contains { $0.term == edit.replacement && $0.historyAliases?.contains(edit.original) == true }
+        }
+        return applyingAliases(edits, to: text)
+    }
 
     static func collectAliasEdits(in text: String, entries: [LexiconEntry]) -> [TextEditItem] {
         var pairs: [(alias: String, entry: LexiconEntry)] = []
@@ -1446,7 +1456,7 @@ public enum ChineseFormatter {
         let shortTail = String(trimmed.trimmingCharacters(in: CharacterSet(charactersIn: "。！？!?，, ")).suffix(4))
         if shortTail.count >= 2 {
             for rec in history.prefix(40) {
-                let sentences = rec.finalText
+                let sentences = rec.displayText
                     .components(separatedBy: CharacterSet(charactersIn: "。！？!?\n"))
                     .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
                     .filter { !$0.isEmpty }

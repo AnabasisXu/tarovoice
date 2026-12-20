@@ -613,7 +613,7 @@ impl LocalQwenASRClient {
         let path_str = standardized_local_path(audio_file);
 
         let shared = self.validated_base_url()?;
-        let (target, is_resident) = if self.local_agent_enabled {
+        let (target, is_resident) = if self.local_agent_enabled || Self::is_default_address(&self.base_url) {
             let (endpoint, is_res, status) = self.resolve(&shared).await;
             if !status.is_healthy {
                 return Err(ASRError::ServiceUnavailable(status.detail));

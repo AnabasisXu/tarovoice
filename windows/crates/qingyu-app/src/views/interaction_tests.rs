@@ -438,3 +438,25 @@ fn title_row_buttons_do_not_move_the_window() {
     page.click_at(pos2(SCREEN.x - 23.0, 24.0));
     assert_eq!(page.take_commands(), [ViewportCommand::Close]);
 }
+
+#[test]
+fn editing_history_teaches_a_phrase_and_undo_preserves_revision() {
+    let mut page = Page::open(AppTab::History);
+    let mut record = page.state.history[0].clone();
+    record.final_text = "用 HY 做时机测试。".into();
+    record.raw_text = record.final_text.clone();
+    page.state.store.lock().unwrap().append_history(record);
+    page.state.sync_from_store();
+    page.frame(Vec::new());
+    page.click("修订");
+    page.state.history_draft.as_mut().unwrap().1 = "用 AGY 做实机测试。".into();
+    page.frame(Vec::new());
+    page.frame(Vec::new());
+    assert!(page.shows("记住以下纠正"));
+    page.click("保存修订");
+    assert_eq!(page.state.history[0].display_text(), "用 AGY 做实机测试。");
+    assert!(page.state.entries.iter().any(|e| e.history_aliases.iter().any(|a| a=="时机测试")));
+    page.click("撤销学习");
+    assert!(!page.state.entries.iter().any(|e| e.history_aliases.iter().any(|a| a=="时机测试")));
+    assert_eq!(page.state.history[0].display_text(), "用 AGY 做实机测试。");
+}
