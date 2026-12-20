@@ -62,6 +62,7 @@ jobs:
         run: |
           python windows/scripts/sync-assets.py --check
           python -m py_compile windows/assets/qingyu_local_win.py
+          python -B -m unittest discover -s eval -p 'test_windows_worker.py'
 
       - name: Ensure NSIS (makensis) is installed
         run: |
@@ -79,9 +80,9 @@ jobs:
 
       - name: Test, build & package Windows release
         run: |
-          ./windows/scripts/build-windows.ps1 -Version "0.8.2"
-          if (-not (Test-Path "windows/dist/QingYu-v0.8.2-win-x64-setup.exe")) {
-            throw "Expected NSIS installer windows/dist/QingYu-v0.8.2-win-x64-setup.exe was not generated."
+          ./windows/scripts/build-windows.ps1 -Version "0.8.3"
+          if (-not (Test-Path "windows/dist/QingYu-v0.8.3-win-x64-setup.exe")) {
+            throw "Expected NSIS installer windows/dist/QingYu-v0.8.3-win-x64-setup.exe was not generated."
           }
 
       - name: Upload Windows artifacts
@@ -102,13 +103,16 @@ jobs:
           python -X utf8 -B eval/smoke_release.py "$package/qingyu-cli.exe" --ci-stub
           if ($LASTEXITCODE -ne 0) { throw "Packaged CLI smoke test failed" }
 
-      - name: Launch the packaged desktop app and capture the history editor
+      - name: Launch the packaged desktop app and capture settings, lexicon and history
         run: |
           $package = (Get-Item "$env:RUNNER_TEMP/smoke/QingYu-v*-win-x64").FullName
           $preview = Start-Process -FilePath "$package/QingYu.exe" -RedirectStandardError "windows/dist/preview.log" -WorkingDirectory "$pwd" -ArgumentList @('--render-previews','windows/dist/previews','--language','zh-Hans') -PassThru
           if (-not $preview.WaitForExit(120000)) {
             $preview.Kill()
             throw "Desktop preview timed out"
+          }
+          foreach ($screen in @('permissions', 'lexicon')) {
+            if (-not (Test-Path "windows/dist/previews/$screen.png")) { throw "Missing $screen preview" }
           }
           if ($preview.ExitCode -ne 0 -or -not (Test-Path windows/dist/previews/history.png) -or -not (Test-Path windows/dist/previews/history_revision.png)) {
             Get-Content windows/dist/preview.log -Tail 30
@@ -119,6 +123,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: qingyu-windows-preview
-          path: windows/dist/previews/history*.png
+          path: |
+            windows/dist/previews/history*.png
+            windows/dist/previews/permissions.png
+            windows/dist/previews/lexicon.png
           if-no-files-found: error
           retention-days: 7

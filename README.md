@@ -90,7 +90,9 @@ Local formatting works on its own. SenseVoice is a good choice for quick replies
 | ![Compare the transcript with reversible GitHub and API edits](docs/assets/edit-en.png) | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/panels-dark-en.png"><img src="docs/assets/panels-light-en.png" alt="Floating and menu bar controls" /></picture> |
 
 <details open>
-<summary><b>Shortcuts and remote terminals · v0.8.2</b></summary>
+<summary><b>Shortcuts and remote terminals</b></summary>
+
+Press **Esc** to cancel dictation, including while holding the talk key or waiting for text. To change it, go to **Permissions → Cancel dictation**. The shortcut is only active while dictating.
 
 Choose **Permissions → Record shortcut**, press a key or chord, then select **Hold to talk** or **Toggle** and save. You can record left or right Control by itself. Switching back to a preset keeps your custom key.
 
