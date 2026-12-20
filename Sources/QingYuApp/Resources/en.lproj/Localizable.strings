@@ -1278,3 +1278,10 @@
 "更改按键" = "Change key";
 "仅在录音、识别或上屏前润色时生效。" = "Only active during recording, transcription or polishing before insertion.";
 "与听写快捷键重复" = "Already used to start dictation";
+
+/* X-ASR */
+"X-ASR 已就绪" = "X-ASR is ready";
+"设置本机 X-ASR" = "Set up local X-ASR";
+"正在检测 X-ASR" = "Checking X-ASR";
+"中英混说 · 边说边识别，暂不支持日语。" = "Streams Chinese and English, including mixed speech. Japanese is not supported.";
+"请按 {0} 配置本机 X-ASR 中英流式识别，先复用，默认 18414，冲突先告知，按需常驻，合成音验收。" = "Use {0} to set up local X-ASR for streaming Chinese and English. Reuse existing services, try port 18414, flag conflicts, offer login startup and verify with synthetic speech.";

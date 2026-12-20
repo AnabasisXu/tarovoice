@@ -248,6 +248,10 @@ impl AudioRecorder {
         }
     }
 
+    pub fn current_path(&self) -> Option<PathBuf> {
+        self.active.lock().ok()?.as_ref().map(|capture| capture.path.clone())
+    }
+
     pub fn is_recording(&self) -> bool {
         self.recording.load(Ordering::Acquire)
     }

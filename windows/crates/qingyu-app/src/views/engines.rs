@@ -95,7 +95,9 @@ fn render_speech_page(ui: &mut Ui, theme: &Theme, state: &mut AppState, w: f32) 
                     );
                     ui.add(
                         egui::Label::new(
-                            RichText::new(if active == ASREngineMode::LocalQwenHTTP && state.uses_sense_voice() {
+                            RichText::new(if active == ASREngineMode::LocalQwenHTTP && state.uses_xasr() {
+                                "X-ASR".to_owned()
+                            } else if active == ASREngineMode::LocalQwenHTTP && state.uses_sense_voice() {
                                 "SenseVoice".to_owned()
                             } else {
                                 active.title()

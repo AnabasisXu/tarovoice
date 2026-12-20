@@ -19,7 +19,7 @@
 | 录音与电平 | `cpal`（WASAPI）+ `hound` 实时下混并重采样为 16 kHz 单声道 16-bit PCM WAV，24 柱电平表，`< 250 ms` 自动丢弃，识别失败暂存音频供重试 |
 | 焦点保护与上屏 | 从托盘或浮窗开始时保留原输入窗口。`GetForegroundWindow` + UIPI 提权窗口检测 + `IUIAutomation` 密码框/光标/RuntimeId 探测（**绝不读取输入框正文**）+ 剪贴板序列号校验后恢复（普通应用 450 ms，常用终端 1.5 秒）+ `SendInput` 发送所选粘贴键 / 光标校验后 `Ctrl+Z` 撤销 |
 | 密钥安全 | Windows 凭据管理器（`CredReadW` / `CredWriteW` / `CredDeleteW`，目标名 `QingYuIME:{provider}:{primary\|secondary}`）、仅本次生效（内存）或环境变量三种模式；绝不写入 JSON |
-| 语音识别引擎 | 本机千问 `Qwen3-ASR 0.6B`（`8412` 共用 / `18412` 常驻）、SenseVoice（`18413`，可复制安装提示词）+ 8 个在线/兼容引擎（阿里千问、火山豆包、Google Gemini、Google Cloud STT、OpenAI、Groq、Deepgram、自定义 OpenAI 兼容） |
+| 语音识别引擎 | 本机千问 `Qwen3-ASR 0.6B`（`8412` 共用 / `18412` 常驻）、SenseVoice（`18413`，可复制安装提示词）、[X-ASR](../docs/LOCAL_ASR.md#x-asr)（18414，中英流式，暂不支持日语）+ 8 个在线/兼容引擎（阿里千问、火山豆包、Google Gemini、Google Cloud STT、OpenAI、Groq、Deepgram、自定义 OpenAI 兼容） |
 | AI 后端润色 | 默认关闭；模型列表与配置左右分栏，内置 11 个低延迟预设（DeepSeek / 通义千问 / 豆包 / Gemini Flash-Lite / OpenAI / Groq / 本机 Ollama / LM Studio / llama.cpp / MLX / 自定义），支持 3 档整理程度（轻度保真 / 自然润色 / 精炼总结）、6 种可选语气风格、整段改口与英文专词合并、全部/字数/时长触发、迟到应用与质量校验 |
 | 整理与词库 | 59 条内置词库 + 29 条联想短语、3 档标点风格（标准 / 空格断句 / 极简留空，可选仅聊天生效）、按「场景 / 排版 / 口语整理」分组并标明对 AI 润色是否有效、保护盾（引号/代码/URL/邮箱/路径/IP/`snake_case`/人名/数字/否定词）、原文 Diff 逐项撤销与一键恢复 |
 | 多语言与更新 | 自动从 `Sources/QingYuApp/Resources/{en,ja}.lproj/Localizable.strings` 同步简体中文 / English / 日本語，并叠加 Windows 术语；GitHub Releases 自动检查更新，安装版支持应用内 SHA-256 校验与一键静默升级 |
@@ -88,6 +88,8 @@ cargo run -p qingyu-cli -- health --local-agent
 ```
 
 ## 轻量识别与键盘操作
+
+需要边录边识别时，在「识别与润色 → 本机识别」选择 [X-ASR](../docs/LOCAL_ASR.md#x-asr)。可复制安装提示词，也可以用 `qingyu-cli.exe health --local-engine xasr --json` 检查 18414 上的本机服务。需要日语时可切回 SenseVoice 或千问。
 
 在「识别与润色 → 本机识别」可选 [SenseVoice](../docs/LOCAL_ASR.md#sensevoice)。兼容服务已在 8412 上运行时可直接复用。与千问同时使用时，可在 18413 启动独立的 SenseVoice 服务。点「复制安装提示词」交给本机 AI 助手配置端口、按需设置登录启动并用合成音验收。
 

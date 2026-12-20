@@ -1582,6 +1582,7 @@ public enum LocalServiceState: Equatable, Sendable {
 public struct EngineHealth: Equatable, Sendable {
     public var localState: LocalServiceState?
     public var isSenseVoice: Bool = false
+    public var isXASR: Bool = false
     public var isHealthy: Bool
     public var location: EngineLocation
     public var title: String

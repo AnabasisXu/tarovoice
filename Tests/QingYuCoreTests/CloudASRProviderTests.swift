@@ -580,7 +580,7 @@ extension CloudASRProviderTests {
         StubURLProtocol.reset { request, _ in
             let url = try XCTUnwrap(request.url)
             let message: String
-            if url.path.hasSuffix("/transcribe") {
+            if url.path.hasSuffix("/transcribe") || url.path == "/stream/start" {
                 message = "明天下午三点开会。"
             } else {
                 XCTAssertEqual(request.cachePolicy, .reloadIgnoringLocalCacheData)
@@ -615,6 +615,29 @@ extension CloudASRProviderTests {
                                     headerFields: ["Content-Type": "text/plain; charset=utf-8"])!, Data(response.1.utf8))
         }
         return LocalQwenASRClient(session: session, localAgentEnabled: agent)
+    }
+
+    func testXASRProbesBeforeStreamingAndNeverFallsBackToQwen() async throws {
+        let endpoint = LocalQwenASRClient.xasrAddress + "/"
+        let valid = #"{"ok":true,"service":"qingyu-xasr-v1","model":"X-ASR-zh-en-480ms-int8"}"#
+        let client = localClient(address: endpoint, primary: valid, backup: agentReply)
+        let status = await client.checkHealth()
+        XCTAssertTrue(status.isHealthy && status.isXASR && !status.isSenseVoice)
+        await client.startXASRStream(wavURL)
+        let result = try await client.transcribe(audioFileURL: wavURL, contextHints: ["private"], language: nil)
+        XCTAssertEqual(result.engineLabel, "X-ASR")
+        XCTAssertEqual(StubURLProtocol.captured.compactMap { $0.0.url?.path },
+                       ["/health", "/health", "/stream/start", "/health", "/transcribe"])
+        for reply in [sharedReply, "ok", agentReply, #"{"ok":true,"model":"SenseVoice"}"#] {
+            let wrong = localClient(address: endpoint, primary: reply, backup: agentReply)
+            await wrong.startXASRStream(wavURL)
+            do {
+                _ = try await wrong.transcribe(audioFileURL: wavURL, contextHints: [], language: nil)
+                XCTFail("Unexpected X-ASR fallback")
+            } catch {
+                XCTAssertTrue(StubURLProtocol.captured.allSatisfy { $0.0.url?.port == 18414 && $0.0.url?.path == "/health" })
+            }
+        }
     }
 
     func testSenseVoiceReusesSharedServiceAndDoesNotFallBackFromDedicatedPort() async throws {

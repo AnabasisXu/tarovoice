@@ -38,7 +38,8 @@ final class SettingsInteractionTests: XCTestCase {
                 return object.value(forKey: key) as? String ?? ""
             }
             func visit(_ object: NSObject) {
-                let label = [text(object, "accessibilityLabel"), text(object, "accessibilityTitle")].first { !$0.isEmpty }
+                let value = text(object, "accessibilityRole") == "AXStaticText" ? text(object, "accessibilityValue") : ""
+                let label = [text(object, "accessibilityLabel"), text(object, "accessibilityTitle"), value].first { !$0.isEmpty }
                 if let label, let frame = (object.value(forKey: "accessibilityFrame") as? NSValue)?.rectValue {
                     found.append(Element(label: label, role: text(object, "accessibilityRole"), frame: frame))
                 }
@@ -63,6 +64,10 @@ final class SettingsInteractionTests: XCTestCase {
                     && Self.controls.contains($0.role)
                     && ($0.frame.midX < window.frame.minX + 250) == inSidebar
             }
+        }
+
+        func showsText(_ text: String) -> Bool {
+            elements().contains { $0.role == "AXStaticText" && $0.label == text && !$0.frame.isEmpty }
         }
 
         /// Waits for the control to appear or go away. Returns whether it is there.
@@ -232,7 +237,15 @@ final class SettingsInteractionTests: XCTestCase {
             XCTAssertEqual(vm.settings.localQwenURL, LocalQwenASRClient.sharedAddress)
             let lite = try await page.controlFrame(uiText("SenseVoice · 轻量"))
             let shared = try await page.controlFrame("Qwen3-ASR")
-            XCTAssertLessThan(lite.midX, shared.midX)
+            let streaming = try await page.controlFrame("X-ASR")
+            XCTAssertLessThan(lite.midX, streaming.midX)
+            XCTAssertLessThan(streaming.midX, shared.midX)
+            try await page.click("X-ASR")
+            XCTAssertEqual(saved(page).localQwenURL, LocalQwenASRClient.xasrAddress)
+            XCTAssertEqual(vm.currentASRTitle, "X-ASR")
+            let showsLanguages = page.showsText(uiText("中英混说 · 边说边识别，暂不支持日语。"))
+            XCTAssertTrue(showsLanguages)
+            XCTAssertFalse(saved(page).allowExternalAudioUpload)
             try await page.click(uiText("SenseVoice · 轻量"))
             XCTAssertEqual(saved(page).localQwenURL, LocalQwenASRClient.senseVoiceAddress)
             XCTAssertEqual(vm.currentASRTitle, "SenseVoice")

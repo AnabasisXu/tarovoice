@@ -8,6 +8,7 @@ use serde_json::Value;
 use crate::i18n::ui_text_fmt;
 
 pub const MODEL_DOWNLOAD_URL: &str = "https://huggingface.co/Qwen/Qwen3-ASR-0.6B/tree/main";
+pub const XASR_MODEL_URL: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-x-asr-480ms-streaming-zipformer-transducer-zh-en-punct-int8-2026-06-05.tar.bz2";
 pub const SENSE_VOICE_MODEL_URL: &str = "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/tree/2365baeacb507f821a0c8120fcee3d484dba7a07";
 pub const LOCAL_ASR_GUIDE_URL: &str =
     "https://github.com/cloveric/tarovoice/blob/main/docs/LOCAL_ASR.md";
@@ -309,6 +310,13 @@ pub(crate) fn replace_file_atomically(tmp: &Path, target: &Path) -> std::io::Res
             }
         }
     }
+}
+
+pub fn xasr_setup_prompt() -> String {
+    ui_text_fmt(
+        "请按 {0} 配置本机 X-ASR 中英流式识别，先复用，默认 18414，冲突先告知，按需常驻，合成音验收。",
+        &[&format!("{LOCAL_ASR_GUIDE_URL}#x-asr")],
+    )
 }
 
 pub fn sense_voice_setup_prompt() -> String {

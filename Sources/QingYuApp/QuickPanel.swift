@@ -257,7 +257,7 @@ struct QuickPanel: View {
                 }
             )) {
                 ForEach(ASREngineMode.allCases) { mode in
-                    Label(mode == .localQwenHTTP && viewModel.usesSenseVoice ? "SenseVoice" : mode.shortTitle, systemImage: mode.symbolName).tag(mode)
+                    Label(mode == .localQwenHTTP ? viewModel.localASRLabel ?? mode.shortTitle : mode.shortTitle, systemImage: mode.symbolName).tag(mode)
                 }
             }
             .pickerStyle(.inline)

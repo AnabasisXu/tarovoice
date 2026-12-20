@@ -172,7 +172,7 @@ public protocol ASRTranscribing: Sendable {
     func transcribe(audioFileURL: URL, contextHints: [String], language: String?) async throws -> ASRResult
 }
 
-/// Shared loopback transport for Qwen3-ASR and SenseVoice. Keep the original settings key.
+/// Shared loopback transport for Qwen3-ASR, SenseVoice and X-ASR. Keep the original settings key.
 /// Never modifies the server or sends audio outside localhost.
 public final class LocalQwenASRClient: ASRTranscribing {
     public let baseURLString: String
@@ -180,7 +180,8 @@ public final class LocalQwenASRClient: ASRTranscribing {
     private let session: URLSession
 
     public var displayName: String {
-        Self.isSenseVoiceAddress(baseURLString) ? "SenseVoice" : uiText("本机 Qwen3-ASR 0.6B")
+        if Self.isXASRAddress(baseURLString) { return "X-ASR" }
+        return Self.isSenseVoiceAddress(baseURLString) ? "SenseVoice" : uiText("本机 Qwen3-ASR 0.6B")
     }
     public var engineLocation: EngineLocation { .local }
 
@@ -190,6 +191,26 @@ public final class LocalQwenASRClient: ASRTranscribing {
     public static func isSenseVoiceAddress(_ address: String) -> Bool {
         let value = address.trimmingCharacters(in: .whitespacesAndNewlines)
         return value == senseVoiceAddress || value == senseVoiceAddress + "/"
+    }
+
+    public static let xasrAddress = "http://127.0.0.1:18414"
+    public static func isXASRAddress(_ address: String) -> Bool {
+        let value = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        return value == xasrAddress || value == xasrAddress + "/"
+    }
+
+    /// Optional head start. The normal /transcribe call still owns the result.
+    public func startXASRStream(_ file: URL) async {
+        guard let base = try? validatedBaseURL(), EngineEndpoint.loopback(base),
+              !shouldUseMultipartUpload(for: base) else { return }
+        let status = await probe(base, expectAgent: false)
+        guard status.isHealthy, status.isXASR, !Task.isCancelled,
+              FileManager.default.fileExists(atPath: file.path) else { return }
+        var req = URLRequest(url: base.appendingPathComponent("stream/start"), timeoutInterval: 2)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try? JSONEncoder().encode(["path": file.standardizedFileURL.path])
+        _ = try? await session.data(for: req, delegate: NoRedirectDelegate())
     }
 
     private let localAgentEnabled: Bool
@@ -311,7 +332,8 @@ public final class LocalQwenASRClient: ASRTranscribing {
             let (data, response) = try await get("health")
             guard let http = response as? HTTPURLResponse else { return conflict() }
             let dedicated = Self.isSenseVoiceAddress(base.absoluteString)
-            if !expectAgent, !dedicated, http.statusCode == 200,
+            let xasrPort = Self.isXASRAddress(base.absoluteString)
+            if !expectAgent, !dedicated, !xasrPort, http.statusCode == 200,
                String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines) == "ok" {
                 // Do not mistake a generic "ok" from an unrelated process for an ASR server.
                 let status: Data
@@ -366,11 +388,14 @@ public final class LocalQwenASRClient: ASRTranscribing {
             let normalized = model.lowercased().filter { $0 != "-" && $0 != "_" }
             let isSenseVoice = normalized.contains("sensevoice")
             let sharedQwen = model.localizedCaseInsensitiveContains("qwen") && model.localizedCaseInsensitiveContains("asr")
-            if !isSenseVoice && (dedicated || (Self.isDefaultAddress(base.absoluteString) && !isAgent && !sharedQwen)) {
+            let xasr = reply.service == "qingyu-xasr-v1" && normalized.hasPrefix("xasr")
+            if (xasrPort && !xasr) || (dedicated && !isSenseVoice) ||
+                (Self.isDefaultAddress(base.absoluteString) && !isAgent && !sharedQwen && !isSenseVoice && !xasr) {
                 return result(.conflict, uiText("服务待确认"), uiText("\(port) 返回了其他模型，请检查服务地址或模型名称。"))
             }
             var health = result(isAgent ? .resident : .shared, isAgent ? uiText("清语常驻中") : uiText("本机已就绪"), "\(name) · \(address)")
             health.isSenseVoice = isSenseVoice
+            health.isXASR = xasr
             return health
         } catch let err as URLError where [.cannotConnectToHost, .cannotFindHost].contains(err.code) {
             return result(.offline, uiText("服务未启动"), uiText("未连接到 \(address)"))
@@ -415,12 +440,12 @@ public final class LocalQwenASRClient: ASRTranscribing {
 
         var base = try validatedBaseURL()
         var label = displayName
-        if localAgentEnabled || Self.isDefaultAddress(baseURLString) || Self.isSenseVoiceAddress(baseURLString) {
+        if localAgentEnabled || Self.isDefaultAddress(baseURLString) || Self.isSenseVoiceAddress(baseURLString) || Self.isXASRAddress(baseURLString) {
             let (endpoint, status) = await resolve(base)
             try Task.checkCancellation()
             guard status.isHealthy else { throw ASRError.serviceUnavailable(status.detail) }
             base = endpoint
-            label = status.isSenseVoice ? "SenseVoice" : uiText("本机 Qwen3-ASR 0.6B")
+            label = status.isXASR ? "X-ASR" : status.isSenseVoice ? "SenseVoice" : displayName
         }
         if shouldUseMultipartUpload(for: base) {
             return try await postMultipartWAV(audioFileURL: audioFileURL, to: base, label: label)
@@ -538,7 +563,9 @@ public final class LocalQwenASRClient: ASRTranscribing {
         let body = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if http.statusCode == 200 {
             guard !body.isEmpty else { throw ASRError.emptyTranscript }
-            return ASRResult(text: body, latencyMs: latency, engineLabel: http.value(forHTTPHeaderField: "X-ASR-Model") == "SenseVoice" ? "SenseVoice" : label, location: .local)
+            let model = http.value(forHTTPHeaderField: "X-ASR-Model")
+            let name = (model == "SenseVoice" || model == "X-ASR") ? model : nil
+            return ASRResult(text: body, latencyMs: latency, engineLabel: name ?? label, location: .local)
         }
 
         if body.lowercased().contains("empty transcript") ||

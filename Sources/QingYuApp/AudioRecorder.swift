@@ -37,7 +37,7 @@ final class AudioRecorder: ObservableObject {
     @Published private(set) var levels: [CGFloat] = Array(repeating: 0.12, count: 24)
 
     private var recorder: AVAudioRecorder?
-    private var currentURL: URL?
+    private(set) var currentURL: URL?
     private var startedAt: Date?
     private var meterTimer: Timer?
 
