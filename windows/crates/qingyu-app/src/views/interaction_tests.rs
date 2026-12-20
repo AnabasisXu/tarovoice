@@ -259,6 +259,17 @@ fn local_switch_persists_and_never_enables_uploads() {
     assert_eq!(page.stored().local_qwen_url, LocalQwenASRClient::SENSE_VOICE_ADDRESS);
     assert_eq!(page.state.current_asr_title(), "SenseVoice");
     assert!(page.shows("SenseVoice"));
+    let tip = "SenseVoice 出字快，建议开启 AI 润色，帮助纠错和断句。 ›";
+    page.click(tip);
+    assert_eq!(page.state.engines_ui.page, EnginesPage::Polish);
+    assert!(!page.stored().ai_polish_enabled);
+    assert_eq!(page.stored().rewrite_trigger_mode, qingyu_core::RewriteTriggerMode::Always);
+    page.click("语音识别");
+    page.state.settings.ai_polish_enabled = true;
+    page.frame(vec![]);
+    assert!(!page.shows(tip));
+    page.state.settings.ai_polish_enabled = false;
+    page.frame(vec![]);
     assert!(!page.shows("本机千问 Qwen3-ASR 0.6B"));
     assert_eq!(page.stored().asr_mode, ASREngineMode::LocalQwenHTTP);
     assert!(!page.stored().allow_external_audio_upload);

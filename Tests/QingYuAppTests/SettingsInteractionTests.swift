@@ -214,6 +214,16 @@ final class SettingsInteractionTests: XCTestCase {
             try await page.click(uiText("SenseVoice · 轻量"))
             XCTAssertEqual(saved(page).localQwenURL, LocalQwenASRClient.senseVoiceAddress)
             XCTAssertEqual(vm.currentASRTitle, "SenseVoice")
+            let tip = uiText("SenseVoice 出字快，建议开启 AI 润色，帮助纠错和断句。")
+            try await page.click(tip)
+            XCTAssertEqual(vm.enginesUI.page, .polish)
+            XCTAssertFalse(saved(page).aiPolishEnabled)
+            XCTAssertEqual(saved(page).rewriteTriggerMode, .always)
+            try await page.click(EnginesPage.speech.title)
+            vm.settings.aiPolishEnabled = true
+            let tipHidden = try await page.isShown(tip, expecting: false)
+            XCTAssertFalse(tipHidden)
+            vm.settings.aiPolishEnabled = false
             vm.installation = LocalASRInstallation(python: page.directory, model: page.directory)
             for state in [LocalServiceState.offline, .conflict, .failed, .shared] {
                 let ready = state == .shared

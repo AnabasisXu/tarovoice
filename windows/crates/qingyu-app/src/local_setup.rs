@@ -131,7 +131,7 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
         }
 
         if state.uses_sense_voice() && !state.settings.ai_polish_enabled && !warning {
-            let tip = ui_text("SenseVoice 有时会漏标点，建议开启 AI 润色。");
+            let tip = ui_text("SenseVoice 出字快，建议开启 AI 润色，帮助纠错和断句。");
             if compact {
                 if ui.link(RichText::new(format!("{tip} ›")).font(theme.font(TypeScale::Note)).color(theme.accent)).clicked() {
                     state.engines_ui.page = crate::state::EnginesPage::Polish;

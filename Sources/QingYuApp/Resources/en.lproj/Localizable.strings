@@ -1239,7 +1239,7 @@
 "已请求粘贴" = "Paste requested";
 "未上屏？复制本次听写后手动粘贴" = "Missing text? Copy this dictation and paste manually.";
 
-"SenseVoice 有时会漏标点，建议开启 AI 润色。" = "SenseVoice may skip punctuation. Try AI polish.";
+"SenseVoice 出字快，建议开启 AI 润色，帮助纠错和断句。" = "SenseVoice is fast. Try AI polish for corrections and punctuation.";
 "录制快捷键" = "Record shortcut";
 "自定义快捷键" = "Custom shortcut";
 "按下快捷键，Esc 取消" = "Press a shortcut · Esc to cancel";
