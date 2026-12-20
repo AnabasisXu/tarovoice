@@ -5,6 +5,10 @@ public struct HistoryCorrection: Hashable, Sendable {
     public let from: String
     public let to: String
 
+    public func appearsInTranscript(_ text: String) -> Bool {
+        ChineseFormatter.makeAliasRegex(from)?.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
+    }
+
     public static func suggestions(_ before: String, _ after: String) -> [Self] {
         var left = "", removed = "", added = ""
         var pairs: [Self] = []

@@ -190,7 +190,7 @@ struct HistoryRevisionView: View {
                                 HStack {
                                     Text(verbatim: "\(pair.from)   →   \(pair.to)").font(.qingYu(.body, weight: .medium))
                                     Spacer()
-                                    Text(record.rawText.contains(pair.from) ? uiText("识别原文中已有") : uiText("仅在整理后出现"))
+                                    Text(pair.appearsInTranscript(record.rawText) ? uiText("识别原文中已有") : uiText("仅在整理后出现"))
                                         .foregroundStyle(QingYuTheme.inkSecondary)
                                 }
                             }.toggleStyle(.checkbox)
@@ -201,14 +201,21 @@ struct HistoryRevisionView: View {
             HStack {
                 Spacer()
                 Button(uiText("取消")) { dismiss() }.keyboardShortcut(.cancelAction)
-                Button(uiText("保存修订")) {
+                let canSave = !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && draft != record.displayText
+                Button {
                     if viewModel.reviseHistory(record, text: draft, selected: Set(pairs).subtracting(excluded)) { dismiss() }
+                } label: {
+                    Text(uiText("保存修订"))
+                        .font(.qingYu(.action, weight: .semibold))
+                        .foregroundStyle(QingYuTheme.accentButtonFg)
+                        .padding(.horizontal, 16)
+                        .frame(height: 34)
+                        .background(QingYuTheme.accentButtonBg, in: RoundedRectangle(cornerRadius: 9))
+                        .opacity(canSave ? 1 : 0.45)
                 }
                 .keyboardShortcut(.return, modifiers: .command)
-                .buttonStyle(.borderedProminent)
-                .tint(QingYuTheme.accentButtonBg)
-                .foregroundStyle(QingYuTheme.accentButtonFg)
-                .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || draft == record.displayText)
+                .buttonStyle(.plain)
+                .disabled(!canSave)
             }.controlSize(.large)
         }
         .font(.qingYu(.action)).foregroundStyle(QingYuTheme.ink)

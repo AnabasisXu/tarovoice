@@ -405,11 +405,14 @@ private enum PreviewSnapshotRenderer {
         guard panels(true) else { return false }
         vmPanel.selectedSection = .history
         let example = HistoryRecord(activeAppName: "Notes", scene: .general,
-            rawText: "请用 HY 做时机测试。", finalText: "请用 HY 做时机测试。",
+            rawText: "请用 AGY 做时机测试。", finalText: "请用 HY 做时机测试。",
             selectedStyle: .polished, asrEngineLabel: "Qwen3-ASR", asrLatencyMs: 530)
-        guard saveOffscreenWindow(HistoryRevisionView(viewModel: vmPanel, record: example,
-                    draft: "请用 AGY 做实机测试。"), size: NSSize(width: 560, height: 490),
-                    dark: false, to: dirURL.appendingPathComponent("history-revision.png")) else { return false }
+        for dark in [false, true] {
+            let filename = dark ? "history-revision-dark.png" : "history-revision.png"
+            guard saveOffscreenWindow(HistoryRevisionView(viewModel: vmPanel, record: example,
+                draft: "请用 AGY 做实机测试。"), size: NSSize(width: 560, height: 490),
+                dark: dark, to: dirURL.appendingPathComponent(filename)) else { return false }
+        }
         for vm in [vmSandbox, vmLex, vmEngines, vmPanel] {
             guard saveMainWindow(vm, width: 1040, height: 650, dark: vm === vmSandbox,
                   to: dirURL.appendingPathComponent("large-\(vm.selectedSection.rawValue).png")) else { return false }

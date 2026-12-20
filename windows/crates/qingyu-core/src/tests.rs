@@ -2545,6 +2545,8 @@ fn stale_credentials_disabled_terms_and_conflicting_aliases_are_ignored() {
     assert!(hints.is_empty());
     let mut entries = Vec::new();
     let pair = &crate::history::Correction::suggestions("HY", "AGY")[0];
+    assert!(!pair.appears_in_transcript("WHY HYDRA https://example.com/HY"));
+    assert!(pair.appears_in_transcript("请打开 hy"));
     assert!(pair.teach(&mut entries));
     assert!(!pair.teach(&mut entries));
     assert!(!crate::history::Correction::suggestions("HY", "XYZ")[0].teach(&mut entries));

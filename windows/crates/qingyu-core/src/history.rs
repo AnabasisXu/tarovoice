@@ -9,6 +9,10 @@ pub struct Correction {
 }
 
 impl Correction {
+    pub fn appears_in_transcript(&self, text: &str) -> bool {
+        !crate::formatter::find_alias_matches(text, &self.from, &[]).is_empty()
+    }
+
     pub fn suggestions(before: &str, after: &str) -> Vec<Self> {
         let (mut left, mut removed, mut added) = (String::new(), String::new(), String::new());
         let mut pairs = Vec::new();

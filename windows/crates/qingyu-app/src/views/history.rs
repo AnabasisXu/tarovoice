@@ -215,7 +215,7 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                                         if ui.checkbox(&mut checked, format!("{}  →  {}",pair.from,pair.to)).changed() {
                                             if checked { excluded.retain(|v|v!=pair); } else { excluded.push(pair.clone()); }
                                         }
-                                        ui.weak(ui_text(if rec.raw_text.contains(&pair.from) { "识别原文中已有" } else { "仅在整理后出现" }));
+                                        ui.weak(ui_text(if pair.appears_in_transcript(&rec.raw_text) { "识别原文中已有" } else { "仅在整理后出现" }));
                                     });
                                 }
                                 ui.horizontal(|ui| {

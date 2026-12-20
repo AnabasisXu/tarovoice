@@ -1733,7 +1733,7 @@ fn edit_range(edit: &TextEditItem, text: &str) -> Option<(usize, usize)> {
     ranges.get(index).copied()
 }
 
-fn find_alias_matches(text: &str, alias: &str, blocked: &[(usize, usize)]) -> Vec<(usize, usize)> {
+pub(crate) fn find_alias_matches(text: &str, alias: &str, blocked: &[(usize, usize)]) -> Vec<(usize, usize)> {
     if alias.is_empty() {
         return Vec::new();
     }

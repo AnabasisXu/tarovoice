@@ -1391,6 +1391,7 @@ final class AppViewModel: ObservableObject {
         guard !recorder.isRecording, startTask == nil else { return }
         let keepOpen = isFloatingPanelVisible
         preservePendingDirectPolishIfAny()
+        detachPreviousRecording()
         dismissHUD()
         isFloatingPanelVisible = keepOpen
         activeRecordingTargetSandbox = true
@@ -1592,6 +1593,7 @@ final class AppViewModel: ObservableObject {
         guard !trimmed.isEmpty, !recorder.isRecording, startTask == nil else { return }
         let open = showPanel || isFloatingPanelVisible
         preservePendingDirectPolishIfAny()
+        detachPreviousRecording()
         dismissHUD()
         activeRecordingTargetSandbox = true
         capturedTarget = nil

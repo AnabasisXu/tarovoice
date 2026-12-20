@@ -42,6 +42,17 @@ final class HistoryLearningTests: XCTestCase {
 }
 
 extension HistoryLearningTests {
+    func testUpdaterSkipsIncompatibleArchitecture() {
+        #if arch(arm64)
+        let other = "x86_64"
+        #else
+        let other = "arm64"
+        #endif
+        let package = ReleaseAsset(name: "QingYu-v0.8.0-\(other).dmg", browser_download_url: "https://example.invalid/test")
+        let release = ReleaseNotice(tag_name: "v0.8.0", prerelease: false, draft: false, body: nil, assets: [package])
+        XCTAssertNil(release.preferredMacAsset)
+    }
+
     func testStrictPolishKeepsClauseMeaning() {
         var settings = AppSettings()
         settings.rewriteStrictGuard = true
@@ -80,6 +91,12 @@ extension HistoryLearningTests {
         vm.persistSettings()
         let saved = try String(contentsOf: dir.appendingPathComponent("settings.json"), encoding: .utf8)
         XCTAssertFalse(saved.contains("fixture"))
+        var old = try JSONDecoder().decode(AppSettings.self, from: Data(
+            #"{"rewritePresetID":"custom","rewriteProviderConfigs":{"custom":{"endpoint":"https://example.invalid?key=fixture"}}}"#.utf8))
+        var clean = old.rewriteConfig()
+        clean.endpoint = "https://example.invalid/valid"
+        old.setRewriteConfig(clean)
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(old), as: UTF8.self).contains("fixture"))
     }
 }
 
@@ -94,6 +111,8 @@ extension HistoryLearningTests {
         store.appendHistory(rec)
         let pairs = HistoryCorrection.suggestions(before, after)
         let first = try XCTUnwrap(pairs.first)
+        XCTAssertFalse(first.appearsInTranscript("WHY HYDRA https://example.com/HY"))
+        XCTAssertTrue(first.appearsInTranscript("请打开 hy"))
         XCTAssertEqual(store.reviseHistory(id: rec.id, text: after, selected: [first]), 1)
         let saved = store.entries
         XCTAssertFalse(saved.contains { $0.historyAliases?.contains("时机测试") == true })

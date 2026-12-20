@@ -1421,7 +1421,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
         config.legacyEndpoint = old.legacyEndpoint
         let prior = effectiveRewriteEndpoint(for: id, config: old)
         if prior != effectiveRewriteEndpoint(for: id, config: config) {
-            config.legacyEndpoint = old.legacyEndpoint ?? prior
+            // A rejected address saved by an older build must not follow a corrected URL into settings.
+            let original = old.legacyEndpoint ?? prior
+            config.legacyEndpoint = original.contains(where: { "?#@".contains($0) }) ? "" : original
             config.reuseASRKey = false
             if config.apiKeyEnvVar == old.apiKeyEnvVar { config.apiKeyEnvVar = "" }
         }

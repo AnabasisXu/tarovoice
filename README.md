@@ -73,6 +73,10 @@ Turn off **Auto-insert** to review the text first. Open **Edits** to compare the
 </tr>
 </table>
 
+**Learn from edits · v0.8.0 source build**
+
+Open **History → Edit**, correct the text and choose which changes to remember. Change “HY” to “AGY” once and “WHY” stays intact. For a one-character correction in Chinese, QingYu suggests the surrounding phrase. Undoing a learned correction keeps your revised text. Previously sent messages stay as they were.
+
 Prefer push-to-talk? Choose **Hold Right Option** under **Permissions**. Release the key to finish dictating.
 
 <details open>

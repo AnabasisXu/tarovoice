@@ -774,7 +774,7 @@ public enum ChineseFormatter {
         return results
     }
 
-    private static func makeAliasRegex(_ alias: String) -> NSRegularExpression? {
+    static func makeAliasRegex(_ alias: String) -> NSRegularExpression? {
         let escaped = NSRegularExpression.escapedPattern(for: alias)
         let startsASCII = alias.unicodeScalars.first.map(isASCIIWord) ?? false
         let endsASCII = alias.unicodeScalars.last.map(isASCIIWord) ?? false

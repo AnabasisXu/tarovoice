@@ -2085,7 +2085,10 @@ impl AppSettings {
         let mut config = config;
         config.legacy_endpoint = old.legacy_endpoint;
         if self.effective_rewrite_endpoint(Some(&id), Some(&config)) != prior {
-            config.legacy_endpoint.get_or_insert(prior);
+            let original = config.legacy_endpoint.get_or_insert(prior);
+            if original.contains(['?', '#', '@']) {
+                original.clear();
+            }
             config.reuse_asr_key = false;
             if config.api_key_env_var == old.api_key_env_var { config.api_key_env_var.clear(); }
         }
