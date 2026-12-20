@@ -5,7 +5,7 @@
 ## 为什么选纯 Rust + `egui`
 
 - **单一原生可执行文件**：无需打包 Chromium / WebView2 运行时，启动快、常驻内存占用低。
-- **跨平台数据互通**：与 macOS 版共用 `v0.8.2` JSON 配置格式（`settings.json`、`lexicon.json`、`associations.json`、`history.json`），以及同一份图标资源、11 个 AI 润色预设与 1250 条 `en` / `ja` 本地化词条。
+- **跨平台数据互通**：与 macOS 版共用 `v0.8.2` JSON 配置格式（`settings.json`、`lexicon.json`、`associations.json`、`history.json`），以及同一份图标资源、11 个 AI 润色预设与 1252 条 `en` / `ja` 本地化词条。
 - **本机优先 + 按需 AI 润色**：默认本机离线识别与规则整理，可按需一键开启轻量 AI 后端润色（3 档整理程度 + 6 种可选语气风格 + 3 档标点风格），隐私应用强制退回本机。
 
 ## 功能对齐清单（对照 macOS `v0.8.2`）

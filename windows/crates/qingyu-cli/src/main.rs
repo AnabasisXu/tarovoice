@@ -176,7 +176,7 @@ fn usage_text() -> &'static str {
 用法:
   qingyu-cli providers [--json]
   qingyu-cli health [--json] [--local-agent]
-  qingyu-cli format \"<中文口语文本>\" [--scene auto|general|chat|coding|email|notes] [--json]
+  qingyu-cli format \"<听写文本>\" [--scene auto|general|chat|coding|email|notes] [--json]
   qingyu-cli transcribe /path/to/audio.wav [--scene auto|general|chat|coding|email|notes] [--json]
   qingyu-cli search \"<词条或拼音>\"
   qingyu-cli conflicts [--json]

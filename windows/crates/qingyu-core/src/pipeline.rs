@@ -569,12 +569,7 @@ impl DictationPipeline {
         let client = self.make_asr_client(Some(&effective_bundle_id), None, false);
         // Local Qwen accepts only a path, never a context list.
         let initial_settings = self.store.lock().expect("store lock").settings.clone();
-        let lang = if client.is_local_qwen() {
-            Some("zh")
-        } else {
-            None
-        };
-        let asr = client.transcribe(audio_file, &[], lang).await?;
+        let asr = client.transcribe(audio_file, &[], None).await?;
         let asr_changed = {
             let guard = self.store.lock().expect("store lock");
             Self::asr_destination_changed(&initial_settings, &guard.settings)

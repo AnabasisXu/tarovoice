@@ -202,7 +202,7 @@ struct QingYuCLI {
         用法:
           qingyu-cli health [--json]
           qingyu-cli providers [--json]
-          qingyu-cli format "<中文口语文本>" [--scene general|chat|coding|email|notes] [--json]
+          qingyu-cli format "<听写文本>" [--scene general|chat|coding|email|notes] [--json]
           qingyu-cli transcribe /abs/path/to/audio.wav [--scene general|chat|coding|email|notes] [--json]
           qingyu-cli search "<词条或拼音>"
           qingyu-cli conflicts

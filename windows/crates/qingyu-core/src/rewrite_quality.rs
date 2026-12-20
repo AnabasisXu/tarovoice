@@ -35,6 +35,63 @@ fn push_unique_term(terms: &mut Vec<String>, seen: &mut BTreeSet<String>, term: 
 }
 
 impl ChineseFormatter {
+    pub(crate) fn is_kana(ch: char) -> bool {
+        matches!(ch, '\u{3041}'..='\u{3096}' | '\u{30A1}'..='\u{30FA}' | '\u{FF66}'..='\u{FF9D}')
+    }
+
+    // Mirror Swift. Only strong script changes count, not individual names.
+    pub(crate) fn language_review_note(input: &str, output: &str, instruction: &str) -> Option<String> {
+        #[derive(Default)]
+        struct Counts { han: usize, kana: usize, words: usize, letters: usize }
+        fn counts(text: &str) -> Counts {
+            let mut n = Counts::default();
+            let mut run = 0;
+            for ch in text.chars() {
+                if ch.is_ascii_alphabetic() {
+                    n.letters += 1;
+                    run += 1;
+                    if run == 2 { n.words += 1; }
+                } else {
+                    run = 0;
+                    if ChineseFormatter::is_kana(ch) { n.kana += 1; }
+                    if PinyinHelper::is_cjk_char(ch) { n.han += 1; }
+                }
+            }
+            n
+        }
+        let a = counts(input);
+        let b = counts(output);
+        let added_cjk = b.han + b.kana >= a.han + a.kana + 2;
+        let lost_english = (a.letters >= 6 && b.letters * 2 < a.letters && added_cjk)
+            || (a.han + a.kana == 0 && a.letters >= 2 && b.letters == 0 && b.han + b.kana > 0);
+        let lost_japanese = a.kana >= 3 && b.kana == 0 && (b.han >= 2 || b.words >= 1);
+        let lost_chinese = a.han >= 2 && a.kana == 0
+            && (b.kana >= 3 || (b.words >= a.words + 2 && b.han * 2 < a.han));
+        if !(lost_english || lost_japanese || lost_chinese) || Self::requests_translation(instruction) {
+            return None;
+        }
+        Some(ui_text("润色改变了原语种，已保留为候选"))
+    }
+
+    // Only inspect the custom setting, not instructions spoken in dictation.
+    fn requests_translation(instruction: &str) -> bool {
+        let rule = instruction.trim().chars().take(200).collect::<String>().to_lowercase().replace('’', "'");
+        let preserve = ["不", "别", "別", "无需", "無需", "禁止", "勿", "do not", "don't", "never", "no translat",
+                        "without translat", "しない", "しなく", "しません", "せず"];
+        let translate = ["翻译", "翻譯", "译成", "译为", "譯成", "譯為", "译英", "译中", "译日",
+                         "translate", "translation", "翻訳", "に訳", "英訳", "和訳"];
+        rule.split(|ch: char| "，,。.!！?？;；\n".contains(ch)).any(|clause| {
+            let has = |terms: &[&str]| terms.iter().any(|s| clause.contains(*s));
+            if has(&preserve) { return false; }
+            if has(&translate) { return true; }
+            let specifies_output = has(&["输出", "輸出", "改成", "改为", "改為", "转成", "轉成"]);
+            (specifies_output && has(&["中文", "英文", "日文", "汉语", "漢語", "英语", "英語", "日语", "日語", "日本語"]))
+                || has(&["in english", "in chinese", "in japanese", "into english", "into chinese", "into japanese",
+                    "用英文写", "用中文写", "用日文写", "用英文回复", "用中文回复", "用日文回复",
+                         "英語で", "中国語で", "日本語で"])
+        })
+    }
+
     /// Counts non-whitespace, non-punctuation characters (Unicode letters & numbers).
     pub fn effective_char_count(text: &str) -> usize {
         text.chars()

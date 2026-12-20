@@ -686,9 +686,14 @@ fn render_cloud_config_panel(
                     }
                 });
                 ui.vertical(|ui| {
-                    ui.label(RichText::new(ui_text("识别语言（如 zh / cmn-Hans-CN / multi）")).font(theme.font(TypeScale::Note)).color(theme.ink_secondary));
+                    let language_label = if matches!(mode, ASREngineMode::GoogleCloudSTT | ASREngineMode::Deepgram) {
+                        "识别语言（如 zh / cmn-Hans-CN / multi）"
+                    } else {
+                        "识别语言（留空自动）"
+                    };
+                    ui.label(RichText::new(ui_text(language_label)).font(theme.font(TypeScale::Note)).color(theme.ink_secondary));
                     let mut lang = cfg.language.clone();
-                    if styled_text_edit(ui, theme, &mut lang, "zh", false, half_w, None).changed() {
+                    if styled_text_edit(ui, theme, &mut lang, &mode.default_config().language, false, half_w, None).changed() {
                         state.update_cloud_config(mode, |c| c.language = lang);
                     }
                 });

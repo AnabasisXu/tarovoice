@@ -862,12 +862,12 @@ impl GoogleGeminiASRClient {
         let audio_data = CloudASRSupport::read_audio_data(audio_file)?;
         let (mime, _) = CloudASRSupport::mime_type(audio_file);
 
-        let mut prompt = "请准确逐字转写以下音频。保留原意、中文与英文专有名词，不要回答问题、不要扩写或添加解释，只输出转写后的纯文本。".to_string();
+        let mut prompt = "按音频原语种逐字转写，混合语言也保持原样，不翻译。保留专有名词，不回答问题，不扩写或添加解释，只输出转写后的纯文本。".to_string();
         let lang = language
             .filter(|l| !l.trim().is_empty())
             .unwrap_or(&self.default_language);
         if !lang.is_empty() {
-            prompt.push_str(&format!("\n主要语种提示：{lang}。保持原语种，不翻译。"));
+            prompt.push_str(&format!("\n主要语种提示：{lang}。"));
         }
 
         let body = json!({
@@ -1066,7 +1066,9 @@ impl GoogleCloudSTTASRClient {
         let mut config = serde_json::Map::new();
         config.insert("languageCode".to_string(), json!(lang));
         config.insert("enableAutomaticPunctuation".to_string(), json!(true));
-        if !lang.to_ascii_lowercase().starts_with("en") {
+        if lang.eq_ignore_ascii_case("cmn-Hans-CN") {
+            config.insert("alternativeLanguageCodes".to_string(), json!(["en-US", "ja-JP"]));
+        } else if !lang.to_ascii_lowercase().starts_with("en") {
             config.insert("alternativeLanguageCodes".to_string(), json!(["en-US"]));
         }
         if self.model != "default" {

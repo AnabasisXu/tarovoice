@@ -50,6 +50,8 @@ cd tarovoice
 ./dist/qingyu-cli providers          # 列出本机与全部在线 ASR 预设及环境变量名
 ./dist/qingyu-cli health --json      # 检查当前引擎健康 / 配置状态
 ./dist/qingyu-cli format "嗯，把 Git Hub 上的原型跑通。" --scene general
+./dist/qingyu-cli format "Of course, it can." --scene general --json
+./dist/qingyu-cli format "明日の午後3時に会議を始めます。" --scene general --json
 ./dist/qingyu-cli transcribe /path/to/audio.wav --scene chat --json
 ./dist/qingyu-cli conflicts          # 检查词库重复与别名冲突
 ```
