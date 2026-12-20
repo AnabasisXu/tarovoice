@@ -3,7 +3,7 @@ Unicode True
 !include "MUI2.nsh"
 
 !ifndef APP_VERSION
-  !define APP_VERSION "0.8.4"
+  !define APP_VERSION "0.8.5"
 !endif
 
 Name "清语 · QingYu ${APP_VERSION}"
