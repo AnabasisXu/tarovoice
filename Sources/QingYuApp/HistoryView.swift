@@ -140,7 +140,7 @@ struct HistoryView: View {
             }
             .pageMargins()
         }
-        .sheet(item: $editing) { record in
+        .sheet(item: $editing, onDismiss: { viewModel.editingHistory = false }) { record in
             HistoryRevisionView(viewModel: viewModel, record: record)
                 .onAppear { viewModel.editingHistory = true }
                 .onDisappear { viewModel.editingHistory = false }
@@ -206,6 +206,8 @@ struct HistoryRevisionView: View {
                 }
                 .keyboardShortcut(.return, modifiers: .command)
                 .buttonStyle(.borderedProminent)
+                .tint(QingYuTheme.accentButtonBg)
+                .foregroundStyle(QingYuTheme.accentButtonFg)
                 .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || draft == record.displayText)
             }.controlSize(.large)
         }

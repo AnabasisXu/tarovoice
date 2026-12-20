@@ -20,9 +20,19 @@ public struct HistoryCorrection: Hashable, Sendable {
                 // Prefer a shared suffix (时→实 + 机测试). For a change inside a
                 // phrase, take the remaining characters on the left (时 + 机 + 测试).
                 let room = max(0, 4 - min(old.count, new.count))
-                let suffix = String(right.unicodeScalars.prefix(room).prefix(while: PinyinHelper.isCJKScalar))
+                let following = String(right.unicodeScalars.prefix(4).prefix(while: PinyinHelper.isCJKScalar))
+                // Avoid taking the start of a trailing particle or modifier (…测试一下).
+                let tail = following.dropFirst(2)
+                let endsWord = tail.hasPrefix("一下") || tail.first.map { "了的着过吧吗呢啊呀在和就都要也再".contains($0) } == true
+                var suffixSize = room
+                if endsWord && room == 3 && left.unicodeScalars.last.map(PinyinHelper.isCJKScalar) == true {
+                    suffixSize = 2
+                } else if room == 2 && following.count == 3 && !endsWord {
+                    suffixSize = 3
+                }
+                let suffix = String(following.prefix(suffixSize))
                 let prefix = String(String.UnicodeScalarView(left.unicodeScalars.reversed()
-                    .prefix(room - suffix.count).prefix(while: PinyinHelper.isCJKScalar).reversed()))
+                    .prefix(max(0, room - suffix.count)).prefix(while: PinyinHelper.isCJKScalar).reversed()))
                 old = prefix + old + suffix
                 new = prefix + new + suffix
                 guard min(old.count, new.count) >= 2, !prefix.isEmpty || !suffix.isEmpty || max(old.count, new.count) <= 2 else { return }

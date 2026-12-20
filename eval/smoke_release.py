@@ -34,7 +34,8 @@ def stub_asr(audio):
 
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            if self.path != "/transcribe" or Path(body["path"]) != audio:
+            # Windows may expand the 8.3 spelling of the runner's temporary directory.
+            if self.path != "/transcribe" or not audio.samefile(body["path"]):
                 self.send_error(400)
                 return
             self.respond(RAW.encode())

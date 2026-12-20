@@ -2503,6 +2503,8 @@ fn history_context_learning_roundtrip() {
         let result=ChineseFormatter::format(next,SceneMode::General,&loaded.settings,&loaded.entries,ai);
         assert_eq!(result.primary_text,"等待时机。明天做实机测试。AGY WHY HYDRA https://example.com/HY");
     }
+    assert_eq!(Correction::suggestions("请做时机测试一下","请做时际测试一下")[0].from, "时机测试");
+    assert_eq!(Correction::suggestions("国际机测试","机器机测试")[0].from, "国际机测试");
     assert!(Correction::suggestions("机","际").is_empty());
     assert!(Correction::suggestions("句子！","句子。").is_empty());
 }
@@ -2519,4 +2521,32 @@ fn strict_polish_keeps_clause_meaning() {
     ] {
         assert_ne!(ChineseFormatter::format(old,SceneMode::General,&cfg,&[],Some(new)).primary_style,CandidateStyle::AiPolished);
     }
+}
+
+#[test]
+fn stale_credentials_disabled_terms_and_conflicting_aliases_are_ignored() {
+    let mut cfg = AppSettings::default();
+    let mut provider = cfg.rewrite_config(Some("custom"));
+    provider.endpoint = "https://example.invalid/first".into();
+    cfg.set_rewrite_config(provider.clone(), Some("custom"));
+    let first = cfg.rewrite_config(Some("custom")).account("custom");
+    provider.endpoint = "https://other.invalid/second".into();
+    cfg.set_rewrite_config(provider.clone(), Some("custom"));
+    let second = cfg.rewrite_config(Some("custom")).account("custom");
+    assert_ne!(first, second);
+    provider.endpoint = "https://other.invalid/second?key=fixture".into();
+    cfg.set_rewrite_config(provider, Some("custom"));
+    assert!(!serde_json::to_string(&cfg).unwrap().contains("fixture"));
+    let mut item = LexiconEntry::new("晴宇");
+    item.aliases = vec!["轻羽".into()];
+    item.enabled = false;
+    let (text, hints) = ChineseFormatter::prepare_for_llm("发给轻羽", &[item], &cfg, 10);
+    assert_eq!(text, "发给轻羽");
+    assert!(hints.is_empty());
+    let mut entries = Vec::new();
+    let pair = &crate::history::Correction::suggestions("HY", "AGY")[0];
+    assert!(pair.teach(&mut entries));
+    assert!(!pair.teach(&mut entries));
+    assert!(!crate::history::Correction::suggestions("HY", "XYZ")[0].teach(&mut entries));
+    assert_eq!(entries.len(), 1);
 }

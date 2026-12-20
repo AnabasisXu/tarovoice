@@ -546,6 +546,7 @@ impl PreviewRunner {
             "theme",
             "associations",
             "history",
+            "history_revision",
         ];
         Self {
             output_dir,
@@ -1375,6 +1376,14 @@ impl AppState {
             "theme" => self.selected_tab = AppTab::Theme,
             "associations" => self.selected_tab = AppTab::Associations,
             "history" => self.selected_tab = AppTab::History,
+            "history_revision" => {
+                self.selected_tab = AppTab::History;
+                if let Some(item) = self.history.first_mut() {
+                    item.raw_text = "请用 AGY 做时机测试。".into();
+                    item.final_text = "请用 HY 做时机测试。".into();
+                    self.history_draft = Some((item.id, "请用 AGY 做实机测试。".into(), Vec::new()));
+                }
+            }
             _ => {}
         }
     }
@@ -4169,7 +4178,12 @@ impl AppState {
             return;
         }
         self.settings.set_rewrite_config(cfg.clone(), Some(preset_id));
-        if cfg.endpoint != old.endpoint { self.refresh_llm_secret_presence(preset_id); }
+        if cfg.endpoint != old.endpoint {
+            if self.viewed_rewrite_preset_id() == preset_id {
+                self.llm_key_draft.clear();
+            }
+            self.refresh_llm_secret_presence(preset_id);
+        }
         if cfg != old && self.settings.rewrite_preset_id == preset_id {
             if let Some(handle) = self.rewrite_test_task.take() {
                 handle.abort();
@@ -5209,6 +5223,61 @@ mod tests {
     use super::*;
 
     const PRIVATE_APP: &str = "keepass.exe";
+
+    fn preview_state() -> AppState {
+        let dir = std::env::temp_dir().join(Uuid::new_v4().to_string());
+        AppState::new(Some(dir), Some(PreviewConfig {
+            dark: false,
+            language: InterfaceLanguage::ZhHans,
+            palette: AppPalette::MonoWarmGray,
+            large_text: false,
+            page_height: None,
+        }), false)
+    }
+
+    #[test]
+    fn changing_cloud_while_recording_retains_retry_and_defers_install() {
+        let mut state = preview_state();
+        let recorded = AudioDestination::resolve(&cloud_settings(), None);
+        state.settings.asr_mode = ASREngineMode::OpenAI;
+        let path = std::env::temp_dir().join(format!("{}.wav", Uuid::new_v4()));
+        std::fs::write(&path, b"test").unwrap();
+        state.start_transcription(path.clone(), 900, true, recorded.clone(), true);
+        assert_eq!(state.preserved_audio_destination.as_ref(), Some(&recorded));
+        assert_eq!(state.preserved_audio_path.as_ref(), Some(&path));
+        assert!(state.is_dictation_busy() && path.is_file());
+        assert!(matches!(state.hud_mode, HUDMode::Error(ref e) if e.can_retry_audio));
+        state.clear_preserved_audio();
+        assert!(!path.exists());
+        assert!(!state.is_dictation_busy());
+    }
+
+    #[test]
+    fn private_edits_do_not_learn_and_candidate_preference_wins() {
+        let mut state = preview_state();
+        state.settings.auto_learn_corrections = true;
+        state.recording_commit_style = Some(CommitStyle::DirectWithUndo);
+        state.settings.commit_style = CommitStyle::CandidateBar;
+        let ordinary = state.build_showcase_session("明天见", SceneMode::General, "Demo", 1);
+        state.handle_transcription_session(ordinary, true, false, false);
+        assert!(matches!(state.hud_mode, HUDMode::Candidates { .. }));
+        let mut session = state.build_showcase_session("轻羽", SceneMode::General, "Demo", 1);
+        session.is_private_app = true;
+        session.active_bundle_id = PRIVATE_APP.into();
+        session.edits = vec![qingyu_core::TextEditItem::new("p", EditKind::Homophone,
+            qingyu_core::EditRisk::High, "轻羽", "晴宇", "", false, None, true)];
+        session.edited_text = ChineseFormatter::recompute_text(
+            &session.raw_text, &session.edits, &state.settings, session.scene);
+        state.handle_transcription_session(session, true, false, false);
+        let before = state.store.lock().unwrap().entries.clone();
+        state.toggle_edit("p");
+        assert!(matches!(&state.hud_mode, HUDMode::Candidates { session, .. } if session.edits[0].applied));
+        assert_eq!(state.store.lock().unwrap().entries, before);
+        state.recording_in_sandbox = false;
+        state.recording_commit_style = Some(CommitStyle::DirectWithUndo);
+        state.simulate_raw_text("试写", SceneMode::General, false);
+        assert!(state.recording_in_sandbox && state.recording_commit_style.is_none());
+    }
 
     fn cloud_settings() -> AppSettings {
         let mut settings = AppSettings::default();

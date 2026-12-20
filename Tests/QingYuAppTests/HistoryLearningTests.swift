@@ -33,6 +33,8 @@ final class HistoryLearningTests: XCTestCase {
 
     func testOnlySelectedWordsAndNoGlobalCharacterReplacement() {
         XCTAssertEqual(HistoryCorrection.suggestions("时机测试", "实际测试").first?.from, "时机测试")
+        XCTAssertEqual(HistoryCorrection.suggestions("请做时机测试一下", "请做时际测试一下").first?.from, "时机测试")
+        XCTAssertEqual(HistoryCorrection.suggestions("国际机测试", "机器机测试").first?.from, "国际机测试")
         XCTAssertTrue(HistoryCorrection.suggestions("机", "际").isEmpty)
         XCTAssertTrue(HistoryCorrection.suggestions("句子！", "句子。").isEmpty)
         XCTAssertTrue(HistoryCorrection.suggestions("This is a whole sentence", "Completely revised text").isEmpty)
@@ -78,5 +80,40 @@ extension HistoryLearningTests {
         vm.persistSettings()
         let saved = try String(contentsOf: dir.appendingPathComponent("settings.json"), encoding: .utf8)
         XCTAssertFalse(saved.contains("fixture"))
+    }
+}
+
+extension HistoryLearningTests {
+    func testOnlyChosenPairsAndConflictsSurviveRestart() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = LexiconStore(dataDirectory: dir)
+        let before = "请用 HY 做时机测试。", after = "请用 AGY 做实机测试。"
+        let rec = HistoryRecord(activeAppName: "Demo", scene: .general, rawText: before,
+            finalText: before, selectedStyle: .raw, asrEngineLabel: "stub", asrLatencyMs: 1)
+        store.appendHistory(rec)
+        let pairs = HistoryCorrection.suggestions(before, after)
+        let first = try XCTUnwrap(pairs.first)
+        XCTAssertEqual(store.reviseHistory(id: rec.id, text: after, selected: [first]), 1)
+        let saved = store.entries
+        XCTAssertFalse(saved.contains { $0.historyAliases?.contains("时机测试") == true })
+        XCTAssertEqual(store.reviseHistory(id: rec.id, text: before, selected: []), 0)
+        XCTAssertNil(store.history.first?.revisedText)
+        XCTAssertEqual(store.reviseHistory(id: rec.id, text: after, selected: [first]), 0)
+        XCTAssertEqual(store.reviseHistory(id: rec.id, text: before, selected: []), 0)
+        let conflict = "请用 XYZ 做时机测试。"
+        XCTAssertEqual(store.reviseHistory(id: rec.id, text: conflict,
+            selected: Set(HistoryCorrection.suggestions(before, conflict))), 0)
+        let loaded = LexiconStore(dataDirectory: dir)
+        XCTAssertEqual(loaded.history.first?.displayText, conflict)
+        XCTAssertEqual(loaded.entries, saved)
+    }
+
+    func testDisabledTermsDoNotReachPolish() {
+        var item = LexiconEntry(term: "晴宇", category: .custom, aliases: ["轻羽"])
+        item.enabled = false
+        let prepared = ChineseFormatter.prepareForLLM(rawText: "发给轻羽", entries: [item], settings: AppSettings())
+        XCTAssertEqual(prepared.text, "发给轻羽")
+        XCTAssertTrue(prepared.matchedTerms.isEmpty)
     }
 }

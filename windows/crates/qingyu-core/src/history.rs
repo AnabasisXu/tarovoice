@@ -73,15 +73,31 @@ impl Correction {
         }
         // Match a short phrase around a changed character, with preference for the following word.
         let room = 4 - a.min(b);
-        let suffix: String = right
+        let following: String = right
             .chars()
-            .take(room)
+            .take(4)
             .take_while(|c| PinyinHelper::is_cjk_char(*c))
             .collect();
+        let tail: String = following.chars().skip(2).collect();
+        let ends_word = tail.starts_with("一下")
+            || tail
+                .chars()
+                .next()
+                .is_some_and(|ch| "了的着过吧吗呢啊呀在和就都要也再".contains(ch));
+        let suffix_size =
+            if ends_word && room == 3 && left.chars().last().is_some_and(PinyinHelper::is_cjk_char)
+            {
+                2
+            } else if room == 2 && following.chars().count() == 3 && !ends_word {
+                3
+            } else {
+                room
+            };
+        let suffix: String = following.chars().take(suffix_size).collect();
         let left_rev: String = left
             .chars()
             .rev()
-            .take(room - suffix.chars().count())
+            .take(room.saturating_sub(suffix.chars().count()))
             .take_while(|c| PinyinHelper::is_cjk_char(*c))
             .collect();
         let prefix: String = left_rev.chars().rev().collect();

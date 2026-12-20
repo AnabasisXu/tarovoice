@@ -94,19 +94,24 @@ jobs:
             windows/dist/SHA256SUMS.txt
           retention-days: 14
 
-      - name: Launch the packaged CLI and desktop app from the portable ZIP
+      - name: Verify the packaged CLI from the portable ZIP
         run: |
           $archive = Get-Item windows/dist/QingYu-v*-win-x64.zip
           Expand-Archive -LiteralPath $archive.FullName -DestinationPath "$env:RUNNER_TEMP/smoke"
           $package = Join-Path "$env:RUNNER_TEMP/smoke" $archive.BaseName
           python -X utf8 -B eval/smoke_release.py "$package/qingyu-cli.exe" --ci-stub
           if ($LASTEXITCODE -ne 0) { throw "Packaged CLI smoke test failed" }
-          $preview = Start-Process -FilePath "$package/QingYu.exe" -WorkingDirectory "$pwd" -ArgumentList @('--render-previews','windows/dist/previews','--language','zh-Hans') -PassThru
+
+      - name: Launch the packaged desktop app and capture the history editor
+        run: |
+          $package = (Get-Item "$env:RUNNER_TEMP/smoke/QingYu-v*-win-x64").FullName
+          $preview = Start-Process -FilePath "$package/QingYu.exe" -RedirectStandardError "windows/dist/preview.log" -WorkingDirectory "$pwd" -ArgumentList @('--render-previews','windows/dist/previews','--language','zh-Hans') -PassThru
           if (-not $preview.WaitForExit(120000)) {
             $preview.Kill()
             throw "Desktop preview timed out"
           }
-          if ($preview.ExitCode -ne 0 -or -not (Test-Path windows/dist/previews/history.png)) {
+          if ($preview.ExitCode -ne 0 -or -not (Test-Path windows/dist/previews/history.png) -or -not (Test-Path windows/dist/previews/history_revision.png)) {
+            Get-Content windows/dist/preview.log -Tail 30
             throw "Desktop preview failed with code $($preview.ExitCode)"
           }
 

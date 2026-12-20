@@ -152,6 +152,31 @@ final class SettingsInteractionTests: XCTestCase {
     }
 
     @MainActor
+    func testHistoryEditorCanOpenAndCancelWithoutLearning() async throws {
+        try await withPage(.history, prepare: { vm in
+            vm.store.appendHistory(HistoryRecord(activeAppName: "Demo", scene: .general,
+                rawText: "时机测试", finalText: "时机测试", selectedStyle: .aiPolished,
+                asrEngineLabel: "Demo", asrLatencyMs: 1))
+            vm.syncFromStore()
+        }) { page in
+            let previous = page.vm.entries
+            try await page.click(uiText("修订"))
+            for _ in 0..<25 where page.window.attachedSheet == nil { try await page.settle() }
+            let sheet = try XCTUnwrap(page.window.attachedSheet)
+            let editor = Page(vm: page.vm, directory: page.directory, window: sheet)
+            try await Task.sleep(for: .milliseconds(480)) // Wait for the sheet's opening animation.
+            XCTAssertTrue(page.vm.editingHistory)
+            XCTAssertTrue(page.vm.isDictationBusy)
+            try await editor.click(uiText("取消"))
+            for _ in 0..<25 where page.vm.editingHistory { try await page.settle() }
+            XCTAssertNil(page.window.attachedSheet)
+            XCTAssertFalse(page.vm.editingHistory)
+            XCTAssertNil(page.vm.store.history.first?.revisedText)
+            XCTAssertEqual(page.vm.entries, previous)
+        }
+    }
+
+    @MainActor
     func testBrowsingASpeechServiceDoesNotSwitchToIt() async throws {
         try await withPage(.engines) { page in
             let vm = page.vm

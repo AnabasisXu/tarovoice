@@ -44,6 +44,7 @@ struct EnginesView: View {
             showAdvanced = false
             viewModel.refreshSecretPresence(for: newMode)
         }
+        .onChange(of: viewModel.settings.rewriteConfig(for: viewedPreset.id).endpoint) { _, _ in llmKeyDraft = "" }
         .onChange(of: viewedPreset.id) { _, newID in
             llmKeyDraft = ""
             showRewriteAdvanced = false

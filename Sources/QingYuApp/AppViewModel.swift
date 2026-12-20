@@ -1481,8 +1481,6 @@ final class AppViewModel: ObservableObject {
                 if !deleteOnSuccess {
                     showBanner(uiText("已完成识别（\(ruleSession.asrLatencyMs) ms）"))
                 }
-            } catch is CancellationError {
-                return
             } catch {
                 guard !Task.isCancelled else { return }
                 if finishing.removeValue(forKey: url) != nil {
