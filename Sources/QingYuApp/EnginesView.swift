@@ -680,7 +680,7 @@ struct EnginesView: View {
             }
             Divider()
             ForEach([40, 60, 100], id: \.self) { chars in
-                menuItem(chars == 60 ? uiText("满 \(chars) 字触发（推荐）") : uiText("满 \(chars) 字触发"),
+                menuItem(uiText("满 \(chars) 字触发"),
                          selected: s.rewriteTriggerMode == .chars && s.rewriteMinChars == chars) {
                     viewModel.settings.rewriteTriggerMode = .chars
                     viewModel.settings.rewriteMinChars = chars
@@ -743,7 +743,7 @@ struct EnginesView: View {
             return uiText("全部（每句都润色）")
         case .chars:
             let chars = viewModel.settings.rewriteMinChars
-            return chars == 60 ? uiText("满 \(chars) 字触发（推荐）") : uiText("满 \(chars) 字触发")
+            return uiText("满 \(chars) 字触发")
         case .duration:
             let secs = viewModel.settings.rewriteMinDurationSeconds
             return uiText("满 \(secs) 秒语音触发")

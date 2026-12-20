@@ -72,7 +72,7 @@ struct FloatingLauncher: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(action)
-            .help("\(action) · \(viewModel.settings.hotkeyPreset.title)")
+            .help("\(action) · \(viewModel.settings.hotkeyTitle)")
         }
         .padding(6)
         .foregroundStyle(QingYuTheme.ink)
@@ -162,7 +162,7 @@ struct QuickPanel: View {
                         .font(.qingYu(.section, weight: .semibold))
                     Spacer(minLength: 4)
                     if !busy {
-                        Text(viewModel.settings.hotkeyPreset.title)
+                        Text(viewModel.settings.hotkeyTitle)
                             .font(.qingYu(.note, weight: .medium, design: .rounded))
                             .padding(.horizontal, 9).padding(.vertical, 5)
                             .background(.primary.opacity(0.12), in: RoundedRectangle(cornerRadius: 7))

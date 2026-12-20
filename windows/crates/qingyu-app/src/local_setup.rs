@@ -116,7 +116,7 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
             } else {
                 "Qwen3-ASR".to_owned()
             };
-            let choices = [(false, shared_name), (true, ui_text("SenseVoice · 轻量"))];
+            let choices = [(true, ui_text("SenseVoice · 轻量")), (false, shared_name)];
             if segmented_control(ui, theme, &mut use_lightweight, &choices, avail_w.min(370.0), 36.0) {
                 let url = if use_lightweight {
                     LocalQwenASRClient::SENSE_VOICE_ADDRESS
@@ -127,6 +127,17 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
                     state.persist_settings();
                     state.refresh_engine_health();
                 }
+            }
+        }
+
+        if state.uses_sense_voice() && !state.settings.ai_polish_enabled && !warning {
+            let tip = ui_text("SenseVoice 出字快，建议开启 AI 润色，帮助纠错和断句。");
+            if compact {
+                if ui.link(RichText::new(format!("{tip} ›")).font(theme.font(TypeScale::Note)).color(theme.accent)).clicked() {
+                    state.engines_ui.page = crate::state::EnginesPage::Polish;
+                }
+            } else {
+                ui.label(RichText::new(tip).font(theme.font(TypeScale::Note)).color(theme.ink_secondary));
             }
         }
 

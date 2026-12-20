@@ -1,23 +1,23 @@
 # 清语 · QingYu for Windows（TaroVoice）
 
-> **100% 纯 Rust + `egui` / `eframe`（`wgpu`）** 实现的 Windows 桌面版，对齐主仓库 `v0.8.1`（macOS 版）的全部核心功能、轻量 AI 后端润色与界面设计——**零 Node.js、零 Electron、零 WebView2**。
+> **100% 纯 Rust + `egui` / `eframe`（`wgpu`）** 实现的 Windows 桌面版，对齐主仓库 `v0.8.2`（macOS 版）的全部核心功能、轻量 AI 后端润色与界面设计——**零 Node.js、零 Electron、零 WebView2**。
 
 ## 为什么选纯 Rust + `egui`
 
 - **单一原生可执行文件**：无需打包 Chromium / WebView2 运行时，启动快、常驻内存占用低。
-- **跨平台数据互通**：与 macOS 版共用 `v0.8.1` JSON 配置格式（`settings.json`、`lexicon.json`、`associations.json`、`history.json`），以及同一份图标资源、11 个 AI 润色预设与 1229 条 `en` / `ja` 本地化词条。
+- **跨平台数据互通**：与 macOS 版共用 `v0.8.2` JSON 配置格式（`settings.json`、`lexicon.json`、`associations.json`、`history.json`），以及同一份图标资源、11 个 AI 润色预设与 1250 条 `en` / `ja` 本地化词条。
 - **本机优先 + 按需 AI 润色**：默认本机离线识别与规则整理，可按需一键开启轻量 AI 后端润色（3 档整理程度 + 6 种可选语气风格 + 3 档标点风格），隐私应用强制退回本机。
 
-## 功能对齐清单（对照 macOS `v0.8.1`）
+## 功能对齐清单（对照 macOS `v0.8.2`）
 
 | 能力模块 | Windows 实现 |
 | --- | --- |
 | 桌面 UI 与浮窗 | `egui` / `eframe 0.31.1`（`wgpu`），独立「主题」页（4 套配色 × 浅/深色/跟随系统、标准/大字号与静态浮窗预览）、3 步首次引导、8 个主窗口页面、6 状态浮窗与 4 抽屉、桌面浮标与托盘速控面板 |
 | 系统托盘与单实例 | 原生 Win32 `Shell_NotifyIconW`（支持 Explorer 重启 `TaskbarCreated` 自动恢复）、左键弹出速控面板、右键快捷菜单、`CreateMutexW` 单实例唤醒 |
 | 非抢焦点浮窗 | `WS_EX_NOACTIVATE \| WS_EX_TOOLWINDOW \| WS_EX_TOPMOST` + `WM_MOUSEACTIVATE` 子类化；进入候选编辑态时自动允许聚焦 |
-| 全局快捷键 | `WH_KEYBOARD_LL`（忽略 `LLKHF_INJECTED` 与自身注入标记），支持 `右 Alt（长按）`、`Alt + Space`、`Ctrl + Shift + Space` |
+| 全局快捷键 | `WH_KEYBOARD_LL`（忽略 `LLKHF_INJECTED` 与自身注入标记），支持 `右 Alt（长按）`、`右 Ctrl × 2`、`Alt + Space`、`Ctrl + Shift + Space`，也能录制单独的左右修饰键、功能键或组合键，选择按住说话或按键切换 |
 | 录音与电平 | `cpal`（WASAPI）+ `hound` 实时下混并重采样为 16 kHz 单声道 16-bit PCM WAV，24 柱电平表，`< 250 ms` 自动丢弃，识别失败暂存音频供重试 |
-| 焦点保护与上屏 | `GetForegroundWindow` + UIPI 提权窗口检测 + `IUIAutomation` 密码框/光标/RuntimeId 探测（**绝不读取输入框正文**）+ 剪贴板序列号校验 450 ms 恢复 + `SendInput` `Ctrl+V` / 光标校验后 `Ctrl+Z` 撤销 |
+| 焦点保护与上屏 | `GetForegroundWindow` + UIPI 提权窗口检测 + `IUIAutomation` 密码框/光标/RuntimeId 探测（**绝不读取输入框正文**）+ 剪贴板序列号校验后恢复（普通应用 450 ms，常用终端 1.5 秒）+ `SendInput` 发送所选粘贴键 / 光标校验后 `Ctrl+Z` 撤销 |
 | 密钥安全 | Windows 凭据管理器（`CredReadW` / `CredWriteW` / `CredDeleteW`，目标名 `QingYuIME:{provider}:{primary\|secondary}`）、仅本次生效（内存）或环境变量三种模式；绝不写入 JSON |
 | 语音识别引擎 | 本机千问 `Qwen3-ASR 0.6B`（`8412` 共用 / `18412` 常驻）、SenseVoice（`18413`，可复制安装提示词）+ 8 个在线/兼容引擎（阿里千问、火山豆包、Google Gemini、Google Cloud STT、OpenAI、Groq、Deepgram、自定义 OpenAI 兼容） |
 | AI 后端润色 | 默认关闭；模型列表与配置左右分栏，内置 11 个低延迟预设（DeepSeek / 通义千问 / 豆包 / Gemini Flash-Lite / OpenAI / Groq / 本机 Ollama / LM Studio / llama.cpp / MLX / 自定义），支持 3 档整理程度（轻度保真 / 自然润色 / 精炼总结）、6 种可选语气风格、整段改口与英文专词合并、全部/字数/时长触发、迟到应用与质量校验 |
@@ -46,7 +46,9 @@ windows/
 
 ## 与 macOS 版的已知差异
 
-- **快捷键显示与映射**：JSON 内部保留与 macOS 兼容的键名（`rightOptionHold` / `optionSpace` / `controlShiftSpace`），Windows 界面显示为 `右 Alt（长按）` / `Alt + Space` / `Ctrl + Shift + Space`，确认上屏为 `Ctrl+Enter`。
+- **快捷键显示与映射**：JSON 内部保留与 macOS 兼容的键名（`rightOptionHold` / `rightControlDoubleTap` / `optionSpace` / `controlShiftSpace`），Windows 界面显示为 `右 Alt（长按）` / `右 Ctrl × 2` / `Alt + Space` / `Ctrl + Shift + Space`，确认上屏为 `Ctrl+Enter`。
+- **远程终端**　先在终端里试一下用哪组键能粘贴。在「权限与快捷键 → 终端与远程桌面粘贴快捷键」选同一组。默认 Ctrl+V，也支持 Ctrl+Shift+V 和 Shift+Insert。清语按本机前台进程匹配 Windows Terminal、PuTTY、Xshell、MobaXterm、远程桌面等客户端。浏览器中的网页终端和编辑器内嵌终端仍用 Ctrl+V。
+- **未看到文字时**　「已请求粘贴」只表示快捷键已发出。若服务器还未显示文字，可点浮窗的复制图标取回本次听写，再使用客户端的粘贴功能。清语不会追加 Enter 或 Shift+Enter。
 - **提权窗口（UIPI）**：普通权限运行的清语无法向“以管理员身份运行”的目标窗口自动发送 `Ctrl+V`。检测到该情况时会自动复制文本并提示手动粘贴，不会静默失败。
 - **本机千问推理后端**：macOS 使用 `mlx-qwen3-asr`；Windows 使用 `qingyu_local_win.py`（优先 `qwen-asr`，自动选择 CUDA 或 CPU，其次 `transformers`；保持 `127.0.0.1:18412` 与 `8412` 共用退让协议一致）。
 - **数据目录**：默认位于 `%APPDATA%\QingYuIME`（可通过 `QINGYU_DATA_DIR` 覆盖）；本机模型与 `agent.pid` 默认位于 `%LOCALAPPDATA%\QingYuIME\LocalASR`。
@@ -60,13 +62,13 @@ windows/
 python windows/scripts/sync-assets.py --check
 
 # 2. 运行全部测试并打 Release 包（生成 ZIP、setup.exe 与 SHA256SUMS.txt）
-./windows/scripts/build-windows.ps1 -Version "0.8.1"
+./windows/scripts/build-windows.ps1 -Version "0.8.2"
 ```
 
 产物输出到 `windows/dist/`：
 
-- `QingYu-v0.8.1-win-x64.zip`（免安装便携版）
-- `QingYu-v0.8.1-win-x64-setup.exe`（每用户 NSIS 安装包，不要求管理员权限）
+- `QingYu-v0.8.2-win-x64.zip`（免安装便携版）
+- `QingYu-v0.8.2-win-x64-setup.exe`（每用户 NSIS 安装包，不要求管理员权限）
 - `SHA256SUMS.txt`
 
 ### 从源码直接运行

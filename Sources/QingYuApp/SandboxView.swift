@@ -71,9 +71,9 @@ struct SandboxView: View {
                         .foregroundStyle(viewModel.currentEngineLocation == .cloud ? QingYuTheme.warning : QingYuTheme.success)
                 }
                 HStack(spacing: 9) {
-                    KeycapBadge(text: viewModel.settings.hotkeyPreset.title)
+                    KeycapBadge(text: viewModel.settings.hotkeyTitle)
                     Text(viewModel.hotkeyRegistrationFailed ? uiText("快捷键不可用") :
-                            (viewModel.settings.hotkeyPreset == .rightOptionHold ? uiText("按住说话，松开结束") : uiText("按一下开始，再按一下结束")))
+                            viewModel.settings.hotkeyHint)
                         .font(.qingYu(.action))
                         .foregroundStyle(QingYuTheme.inkSecondary)
                 }

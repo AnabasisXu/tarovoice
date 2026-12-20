@@ -1233,3 +1233,29 @@
 "请按 {0} 配置本机 SenseVoice，先复用，默认 18413，冲突先告知，按需常驻，合成音验收。" = "Use {0} to set up local SenseVoice. Reuse services first, default to port 18413, flag conflicts, offer login startup and test with synthetic speech.";
 "设置本机 SenseVoice" = "Set up local SenseVoice";
 "把提示词发给本机 AI 助手，或按指南启动服务。" = "Send the prompt to a local AI assistant or follow the guide to start the service.";
+
+"右 Ctrl × 2" = "Right Ctrl × 2";
+"双击开始，再双击结束" = "Double-tap to start or stop";
+"已请求粘贴" = "Paste requested";
+"未上屏？复制本次听写后手动粘贴" = "Missing text? Copy this dictation and paste manually.";
+
+"SenseVoice 出字快，建议开启 AI 润色，帮助纠错和断句。" = "SenseVoice is fast. Try AI polish for corrections and punctuation.";
+"录制快捷键" = "Record shortcut";
+"自定义快捷键" = "Custom shortcut";
+"按下快捷键，Esc 取消" = "Press a shortcut · Esc to cancel";
+"按键切换" = "Toggle";
+
+"按住说话" = "Hold to talk";
+"触发方式" = "Activation";
+"单独用这个键会影响正常打字，建议加修饰键。" = "This key will override normal typing. Consider adding a modifier.";
+"未识别这个按键，请换一个" = "Key not recognized. Try another key.";
+"左 Ctrl" = "Left Ctrl";
+
+"右 Ctrl" = "Right Ctrl";
+"左 Option" = "Left Option";
+"右 Option" = "Right Option";
+"左 Shift" = "Left Shift";
+"右 Shift" = "Right Shift";
+
+"左 Command" = "Left Command";
+"右 Command" = "Right Command";

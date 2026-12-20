@@ -645,6 +645,17 @@ impl eframe::App for QingYuEframeApp {
 
         let theme = self.state.theme();
 
+        if self.state.capturing_hotkey {
+            let showing_editor = if self.state.show_onboarding {
+                self.state.onboarding_step == 1
+            } else {
+                self.state.selected_tab == crate::state::AppTab::Permissions
+            };
+            if !showing_editor || !self.state.main_window_visible || ctx.input(|i| i.viewport().focused == Some(false)) {
+                self.state.end_hotkey_capture();
+            }
+        }
+
         // Render main window or showcase frame
         if let Some(screen) = self.state.preview.as_ref().map(|p| p.active_screen) {
             match screen {

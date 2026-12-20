@@ -212,14 +212,64 @@ fn focus_card_resolves_once_and_new_session_resets_to_copy() {
 }
 
 #[test]
+fn custom_shortcut_can_be_saved_cancelled_and_reselected() {
+    use qingyu_core::{CustomHotkey, HotkeyTriggerMode};
+    let mut page = Page::open(AppTab::Permissions);
+    let mut k = CustomHotkey { key: 75, modifiers: 5, hold: false };
+    page.click("录制快捷键");
+    assert!(page.state.capturing_hotkey);
+    page.state.hotkey_draft = Some(k);
+    page.frame(vec![]);
+    page.click("按住说话");
+    page.click("保存");
+    k.hold = true;
+    assert_eq!(page.stored().active_hotkey(), Some(k));
+    assert_eq!(page.stored().hotkey_mode, HotkeyTriggerMode::PushToTalk);
+    page.click("右 Ctrl × 2");
+    assert_eq!(page.stored().active_hotkey(), None);
+    page.click("录制快捷键");
+    page.click("取消");
+    page.click("Ctrl+Shift+K");
+    assert_eq!(page.stored().active_hotkey(), Some(k));
+    assert_eq!(page.stored().hotkey_title(), "Ctrl+Shift+K");
+}
+
+#[test]
+fn right_ctrl_and_terminal_paste_are_independent_settings() {
+    use qingyu_core::{HotkeyPreset, HotkeyTriggerMode, TerminalPaste};
+    let mut page = Page::open(AppTab::Permissions);
+    assert_eq!(page.stored().terminal_paste, TerminalPaste::CtrlV);
+    page.click("右 Ctrl × 2");
+    assert_eq!(page.stored().hotkey_preset, HotkeyPreset::RightControlDoubleTap);
+    assert_eq!(page.stored().hotkey_mode, HotkeyTriggerMode::Toggle);
+    for shortcut in [TerminalPaste::ShiftInsert, TerminalPaste::CtrlShiftV, TerminalPaste::CtrlV] {
+        page.click(shortcut.label());
+        assert_eq!(page.stored().terminal_paste, shortcut);
+        assert_eq!(page.stored().hotkey_preset, HotkeyPreset::RightControlDoubleTap);
+    }
+}
+
+#[test]
 fn local_switch_persists_and_never_enables_uploads() {
     use qingyu_core::LocalQwenASRClient;
     let mut page = Page::open(AppTab::Engines);
     assert_eq!(page.stored().local_qwen_url, LocalQwenASRClient::SHARED_ADDRESS);
+    assert!(page.rect("SenseVoice · 轻量").right() < page.rect("Qwen3-ASR").left());
     page.click("SenseVoice · 轻量");
     assert_eq!(page.stored().local_qwen_url, LocalQwenASRClient::SENSE_VOICE_ADDRESS);
     assert_eq!(page.state.current_asr_title(), "SenseVoice");
     assert!(page.shows("SenseVoice"));
+    let tip = "SenseVoice 出字快，建议开启 AI 润色，帮助纠错和断句。 ›";
+    page.click(tip);
+    assert_eq!(page.state.engines_ui.page, EnginesPage::Polish);
+    assert!(!page.stored().ai_polish_enabled);
+    assert_eq!(page.stored().rewrite_trigger_mode, qingyu_core::RewriteTriggerMode::Always);
+    page.click("语音识别");
+    page.state.settings.ai_polish_enabled = true;
+    page.frame(vec![]);
+    assert!(!page.shows(tip));
+    page.state.settings.ai_polish_enabled = false;
+    page.frame(vec![]);
     assert!(!page.shows("本机千问 Qwen3-ASR 0.6B"));
     assert_eq!(page.stored().asr_mode, ASREngineMode::LocalQwenHTTP);
     assert!(!page.stored().allow_external_audio_upload);

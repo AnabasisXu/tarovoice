@@ -275,6 +275,9 @@ final class AIPolishTests: XCTestCase {
         let shortText = String(repeating: "你", count: 30)
         let longText = String(repeating: "你", count: 65)
         let hugeText = String(repeating: "你", count: 1600)
+        XCTAssertEqual(store.settings.rewriteTriggerMode, .always)
+        XCTAssertTrue(pipeline.shouldAutoPolish(rawText: "好的", scene: .general, activeBundleID: "com.tencent.xinWeChat"))
+        store.settings.rewriteTriggerMode = .chars
         XCTAssertFalse(pipeline.shouldAutoPolish(rawText: shortText, scene: .general, activeBundleID: "com.tencent.xinWeChat"))
         XCTAssertTrue(pipeline.shouldAutoPolish(rawText: longText, scene: .general, activeBundleID: "com.tencent.xinWeChat"))
         XCTAssertFalse(pipeline.shouldAutoPolish(rawText: hugeText, scene: .general, activeBundleID: "com.tencent.xinWeChat"))

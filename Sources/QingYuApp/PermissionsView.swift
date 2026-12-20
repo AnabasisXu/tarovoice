@@ -51,9 +51,9 @@ struct PermissionsView: View {
                         VStack(alignment: .leading, spacing: 12) {
                             Text(uiText("全局语音触发快捷键"))
                                 .font(.qingYu(.section, weight: .semibold))
-                            HStack(spacing: 10) {
+                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 2), spacing: 10) {
                                 ForEach(HotkeyPreset.allCases) { preset in
-                                    let active = viewModel.settings.hotkeyPreset == preset
+                                    let active = viewModel.settings.activeHotkey == nil && viewModel.settings.hotkeyPreset == preset
                                     Button {
                                         viewModel.selectHotkeyPreset(preset)
                                     } label: {
@@ -79,6 +79,7 @@ struct PermissionsView: View {
                                 }
                             }
 
+                            CustomShortcutRow(viewModel: viewModel)
                             if viewModel.hotkeyRegistrationFailed {
                                 Label(uiText("快捷键注册失败，请检查按键冲突或切换组合后重试"), systemImage: "exclamationmark.triangle")
                                     .foregroundStyle(QingYuTheme.warning)
@@ -357,5 +358,61 @@ private struct PrivateAppInfo {
             name: name.hasSuffix(".app") ? String(name.dropLast(4)) : name,
             icon: NSWorkspace.shared.icon(forFile: url.path)
         )
+    }
+}
+
+/// Share one compact editor between onboarding and the full settings page.
+struct CustomShortcutRow: View {
+    @ObservedObject var viewModel: AppViewModel
+
+    var body: some View {
+        let recording = viewModel.capturingHotkey
+        let binding = recording ? viewModel.hotkeyDraft : viewModel.settings.customHotkey
+        let active = !recording && viewModel.settings.activeHotkey != nil
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 10) {
+                if let binding {
+                    Button {
+                        if !recording { viewModel.chooseCustomHotkey(binding) }
+                    } label: {
+                        Label(binding.title, systemImage: active ? "checkmark.circle.fill" : "keyboard")
+                            .font(.qingYu(.body, weight: .semibold))
+                            .foregroundStyle(active ? QingYuTheme.accent : QingYuTheme.ink)
+                    }.buttonStyle(.plain)
+                    Spacer(minLength: 0)
+                    Picker(uiText("触发方式"), selection: Binding(
+                        get: { binding.hold }, set: { viewModel.changeShortcutHold($0) }
+                    )) {
+                        Text(uiText("按住说话")).tag(true)
+                        Text(uiText("按键切换")).tag(false)
+                    }
+                    .labelsHidden().pickerStyle(.segmented).fixedSize()
+                    .help(binding.hold ? uiText("按住说话，松开结束") : uiText("按一下开始，再按一下结束"))
+                } else {
+                    Label(recording ? uiText("按下快捷键，Esc 取消") : uiText("自定义快捷键"), systemImage: "keyboard")
+                        .font(.qingYu(.action, weight: .medium))
+                        .foregroundStyle(recording ? QingYuTheme.accent : QingYuTheme.inkSecondary)
+                    Spacer(minLength: 0)
+                }
+                if recording {
+                    Button(uiText("取消")) { viewModel.cancelHotkeyCapture() }
+                    if let binding {
+                        Button(uiText("保存")) { viewModel.chooseCustomHotkey(binding) }
+                            .buttonStyle(.borderedProminent).tint(QingYuTheme.accent)
+                    }
+                } else {
+                    Button(uiText("录制快捷键")) { viewModel.beginHotkeyCapture() }
+                }
+            }
+            .controlSize(.large)
+            .frame(minHeight: 36)
+            if let message = viewModel.shortcutError {
+                Text(message).font(.qingYu(.note)).foregroundStyle(QingYuTheme.warning)
+            } else if recording, let binding, binding.modifiers == 0, !binding.isModifier, !(112...131).contains(binding.key) {
+                Text(uiText("单独用这个键会影响正常打字，建议加修饰键。"))
+                    .font(.qingYu(.note)).foregroundStyle(QingYuTheme.warning)
+            }
+        }
+        .onDisappear { viewModel.cancelHotkeyCapture() }
     }
 }

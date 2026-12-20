@@ -198,8 +198,8 @@ async fn unused_loopback_url() -> String {
 
 #[test]
 fn test_i18n_counts_and_lookups() {
-    assert_eq!(translation_count(InterfaceLanguage::En), 1229);
-    assert_eq!(translation_count(InterfaceLanguage::Ja), 1229);
+    assert_eq!(translation_count(InterfaceLanguage::En), 1250);
+    assert_eq!(translation_count(InterfaceLanguage::Ja), 1250);
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::ZhHans, false), "AI 润色");
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::En, false), "AI polish");
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::Ja, false), "AI 整形");
@@ -400,6 +400,23 @@ fn private_apps_list_windows_processes_first_without_touching_settings() {
     sorted.sort_unstable();
     assert_eq!(sorted, (0..apps.len()).collect::<Vec<_>>(), "every entry shown exactly once");
     assert_eq!(apps, default_private_apps(), "stored order is unchanged");
+}
+
+#[test]
+fn custom_settings_compatible_with_mac_and_legacy_thresholds() {
+    let old: AppSettings = serde_json::from_str(r#"{"hotkeyPreset":"rightOptionHold","rewriteTriggerMode":"chars"}"#).unwrap();
+    assert_eq!(old.hotkey_mode, HotkeyTriggerMode::PushToTalk);
+    assert_eq!(old.rewrite_trigger_mode, RewriteTriggerMode::Chars);
+    let mut data = serde_json::to_value(&old).unwrap();
+    data["useCustomHotkey"] = json!(true);
+    data["customHotkey"] = json!({"key":75,"modifiers":5,"hold":false});
+    let new: AppSettings = serde_json::from_value(data.clone()).unwrap();
+    assert_eq!(new.hotkey_title(), "Ctrl+Shift+K");
+    assert_eq!(new.hotkey_mode, HotkeyTriggerMode::Toggle);
+    data["customHotkey"]["key"] = json!(0);
+    let invalid: AppSettings = serde_json::from_value(data).unwrap();
+    assert_eq!(invalid.active_hotkey(), None);
+    assert_eq!(invalid.hotkey_mode, HotkeyTriggerMode::PushToTalk);
 }
 
 #[test]
@@ -2199,6 +2216,9 @@ async fn ai_polish_mock_server_retry_errors_probe_and_ddc() {
     let creds = pipeline.resolve_llm_credentials(Some("aliyunQwen"), None, false);
     assert_eq!(creds.api_key.as_deref(), Some("sk-qwen-asr"));
     assert!(pipeline.is_rewrite_configured(Some("aliyunQwen"), None));
+    assert_eq!(store.lock().unwrap().settings.rewrite_trigger_mode, RewriteTriggerMode::Always);
+    assert!(pipeline.should_auto_polish("好的", SceneMode::General, "wechat.exe"));
+    store.lock().unwrap().settings.rewrite_trigger_mode = RewriteTriggerMode::Chars;
     assert!(!pipeline.should_auto_polish(&"你".repeat(30), SceneMode::General, "wechat.exe"));
     assert!(pipeline.should_auto_polish(&"你".repeat(65), SceneMode::General, "wechat.exe"));
     assert!(!pipeline.should_auto_polish(&"你".repeat(1600), SceneMode::General, "wechat.exe"));

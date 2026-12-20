@@ -372,7 +372,7 @@ private enum PreviewSnapshotRenderer {
                           selectedStyle: session.primaryStyle, asrEngineLabel: uiText("本机千问"), asrLatencyMs: 637)
         }
         vmPanel.setLauncher(.compact)
-        let banner = ReadmeBanner(viewModel: vmPanel)
+        let banner = ReadmeBanner()
         guard saveOffscreenWindow(banner, size: ReadmeBanner.size, dark: false,
                                   to: dirURL.appendingPathComponent("hero-banner.png")) else { return false }
         func panels(_ dark: Bool) -> Bool {
@@ -417,13 +417,19 @@ private enum PreviewSnapshotRenderer {
         for vm in [vmSandbox, vmLex, vmEngines, vmPanel] { vm.settings.prefersLargeText = true }
         guard panels(true) else { return false }
         vmPanel.selectedSection = .history
-        let example = HistoryRecord(activeAppName: "Notes", scene: .general,
-            rawText: "请用 AGY 做时机测试。", finalText: "请用 HY 做时机测试。",
+        let sample: (raw: String, sent: String, revised: String)
+        switch InterfaceLanguage.active.resolved() {
+        case .english: sample = ("Send the notes to AGY.", "Send the notes to HY.", "Send the notes to AGY.")
+        case .japanese: sample = ("AGY に議事録を送ります。", "HY に議事録を送ります。", "AGY に議事録を送ります。")
+        default: sample = ("请用 AGY 做时机测试。", "请用 HY 做时机测试。", "请用 AGY 做实机测试。")
+        }
+        let example = HistoryRecord(activeAppName: uiText("备忘录"), scene: .general,
+            rawText: sample.raw, finalText: sample.sent,
             selectedStyle: .polished, asrEngineLabel: "Qwen3-ASR", asrLatencyMs: 530)
         for dark in [false, true] {
             let filename = dark ? "history-revision-dark.png" : "history-revision.png"
             guard saveOffscreenWindow(HistoryRevisionView(viewModel: vmPanel, record: example,
-                draft: "请用 AGY 做实机测试。"), size: NSSize(width: 560, height: 490),
+                draft: sample.revised), size: NSSize(width: 560, height: 490),
                 dark: dark, to: dirURL.appendingPathComponent(filename)) else { return false }
         }
         for vm in [vmSandbox, vmLex, vmEngines, vmPanel] {
@@ -528,12 +534,13 @@ private enum PreviewSnapshotRenderer {
                             text: uiText("明天下午三点半开产品评审会。"),
                             rawText: uiText("明天下午三点半开产品评审会。"),
                             insertedIntoSandbox: false,
-                            outcomeTitle: uiText("已发送"),
-                            outcomeNote: uiText("已向微信发送粘贴"),
+                            outcomeTitle: uiText("已请求粘贴"),
+                            outcomeNote: uiText("微信"),
                             isClipboardFallback: false,
                             previousSandboxText: nil,
                             location: .local
                         ),
+                        onCopy: {},
                         onUndo: {},
                         onRevertRaw: {},
                         onClose: {}

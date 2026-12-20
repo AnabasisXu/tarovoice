@@ -17,7 +17,7 @@ use qingyu_core::{
     AssociationRule, CandidateItem, CandidateSession, CandidateStyle, ChineseFormatter,
     CloudASRConfig, CommitStyle, CredentialStorageMode, DictationPipeline, EditKind,
     EngineEndpoint, EngineHealth, EngineLocation, FocusGuard, FocusTarget, HUDPosition,
-    HistoryRecord, HotkeyPreset, ImportPreviewResult, InsertionDecision, InterfaceLanguage,
+    HistoryRecord, CustomHotkey, HotkeyPreset, ImportPreviewResult, InsertionDecision, InterfaceLanguage,
     LexiconCategory, LexiconEntry, LexiconStore, LocalASRInstallation, LocalLLMProbeResult,
     LocalQwenASRClient, OpenAICompatibleLLMRewriteProvider, PendingDraft, ProcessTextRequest,
     ReleaseInfo, RewriteError, RewritePresetCatalog, RewriteProviderConfig, RewriteResult,
@@ -40,7 +40,7 @@ use crate::icons::Icon;
 use crate::theme::Theme;
 use crate::widgets::{extract_host, is_loopback_host};
 
-pub const APP_VERSION: &str = "0.8.1";
+pub const APP_VERSION: &str = "0.8.2";
 const MAX_UNDO_STEPS: usize = 20;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -155,7 +155,6 @@ pub enum FocusMismatchResolution {
 pub struct CommittedToast {
     pub text: String,
     pub raw_text: String,
-    #[allow(dead_code)]
     pub inserted_into_sandbox: bool,
     pub outcome_title: String,
     pub outcome_note: String,
@@ -166,6 +165,12 @@ pub struct CommittedToast {
     pub late_polish_label: Option<String>,
     pub history_record_id: Option<Uuid>,
     pub committed_at: Instant,
+}
+
+impl CommittedToast {
+    pub fn is_paste_request(&self) -> bool {
+        !self.inserted_into_sandbox && !self.is_clipboard_fallback
+    }
 }
 
 fn append_sandbox_text(previous: &str, text: &str) -> String {
@@ -599,6 +604,8 @@ pub struct AppState {
     pub recorder: Arc<AudioRecorder>,
     pub hotkey_manager: Option<HotkeyManager>,
     pub hotkey_registration_failed: bool,
+    pub capturing_hotkey: bool,
+    pub hotkey_draft: Option<CustomHotkey>,
     pub system_tray: Option<SystemTray>,
     pub logo_texture: Option<TextureHandle>,
 
@@ -842,6 +849,8 @@ impl AppState {
             recorder,
             hotkey_manager: None,
             hotkey_registration_failed: false,
+            capturing_hotkey: false,
+            hotkey_draft: None,
             system_tray: None,
             logo_texture: None,
             settings,
@@ -1009,7 +1018,7 @@ impl AppState {
         let tx_hk = self.tx.clone();
         let ctx_hk = Arc::clone(&self.repaint_ctx);
         let hwnd_hk = Arc::clone(&self.main_hwnd_shared);
-        match HotkeyManager::start(self.settings.hotkey_preset, true, move |ev| {
+        match HotkeyManager::start(self.settings.hotkey_preset, false, move |ev| {
             let _ = tx_hk.send(AppMsg::Hotkey(ev));
             if let Ok(g) = ctx_hk.lock() {
                 if let Some(c) = g.as_ref() {
@@ -1019,6 +1028,7 @@ impl AppState {
             wake_window_paint(hwnd_hk.load(Ordering::SeqCst));
         }) {
             Ok(mgr) => {
+                mgr.configure(self.settings.hotkey_preset, self.settings.active_hotkey(), 0);
                 self.hotkey_registration_failed = !mgr.is_active();
                 self.hotkey_manager = Some(mgr);
             }
@@ -2208,6 +2218,15 @@ impl AppState {
                     }
                 }
                 AppMsg::Hotkey(ev) => match ev {
+                    HotkeyEvent::CancelCapture => self.end_hotkey_capture(),
+                    HotkeyEvent::Captured(mut binding) => {
+                        if self.capturing_hotkey {
+                            if !binding.is_modifier() {
+                                binding.hold = self.settings.custom_hotkey.is_some_and(|k| k.hold);
+                            }
+                            self.hotkey_draft = Some(binding);
+                        }
+                    }
                     HotkeyEvent::TogglePressed => self.toggle_recording(false),
                     HotkeyEvent::HoldStarted => {
                         if !self.recorder.is_recording() {
@@ -3033,7 +3052,7 @@ impl AppState {
             self.commit_to_clipboard(&session, text, raw_text, style, note);
             return;
         }
-        let outcome = TextInjector::paste_text(&text, target_snap.as_ref(), self.settings.restore_clipboard);
+        let outcome = TextInjector::paste_text(&text, target_snap.as_ref(), self.settings.restore_clipboard, self.settings.terminal_paste);
         self.apply_injection_outcome(session, text, raw_text, style, outcome);
     }
 
@@ -3098,7 +3117,7 @@ impl AppState {
         outcome: InjectionOutcome,
     ) {
         match outcome {
-            InjectionOutcome::Inserted {
+            InjectionOutcome::PasteRequested {
                 can_undo,
                 expected_after_caret,
                 target,
@@ -3106,7 +3125,7 @@ impl AppState {
             } => {
                 self.record_commit_history(&session, &raw_text, &text, style);
                 let hid = self.last_history_record_id;
-                let note = ui_text_fmt("已向{0}发送粘贴", &[&target.target.app_name]);
+                let note = target.target.app_name.clone();
                 self.last_injection = Some(LastInjection {
                     inserted_into_sandbox: false,
                     previous_sandbox_text: None,
@@ -3123,7 +3142,7 @@ impl AppState {
                     text,
                     raw_text,
                     inserted_into_sandbox: false,
-                    outcome_title: ui_text("已发送"),
+                    outcome_title: ui_text("已请求粘贴"),
                     outcome_note: note,
                     is_clipboard_fallback: false,
                     can_undo,
@@ -3182,6 +3201,21 @@ impl AppState {
                     let note = ui_text("已复制到剪贴板，按 Ctrl+V 粘贴");
                     self.commit_to_clipboard(&session, text, raw_text, style, note);
                 }
+            }
+            InjectionOutcome::ClipboardChanged => {
+                self.last_injection = None;
+                self.hud_mode = HUDMode::Error(HUDErrorInfo {
+                    kind: HUDErrorKind::InjectionFailed,
+                    title: ui_text("未能自动粘贴"),
+                    message: ui_text("焦点或剪贴板已变化，未发送粘贴，请确认后重试"),
+                    location: session.engine_location,
+                    can_retry_audio: false,
+                    can_retry_recording: false,
+                    can_open_mic_settings: false,
+                    can_recheck_engine: false,
+                    preserved_text: Some(text),
+                });
+                self.is_floating_panel_visible = true;
             }
             InjectionOutcome::PasswordField => {
                 self.last_injection = None;
@@ -3245,7 +3279,7 @@ impl AppState {
                     session.is_private_app = true;
                 }
                 activate_and_wait_for_target(prompt.actual.hwnd);
-                let outcome = TextInjector::paste_text(&prompt.text, Some(&prompt.actual), self.settings.restore_clipboard);
+                let outcome = TextInjector::paste_text(&prompt.text, Some(&prompt.actual), self.settings.restore_clipboard, self.settings.terminal_paste);
                 if matches!(outcome, InjectionOutcome::FocusMismatch) {
                     // Never rewrite the focus-mismatch target to our own HUD if reactivation failed.
                     let fallback = if self.copy_text(&prompt.text) {
@@ -3260,7 +3294,7 @@ impl AppState {
             }
             FocusMismatchResolution::ReturnToExpected => {
                 activate_and_wait_for_target(prompt.expected.hwnd);
-                let outcome = TextInjector::paste_text(&prompt.text, Some(&prompt.expected), self.settings.restore_clipboard);
+                let outcome = TextInjector::paste_text(&prompt.text, Some(&prompt.expected), self.settings.restore_clipboard, self.settings.terminal_paste);
                 if matches!(outcome, InjectionOutcome::FocusMismatch) {
                     let fallback = if self.copy_text(&prompt.text) {
                         InjectionOutcome::CopiedOnly(ui_text("文本已保存到剪贴板，请按 ⌘V 粘贴。"))
@@ -3408,8 +3442,9 @@ impl AppState {
                         replacement,
                         Some(target),
                         self.settings.restore_clipboard,
+                        self.settings.terminal_paste,
                     );
-                    if matches!(outcome, InjectionOutcome::Inserted { .. }) {
+                    if matches!(outcome, InjectionOutcome::PasteRequested { .. }) {
                         if let Some(hid) = last.history_record_id {
                             self.update_history_record(hid, replacement, history_style);
                         }
@@ -4787,13 +4822,35 @@ impl AppState {
 
     // MARK: - Permissions, Hotkey, Updates, Shell
 
-    pub fn select_hotkey_preset(&mut self, preset: HotkeyPreset) {
-        self.settings.set_hotkey_preset(preset);
-        self.persist_settings();
+    pub fn begin_hotkey_capture(&mut self) {
         if let Some(ref mgr) = self.hotkey_manager {
-            mgr.update(preset, true);
+            let window = self.main_hwnd_shared.load(Ordering::SeqCst);
+            if window == 0 || !mgr.is_active() { return; }
+            mgr.configure(self.settings.hotkey_preset, self.settings.active_hotkey(), window);
+        }
+        self.capturing_hotkey = true;
+        self.hotkey_draft = None;
+    }
+
+    pub fn end_hotkey_capture(&mut self) {
+        self.capturing_hotkey = false;
+        self.hotkey_draft = None;
+        if let Some(ref mgr) = self.hotkey_manager {
+            mgr.configure(self.settings.hotkey_preset, self.settings.active_hotkey(), 0);
             self.hotkey_registration_failed = !mgr.is_active();
         }
+    }
+
+    pub fn select_custom_hotkey(&mut self, shortcut: CustomHotkey) {
+        self.settings.set_custom_hotkey(shortcut);
+        self.end_hotkey_capture();
+        self.persist_settings();
+    }
+
+    pub fn select_hotkey_preset(&mut self, preset: HotkeyPreset) {
+        self.settings.set_hotkey_preset(preset);
+        self.end_hotkey_capture();
+        self.persist_settings();
     }
 
     pub fn refresh_permissions(&mut self) {

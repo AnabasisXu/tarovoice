@@ -109,11 +109,13 @@ fn render_voice_strip(ui: &mut Ui, theme: &Theme, state: &mut AppState, width: f
         let lbl = ui_text(if recording { "结束听写" } else { "开始听写" });
         let btn_text_w = ui.painter().layout_no_wrap(lbl.clone(), theme.font_bold(TypeScale::Section), theme.ink).size().x;
         let right_w = (btn_text_w + 54.0).clamp(148.0, 200.0);
-        let key_title = state.settings.hotkey_preset.title();
+        let key_title = state.settings.hotkey_title();
         let hint = if state.hotkey_registration_failed {
             ui_text("快捷键不可用")
-        } else if state.settings.hotkey_preset == HotkeyPreset::RightOptionHold {
-            ui_text("按住说话，松开结束")
+        } else if let Some(k) = state.settings.active_hotkey() {
+            ui_text(if k.hold { "按住说话，松开结束" } else { "按一下开始，再按一下结束" })
+        } else if matches!(state.settings.hotkey_preset, HotkeyPreset::RightOptionHold | HotkeyPreset::RightControlDoubleTap) {
+            state.settings.hotkey_preset.note()
         } else {
             ui_text("按一下开始，再按一下结束")
         };
@@ -478,7 +480,11 @@ pub fn apply_hud_actions(state: &mut AppState, actions: Vec<HudAction>, ctx: Opt
             HudAction::OpenMicSettings => state.open_mic_settings(),
             HudAction::RecheckEngine => state.refresh_engine_health(),
             HudAction::CopyText(t) => {
-                let _ = state.copy_text(&t);
+                let copied = state.copy_text(&t);
+                if let HUDMode::Committed(toast) = &mut state.hud_mode {
+                    toast.outcome_note = ui_text(if copied { "已复制到剪贴板" } else { "剪贴板写入失败，请重试" });
+                    toast.committed_at = std::time::Instant::now();
+                }
             }
             HudAction::DragStarted(press_offset) => {
                 state.is_dragging_hud = true;

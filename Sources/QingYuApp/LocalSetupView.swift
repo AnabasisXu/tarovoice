@@ -101,13 +101,28 @@ struct LocalSetupView: View {
                         }
                     }
                 )) {
-                    Text(standard && viewModel.usesSenseVoice ? uiText("共享服务 · 8412") : "Qwen3-ASR").tag(false)
                     Text(uiText("SenseVoice · 轻量")).tag(true)
+                    Text(standard && viewModel.usesSenseVoice ? uiText("共享服务 · 8412") : "Qwen3-ASR").tag(false)
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .controlSize(.large)
                 .frame(maxWidth: 370)
+            }
+            if viewModel.usesSenseVoice && !viewModel.settings.aiPolishEnabled && !warning {
+                let tip = uiText("SenseVoice 出字快，建议开启 AI 润色，帮助纠错和断句。")
+                if compact {
+                    Button { viewModel.enginesUI.page = .polish } label: {
+                        HStack(spacing: 4) {
+                            Text(tip)
+                            Image(systemName: "chevron.right").font(.caption2)
+                        }
+                        .font(.qingYu(.note, weight: .medium))
+                        .foregroundStyle(QingYuTheme.accent)
+                    }.buttonStyle(.plain).accessibilityLabel(tip)
+                } else {
+                    Text(tip).font(.qingYu(.note)).foregroundStyle(QingYuTheme.inkSecondary)
+                }
             }
             if quietWhenReady && ready && !warning { quietBody } else { setupBody }
         }

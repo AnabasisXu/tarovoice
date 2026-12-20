@@ -1,4 +1,4 @@
-use qingyu_core::HotkeyPreset;
+use qingyu_core::{CustomHotkey, HotkeyPreset};
 
 use crate::INJECTED_EVENT_MARKER;
 
@@ -7,6 +7,8 @@ pub enum HotkeyEvent {
     TogglePressed,
     HoldStarted,
     HoldEnded,
+    Captured(CustomHotkey),
+    CancelCapture,
 }
 
 #[allow(dead_code)]
@@ -59,6 +61,8 @@ pub(crate) struct HotkeyStateMachine {
     enabled: bool,
     lctrl_down: bool,
     rctrl_down: bool,
+    tap_down_ms: Option<u64>,
+    first_release_ms: Option<u64>,
     lctrl_is_synthetic_altgr: bool,
     last_non_ext_lctrl_down_ms: Option<u64>,
     lshift_down: bool,
@@ -70,6 +74,11 @@ pub(crate) struct HotkeyStateMachine {
     hold_active: bool,
     alt_gr_consumed: bool,
     toggle_latch: bool,
+    custom: Option<CustomHotkey>,
+    capture_window: isize,
+    capture_modifier: Option<u32>,
+    consumed: [bool; 256],
+    modifier_tap: Option<u32>,
 }
 
 impl HotkeyStateMachine {
@@ -80,6 +89,8 @@ impl HotkeyStateMachine {
             enabled,
             lctrl_down: false,
             rctrl_down: false,
+            tap_down_ms: None,
+            first_release_ms: None,
             lctrl_is_synthetic_altgr: false,
             last_non_ext_lctrl_down_ms: None,
             lshift_down: false,
@@ -91,17 +102,31 @@ impl HotkeyStateMachine {
             hold_active: false,
             alt_gr_consumed: false,
             toggle_latch: false,
+            custom: None,
+            capture_window: 0,
+            capture_modifier: None,
+            consumed: [false; 256],
+            modifier_tap: None,
         }
     }
 
     #[allow(dead_code)]
     pub(crate) fn update(&mut self, preset: HotkeyPreset, enabled: bool) -> Option<HotkeyEvent> {
+        self.configure(preset, None, enabled, 0)
+    }
+
+    fn configure(&mut self, preset: HotkeyPreset, custom: Option<CustomHotkey>, enabled: bool, capture_window: isize) -> Option<HotkeyEvent> {
+        let changed = self.preset != preset || self.custom != custom || self.capture_window != capture_window;
         self.preset = preset;
         self.enabled = enabled;
-        if (!enabled || preset != HotkeyPreset::RightOptionHold) && self.hold_active {
-            self.hold_active = false;
-            self.alt_gr_consumed = false;
-            return Some(HotkeyEvent::HoldEnded);
+        self.custom = custom;
+        self.capture_window = capture_window;
+        if !enabled || changed {
+            self.tap_down_ms = None;
+            self.first_release_ms = None;
+            self.capture_modifier = None;
+            self.modifier_tap = None;
+            return self.finish_hold();
         }
         None
     }
@@ -121,8 +146,7 @@ impl HotkeyStateMachine {
     // Only mask a bare Alt for a recognized toggle, once per physical press.
     #[cfg(any(windows, test))]
     fn mask_alt_menu(&self, decision: &KeyDecision) -> bool {
-        self.preset == HotkeyPreset::OptionSpace
-            && decision.event == Some(HotkeyEvent::TogglePressed)
+        decision.suppress && (self.alt() || self.win()) && decision.event.is_some()
     }
 
     fn real_ctrl(&self) -> bool {
@@ -141,13 +165,88 @@ impl HotkeyStateMachine {
         self.lwin_down || self.rwin_down
     }
 
+    fn modifiers(&self) -> u8 {
+        (self.real_ctrl() as u8) | ((self.alt() as u8) << 1)
+            | ((self.shift() as u8) << 2) | ((self.win() as u8) << 3)
+    }
+
+    fn capture(&mut self, code: u32, down: bool) -> KeyDecision {
+        let mut shortcut = CustomHotkey { key: code as u16, modifiers: self.modifiers(), hold: false };
+        if shortcut.is_modifier() {
+            if down {
+                self.capture_modifier = Some(code);
+                return KeyDecision::pass();
+            }
+            if self.capture_modifier != Some(code) || self.modifiers() != 0 {
+                return KeyDecision::pass();
+            }
+            shortcut.hold = true;
+        } else if down {
+            self.consumed[code as usize] = true;
+        } else {
+            return KeyDecision::pass();
+        }
+        self.capture_modifier = None;
+        let event = if code == 27 { HotkeyEvent::CancelCapture } else { HotkeyEvent::Captured(shortcut) };
+        KeyDecision { event: Some(event), suppress: !shortcut.is_modifier() }
+    }
+
+    fn match_custom(&mut self, shortcut: CustomHotkey, code: u32, down: bool) -> KeyDecision {
+        if code != u32::from(shortcut.key) {
+            if down { self.modifier_tap = None; }
+            return KeyDecision::pass();
+        }
+        let modifier = shortcut.is_modifier();
+        if !down {
+            let event = if self.modifier_tap.take() == Some(code) {
+                Some(HotkeyEvent::TogglePressed)
+            } else {
+                self.finish_hold()
+            };
+            return KeyDecision { event, suppress: false };
+        }
+        if self.hold_active || self.lctrl_is_synthetic_altgr { return KeyDecision::pass(); }
+        let event = if modifier {
+            if self.modifiers().count_ones() != 1 { return KeyDecision::pass(); }
+            if !shortcut.hold {
+                self.modifier_tap = Some(code);
+                return KeyDecision::pass();
+            }
+            self.hold_active = true;
+            HotkeyEvent::HoldStarted
+        } else {
+            if self.modifiers() != shortcut.modifiers { return KeyDecision::pass(); }
+            self.consumed[code as usize] = true;
+            if shortcut.hold {
+                self.hold_active = true;
+                HotkeyEvent::HoldStarted
+            } else {
+                HotkeyEvent::TogglePressed
+            }
+        };
+        KeyDecision { event: Some(event), suppress: !modifier }
+    }
+
     #[allow(dead_code)]
     pub(crate) fn handle(&mut self, input: KeyInput) -> KeyDecision {
         if input.is_injected || input.extra_info == INJECTED_EVENT_MARKER {
             return KeyDecision::pass();
         }
 
-        let code = input.vk_code;
+        let code = match input.vk_code {
+            vk::CONTROL if input.is_extended => vk::RCONTROL,
+            vk::CONTROL => vk::LCONTROL,
+            vk::SHIFT => vk::LSHIFT,
+            vk::MENU if input.is_extended => vk::RMENU,
+            vk::MENU => vk::LMENU,
+            code => code,
+        };
+        if code >= self.consumed.len() as u32 { return KeyDecision::pass(); }
+        let was_rctrl_down = self.rctrl_down;
+        if code != vk::RCONTROL {
+            self.tap_down_ms = None;
+            self.first_release_ms = None;
+        }
         let mut is_synthetic_altgr_lctrl_repeat = false;
 
         match code {
@@ -201,6 +300,18 @@ impl HotkeyStateMachine {
             return KeyDecision { event: None, suppress: true };
         }
 
+        // Pair a consumed key-down with repeats and the eventual key-up even
+        // when modifiers are released first or capture stops in the meantime.
+        if self.consumed[code as usize] {
+            let event = if input.is_key_down { None } else {
+                self.consumed[code as usize] = false;
+                if self.custom.is_some_and(|k| u32::from(k.key) == code) { self.finish_hold() } else { None }
+            };
+            return KeyDecision { event, suppress: true };
+        }
+        if self.capture_window != 0 {
+            return self.capture(code, input.is_key_down);
+        }
         if !self.enabled {
             return self.finish_hold().map_or(KeyDecision::pass(), |event| KeyDecision {
                 event: Some(event),
@@ -208,7 +319,30 @@ impl HotkeyStateMachine {
             });
         }
 
+        if let Some(shortcut) = self.custom {
+            return self.match_custom(shortcut, code, input.is_key_down);
+        }
+
         match self.preset {
+            HotkeyPreset::RightControlDoubleTap => {
+                if code != vk::RCONTROL || self.lctrl_down || self.shift() || self.alt() || self.win() {
+                    return KeyDecision::pass();
+                }
+                if input.is_key_down {
+                    if !was_rctrl_down {
+                        self.tap_down_ms = Some(input.timestamp_ms);
+                    }
+                } else if let Some(start) = self.tap_down_ms.take() {
+                    let first = self.first_release_ms.take();
+                    if input.timestamp_ms.checked_sub(start).is_some_and(|ms| ms <= 300) {
+                        if first.and_then(|t| start.checked_sub(t)).is_some_and(|ms| ms <= 360) {
+                            return KeyDecision { event: Some(HotkeyEvent::TogglePressed), suppress: false };
+                        }
+                        self.first_release_ms = Some(input.timestamp_ms);
+                    }
+                }
+                KeyDecision::pass()
+            }
             HotkeyPreset::RightOptionHold => {
                 if code == vk::RMENU {
                     if input.is_key_down {
@@ -271,12 +405,12 @@ mod imp {
     use std::sync::{mpsc, Arc, Mutex, OnceLock};
     use std::thread::JoinHandle;
 
-    use qingyu_core::HotkeyPreset;
+    use qingyu_core::{CustomHotkey, HotkeyPreset};
     use windows::Win32::Foundation::{HINSTANCE, LPARAM, LRESULT, WPARAM};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::System::Threading::GetCurrentThreadId;
     use windows::Win32::UI::WindowsAndMessaging::{
-        CallNextHookEx, DispatchMessageW, GetMessageW, PeekMessageW, PostThreadMessageW,
+        CallNextHookEx, DispatchMessageW, GetForegroundWindow, GetMessageW, PeekMessageW, PostThreadMessageW,
         SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, HHOOK, KBDLLHOOKSTRUCT,
         LLKHF_EXTENDED, LLKHF_INJECTED, LLKHF_LOWER_IL_INJECTED, MSG, PM_NOREMOVE, WH_KEYBOARD_LL,
         WM_KEYDOWN, WM_KEYUP, WM_QUIT, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_USER,
@@ -315,6 +449,11 @@ mod imp {
                 };
                 if let Ok(mut guard) = slot().lock() {
                     if let Some(active) = guard.as_mut() {
+                        let target = active.machine.capture_window;
+                        if target != 0 && GetForegroundWindow().0 as isize != target {
+                            active.machine.capture_window = 0;
+                            let _ = active.tx.send(HotkeyEvent::CancelCapture);
+                        }
                         let decision = active.machine.handle(input);
                         let mask = active.machine.mask_alt_menu(&decision);
                         let pending = decision.event.map(|ev| (active.tx.clone(), ev));
@@ -462,12 +601,12 @@ mod imp {
             }
         }
 
-        pub(super) fn update(&self, preset: HotkeyPreset, enabled: bool) {
+        pub(super) fn configure(&self, preset: HotkeyPreset, custom: Option<CustomHotkey>, enabled: bool, window: isize) {
             self.enabled.store(enabled, Ordering::Release);
             if let Ok(mut guard) = slot().lock() {
                 if let Some(active) = guard.as_mut() {
                     if active.generation == self.generation {
-                        if let Some(ev) = active.machine.update(preset, enabled) {
+                        if let Some(ev) = active.machine.configure(preset, custom, enabled, window) {
                             let _ = active.tx.send(ev);
                         }
                     }
@@ -528,14 +667,14 @@ impl HotkeyManager {
         }
     }
 
-    pub fn update(&self, preset: HotkeyPreset, enabled: bool) {
+    pub fn configure(&self, preset: HotkeyPreset, custom: Option<CustomHotkey>, capture_window: isize) {
         #[cfg(windows)]
         {
-            self.inner.update(preset, enabled);
+            self.inner.configure(preset, custom, capture_window == 0, capture_window);
         }
         #[cfg(not(windows))]
         {
-            let _ = (preset, enabled);
+            let _ = (preset, custom, capture_window);
         }
     }
 
@@ -577,6 +716,83 @@ mod tests {
             extra_info: 0,
             timestamp_ms: t,
         }
+    }
+
+    #[test]
+    fn custom_chord_capture_exact_match_repeat_and_early_modifier_release() {
+        let mut sm = HotkeyStateMachine::new(HotkeyPreset::OptionSpace, false);
+        let mut k = CustomHotkey { key: 75, modifiers: 5, hold: false };
+        sm.configure(sm.preset, None, false, 1);
+        sm.handle(key(vk::LCONTROL, true, 1));
+        sm.handle(key(vk::RSHIFT, true, 2));
+        assert_eq!(sm.handle(key(75, true, 3)).event, Some(HotkeyEvent::Captured(k)));
+        assert!(sm.handle(key(75, false, 4)).suppress);
+        assert!(sm.handle(key(vk::RSHIFT, false, 5)).event.is_none());
+        k.hold = true;
+        sm.configure(sm.preset, Some(k), true, 0);
+        assert_eq!(sm.handle(key(75, true, 6)), KeyDecision::pass());
+        sm.handle(key(75, false, 7));
+        sm.handle(key(vk::RSHIFT, true, 8));
+        assert_eq!(sm.handle(key(75, true, 9)).event, Some(HotkeyEvent::HoldStarted));
+        sm.handle(key(vk::RSHIFT, false, 10));
+        let repeat = sm.handle(key(75, true, 11));
+        assert!(repeat.suppress && repeat.event.is_none());
+        assert_eq!(sm.handle(key(75, false, 12)).event, Some(HotkeyEvent::HoldEnded));
+        sm.handle(key(vk::RSHIFT, true, 13));
+        k.hold = false;
+        sm.configure(sm.preset, Some(k), true, 0);
+        assert_eq!(sm.handle(key(75, true, 14)).event, Some(HotkeyEvent::TogglePressed));
+        assert!(sm.handle(key(75, true, 15)).event.is_none());
+        assert!(sm.handle(key(75, false, 16)).suppress);
+    }
+
+    #[test]
+    fn custom_control_hold_is_independent_of_double_tap() {
+        let mut sm = HotkeyStateMachine::new(HotkeyPreset::RightControlDoubleTap, false);
+        let k = CustomHotkey { key: 163, modifiers: 0, hold: true };
+        sm.configure(sm.preset, None, false, 1);
+        assert!(sm.handle(key(vk::RCONTROL, true, 0)).event.is_none());
+        assert_eq!(sm.handle(key(vk::RCONTROL, false, 1)).event, Some(HotkeyEvent::Captured(k)));
+        sm.configure(sm.preset, Some(k), true, 0);
+        assert_eq!(sm.handle(key(vk::RCONTROL, true, 2)).event, Some(HotkeyEvent::HoldStarted));
+        assert_eq!(sm.configure(sm.preset, None, true, 0), Some(HotkeyEvent::HoldEnded));
+        assert_eq!(sm.handle(key(vk::RCONTROL, false, 3)), KeyDecision::pass());
+        sm.configure(sm.preset, None, false, 1);
+        assert_eq!(sm.handle(key(27, true, 4)).event, Some(HotkeyEvent::CancelCapture));
+    }
+
+    #[test]
+    fn only_two_clean_right_control_taps_toggle_on_release() {
+        let mut sm = HotkeyStateMachine::new(HotkeyPreset::RightControlDoubleTap, true);
+        let tap = |sm: &mut HotkeyStateMachine, t| {
+            assert_eq!(sm.handle(key(vk::RCONTROL, true, t)), KeyDecision::pass());
+            let up = sm.handle(key(vk::RCONTROL, false, t + 55));
+            assert!(!up.suppress);
+            up.event
+        };
+        assert_eq!(tap(&mut sm, 0), None);
+        assert_eq!(tap(&mut sm, 135), Some(HotkeyEvent::TogglePressed));
+        assert_eq!(tap(&mut sm, 235), None);
+        assert_eq!(tap(&mut sm, 725), None);
+        for vk in [vk::LCONTROL, vk::LSHIFT, vk::RMENU, 0x43, 0x56] {
+            for (code, down) in [(vk::RCONTROL, true), (vk, true), (vk, false), (vk::RCONTROL, false)] {
+                assert_eq!(sm.handle(key(code, down, 800)), KeyDecision::pass());
+            }
+            assert_eq!(tap(&mut sm, 850), None);
+        }
+        assert_eq!(sm.handle(key(vk::RCONTROL, true, 950)), KeyDecision::pass());
+        assert_eq!(sm.handle(key(vk::RCONTROL, true, 1260)), KeyDecision::pass());
+        assert_eq!(sm.handle(key(vk::RCONTROL, false, 1270)), KeyDecision::pass());
+        assert_eq!(tap(&mut sm, 1320), None);
+        sm.update(HotkeyPreset::RightControlDoubleTap, false);
+        sm.update(HotkeyPreset::RightControlDoubleTap, true);
+        assert_eq!(tap(&mut sm, 1450), None);
+        let mut event = key(vk::CONTROL, true, 1570);
+        event.is_extended = true;
+        assert_eq!(sm.handle(event), KeyDecision::pass());
+        event.is_key_down = false;
+        event.timestamp_ms += 40;
+        assert_eq!(sm.handle(event).event, Some(HotkeyEvent::TogglePressed));
     }
 
     #[test]
