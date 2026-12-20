@@ -31,6 +31,32 @@ public enum EngineEndpoint {
         }
         return url.scheme?.lowercased() == "https"
     }
+
+    /// True for RFC1918 LAN IPs (10/8, 172.16/12, 192.168/16), Tailscale CGNAT (100.64/10),
+    /// and mDNS `.local` hostnames — used on mobile to reach a home Mac/Windows local ASR server.
+    public static func privateLAN(_ url: URL) -> Bool {
+        guard let host = url.host, !host.isEmpty else { return false }
+        let name = host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]."))
+        if name.hasSuffix(".local") && name != "local" { return true }
+        var v4 = in_addr()
+        if inet_aton(name, &v4) == 1 {
+            let ip = UInt32(bigEndian: v4.s_addr)
+            let a = (ip >> 24) & 0xFF
+            let b = (ip >> 16) & 0xFF
+            if a == 10 { return true }
+            if a == 172 && (16...31).contains(b) { return true }
+            if a == 192 && b == 168 { return true }
+            if a == 100 && (64...127).contains(b) { return true }
+        }
+        return false
+    }
+
+    /// Mobile-friendly endpoint check: permits standard `allowed(_:)` plus HTTP on private LAN / Tailscale.
+    public static func allowedForMobile(_ url: URL) -> Bool {
+        if allowed(url) { return true }
+        guard url.user == nil, url.password == nil, privateLAN(url) else { return false }
+        return ["http", "https"].contains(url.scheme?.lowercased() ?? "")
+    }
 }
 
 extension ASREngineMode {
@@ -167,6 +193,7 @@ public final class LocalQwenASRClient: ASRTranscribing {
     }
 
     private let localAgentEnabled: Bool
+    public let allowPrivateLAN: Bool
 
     public static func isDefaultAddress(_ address: String) -> Bool {
         guard let url = URL(string: address.trimmingCharacters(in: .whitespacesAndNewlines)),
@@ -176,8 +203,9 @@ public final class LocalQwenASRClient: ASRTranscribing {
     }
 
     public init(baseURLString: String = LocalQwenASRClient.sharedAddress, timeoutSeconds: Double = 25,
-                session: URLSession = .shared, localAgentEnabled: Bool = false) {
+                session: URLSession = .shared, localAgentEnabled: Bool = false, allowPrivateLAN: Bool = false) {
         self.localAgentEnabled = localAgentEnabled && Self.isDefaultAddress(baseURLString)
+        self.allowPrivateLAN = allowPrivateLAN
         self.baseURLString = baseURLString.trimmingCharacters(in: .whitespacesAndNewlines)
         self.timeoutSeconds = max(3, timeoutSeconds)
         self.session = session
@@ -187,10 +215,12 @@ public final class LocalQwenASRClient: ASRTranscribing {
         guard let url = URL(string: baseURLString), let host = url.host?.lowercased() else {
             throw ASRError.invalidEndpoint(baseURLString)
         }
-        guard EngineEndpoint.loopback(url) else {
+        let isAllowedHost = EngineEndpoint.loopback(url) || (allowPrivateLAN && EngineEndpoint.privateLAN(url))
+        guard isAllowedHost else {
             throw ASRError.nonLoopbackLocalEndpoint(host)
         }
-        guard EngineEndpoint.allowed(url), url.query == nil, url.fragment == nil else { throw ASRError.invalidEndpoint(baseURLString) }
+        let schemeOK = allowPrivateLAN ? EngineEndpoint.allowedForMobile(url) : EngineEndpoint.allowed(url)
+        guard schemeOK, url.query == nil, url.fragment == nil else { throw ASRError.invalidEndpoint(baseURLString) }
         return url
     }
 

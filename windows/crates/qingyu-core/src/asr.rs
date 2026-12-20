@@ -147,6 +147,7 @@ pub struct LocalQwenASRClient {
     pub base_url: String,
     pub timeout_seconds: f64,
     local_agent_enabled: bool,
+    allow_private_lan: bool,
     resident_url: String,
     #[cfg(test)]
     treat_shared_as_default: bool,
@@ -206,12 +207,19 @@ impl LocalQwenASRClient {
         let raw = base_url.into().trim().to_string();
         Self {
             local_agent_enabled: local_agent_enabled && Self::is_default_address(&raw),
+            allow_private_lan: false,
             base_url: raw,
             timeout_seconds: timeout_seconds.max(3.0),
             resident_url: Self::RESIDENT_ADDRESS.to_string(),
             #[cfg(test)]
             treat_shared_as_default: false,
         }
+    }
+
+    /// Enables connecting to a private LAN / Tailscale local ASR host (for mobile clients).
+    pub fn with_private_lan(mut self, allow: bool) -> Self {
+        self.allow_private_lan = allow;
+        self
     }
 
     pub fn default_client() -> Self {
@@ -230,6 +238,7 @@ impl LocalQwenASRClient {
             base_url: shared.into().trim().to_string(),
             timeout_seconds: timeout_seconds.max(1.0),
             local_agent_enabled,
+            allow_private_lan: false,
             resident_url: resident.into().trim().to_string(),
             treat_shared_as_default,
         }
@@ -263,10 +272,17 @@ impl LocalQwenASRClient {
         let Some(host) = url.host_str() else {
             return Err(ASRError::InvalidEndpoint(trimmed.to_string()));
         };
-        if !EngineEndpoint::is_literal_loopback(trimmed) || !EngineEndpoint::loopback(&url) {
+        let loopback_ok = EngineEndpoint::is_literal_loopback(trimmed) && EngineEndpoint::loopback(&url);
+        let lan_ok = self.allow_private_lan && EngineEndpoint::private_lan(&url);
+        if !loopback_ok && !lan_ok {
             return Err(ASRError::NonLoopbackLocalEndpoint(host.to_ascii_lowercase()));
         }
-        if !EngineEndpoint::allowed(&url) || trimmed.contains(['?', '#', '@']) {
+        let scheme_ok = if self.allow_private_lan {
+            EngineEndpoint::allowed_for_mobile(&url)
+        } else {
+            EngineEndpoint::allowed(&url)
+        };
+        if !scheme_ok || trimmed.contains(['?', '#', '@']) {
             return Err(ASRError::InvalidEndpoint(trimmed.to_string()));
         }
         Ok(url)
