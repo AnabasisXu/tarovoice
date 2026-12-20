@@ -5,7 +5,7 @@
 ## 为什么选纯 Rust + `egui`
 
 - **单一原生可执行文件**：无需打包 Chromium / WebView2 运行时，启动快、常驻内存占用低。
-- **跨平台数据互通**：与 macOS 版共用 `v0.8.2` JSON 配置格式（`settings.json`、`lexicon.json`、`associations.json`、`history.json`），以及同一份图标资源、11 个 AI 润色预设与 1233 条 `en` / `ja` 本地化词条。
+- **跨平台数据互通**：与 macOS 版共用 `v0.8.2` JSON 配置格式（`settings.json`、`lexicon.json`、`associations.json`、`history.json`），以及同一份图标资源、11 个 AI 润色预设与 1250 条 `en` / `ja` 本地化词条。
 - **本机优先 + 按需 AI 润色**：默认本机离线识别与规则整理，可按需一键开启轻量 AI 后端润色（3 档整理程度 + 6 种可选语气风格 + 3 档标点风格），隐私应用强制退回本机。
 
 ## 功能对齐清单（对照 macOS `v0.8.2`）
@@ -15,7 +15,7 @@
 | 桌面 UI 与浮窗 | `egui` / `eframe 0.31.1`（`wgpu`），独立「主题」页（4 套配色 × 浅/深色/跟随系统、标准/大字号与静态浮窗预览）、3 步首次引导、8 个主窗口页面、6 状态浮窗与 4 抽屉、桌面浮标与托盘速控面板 |
 | 系统托盘与单实例 | 原生 Win32 `Shell_NotifyIconW`（支持 Explorer 重启 `TaskbarCreated` 自动恢复）、左键弹出速控面板、右键快捷菜单、`CreateMutexW` 单实例唤醒 |
 | 非抢焦点浮窗 | `WS_EX_NOACTIVATE \| WS_EX_TOOLWINDOW \| WS_EX_TOPMOST` + `WM_MOUSEACTIVATE` 子类化；进入候选编辑态时自动允许聚焦 |
-| 全局快捷键 | `WH_KEYBOARD_LL`（忽略 `LLKHF_INJECTED` 与自身注入标记），支持 `右 Alt（长按）`、`右 Ctrl × 2`、`Alt + Space`、`Ctrl + Shift + Space` |
+| 全局快捷键 | `WH_KEYBOARD_LL`（忽略 `LLKHF_INJECTED` 与自身注入标记），支持 `右 Alt（长按）`、`右 Ctrl × 2`、`Alt + Space`、`Ctrl + Shift + Space`，也能录制单独的左右修饰键、功能键或组合键，选择按住说话或按键切换 |
 | 录音与电平 | `cpal`（WASAPI）+ `hound` 实时下混并重采样为 16 kHz 单声道 16-bit PCM WAV，24 柱电平表，`< 250 ms` 自动丢弃，识别失败暂存音频供重试 |
 | 焦点保护与上屏 | `GetForegroundWindow` + UIPI 提权窗口检测 + `IUIAutomation` 密码框/光标/RuntimeId 探测（**绝不读取输入框正文**）+ 剪贴板序列号校验后恢复（普通应用 450 ms，常用终端 1.5 秒）+ `SendInput` 发送所选粘贴键 / 光标校验后 `Ctrl+Z` 撤销 |
 | 密钥安全 | Windows 凭据管理器（`CredReadW` / `CredWriteW` / `CredDeleteW`，目标名 `QingYuIME:{provider}:{primary\|secondary}`）、仅本次生效（内存）或环境变量三种模式；绝不写入 JSON |

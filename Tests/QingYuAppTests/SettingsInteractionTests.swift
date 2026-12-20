@@ -157,6 +157,28 @@ final class SettingsInteractionTests: XCTestCase {
     }
 
     @MainActor
+    func testRecordSaveAndReapplyShortcut() async throws {
+        try await withPage(.permissions) { page in
+            try await page.click(uiText("录制快捷键"))
+            XCTAssertTrue(page.vm.capturingHotkey)
+            let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero,
+                modifierFlags: [.control, .shift], timestamp: 1, windowNumber: page.window.windowNumber,
+                context: nil, characters: "K", charactersIgnoringModifiers: "k", isARepeat: false, keyCode: 40))
+            page.vm.recordShortcut(event)
+            try await page.click(uiText("按住说话"))
+            try await page.click(uiText("保存"))
+            XCTAssertEqual(saved(page).activeHotkey, CustomHotkey(key: 75, modifiers: 5, hold: true))
+            try await page.click(uiText("右 Ctrl × 2"))
+            XCTAssertNil(saved(page).activeHotkey)
+            try await page.click(uiText("录制快捷键"))
+            try await page.click(uiText("取消"))
+            try await page.click("⌃⇧K")
+            XCTAssertEqual(saved(page).hotkeyMode, .pushToTalk)
+            XCTAssertEqual(saved(page).activeHotkey?.title, "⌃⇧K")
+        }
+    }
+
+    @MainActor
     func testHistoryEditorCanOpenAndCancelWithoutLearning() async throws {
         try await withPage(.history, prepare: { vm in
             vm.store.appendHistory(HistoryRecord(activeAppName: "Demo", scene: .general,
@@ -351,8 +373,9 @@ final class SettingsInteractionTests: XCTestCase {
                 let deadline = ContinuousClock.now + .seconds(5)
                 while page.window.attachedSheet == nil, ContinuousClock.now < deadline { try await page.settle() }
                 let sheet = try XCTUnwrap(page.window.attachedSheet, "Expected a confirmation")
-                func buttons(in view: NSView) -> [NSButton] {
-                    (view as? NSButton).map { [$0] } ?? view.subviews.flatMap(buttons)
+                @MainActor func buttons(in view: NSView) -> [NSButton] {
+                    if let button = view as? NSButton { return [button] }
+                    return view.subviews.flatMap { buttons(in: $0) }
                 }
                 let button = try XCTUnwrap(sheet.contentView.map(buttons)?.first { $0.title == choice })
                 button.performClick(nil)

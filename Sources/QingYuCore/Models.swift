@@ -1278,8 +1278,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var rewritePresetID: String = "deepseek"
     /// Per-preset non-secret polish settings keyed by preset ID so switching never erases another preset.
     public var rewriteProviderConfigs: [String: RewriteProviderConfig] = [:]
-    /// Trigger condition mode for auto-polish: `.always`, `.chars` (default), or `.duration`.
-    public var rewriteTriggerMode: RewriteTriggerMode = .chars
+    /// Trigger condition mode for auto-polish: `.always` (default), `.chars`, or `.duration`.
+    public var rewriteTriggerMode: RewriteTriggerMode = .always
     /// Polish depth tier: `.light`, `.natural` (default), or `.concise`.
     public var rewriteIntensity: RewriteIntensity = .natural
     /// Optional stylistic tone for AI polish (`.none` by default).
@@ -1325,6 +1325,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var restoreClipboard: Bool = true
     public var guardFocusChange: Bool = true
 
+    public var customHotkey: CustomHotkey?
+    public var useCustomHotkey = false
     public var hotkeyMode: HotkeyTriggerMode = .toggle
     public var hotkeyPreset: HotkeyPreset = .optionSpace
     public var showFloatingHUD: Bool = true
@@ -1562,7 +1564,11 @@ public struct AppSettings: Codable, Equatable, Sendable {
         restoreClipboard = (try? c.decodeIfPresent(Bool.self, forKey: .restoreClipboard)) ?? d.restoreClipboard
         guardFocusChange = (try? c.decodeIfPresent(Bool.self, forKey: .guardFocusChange)) ?? d.guardFocusChange
         hotkeyPreset = (try? c.decodeIfPresent(HotkeyPreset.self, forKey: .hotkeyPreset)) ?? d.hotkeyPreset
-        hotkeyMode = hotkeyPreset == .rightOptionHold ? .pushToTalk : .toggle
+        if let saved = try? c.decode(CustomHotkey.self, forKey: .customHotkey), saved.isValid {
+            customHotkey = saved
+            useCustomHotkey = (try? c.decode(Bool.self, forKey: .useCustomHotkey)) ?? false
+        }
+        hotkeyMode = (activeHotkey?.hold ?? (hotkeyPreset == .rightOptionHold)) ? .pushToTalk : .toggle
         showFloatingHUD = (try? c.decodeIfPresent(Bool.self, forKey: .showFloatingHUD)) ?? d.showFloatingHUD
         hasCompletedOnboarding = (try? c.decodeIfPresent(Bool.self, forKey: .hasCompletedOnboarding)) ?? d.hasCompletedOnboarding
     }

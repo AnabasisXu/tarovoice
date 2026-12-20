@@ -94,7 +94,7 @@ pub fn render_floating_launcher(
                 let tip = format!(
                     "{} · {}",
                     ui_text(if recording { "结束听写" } else { "开始听写" }),
-                    state.settings.hotkey_preset.title()
+                    state.settings.hotkey_title()
                 );
                 let (mrect, mresp) = ui.allocate_exact_size(vec2(MIC, MIC), Sense::click());
                 let mresp = mresp.on_hover_cursor(CursorIcon::PointingHand).hint(tip);
@@ -252,7 +252,7 @@ pub fn render_quick_panel(
             p.galley(pos2(brect.left() + 44.0, brect.center().y - galley.size().y * 0.5), galley, btn_fg);
 
             if !busy {
-                let key_text = state.settings.hotkey_preset.title();
+                let key_text = state.settings.hotkey_title();
                 let kg = p.layout_no_wrap(key_text, theme.font(TypeScale::Note), btn_fg);
                 let chip_size = vec2(kg.size().x + 18.0, kg.size().y + 10.0);
                 let chip_rect = Rect::from_min_size(

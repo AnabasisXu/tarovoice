@@ -47,7 +47,7 @@ pub use models::{
     AssociationRule, AssociationSource, CandidateItem, CandidateSession, CandidateStyle,
     CloudASRConfig, CommitStyle, ConflictSeverity, CorrectionHint, CorrectionReason,
     CredentialStorageMode, EditKind, EditRisk, EditSuggestion, EngineEndpoint, EngineHealth,
-    EngineLocation, HistoryRecord, HotkeyPreset, HotkeyTriggerMode, ImportPreviewResult,
+    EngineLocation, HistoryRecord, CustomHotkey, HotkeyPreset, HotkeyTriggerMode, ImportPreviewResult,
     ImportPreviewRow, ImportRowStatus, InMemorySecretStore, LexiconCategory, LexiconConflict,
     LexiconConflictKind, LexiconEntry, LexiconExportBundle, LocalServiceState, PunctuationStyle,
     ResolvedCloudCredentials, RewriteEngineMode, SceneMode, SecretResolution, SecretSlot,

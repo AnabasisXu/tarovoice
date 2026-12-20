@@ -7,6 +7,73 @@ import QingYuCore
 
 final class AppViewModelTests: XCTestCase {
     @MainActor
+    func testCustomShortcutRecordingCancelModeAndRoundTrip() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let vm = AppViewModel(dataDirectory: dir, enableSystemHooks: false, secretStore: InMemorySecretStore())
+        defer { vm.shutDown() }
+        func send(_ code: Int, _ flags: NSEvent.ModifierFlags, _ type: NSEvent.EventType = .keyDown) throws {
+            let key = try XCTUnwrap(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags, timestamp: 1,
+                windowNumber: 0, context: nil, characters: "", charactersIgnoringModifiers: "",
+                isARepeat: false, keyCode: UInt16(code)))
+            vm.recordShortcut(key)
+        }
+        let ctrl = NSEvent.ModifierFlags(rawValue: UInt(NX_DEVICERCTLKEYMASK)).union(.control)
+        vm.selectHotkeyPreset(.rightOptionHold)
+        vm.beginHotkeyCapture()
+        try send(kVK_RightControl, ctrl, .flagsChanged)
+        try send(kVK_RightControl, [], .flagsChanged)
+        let right = try XCTUnwrap(vm.hotkeyDraft)
+        XCTAssertEqual(right, CustomHotkey(key: 163, modifiers: 0, hold: true))
+        vm.chooseCustomHotkey(right)
+        XCTAssertEqual(LexiconStore(dataDirectory: dir).settings.activeHotkey, right)
+        vm.beginHotkeyCapture()
+        try send(kVK_Escape, [])
+        XCTAssertFalse(vm.capturingHotkey)
+        XCTAssertEqual(vm.settings.activeHotkey, right)
+        vm.beginHotkeyCapture()
+        try send(kVK_RightControl, ctrl, .flagsChanged)
+        try send(kVK_ANSI_K, [.shift, .control])
+        try send(kVK_RightControl, [], .flagsChanged)
+        vm.changeShortcutHold(false)
+        let combo = try XCTUnwrap(vm.hotkeyDraft)
+        XCTAssertEqual(combo.title, "⌃⇧K")
+        XCTAssertEqual(combo.carbonModifiers, UInt32(controlKey | shiftKey))
+        vm.chooseCustomHotkey(combo)
+        let reloaded = LexiconStore(dataDirectory: dir).settings
+        XCTAssertEqual(reloaded.hotkeyMode, .toggle)
+        XCTAssertEqual(reloaded.activeHotkey, combo)
+        vm.selectHotkeyPreset(.rightControlDoubleTap)
+        XCTAssertNil(vm.settings.activeHotkey)
+        XCTAssertEqual(vm.settings.customHotkey, combo)
+        XCTAssertEqual(Set(CustomHotkey.macKeys.values).count, CustomHotkey.macKeys.count)
+        let invalid = #"{"customHotkey":{"key":0,"modifiers":2,"hold":true},"useCustomHotkey":true,"rewriteTriggerMode":"chars"}"#
+        let decoded = try JSONDecoder().decode(AppSettings.self, from: Data(invalid.utf8))
+        XCTAssertNil(decoded.activeHotkey)
+        XCTAssertEqual(decoded.rewriteTriggerMode, .chars)
+    }
+
+    @MainActor
+    func testCarbonHoldReleaseAndRepeat() {
+        let manager = HotkeyManager()
+        var actions: [String] = []
+        manager.onToggle = { actions.append("toggle") }
+        manager.onHoldStart = { actions.append("down") }
+        manager.onHoldEnd = { actions.append("up") }
+        manager.handlePress(true, hold: false)
+        manager.handlePress(true, hold: false)
+        manager.handlePress(false, hold: false)
+        XCTAssertEqual(actions, ["toggle"])
+        manager.handlePress(true, hold: true)
+        manager.handlePress(true, hold: true)
+        manager.handlePress(false, hold: true)
+        manager.handlePress(false, hold: true)
+        manager.handlePress(true, hold: true)
+        manager.unregisterAll()
+        XCTAssertEqual(actions, ["toggle", "down", "up", "down", "up"])
+    }
+
+    @MainActor
     func testRightControlDoubleTapUsesCleanReleasesOnly() throws {
         let manager = HotkeyManager()
         var count = 0

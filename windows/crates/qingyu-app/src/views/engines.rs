@@ -959,7 +959,7 @@ fn render_more_card(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
             mode == RewriteTriggerMode::Always,
         )];
         for n in [40_u32, 60, 100] {
-            let label = if n == 60 { "满 {0} 字触发（推荐）" } else { "满 {0} 字触发" };
+            let label = "满 {0} 字触发";
             triggers.push((
                 (RewriteTriggerMode::Chars, n),
                 ui_text_fmt(label, &[&n.to_string()]),

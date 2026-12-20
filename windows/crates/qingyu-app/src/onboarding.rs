@@ -525,13 +525,14 @@ fn render_step_hotkey(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
             .font(theme.font_bold(TypeScale::Section))
             .color(theme.ink),
     );
-    let items = SHORTCUT_ORDER.map(|p| (p.key_names(), p.note(), state.settings.hotkey_preset == p));
+    let items = SHORTCUT_ORDER.map(|p| (p.key_names(), p.note(), state.settings.active_hotkey().is_none() && state.settings.hotkey_preset == p));
     for (row, pair) in items.chunks(2).enumerate() {
         if let Some(i) = option_cards(ui, theme, &format!("onboarding_shortcut_{row}"), 10.0, pair) {
             state.select_hotkey_preset(SHORTCUT_ORDER[row * 2 + i]);
         }
     }
 
+    crate::views::permissions::shortcut_editor(ui, theme, state);
     if state.hotkey_registration_failed {
         ui.horizontal(|ui| {
             draw_icon(ui, Icon::AlertTriangle, 14.0, theme.warning);
@@ -702,7 +703,7 @@ fn render_step_ready(ui: &mut Ui, theme: &Theme, state: &AppState) {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(10.0, 8.0);
             summary_chip(ui, theme, &ui_text("当前引擎"), &state.current_asr_title(), icon_for_provider(active));
-            summary_chip(ui, theme, &ui_text("快捷键"), &state.settings.hotkey_preset.title(), Icon::Keyboard);
+            summary_chip(ui, theme, &ui_text("快捷键"), &state.settings.hotkey_title(), Icon::Keyboard);
             summary_chip(ui, theme, &ui_text("安全保护"), &ui_text("隐私应用强制本机"), Icon::Shield);
         });
 

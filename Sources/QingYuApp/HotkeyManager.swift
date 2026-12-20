@@ -27,9 +27,47 @@ struct RightControlTaps {
     }
 }
 
+extension CustomHotkey {
+    static func capture(_ event: NSEvent) -> CustomHotkey? {
+        guard let key = macKeys[event.keyCode] else { return nil }
+        let flags = event.modifierFlags
+        var modifiers: UInt8 = 0
+        if flags.contains(.control) { modifiers |= 1 }
+        if flags.contains(.option) { modifiers |= 2 }
+        if flags.contains(.shift) { modifiers |= 4 }
+        if flags.contains(.command) { modifiers |= 8 }
+        return CustomHotkey(key: key, modifiers: modifiers, hold: event.type == .flagsChanged)
+    }
+
+    var carbonModifiers: UInt32 {
+        var value = UInt32(0)
+        if modifiers & 1 != 0 { value |= UInt32(controlKey) }
+        if modifiers & 2 != 0 { value |= UInt32(optionKey) }
+        if modifiers & 4 != 0 { value |= UInt32(shiftKey) }
+        if modifiers & 8 != 0 { value |= UInt32(cmdKey) }
+        return value
+    }
+
+    static func modifierIsDown(_ event: NSEvent) -> Bool {
+        let mask: Int32
+        switch Int(event.keyCode) {
+        case kVK_Control: mask = NX_DEVICELCTLKEYMASK
+        case kVK_RightControl: mask = NX_DEVICERCTLKEYMASK
+        case kVK_Option: mask = NX_DEVICELALTKEYMASK
+        case kVK_RightOption: mask = NX_DEVICERALTKEYMASK
+        case kVK_Shift: mask = NX_DEVICELSHIFTKEYMASK
+        case kVK_RightShift: mask = NX_DEVICERSHIFTKEYMASK
+        case kVK_Command: mask = NX_DEVICELCMDKEYMASK
+        case kVK_RightCommand: mask = NX_DEVICERCMDKEYMASK
+        default: return false
+        }
+        return event.modifierFlags.rawValue & UInt(mask) != 0
+    }
+}
+
 /// Registers global hotkey triggers without altering any system security settings.
 /// - Combo shortcuts (`⌥Space`, `⌃⇧Space`) use Carbon `RegisterEventHotKey`.
-/// - Modifier hold (`Right Option`) uses `flagsChanged` monitors.
+/// - Side-specific modifiers use `flagsChanged` monitors.
 @MainActor
 final class HotkeyManager {
     var onToggle: (() -> Void)?
@@ -40,7 +78,10 @@ final class HotkeyManager {
     nonisolated(unsafe) private var eventHandlerRef: EventHandlerRef?
     nonisolated(unsafe) private var globalFlagsMonitor: Any?
     nonisolated(unsafe) private var localFlagsMonitor: Any?
-    private var isRightOptionHeld = false
+    private var keyHeld = false
+    private var holdMode = false
+    private var modifierCode = UInt16(kVK_RightOption)
+    private var cleanTap = false
     private var controlTaps = RightControlTaps()
 
     deinit {
@@ -70,8 +111,20 @@ final class HotkeyManager {
         }
     }
 
-    func configure(preset: HotkeyPreset) -> Bool {
+    func configure(preset: HotkeyPreset, custom: CustomHotkey? = nil) -> Bool {
         unregisterAll()
+        holdMode = custom?.hold ?? (preset == .rightOptionHold)
+        if let custom {
+            guard custom.isValid, let code = custom.macCode else { return false }
+            if custom.isModifier {
+                modifierCode = code
+                installModifierMonitors(doubleTap: false)
+                return localFlagsMonitor != nil && globalFlagsMonitor != nil
+            }
+            registerCarbonHotKey(keyCode: UInt32(code), modifiers: custom.carbonModifiers)
+            return hotKeyRef != nil
+        }
+        modifierCode = UInt16(kVK_RightOption)
         switch preset {
         case .optionSpace:
             registerCarbonHotKey(keyCode: UInt32(kVK_Space), modifiers: UInt32(optionKey))
@@ -101,16 +154,17 @@ final class HotkeyManager {
             NSEvent.removeMonitor(m)
             localFlagsMonitor = nil
         }
-        if isRightOptionHeld { onHoldEnd?() }
-        isRightOptionHeld = false
+        let mustStop = keyHeld && holdMode
+        keyHeld = false
+        cleanTap = false
+        if mustStop { onHoldEnd?() }
         controlTaps = RightControlTaps()
     }
 
     private func registerCarbonHotKey(keyCode: UInt32, modifiers: UInt32) {
-        var eventType = EventTypeSpec(
-            eventClass: OSType(kEventClassKeyboard),
-            eventKind: UInt32(kEventHotKeyPressed)
-        )
+        var types = [kEventHotKeyPressed, kEventHotKeyReleased].map {
+            EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32($0))
+        }
 
         let callback: EventHandlerUPP = { _, event, context in
             guard let event, let context else { return OSStatus(eventNotHandledErr) }
@@ -122,15 +176,16 @@ final class HotkeyManager {
                 return OSStatus(eventNotHandledErr)
             }
             let manager = Unmanaged<HotkeyManager>.fromOpaque(context).takeUnretainedValue()
-            MainActor.assumeIsolated { manager.onToggle?() }
+            let down = GetEventKind(event) == UInt32(kEventHotKeyPressed)
+            MainActor.assumeIsolated { manager.handlePress(down, hold: manager.holdMode) }
             return noErr
         }
 
         guard InstallEventHandler(
             GetApplicationEventTarget(),
             callback,
-            1,
-            &eventType,
+            types.count,
+            &types,
             Unmanaged.passUnretained(self).toOpaque(),
             &eventHandlerRef
         ) == noErr else { return }
@@ -142,7 +197,7 @@ final class HotkeyManager {
     }
 
     private func installModifierMonitors(doubleTap: Bool) {
-        let mask: NSEvent.EventTypeMask = doubleTap
+        let mask: NSEvent.EventTypeMask = doubleTap || !holdMode
             ? [.flagsChanged, .keyDown, .keyUp, .leftMouseDown, .rightMouseDown, .otherMouseDown] : .flagsChanged
         globalFlagsMonitor = NSEvent.addGlobalMonitorForEvents(matching: mask) { [weak self] event in
             self?.handleModifier(event, doubleTap: doubleTap)
@@ -166,14 +221,29 @@ final class HotkeyManager {
             if controlTaps.handle(isDown: down, at: event.timestamp) { onToggle?() }
             return
         }
-        guard event.keyCode == UInt16(kVK_RightOption) else { return }
-        let optionDown = event.modifierFlags.rawValue & UInt(NX_DEVICERALTKEYMASK) != 0
-        if optionDown && !isRightOptionHeld {
-            isRightOptionHeld = true
-            onHoldStart?()
-        } else if !optionDown && isRightOptionHeld {
-            isRightOptionHeld = false
-            onHoldEnd?()
+        guard event.type == .flagsChanged, event.keyCode == modifierCode else {
+            cleanTap = false
+            return
+        }
+        let down = CustomHotkey.modifierIsDown(event)
+        if holdMode {
+            handlePress(down, hold: true)
+        } else if down {
+            cleanTap = event.modifierFlags.intersection([.control, .option, .command, .shift]).rawValue.nonzeroBitCount == 1
+        } else if cleanTap {
+            cleanTap = false
+            onToggle?()
+        }
+    }
+
+    func handlePress(_ down: Bool, hold: Bool) {
+        guard down != keyHeld else { return }
+        holdMode = hold
+        keyHeld = down
+        if holdMode {
+            if down { onHoldStart?() } else { onHoldEnd?() }
+        } else if down {
+            onToggle?()
         }
     }
 }

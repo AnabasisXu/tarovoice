@@ -1581,6 +1581,56 @@ pub enum HotkeyPreset {
     RightControlDoubleTap,
 }
 
+/// Shared with macOS. Modifier bits are Ctrl=1, Alt=2, Shift=4 and Win=8.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CustomHotkey {
+    pub key: u16,
+    pub modifiers: u8,
+    pub hold: bool,
+}
+
+impl CustomHotkey {
+    pub fn is_modifier(self) -> bool {
+        matches!(self.key, 91 | 92 | 160..=165)
+    }
+
+    pub fn is_valid(self) -> bool {
+        self.modifiers < 16 && if self.is_modifier() {
+            self.modifiers == 0
+        } else {
+            matches!(self.key, 8 | 9 | 13 | 32..=40 | 46 | 48..=57 | 65..=90 |
+                     96..=107 | 109..=131 | 186..=192 | 219..=222)
+        }
+    }
+
+    pub fn title(self) -> String {
+        let mut label = String::new();
+        for (mask, name) in [(1, "Ctrl+"), (2, "Alt+"), (4, "Shift+"), (8, "Win+")] {
+            if self.modifiers & mask != 0 { label.push_str(name); }
+        }
+        let key = match self.key {
+            48..=57 | 65..=90 => (self.key as u8 as char).to_string(),
+            96..=105 => format!("Num {}", self.key - 96),
+            112..=131 => format!("F{}", self.key - 111),
+            160 => ui_text("左 Shift"), 161 => ui_text("右 Shift"),
+            162 => ui_text("左 Ctrl"), 163 => ui_text("右 Ctrl"),
+            164 => ui_text("左 Option").replace("Option", "Alt"),
+            165 => ui_text("右 Option").replace("Option", "Alt"),
+            91 => ui_text("左 Command").replace("Command", "Win"),
+            92 => ui_text("右 Command").replace("Command", "Win"),
+            key => match key {
+                8 => "Backspace", 9 => "Tab", 13 => "Enter", 32 => "Space", 33 => "PgUp",
+                34 => "PgDn", 35 => "End", 36 => "Home", 37 => "←", 38 => "↑", 39 => "→",
+                40 => "↓", 46 => "Del", 106 => "Num *", 107 => "Num +", 109 => "Num -",
+                110 => "Num .", 111 => "Num /", 186 => ";", 187 => "=", 188 => ",", 189 => "-",
+                190 => ".", 191 => "/", 192 => "\x60", 219 => "[", 220 => "\\", 221 => "]",
+                222 => "'", _ => "?",
+            }.to_owned(),
+        };
+        label + &key
+    }
+}
+
 impl HotkeyPreset {
     pub const ALL: [Self; 4] = [
         Self::RightOptionHold,
@@ -1854,6 +1904,8 @@ pub struct AppSettings {
 
     pub hotkey_mode: HotkeyTriggerMode,
     pub hotkey_preset: HotkeyPreset,
+    pub custom_hotkey: Option<CustomHotkey>,
+    pub use_custom_hotkey: bool,
     #[serde(rename = "showFloatingHUD")]
     pub show_floating_hud: bool,
     pub has_completed_onboarding: bool,
@@ -1888,7 +1940,7 @@ impl Default for AppSettings {
             ai_polish_enabled: false,
             rewrite_preset_id: "deepseek".to_string(),
             rewrite_provider_configs: BTreeMap::new(),
-            rewrite_trigger_mode: crate::rewrite_presets::RewriteTriggerMode::Chars,
+            rewrite_trigger_mode: crate::rewrite_presets::RewriteTriggerMode::Always,
             rewrite_intensity: crate::rewrite_presets::RewriteIntensity::Natural,
             rewrite_tone_style: crate::rewrite_presets::RewriteToneStyle::None,
             rewrite_custom_instruction: String::new(),
@@ -1921,6 +1973,8 @@ impl Default for AppSettings {
 
             hotkey_mode: HotkeyTriggerMode::Toggle,
             hotkey_preset: HotkeyPreset::OptionSpace,
+            custom_hotkey: None,
+            use_custom_hotkey: false,
             show_floating_hud: true,
             has_completed_onboarding: false,
         }
@@ -2208,7 +2262,24 @@ impl AppSettings {
         })
     }
 
+    pub fn active_hotkey(&self) -> Option<CustomHotkey> {
+        self.custom_hotkey.filter(|_| self.use_custom_hotkey)
+    }
+
+    pub fn hotkey_title(&self) -> String {
+        self.active_hotkey().map_or_else(|| self.hotkey_preset.title(), CustomHotkey::title)
+    }
+
+    pub fn set_custom_hotkey(&mut self, shortcut: CustomHotkey) {
+        if shortcut.is_valid() {
+            self.custom_hotkey = Some(shortcut);
+            self.use_custom_hotkey = true;
+            self.hotkey_mode = if shortcut.hold { HotkeyTriggerMode::PushToTalk } else { HotkeyTriggerMode::Toggle };
+        }
+    }
+
     pub fn set_hotkey_preset(&mut self, preset: HotkeyPreset) {
+        self.use_custom_hotkey = false;
         self.hotkey_preset = preset;
         self.hotkey_mode = if preset == HotkeyPreset::RightOptionHold {
             HotkeyTriggerMode::PushToTalk
@@ -2444,7 +2515,9 @@ impl<'de> Deserialize<'de> for AppSettings {
         if let Some(x) = decode_field(obj, "hotkeyPreset") {
             s.hotkey_preset = x;
         }
-        s.hotkey_mode = if s.hotkey_preset == HotkeyPreset::RightOptionHold {
+        s.custom_hotkey = decode_field::<CustomHotkey>(obj, "customHotkey").filter(|k| k.is_valid());
+        s.use_custom_hotkey = s.custom_hotkey.is_some() && decode_field(obj, "useCustomHotkey").unwrap_or(false);
+        s.hotkey_mode = if s.active_hotkey().map_or(s.hotkey_preset == HotkeyPreset::RightOptionHold, |k| k.hold) {
             HotkeyTriggerMode::PushToTalk
         } else {
             HotkeyTriggerMode::Toggle

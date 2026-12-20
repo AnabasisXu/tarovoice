@@ -597,7 +597,7 @@ mod imp {
             let prior = pending_restore()
                 .lock()
                 .ok()
-                .and_then(|mut g| g.take())
+                .and_then(|g| g.clone())
                 .filter(|(seq, _)| *seq == initial_seq)
                 .map(|(_, s)| s);
             prior.or_else(read_clipboard_text)
@@ -608,7 +608,7 @@ mod imp {
             None
         };
 
-        let seq = {
+        {
             let _guard = match ClipboardGuard::open() {
                 Ok(guard) => guard,
                 Err(err) => return InjectionOutcome::Failed(err),
@@ -619,8 +619,13 @@ mod imp {
             if let Err(err) = write_open_clipboard(text) {
                 return InjectionOutcome::Failed(err);
             }
-            unsafe { GetClipboardSequenceNumber() }
-        };
+        }
+        // CloseClipboard finalizes synthesized formats and may bump the sequence.
+        // Check the actual text too: a different copy can win just after close.
+        let seq = unsafe { GetClipboardSequenceNumber() };
+        if read_clipboard_text().as_deref() != Some(text) || unsafe { GetClipboardSequenceNumber() } != seq {
+            return InjectionOutcome::ClipboardChanged;
+        }
 
         let (shortcut, delay_ms) = super::paste_plan(&target_snap.target.bundle_id, terminal_paste);
         let keys: &[VIRTUAL_KEY] = match shortcut {

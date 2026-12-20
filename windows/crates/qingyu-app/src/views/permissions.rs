@@ -17,6 +17,50 @@ use crate::widgets::{
 
 const PRESET_ORDER: [HotkeyPreset; 4] = HotkeyPreset::ALL;
 
+pub fn shortcut_editor(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
+    let recording = state.capturing_hotkey;
+    let draft = if recording { state.hotkey_draft } else { state.settings.custom_hotkey };
+    let active = !recording && state.settings.active_hotkey().is_some();
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 10.0;
+        if let Some(mut k) = draft.filter(|k| k.is_valid()) {
+            let color = if active { theme.accent } else { theme.ink };
+            let label = RichText::new(k.title()).font(theme.font_bold(TypeScale::Body)).color(color);
+            if ui.add(egui::Label::new(label).sense(egui::Sense::click())).clicked() && !recording {
+                state.select_custom_hotkey(k);
+            }
+            let modes = [(true, ui_text("按住说话")), (false, ui_text("按键切换"))];
+            let width = crate::widgets::segmented_width(ui, theme, &modes, 86.0);
+            if segmented_control(ui, theme, &mut k.hold, &modes, width, theme.control_height()) {
+                if recording { state.hotkey_draft = Some(k); } else { state.select_custom_hotkey(k); }
+            }
+        } else {
+            draw_icon(ui, Icon::Keyboard, 17.0, theme.ink_secondary);
+            let prompt = if !recording { "自定义快捷键" } else if draft.is_some() {
+                "未识别这个按键，请换一个"
+            } else {
+                "按下快捷键，Esc 取消"
+            };
+            ui.label(RichText::new(ui_text(prompt)).font(theme.font(TypeScale::Action)).color(theme.ink_secondary));
+        }
+        if recording {
+            if secondary_button(ui, theme, &ui_text("取消"), None).clicked() {
+                state.end_hotkey_capture();
+            }
+            if let Some(k) = state.hotkey_draft.filter(|k| k.is_valid()) {
+                if primary_button(ui, theme, &ui_text("保存"), None).clicked() {
+                    state.select_custom_hotkey(k);
+                }
+            }
+        } else if secondary_button(ui, theme, &ui_text("录制快捷键"), None).clicked() {
+            state.begin_hotkey_capture();
+        }
+    });
+    if recording && draft.is_some_and(|k| k.is_valid() && k.modifiers == 0 && !k.is_modifier() && !(112..=131).contains(&k.key)) {
+        ui.label(RichText::new(ui_text("单独用这个键会影响正常打字，建议加修饰键。")).font(theme.font(TypeScale::Note)).color(theme.warning));
+    }
+}
+
 pub fn title_bar(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
     page_title_bar(ui, theme, &ui_text("权限与快捷键"), |ui| {
         if secondary_button(ui, theme, &ui_text("刷新状态"), Some(Icon::Refresh)).clicked() {
@@ -130,7 +174,7 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                         ui.horizontal_top(|ui| {
                             ui.spacing_mut().item_spacing.x = 10.0;
                             for &preset in pair {
-                                let active = state.settings.hotkey_preset == preset;
+                                let active = state.settings.active_hotkey().is_none() && state.settings.hotkey_preset == preset;
                                 let resp = choice_card(ui, theme, vec2(cw, ch), active, ("hotkey", preset.title()), |ui| {
                                     ui.spacing_mut().item_spacing.y = 7.0;
                                     centered_row(ui, text_w, 28.0, |ui| {
@@ -146,6 +190,7 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                         });
                     }
 
+                    crate::views::permissions::shortcut_editor(ui, theme, state);
                     if state.hotkey_registration_failed {
                         ui.horizontal(|ui| {
                             draw_icon(ui, Icon::AlertTriangle, 14.0, theme.warning);

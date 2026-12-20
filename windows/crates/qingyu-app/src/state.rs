@@ -17,7 +17,7 @@ use qingyu_core::{
     AssociationRule, CandidateItem, CandidateSession, CandidateStyle, ChineseFormatter,
     CloudASRConfig, CommitStyle, CredentialStorageMode, DictationPipeline, EditKind,
     EngineEndpoint, EngineHealth, EngineLocation, FocusGuard, FocusTarget, HUDPosition,
-    HistoryRecord, HotkeyPreset, ImportPreviewResult, InsertionDecision, InterfaceLanguage,
+    HistoryRecord, CustomHotkey, HotkeyPreset, ImportPreviewResult, InsertionDecision, InterfaceLanguage,
     LexiconCategory, LexiconEntry, LexiconStore, LocalASRInstallation, LocalLLMProbeResult,
     LocalQwenASRClient, OpenAICompatibleLLMRewriteProvider, PendingDraft, ProcessTextRequest,
     ReleaseInfo, RewriteError, RewritePresetCatalog, RewriteProviderConfig, RewriteResult,
@@ -604,6 +604,8 @@ pub struct AppState {
     pub recorder: Arc<AudioRecorder>,
     pub hotkey_manager: Option<HotkeyManager>,
     pub hotkey_registration_failed: bool,
+    pub capturing_hotkey: bool,
+    pub hotkey_draft: Option<CustomHotkey>,
     pub system_tray: Option<SystemTray>,
     pub logo_texture: Option<TextureHandle>,
 
@@ -847,6 +849,8 @@ impl AppState {
             recorder,
             hotkey_manager: None,
             hotkey_registration_failed: false,
+            capturing_hotkey: false,
+            hotkey_draft: None,
             system_tray: None,
             logo_texture: None,
             settings,
@@ -1014,7 +1018,7 @@ impl AppState {
         let tx_hk = self.tx.clone();
         let ctx_hk = Arc::clone(&self.repaint_ctx);
         let hwnd_hk = Arc::clone(&self.main_hwnd_shared);
-        match HotkeyManager::start(self.settings.hotkey_preset, true, move |ev| {
+        match HotkeyManager::start(self.settings.hotkey_preset, false, move |ev| {
             let _ = tx_hk.send(AppMsg::Hotkey(ev));
             if let Ok(g) = ctx_hk.lock() {
                 if let Some(c) = g.as_ref() {
@@ -1024,6 +1028,7 @@ impl AppState {
             wake_window_paint(hwnd_hk.load(Ordering::SeqCst));
         }) {
             Ok(mgr) => {
+                mgr.configure(self.settings.hotkey_preset, self.settings.active_hotkey(), 0);
                 self.hotkey_registration_failed = !mgr.is_active();
                 self.hotkey_manager = Some(mgr);
             }
@@ -2213,6 +2218,15 @@ impl AppState {
                     }
                 }
                 AppMsg::Hotkey(ev) => match ev {
+                    HotkeyEvent::CancelCapture => self.end_hotkey_capture(),
+                    HotkeyEvent::Captured(mut binding) => {
+                        if self.capturing_hotkey {
+                            if !binding.is_modifier() {
+                                binding.hold = self.settings.custom_hotkey.is_some_and(|k| k.hold);
+                            }
+                            self.hotkey_draft = Some(binding);
+                        }
+                    }
                     HotkeyEvent::TogglePressed => self.toggle_recording(false),
                     HotkeyEvent::HoldStarted => {
                         if !self.recorder.is_recording() {
@@ -4808,13 +4822,35 @@ impl AppState {
 
     // MARK: - Permissions, Hotkey, Updates, Shell
 
-    pub fn select_hotkey_preset(&mut self, preset: HotkeyPreset) {
-        self.settings.set_hotkey_preset(preset);
-        self.persist_settings();
+    pub fn begin_hotkey_capture(&mut self) {
         if let Some(ref mgr) = self.hotkey_manager {
-            mgr.update(preset, true);
+            let window = self.main_hwnd_shared.load(Ordering::SeqCst);
+            if window == 0 || !mgr.is_active() { return; }
+            mgr.configure(self.settings.hotkey_preset, self.settings.active_hotkey(), window);
+        }
+        self.capturing_hotkey = true;
+        self.hotkey_draft = None;
+    }
+
+    pub fn end_hotkey_capture(&mut self) {
+        self.capturing_hotkey = false;
+        self.hotkey_draft = None;
+        if let Some(ref mgr) = self.hotkey_manager {
+            mgr.configure(self.settings.hotkey_preset, self.settings.active_hotkey(), 0);
             self.hotkey_registration_failed = !mgr.is_active();
         }
+    }
+
+    pub fn select_custom_hotkey(&mut self, shortcut: CustomHotkey) {
+        self.settings.set_custom_hotkey(shortcut);
+        self.end_hotkey_capture();
+        self.persist_settings();
+    }
+
+    pub fn select_hotkey_preset(&mut self, preset: HotkeyPreset) {
+        self.settings.set_hotkey_preset(preset);
+        self.end_hotkey_capture();
+        self.persist_settings();
     }
 
     pub fn refresh_permissions(&mut self) {

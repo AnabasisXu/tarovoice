@@ -130,6 +130,17 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
             }
         }
 
+        if state.uses_sense_voice() && !state.settings.ai_polish_enabled && !warning {
+            let tip = ui_text("SenseVoice 有时会漏标点，建议开启 AI 润色。");
+            if compact {
+                if ui.link(RichText::new(format!("{tip} ›")).font(theme.font(TypeScale::Note)).color(theme.accent)).clicked() {
+                    state.engines_ui.page = crate::state::EnginesPage::Polish;
+                }
+            } else {
+                ui.label(RichText::new(tip).font(theme.font(TypeScale::Note)).color(theme.ink_secondary));
+            }
+        }
+
         // Status badge when ready or conflict/loading/failed
         if let Some(st) = local_state.filter(|_| !quiet) {
             match st {

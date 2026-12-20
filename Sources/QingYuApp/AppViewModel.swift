@@ -214,6 +214,11 @@ final class AppViewModel: ObservableObject {
     @Published var micPermission: MicrophonePermissionState = .notDetermined
     @Published var accessibilityTrusted: Bool = false
     @Published var hotkeyRegistrationFailed = false
+    @Published private(set) var capturingHotkey = false
+    @Published private(set) var hotkeyDraft: CustomHotkey?
+    @Published private(set) var shortcutError: String?
+    private var pendingModifier: UInt16?
+    private weak var shortcutWindow: NSWindow?
     @Published var showOnboarding = false
     @Published var updateNotice: ReleaseNotice?
     @Published var showUpdateSheet = false
@@ -373,9 +378,15 @@ final class AppViewModel: ObservableObject {
                     if self.settings.asrMode == .localQwenHTTP && !self.isCheckingHealth {
                         Task { await self.refreshEngineHealth() }
                     }
-                    if self.hotkeyRegistrationFailed {
-                        self.hotkeyRegistrationFailed = !self.hotkeyManager.configure(preset: self.settings.hotkeyPreset)
+                    if self.hotkeyRegistrationFailed && !self.capturingHotkey {
+                        self.hotkeyRegistrationFailed = !self.hotkeyManager.configure(preset: self.settings.hotkeyPreset, custom: self.settings.activeHotkey)
                     }
+                }
+                .store(in: &cancellables)
+            NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)
+                .sink { [weak self] note in
+                    guard let self, let window = note.object as? NSWindow, self.shortcutWindow === window else { return }
+                    self.cancelHotkeyCapture()
                 }
                 .store(in: &cancellables)
             setupHotkeys()
@@ -414,6 +425,8 @@ final class AppViewModel: ObservableObject {
         updateDownloadTask?.cancel()
         updateDownloadTask = nil
         if !launchingUpdater { cleanupUpdateWorkDir() }
+        capturingHotkey = false
+        cancellables.removeAll()
         hotkeyManager.unregisterAll()
         bannerDismissTask?.cancel()
         if let localKeyMonitor {
@@ -936,7 +949,9 @@ final class AppViewModel: ObservableObject {
         }
     }
 
-    func persistSettings() {
+    func persistSettings() { saveSettings(shortcutAlreadyRegistered: false) }
+
+    private func saveSettings(shortcutAlreadyRegistered: Bool) {
         let changedURLs = [(settings.localQwenURL, store.settings.localQwenURL),
                            (settings.remoteLLMEndpoint, store.settings.remoteLLMEndpoint)]
         if changedURLs.contains(where: { new, old in new != old && new.contains(where: { "?#@".contains($0) }) }) {
@@ -960,6 +975,7 @@ final class AppViewModel: ObservableObject {
             refreshFloatingPanelSizeIfVisible()
         }
         let hotkeyChanged = settings.hotkeyPreset != store.settings.hotkeyPreset
+            || settings.activeHotkey != store.settings.activeHotkey
         let engineChanged = settings.asrMode != store.settings.asrMode
             || settings.localQwenURL != store.settings.localQwenURL
             || settings.allowExternalAudioUpload != store.settings.allowExternalAudioUpload
@@ -972,13 +988,86 @@ final class AppViewModel: ObservableObject {
         store.settings = settings
         store.saveSettings()
         if let problem = store.lastPersistenceError { showBanner(problem) }
-        if systemHooksEnabled && (hotkeyChanged || hotkeyRegistrationFailed) {
-            hotkeyRegistrationFailed = !hotkeyManager.configure(preset: settings.hotkeyPreset)
+        if systemHooksEnabled && !shortcutAlreadyRegistered && !capturingHotkey && (hotkeyChanged || hotkeyRegistrationFailed) {
+            hotkeyRegistrationFailed = !hotkeyManager.configure(preset: settings.hotkeyPreset, custom: settings.activeHotkey)
         }
         updateSandboxLiveAssociations()
     }
 
+    func beginHotkeyCapture() {
+        shortcutWindow = NSApp?.keyWindow
+        shortcutError = nil
+        pendingModifier = nil
+        hotkeyDraft = nil
+        capturingHotkey = true
+        hotkeyManager.unregisterAll()
+    }
+
+    func cancelHotkeyCapture() {
+        shortcutError = nil
+        guard capturingHotkey else { return }
+        capturingHotkey = false
+        pendingModifier = nil
+        hotkeyDraft = nil
+        shortcutWindow = nil
+        if systemHooksEnabled {
+            hotkeyRegistrationFailed = !hotkeyManager.configure(preset: settings.hotkeyPreset, custom: settings.activeHotkey)
+        }
+    }
+
+    func recordShortcut(_ event: NSEvent) {
+        if event.keyCode == 53 {
+            cancelHotkeyCapture()
+            return
+        }
+        if event.type == .flagsChanged {
+            shortcutError = nil
+            if CustomHotkey.modifierIsDown(event) {
+                pendingModifier = event.keyCode
+            } else if event.keyCode == pendingModifier {
+                pendingModifier = nil
+                if let single = CustomHotkey.capture(event), single.isValid { hotkeyDraft = single }
+            }
+        } else if event.type == .keyDown && !event.isARepeat {
+            pendingModifier = nil
+            hotkeyDraft = CustomHotkey.capture(event)
+            if let prior = settings.customHotkey, hotkeyDraft != nil { hotkeyDraft?.hold = prior.hold }
+            shortcutError = hotkeyDraft == nil ? uiText("未识别这个按键，请换一个") : nil
+        }
+    }
+
+    func chooseCustomHotkey(_ shortcut: CustomHotkey) {
+        guard shortcut.isValid else { return }
+        // Probe the new registration before replacing a working saved binding.
+        if systemHooksEnabled && !hotkeyManager.configure(preset: settings.hotkeyPreset, custom: shortcut) {
+            if capturingHotkey { cancelHotkeyCapture() }
+            else { hotkeyRegistrationFailed = !hotkeyManager.configure(preset: settings.hotkeyPreset, custom: settings.activeHotkey) }
+            shortcutError = uiText("当前快捷键与其他应用冲突，请换一个组合")
+            return
+        }
+        capturingHotkey = false
+        shortcutWindow = nil
+        shortcutError = nil
+        hotkeyDraft = nil
+        pendingModifier = nil
+        settings.customHotkey = shortcut
+        settings.useCustomHotkey = true
+        settings.hotkeyMode = shortcut.hold ? .pushToTalk : .toggle
+        hotkeyRegistrationFailed = false
+        saveSettings(shortcutAlreadyRegistered: true)
+    }
+
+    func changeShortcutHold(_ hold: Bool) {
+        if capturingHotkey { hotkeyDraft?.hold = hold }
+        else if var saved = settings.customHotkey {
+            saved.hold = hold
+            chooseCustomHotkey(saved)
+        }
+    }
+
     func selectHotkeyPreset(_ preset: HotkeyPreset) {
+        cancelHotkeyCapture()
+        settings.useCustomHotkey = false
         settings.hotkeyPreset = preset
         settings.hotkeyMode = (preset == .rightOptionHold) ? .pushToTalk : .toggle
         persistSettings()
@@ -2837,12 +2926,17 @@ final class AppViewModel: ObservableObject {
         hotkeyManager.onHoldEnd = { [weak self] in
             self?.stopRecordingAndTranscribe()
         }
-        hotkeyRegistrationFailed = !hotkeyManager.configure(preset: settings.hotkeyPreset)
+        hotkeyRegistrationFailed = !hotkeyManager.configure(preset: settings.hotkeyPreset, custom: settings.activeHotkey)
     }
 
     private func setupLocalKeyMonitor() {
-        localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+        localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { [weak self] event in
             guard let self else { return event }
+            if self.capturingHotkey, let window = self.shortcutWindow, window === NSApp.keyWindow {
+                self.recordShortcut(event)
+                return event.type == .flagsChanged ? event : nil
+            }
+            guard event.type == .keyDown else { return event }
             let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
             let isHUDKey = self.hudController?.isKeyWindow == true
             guard let window = event.window, window === NSApp.keyWindow else { return event }

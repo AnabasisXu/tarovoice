@@ -312,7 +312,7 @@ struct OnboardingView: View {
                     .foregroundStyle(QingYuTheme.ink)
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 2), spacing: 10) {
                     ForEach(Self.shortcuts) { preset in
-                        let active = viewModel.settings.hotkeyPreset == preset
+                        let active = viewModel.settings.activeHotkey == nil && viewModel.settings.hotkeyPreset == preset
                         Button {
                             viewModel.selectHotkeyPreset(preset)
                         } label: {
@@ -341,6 +341,7 @@ struct OnboardingView: View {
                         .buttonStyle(.plain)
                     }
                 }
+                CustomShortcutRow(viewModel: viewModel)
                 if viewModel.hotkeyRegistrationFailed {
                     Label(uiText("当前快捷键与其他应用冲突，请换一个组合"), systemImage: "exclamationmark.triangle.fill")
                         .font(.qingYu(.note, weight: .medium))
@@ -463,7 +464,7 @@ struct OnboardingView: View {
 
             HStack(spacing: 10) {
                 summaryChip(label: uiText("当前引擎"), value: viewModel.currentASRTitle, icon: activeMode.symbolName)
-                summaryChip(label: uiText("快捷键"), value: viewModel.settings.hotkeyPreset.title, icon: "command")
+                summaryChip(label: uiText("快捷键"), value: viewModel.settings.hotkeyTitle, icon: "command")
                 summaryChip(label: uiText("安全保护"), value: uiText("隐私应用强制本机"), icon: "lock.shield.fill")
             }
 
