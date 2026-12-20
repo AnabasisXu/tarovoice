@@ -5408,41 +5408,33 @@ fn is_own_or_shell_window(f: &FocusSnapshot) -> bool {
 /// may already have activated some other app that merely happens to be next in Z-order.
 fn resolve_dictation_focus(preferred_hwnd: Option<usize>) -> Option<FocusSnapshot> {
     let restore = match preferred_hwnd {
-        Some(hwnd) if TextInjector::foreground_hwnd() != Some(hwnd) => hwnd,
-        _ => match TextInjector::capture_focus().filter(|f| !is_own_or_shell_window(f)) {
+        Some(hwnd) => hwnd,
+        None => match TextInjector::capture_focus().filter(|f| !is_own_or_shell_window(f)) {
             Some(current) => return Some(current),
             None => last_external_foreground_window()?,
         },
     };
-    if activate_and_wait(restore, Duration::from_millis(60)) {
-        if let Some(focus) = TextInjector::capture_focus().filter(|f| !is_own_or_shell_window(f)) {
-            return Some(focus);
-        }
-    }
-    // Windows refused the activation. Keep the intended app so private-app routing still applies;
-    // `paste_text` re-checks for password fields once the target is really in front.
+    activate_and_wait(restore, Duration::from_millis(60));
+    // Another app can take focus during the caret delay. Always capture the
+    // intended HWND, including when Windows refused or delayed activation.
     TextInjector::capture_focus_for_hwnd(restore).filter(|f| !is_own_or_shell_window(f))
 }
 
-/// Brings `hwnd` to the front and waits up to 300 ms for it to get there, then pauses for `settle`
-/// so the app can restore its inner caret focus. Returns right away if it already is in front.
-fn activate_and_wait(hwnd: usize, settle: Duration) -> bool {
-    if hwnd == 0 {
-        return false;
-    }
-    if TextInjector::foreground_hwnd() == Some(hwnd) {
-        return true;
+/// Give the target a chance to restore its caret. Callers must still check the
+/// actual window at capture or paste time.
+fn activate_and_wait(hwnd: usize, settle: Duration) {
+    if hwnd == 0 || TextInjector::foreground_hwnd() == Some(hwnd) {
+        return;
     }
     TextInjector::activate_window(hwnd);
     let deadline = Instant::now() + ACTIVATION_TIMEOUT;
     while TextInjector::foreground_hwnd() != Some(hwnd) {
         if Instant::now() >= deadline {
-            return false;
+            return;
         }
         std::thread::sleep(ACTIVATION_POLL);
     }
     std::thread::sleep(settle);
-    true
 }
 
 /// WinUI/XAML (e.g. Win11 Notepad `RichEditD2DPT`) and Electron editors need a moment after
