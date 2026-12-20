@@ -160,7 +160,7 @@ struct MainWindowView: View {
             footerRow {
                 statusDot(viewModel.engineHealth.isHealthy ? QingYuTheme.success : QingYuTheme.warning)
             } text: {
-                footerText(viewModel.settings.asrMode.shortTitle, note: viewModel.engineHealth.title)
+                footerText(viewModel.currentASRTitle, note: viewModel.engineHealth.title)
             } control: {
                 Button { Task { await viewModel.refreshEngineHealth() } } label: {
                     Image(systemName: "arrow.clockwise").font(.qingYu(.action, weight: .medium))

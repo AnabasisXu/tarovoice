@@ -645,6 +645,7 @@ pub enum EditKind {
     Homophone,
     TonePolish,
     LlmRewrite,
+    TermRestoration,
     SpokenNumber,
 }
 
@@ -659,6 +660,7 @@ impl EditKind {
             Self::Homophone => ui_text("同音建议"),
             Self::TonePolish => ui_text("语气调整"),
             Self::LlmRewrite => ui_text("AI 润色"),
+            Self::TermRestoration => ui_text("恢复词库拼写"),
             Self::SpokenNumber => ui_text("数字格式"),
         }
     }
@@ -2474,6 +2476,8 @@ impl LocalServiceState {
 pub struct EngineHealth {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub local_state: Option<LocalServiceState>,
+    #[serde(default)]
+    pub is_sense_voice: bool,
     pub is_healthy: bool,
     pub location: EngineLocation,
     pub title: String,
@@ -2495,6 +2499,7 @@ impl EngineHealth {
     ) -> Self {
         Self {
             local_state,
+            is_sense_voice: false,
             is_healthy,
             location,
             title: title.into(),

@@ -37,7 +37,7 @@ pub use i18n::{
     ui_text_fmt_for, ui_text_for, windows_terminology_enabled, InterfaceLanguage,
 };
 pub use local_install::{
-    is_valid_model_dir, setup_prompt, LocalASRInstallation, LOCAL_ASR_GUIDE_URL,
+    is_valid_model_dir, sense_voice_setup_prompt, setup_prompt, SENSE_VOICE_MODEL_URL, LocalASRInstallation, LOCAL_ASR_GUIDE_URL,
     MODEL_DOWNLOAD_URL,
 };
 pub use models::{

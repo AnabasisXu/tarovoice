@@ -227,6 +227,14 @@ pub fn rewrite_system_prompt(intensity: crate::rewrite_presets::RewriteIntensity
     }
 }
 
+pub(crate) fn visible_terms(text: &str, candidates: &[String]) -> Vec<String> {
+    candidates.iter().filter(|term| {
+        !term.is_empty() && text.contains(term.as_str())
+            && crate::formatter::find_alias_matches(text, term, &[]).iter()
+                .any(|&(s, e)| &text[s..e] == term.as_str())
+    }).cloned().collect()
+}
+
 pub fn build_rewrite_messages(
     prepared_text: &str,
     scene: SceneMode,
@@ -595,6 +603,11 @@ impl OpenAICompatibleLLMRewriteProvider {
             return Err(RewriteError::InvalidEndpoint(endpoint.to_string()));
         };
         let is_loopback = EngineEndpoint::loopback(&url);
+        let visible;
+        let matched_terms = if is_loopback { matched_terms } else {
+            visible = visible_terms(prepared_text, matched_terms);
+            &visible
+        };
         if !is_loopback && !self.allow_external {
             return Err(RewriteError::ExternalPolishDisabled);
         }
@@ -642,7 +655,7 @@ impl OpenAICompatibleLLMRewriteProvider {
             let (body, applied_patch, applied_temp) = self.build_request_body_opts(
                 prepared_text,
                 scene,
-                if is_loopback { matched_terms } else { &[] },
+                matched_terms,
                 include_thinking,
                 include_temp,
             )?;

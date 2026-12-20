@@ -81,12 +81,16 @@ final class InterfaceLanguageTests: XCTestCase {
         XCTAssertEqual(vm.sandboxTargetAppName, "Practice area")
         XCTAssertEqual(HotkeyPreset.optionSpace.keyNames, "Option + Space")
         XCTAssertEqual(formatted(), expected)
+        let enSenseVoice = LocalSetup.senseVoicePrompt
+        XCTAssertTrue(enSenseVoice.contains("18413") && enSenseVoice.contains("#sensevoice"))
         let enPrompt = LocalSetup.prompt
         vm.selectLanguage(.japanese, defaults: defaults)
         XCTAssertEqual(InterfaceLanguage.saved(in: defaults), .japanese)
         XCTAssertEqual(NavSection.lexicon.title, "ユーザー辞書")
         XCTAssertEqual(HotkeyPreset.optionSpace.keyNames, "Option + スペース")
         XCTAssertNotEqual(enPrompt, LocalSetup.prompt)
+        XCTAssertNotEqual(enSenseVoice, LocalSetup.senseVoicePrompt)
+        XCTAssertTrue(LocalSetup.senseVoicePrompt.contains("#sensevoice"))
         XCTAssertTrue(LocalSetup.prompt.contains(LocalSetup.guideURL.absoluteString))
         XCTAssertEqual(formatted(), expected)
         XCTAssertEqual(vm.selectedSection, .lexicon)

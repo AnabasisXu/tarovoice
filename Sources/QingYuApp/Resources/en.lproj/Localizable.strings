@@ -1215,3 +1215,21 @@
 "上一段录音可在历史页重试" = "Retry the previous recording in History";
 "上一段听写已保存到历史记录" = "Previous dictation saved to History";
 "请先完成当前听写或编辑，再重启安装" = "Finish dictating or editing before restarting.";
+
+"这次只保存文字，没有可学习的词条" = "This edit only updates the text. No term was found to learn.";
+"润色后出现" = "Appeared after AI polish";
+"记入词库" = "Add to dictionary";
+"修订已保存，词库未变" = "Revision saved. Dictionary unchanged.";
+"恢复词库拼写" = "Restore dictionary spelling";
+
+"本机识别" = "Local ASR";
+"切换到本机识别" = "Use local ASR";
+"SenseVoice 已就绪" = "SenseVoice is ready";
+"正在检测 SenseVoice" = "Checking SenseVoice";
+"共享服务 · 8412" = "Shared · 8412";
+"SenseVoice · 轻量" = "SenseVoice · Lite";
+"无法连接 {0}，请确认本机语音服务正在运行" = "Can’t connect to {0}. Check that local ASR is running.";
+
+"请按 {0} 配置本机 SenseVoice，先复用，默认 18413，冲突先告知，按需常驻，合成音验收。" = "Use {0} to set up local SenseVoice. Reuse services first, default to port 18413, flag conflicts, offer login startup and test with synthetic speech.";
+"设置本机 SenseVoice" = "Set up local SenseVoice";
+"把提示词发给本机 AI 助手，或按指南启动服务。" = "Send the prompt to a local AI assistant or follow the guide to start the service.";

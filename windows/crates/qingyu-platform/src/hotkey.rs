@@ -98,7 +98,6 @@ impl HotkeyStateMachine {
     pub(crate) fn update(&mut self, preset: HotkeyPreset, enabled: bool) -> Option<HotkeyEvent> {
         self.preset = preset;
         self.enabled = enabled;
-        self.toggle_latch = false;
         if (!enabled || preset != HotkeyPreset::RightOptionHold) && self.hold_active {
             self.hold_active = false;
             self.alt_gr_consumed = false;
@@ -116,6 +115,14 @@ impl HotkeyStateMachine {
         } else {
             None
         }
+    }
+
+    // Space is consumed, but the foreground app has already seen Alt-down.
+    // Only mask a bare Alt for a recognized toggle, once per physical press.
+    #[cfg(any(windows, test))]
+    fn mask_alt_menu(&self, decision: &KeyDecision) -> bool {
+        self.preset == HotkeyPreset::OptionSpace
+            && decision.event == Some(HotkeyEvent::TogglePressed)
     }
 
     fn real_ctrl(&self) -> bool {
@@ -187,6 +194,13 @@ impl HotkeyStateMachine {
             _ => {}
         }
 
+        // A held Space can repeat after Alt is released. Keep the whole
+        // press suppressed until key-up so a literal space cannot leak out.
+        if code == vk::SPACE && self.toggle_latch {
+            if !input.is_key_down { self.toggle_latch = false; }
+            return KeyDecision { event: None, suppress: true };
+        }
+
         if !self.enabled {
             return self.finish_hold().map_or(KeyDecision::pass(), |event| KeyDecision {
                 event: Some(event),
@@ -235,55 +249,15 @@ impl HotkeyStateMachine {
                 }
                 KeyDecision::pass()
             }
-            HotkeyPreset::OptionSpace => {
-                if code == vk::SPACE {
-                    if input.is_key_down {
-                        if self.alt() && !self.real_ctrl() && !self.shift() && !self.win() {
-                            if !self.toggle_latch {
-                                self.toggle_latch = true;
-                                return KeyDecision {
-                                    event: Some(HotkeyEvent::TogglePressed),
-                                    suppress: true,
-                                };
-                            }
-                            return KeyDecision {
-                                event: None,
-                                suppress: true,
-                            };
-                        }
-                    } else if self.toggle_latch {
-                        self.toggle_latch = false;
-                        return KeyDecision {
-                            event: None,
-                            suppress: true,
-                        };
-                    }
-                }
-                KeyDecision::pass()
-            }
-            HotkeyPreset::ControlShiftSpace => {
-                if code == vk::SPACE {
-                    if input.is_key_down {
-                        if self.real_ctrl() && self.shift() && !self.alt() && !self.win() {
-                            if !self.toggle_latch {
-                                self.toggle_latch = true;
-                                return KeyDecision {
-                                    event: Some(HotkeyEvent::TogglePressed),
-                                    suppress: true,
-                                };
-                            }
-                            return KeyDecision {
-                                event: None,
-                                suppress: true,
-                            };
-                        }
-                    } else if self.toggle_latch {
-                        self.toggle_latch = false;
-                        return KeyDecision {
-                            event: None,
-                            suppress: true,
-                        };
-                    }
+            HotkeyPreset::OptionSpace | HotkeyPreset::ControlShiftSpace => {
+                let chord = if self.preset == HotkeyPreset::OptionSpace {
+                    self.alt() && !self.real_ctrl() && !self.shift()
+                } else {
+                    self.real_ctrl() && self.shift() && !self.alt()
+                };
+                if code == vk::SPACE && input.is_key_down && chord && !self.win() {
+                    self.toggle_latch = true;
+                    return KeyDecision { event: Some(HotkeyEvent::TogglePressed), suppress: true };
                 }
                 KeyDecision::pass()
             }
@@ -342,8 +316,15 @@ mod imp {
                 if let Ok(mut guard) = slot().lock() {
                     if let Some(active) = guard.as_mut() {
                         let decision = active.machine.handle(input);
-                        if let Some(ev) = decision.event {
-                            let _ = active.tx.send(ev);
+                        let mask = active.machine.mask_alt_menu(&decision);
+                        let pending = decision.event.map(|ev| (active.tx.clone(), ev));
+                        // SendInput can reenter the hook. Never hold the hook lock across it.
+                        drop(guard);
+                        if mask {
+                            crate::injector::mask_alt_menu();
+                        }
+                        if let Some((tx, ev)) = pending {
+                            let _ = tx.send(ev);
                         }
                         if decision.suppress {
                             return LRESULT(1);
@@ -596,6 +577,31 @@ mod tests {
             extra_info: 0,
             timestamp_ms: t,
         }
+    }
+
+    #[test]
+    fn alt_mask_only_on_recognized_chord_and_repeat_never_leaks_space() {
+        let mut sm = HotkeyStateMachine::new(HotkeyPreset::OptionSpace, true);
+        for code in [vk::LMENU, vk::RMENU] {
+            assert_eq!(sm.handle(key(code, true, 10)), KeyDecision::pass());
+            let chord = sm.handle(key(vk::SPACE, true, 12));
+            assert!(sm.mask_alt_menu(&chord));
+            assert_eq!(sm.handle(key(code, false, 15)), KeyDecision::pass());
+            let repeat = sm.handle(key(vk::SPACE, true, 18));
+            assert!(repeat.suppress && !sm.mask_alt_menu(&repeat));
+            assert!(sm.handle(key(vk::SPACE, false, 21)).suppress);
+            assert_eq!(sm.handle(key(vk::SPACE, true, 30)), KeyDecision::pass());
+            assert_eq!(sm.handle(key(vk::SPACE, false, 36)), KeyDecision::pass());
+        }
+        sm.handle(key(vk::LMENU, true, 40));
+        let tab = sm.handle(key(9, true, 42));
+        assert!(!sm.mask_alt_menu(&tab) && !tab.suppress);
+        sm.handle(key(vk::LMENU, false, 44));
+        sm.update(HotkeyPreset::ControlShiftSpace, true);
+        sm.handle(key(vk::LCONTROL, true, 50));
+        sm.handle(key(vk::LSHIFT, true, 52));
+        let ctrl = sm.handle(key(vk::SPACE, true, 54));
+        assert!(ctrl.suppress && !sm.mask_alt_menu(&ctrl));
     }
 
     #[test]

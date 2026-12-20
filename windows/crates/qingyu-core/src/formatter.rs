@@ -577,16 +577,12 @@ impl ChineseFormatter {
         // Step 7: External LLM rewrite — store normalized pre-punctuation-style AI text on LlmRewrite
         // so users can independently undo spaced/minimal punctuation in the HUD.
         let rule_working = working.clone();
-        let external_norm_owned = external_polished_text
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(|s| {
-                let learned: Vec<_> = entries.iter().filter(|e| e.enabled && !e.history_aliases.is_empty()).cloned().collect();
-                let edits: Vec<_> = collect_alias_edits(s, &learned).into_iter().filter(|item| {
-                    item.applied && learned.iter().any(|e| e.term == item.replacement && e.history_aliases.contains(&item.original))
-                }).collect();
-                Self::finalize_typography(&applying_aliases(&edits, s), settings, coding_mode)
-            });
+        let normalized_ai = external_polished_text
+            .map(str::trim).filter(|s| !s.is_empty())
+            .map(|s| Self::finalize_typography(s, settings, coding_mode));
+        let restorations = normalized_ai.as_deref().filter(|_| !coding_mode)
+            .map(|s| spelling_edits(s, &after_safe_aliases, entries)).unwrap_or_default();
+        let external_norm_owned = normalized_ai.as_deref().map(|s| applying_aliases(&restorations, s));
         let external_clean_owned = external_norm_owned.as_deref().map(|norm| {
             if effective_punct == PunctuationStyle::Standard {
                 norm.to_string()
@@ -597,7 +593,7 @@ impl ChineseFormatter {
         let external_clean = external_clean_owned.as_deref();
         let mut llm_applied = false;
         if let (Some(ext_norm), Some(ext)) = (external_norm_owned.as_deref(), external_clean) {
-            if !ext.is_empty() && ext != rule_working {
+            if !ext.is_empty() && (ext != rule_working || !restorations.is_empty()) {
                 let quality_note = if settings.rewrite_strict_guard {
                     Self::llm_rewrite_quality_note_with_options(
                         &after_safe_aliases,
@@ -620,13 +616,19 @@ impl ChineseFormatter {
                     EditKind::LlmRewrite,
                     EditRisk::High,
                     rule_working.clone(),
-                    ext_norm,
+                    if is_acceptable { normalized_ai.as_deref().unwrap_or(ext_norm) } else { ext_norm },
                     reason,
                     is_acceptable,
                     quality_note,
                     false,
                 ));
                 if is_acceptable {
+                    for mut edit in restorations {
+                        edit.kind = EditKind::TermRestoration;
+                        edit.id = next_id("spelling");
+                        edit.reason = edit.kind.label();
+                        edits.push(edit);
+                    }
                     if effective_punct != PunctuationStyle::Standard
                         && !added_punct_style_edit
                         && ext != ext_norm
@@ -871,7 +873,7 @@ impl ChineseFormatter {
             .iter()
             .find(|e| e.kind == EditKind::LlmRewrite && e.applied)
         {
-            let mut out = llm.replacement.clone();
+            let mut out = apply_edits_of_kind(edits, &llm.replacement, EditKind::TermRestoration);
             for edit in edits
                 .iter()
                 .filter(|e| e.applied && e.kind == EditKind::Homophone)
@@ -903,6 +905,7 @@ impl ChineseFormatter {
                     | EditKind::PunctuationAndSpacing
                     | EditKind::Enumeration
                     | EditKind::TonePolish
+                    | EditKind::TermRestoration
                     | EditKind::LlmRewrite
                     | EditKind::SpokenNumber => {}
                 }
@@ -1779,15 +1782,90 @@ pub(crate) fn find_alias_matches(text: &str, alias: &str, blocked: &[(usize, usi
         .collect()
 }
 
+fn spelling_edits(result: &str, prepared: &str, entries: &[LexiconEntry]) -> Vec<TextEditItem> {
+    let blocked = protected_ranges(prepared);
+    let protected_result = protected_ranges(result);
+    let mut missing = HashMap::new();
+    let active: Vec<_> = entries.iter().filter(|e| {
+        if !e.enabled || e.term.is_empty() || !prepared.contains(&e.term) { return false; }
+        let count = |s: &str, protected: &[(usize,usize)]| {
+            find_alias_matches(s, &e.term, protected).iter()
+                .filter(|&&(a,b)| s[a..b] == e.term).count()
+        };
+        let n = count(prepared, &blocked).saturating_sub(count(result, &protected_result));
+        if n == 0 { return false; }
+        missing.insert(e.term.clone(), n);
+        true
+    }).cloned().collect();
+    let mut edits: Vec<_> = alias_edits(result, &active, true).into_iter().filter(|e| e.applied).collect();
+    let mut totals = HashMap::new();
+    for e in &edits {
+        *totals.entry(e.replacement.clone()).or_insert(0) += e.alias_ranges.as_ref().map_or(0, Vec::len);
+    }
+    edits.retain(|e| totals[&e.replacement] <= missing[&e.replacement]);
+    edits
+}
+
+fn spelling_variants(alias: &str, term: &str) -> Vec<String> {
+    let n = alias.bytes().take_while(u8::is_ascii_alphabetic).count();
+    if n < 2 || n >= term.len() || !term.bytes().all(|b| b.is_ascii_alphabetic())
+        || !term[..n].eq_ignore_ascii_case(&alias[..n]) { return vec![]; }
+    let stem = &alias[..n];
+    let tail = alias[n..].trim_start_matches([' ', '.', '-', '·']);
+    let suffix = &term[n..];
+    let mixed = (1..=4).contains(&tail.chars().count()) && PinyinHelper::is_pure_cjk(tail);
+    if !mixed && !tail.eq_ignore_ascii_case(suffix) { return vec![]; }
+    let mut forms = vec![format!("{stem} {suffix}"), format!("{stem}.{suffix}")];
+    if mixed {
+        forms.extend([format!("{stem}{tail}"), format!("{stem} {tail}")]);
+    }
+    forms
+}
+
 pub(crate) fn collect_alias_edits(text: &str, entries: &[LexiconEntry]) -> Vec<TextEditItem> {
+    alias_edits(text, entries, false)
+}
+
+fn phrase_boundaries() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(
+        r"(?i)(?:等待|把握|找准|抓住|错过|选择|寻找|最佳|合适的)时机|度量|度数|度假|库文件|库函数|库目录|库存|\b(?:can|could|would|will|does|did|should|might|must)\s+[A-Za-z]+\s+do\b"
+    ).expect("valid word boundaries"))
+}
+
+fn alias_edits(text: &str, entries: &[LexiconEntry], restoring: bool) -> Vec<TextEditItem> {
     let mut pairs: Vec<(&str, &LexiconEntry)> = Vec::new();
+    let lower = text.to_lowercase();
+    let mut generated = Vec::new();
     for entry in entries.iter().filter(|e| e.enabled) {
-        for alias in &entry.aliases {
-            if !alias.is_empty() {
+        for alias in entry.aliases.iter().filter(|a| !a.is_empty()) {
+            if lower.contains(&alias.to_lowercase()) {
                 pairs.push((alias.as_str(), entry));
+            }
+            if restoring || entry.history_aliases.contains(alias) {
+                for form in spelling_variants(alias, &entry.term) {
+                    if lower.contains(&form.to_lowercase()) { generated.push((form, entry)); }
+                }
+            }
+        }
+        if (restoring || !entry.history_aliases.is_empty()) && entry.term.len() >= 2
+            && entry.term.bytes().all(|b| b.is_ascii_alphabetic()) {
+            if lower.contains(&entry.term.to_ascii_lowercase()) {
+                generated.push((entry.term.to_ascii_lowercase(), entry));
+            }
+            if restoring && entry.term.len() <= 8 && entry.term.bytes().all(|b| b.is_ascii_uppercase()) {
+                let letters = entry.term.chars().map(|c| c.to_string()).collect::<Vec<_>>().join(" ");
+                if lower.contains(&letters.to_ascii_lowercase()) { generated.push((letters, entry)); }
             }
         }
     }
+    if !generated.is_empty() {
+        let explicit: HashSet<_> = pairs.iter().map(|(alias, _)| alias.to_lowercase()).collect();
+        for (form, entry) in &generated {
+            if !explicit.contains(&form.to_lowercase()) { pairs.push((form, entry)); }
+        }
+    }
+    if pairs.is_empty() { return vec![]; }
     pairs.sort_by(|lhs, rhs| {
         let lc = lhs.0.chars().count();
         let rc = rhs.0.chars().count();
@@ -1802,6 +1880,7 @@ pub(crate) fn collect_alias_edits(text: &str, entries: &[LexiconEntry]) -> Vec<T
     let mut blocked = protected_ranges(text);
     blocked.extend(name_byte_ranges(text, &people));
 
+    let contexts: Vec<_> = phrase_boundaries().find_iter(text).map(|m| (m.start(),m.end())).collect();
     let mut results: Vec<TextEditItem> = Vec::new();
     let mut seen_pairs: HashSet<String> = HashSet::new();
 
@@ -1812,7 +1891,13 @@ pub(crate) fn collect_alias_edits(text: &str, entries: &[LexiconEntry]) -> Vec<T
         }
         let matches: Vec<(usize, usize)> = find_alias_matches(text, alias, &blocked)
             .into_iter()
-            .filter(|&(s, e)| &text[s..e] != entry.term)
+            .filter(|&(s, e)| {
+                if (restoring || !entry.history_aliases.is_empty())
+                    && contexts.iter().any(|&(a,b)| a < e && s < b && (s > a || e < b)) {
+                    return false;
+                }
+                text[s..e] != entry.term
+            })
             .collect();
         if matches.is_empty() {
             continue;
@@ -1856,9 +1941,13 @@ fn replace_exact_once_or_all(text: &str, original: &str, replacement: &str) -> S
 }
 
 pub(crate) fn applying_aliases(edits: &[TextEditItem], text: &str) -> String {
+    apply_edits_of_kind(edits, text, EditKind::AliasCorrection)
+}
+
+fn apply_edits_of_kind(edits: &[TextEditItem], text: &str, kind: EditKind) -> String {
     let aliases: Vec<&TextEditItem> = edits
         .iter()
-        .filter(|e| e.applied && e.kind == EditKind::AliasCorrection)
+        .filter(|e| e.applied && e.kind == kind)
         .collect();
     let mut planned: Vec<((usize, usize), &str)> = Vec::new();
     for edit in &aliases {

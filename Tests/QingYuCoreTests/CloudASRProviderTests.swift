@@ -577,6 +577,49 @@ extension CloudASRProviderTests {
         return LocalQwenASRClient(session: session, localAgentEnabled: agent)
     }
 
+    func testSenseVoiceReusesSharedServiceAndDoesNotFallBackFromDedicatedPort() async throws {
+        for address in [LocalQwenASRClient.sharedAddress, LocalQwenASRClient.senseVoiceAddress + "/"] {
+            for model in ["SenseVoiceSmall-int8", "sherpa-onnx-sense-voice-zh-en", "sense_voice"] {
+                let client = localClient(address: address, primary: #"{"ok":true,"model":"\#(model)"}"#, backup: agentReply)
+                let status = await client.checkHealth()
+                XCTAssertEqual(status.localState, .shared)
+                XCTAssertTrue(status.isSenseVoice)
+                XCTAssertTrue(status.isHealthy)
+                let result = try await client.transcribe(audioFileURL: wavURL, contextHints: [], language: nil)
+                XCTAssertEqual(result.engineLabel, "SenseVoice")
+                XCTAssertEqual(result.location, .local)
+                XCTAssertTrue(StubURLProtocol.captured.allSatisfy { $0.0.url?.port == URL(string: address)?.port })
+            }
+        }
+        let resident = localClient(backup: #"{"ok":true,"service":"qingyu-local-v1","model":"SenseVoiceSmall"}"#)
+        let residentStatus = await resident.checkHealth()
+        XCTAssertEqual(residentStatus.localState, .resident)
+        XCTAssertTrue(residentStatus.isSenseVoice)
+        let result = try await resident.transcribe(audioFileURL: wavURL, contextHints: [], language: nil)
+        XCTAssertEqual(result.engineLabel, "SenseVoice")
+        let unavailable = localClient(address: LocalQwenASRClient.senseVoiceAddress, backup: agentReply)
+        let status = await unavailable.checkHealth()
+        XCTAssertEqual(status.localState, .offline)
+        XCTAssertEqual(StubURLProtocol.captured.map { $0.0.url?.port }, [18413])
+    }
+
+    func testSenseVoicePresetDoesNotUseAnotherEngineOnItsPort() async {
+        for reply in [sharedReply, agentReply, "ok", #"{"ok":true,"model":"unrelated"}"#] {
+            let client = localClient(address: LocalQwenASRClient.senseVoiceAddress, primary: reply, backup: agentReply)
+            let status = await client.checkHealth()
+            XCTAssertEqual(status.localState, .conflict)
+            do {
+                _ = try await client.transcribe(audioFileURL: wavURL, contextHints: [], language: nil)
+                XCTFail("Used another service on the SenseVoice port")
+            } catch {
+                XCTAssertTrue(StubURLProtocol.captured.allSatisfy { $0.0.url?.port == 18413 && $0.0.url?.path == "/health" })
+            }
+        }
+        let custom = localClient(address: "http://127.0.0.1:19001", primary: #"{"ok":true,"model":"custom"}"#)
+        let status = await custom.checkHealth()
+        XCTAssertTrue(status.isHealthy)
+    }
+
     func testTaroBirdPlainHealthAndStatusShareWithOrWithoutAgent() async throws {
         for agent in [false, true] {
             let client = taroBirdClient(agent: agent, status: taroBirdStatus)
@@ -722,5 +765,37 @@ extension CloudASRProviderTests {
         XCTAssertEqual(StubURLProtocol.captured.count, 1)
         let failed = await localClient(backup: #"{"ok":false,"state":"failed","service":"qingyu-local-v1"}"#).checkHealth()
         XCTAssertEqual(failed.localState, .failed)
+    }
+}
+
+extension CloudASRProviderTests {
+    func testSpellingLineInActualPolishRequests() async throws {
+        let preset = RewritePresetCatalog.shared.preset(id: "custom")
+        let hints = ["LinuxDo", "Linux", "未命中的同音词"]
+        for local in [false, true] {
+            StubURLProtocol.reset { request, _ in
+                let ok = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+                let body = #"{"choices":[{"finish_reason":"stop","message":{"content":"打开 Linux.do。"}}]}"#
+                return (ok, Data(body.utf8))
+            }
+            var cfg = preset.defaultConfig
+            cfg.endpoint = local ? "http://127.0.0.1:8412/mock" : "https://example.invalid/mock"
+            cfg.model = "fixture"
+            let writer = OpenAICompatibleRewriter(preset: preset, config: cfg, apiKey: "fixture",
+                privateAppBundleIDs: ["app.private"], session: session)
+            _ = try await writer.rewrite(preparedText: "打开 LinuxDo。", scene: .general,
+                                         matchedTerms: hints, activeBundleID: "app.private")
+            XCTAssertTrue(StubURLProtocol.captured.isEmpty)
+            let reply = try await writer.rewrite(preparedText: "打开 LinuxDo。", scene: .general,
+                                                  matchedTerms: hints, activeBundleID: "app.notes")
+            XCTAssertEqual(reply?.text, "打开 Linux.do。")
+            XCTAssertEqual(StubURLProtocol.captured.count, 1)
+            let data = try XCTUnwrap(StubURLProtocol.captured.first?.1)
+            let json = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+            let messages = try XCTUnwrap(json["messages"] as? [[String: String]])
+            let expected = RewritePromptBuilder.buildMessages(preparedText: "打开 LinuxDo。", scene: .general,
+                                                                matchedTerms: local ? hints : ["LinuxDo"])
+            XCTAssertEqual(messages, expected)
+        }
     }
 }

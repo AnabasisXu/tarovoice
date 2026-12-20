@@ -9,6 +9,40 @@ public struct HistoryCorrection: Hashable, Sendable {
         ChineseFormatter.makeAliasRegex(from)?.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
     }
 
+    // An unchanged space can separate two halves of a single replacement in
+    // the display diff ("Linux 度..." -> "LinuxDo ..."). Never learn the stem.
+    private static func isBrand(_ old: String, _ new: String) -> Bool {
+        guard (2...32).contains(new.count), new.allSatisfy({ $0.isASCII && $0.isLetter }),
+              old.count <= 48 else { return false }
+        let compact = old.filter { !" .-·".contains($0) }
+        if compact.lowercased() == new.lowercased() { return true }
+        let stem = compact.prefix { $0.isASCII && $0.isLetter }
+        let suffix = String(compact.dropFirst(stem.count))
+        return stem.count >= 2 && stem.count < new.count && new.lowercased().hasPrefix(stem.lowercased())
+            && (1...4).contains(suffix.count) && PinyinHelper.isPureCJK(suffix)
+            && ChineseFormatter.numberOrNegationRisk(from: old, to: new) == nil
+    }
+
+    public static func review(_ record: HistoryRecord, draft: String, entries: [LexiconEntry]) -> [Self] {
+        let replay = record.revisedText != nil && draft == record.displayText
+        let before = replay ? record.finalText : record.displayText
+        var pairs = suggestions(before, draft)
+        // Show the ASR spelling too when polishing changed the same word.
+        if !pairs.isEmpty && record.rawText != before {
+            let targets = Set(pairs.map(\.to))
+            for pair in suggestions(record.rawText, draft) where targets.contains(pair.to) && !pairs.contains(pair) {
+                // Polishing may have expanded just a stem. Learning it would
+                // turn every occurrence of Linux into LinuxDo.
+                if pair.to.lowercased().hasPrefix(pair.from.lowercased()), pair.from.count < pair.to.count { continue }
+                if !pairs.contains(where: { $0.from.lowercased() == pair.from.lowercased() }) { pairs.append(pair) }
+            }
+        }
+        if replay {
+            pairs.removeAll { pair in entries.contains { $0.term == pair.to && $0.historyAliases?.contains(where: { $0.lowercased() == pair.from.lowercased() }) == true } }
+        }
+        return pairs
+    }
+
     public static func suggestions(_ before: String, _ after: String) -> [Self] {
         var left = "", removed = "", added = ""
         var pairs: [Self] = []
@@ -18,9 +52,20 @@ public struct HistoryCorrection: Hashable, Sendable {
             func latin(_ s: String) -> Bool {
                 (2...32).contains(s.count) && s.allSatisfy { $0.isASCII && $0.isLetter }
             }
-            var old = removed, new = added
+            var old = removed.trimmingCharacters(in: .whitespaces)
+            var new = added.trimmingCharacters(in: .whitespaces)
+            guard !old.isEmpty, !new.isEmpty, old != new else { return }
             if PinyinHelper.isPureCJK(old) && PinyinHelper.isPureCJK(new) {
                 guard max(old.count, new.count) <= 4 else { return }
+                // A short CJK suffix immediately after an English name belongs
+                // to that name. Don't capture a following verb as part of it.
+                let latinStem = String(left.trimmingCharacters(in: .whitespaces).reversed()
+                    .prefix { $0.isASCII && $0.isLetter }.reversed())
+                if latin(latinStem), min(old.count, new.count) == 1 && old.count != new.count {
+                    let pair = Self(from: latinStem + " " + old, to: latinStem + " " + new)
+                    if !pairs.contains(pair) { pairs.append(pair) }
+                    return
+                }
                 // Prefer a shared suffix (时→实 + 机测试). For a change inside a
                 // phrase, take the remaining characters on the left (时 + 机 + 测试).
                 let room = max(0, 4 - min(old.count, new.count))
@@ -35,21 +80,36 @@ public struct HistoryCorrection: Hashable, Sendable {
                     suffixSize = 3
                 }
                 let suffix = String(following.prefix(suffixSize))
-                let prefix = String(String.UnicodeScalarView(left.unicodeScalars.reversed()
-                    .prefix(max(0, room - suffix.count)).prefix(while: PinyinHelper.isCJKScalar).reversed()))
+                // Stop at common verbs instead of learning fragments such as 天做时机.
+                let leftRoom = suffix.count == 1 ? 0 : max(0, room - suffix.count)
+                let prefix = String(left.reversed().prefix(leftRoom).prefix {
+                    PinyinHelper.isPureCJK(String($0)) && !"在做请把用是了的要再和".contains($0)
+                }.reversed())
                 old = prefix + old + suffix
                 new = prefix + new + suffix
                 guard min(old.count, new.count) >= 2, !prefix.isEmpty || !suffix.isEmpty || max(old.count, new.count) <= 2 else { return }
-            } else if !latin(old) || !latin(new) { return }
+            } else if !(latin(old) && latin(new)) && !isBrand(old, new) { return }
             let pair = Self(from: old, to: new)
             if !pairs.contains(pair) { pairs.append(pair) }
         }
         let parts = TextDiff.diff(from: before, to: after)
-        if before.split(whereSeparator: \.isWhitespace).count > 1 &&
+        if before.split(whereSeparator: \.isWhitespace).count > 1 && !isBrand(before, after) &&
             !parts.contains(where: { $0.kind == .unchanged && $0.text.contains(where: \.isLetter) }) { return [] }
-        for part in parts {
+        for (i, part) in parts.enumerated() {
             switch part.kind {
-            case .unchanged: flush(part.text)
+            case .unchanged:
+                if !removed.isEmpty || !added.isEmpty, part.text.allSatisfy({ " .-·".contains($0) }),
+                   i + 1 < parts.count {
+                    let next = parts[i+1]
+                    let single = i + 2 == parts.count || parts[i+2].kind == .unchanged
+                    if (single || removed.isEmpty || added.isEmpty),
+                       (removed + added + next.text).contains(where: { $0.isASCII && $0.isLetter }) {
+                        removed += part.text
+                        added += part.text
+                        continue
+                    }
+                }
+                flush(part.text)
             case .deleted: removed += part.text
             case .inserted: added += part.text
             }
@@ -68,9 +128,20 @@ public struct HistoryCorrection: Hashable, Sendable {
             }) { return false }
         }
         if let i = entries.firstIndex(where: { $0.term.lowercased() == target }) {
-            guard entries[i].enabled, entries[i].term == to else { return false }
+            guard entries[i].enabled else { return false }
+            var renamed = false
+            if entries[i].term != to {
+                // A later correction can refine capitalization of a learned name.
+                // Keep the spelling of manually curated entries.
+                guard entries[i].category == .custom, let learned = entries[i].historyAliases,
+                      !learned.isEmpty, Set(learned) == Set(entries[i].aliases) else { return false }
+                entries[i].term = to
+                entries[i].aliases.removeAll { $0 == to }
+                entries[i].historyAliases?.removeAll { $0 == to }
+                renamed = true
+            }
             let alias = entries[i].aliases.first { $0.lowercased() == key } ?? from
-            if entries[i].historyAliases?.contains(alias) == true { return false }
+            if entries[i].historyAliases?.contains(alias) == true || alias == to { return renamed }
             if !entries[i].aliases.contains(alias) { entries[i].aliases.append(alias) }
             entries[i].historyAliases = (entries[i].historyAliases ?? []) + [alias]
         } else {

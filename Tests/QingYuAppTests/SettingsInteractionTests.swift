@@ -54,7 +54,7 @@ final class SettingsInteractionTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(60))
         }
 
-        private static let controls: Set<String> = ["AXButton", "AXCheckBox", "AXSwitch", "AXDisclosureTriangle", "AXPopUpButton"]
+        private static let controls: Set<String> = ["AXButton", "AXCheckBox", "AXSwitch", "AXDisclosureTriangle", "AXPopUpButton", "AXRadioButton"]
 
         /// Controls with this label, right of the sidebar. List entries may add a state, as in “DeepSeek、已配置”.
         private func matches(_ label: String, inSidebar: Bool = false) -> [Element] {
@@ -177,6 +177,22 @@ final class SettingsInteractionTests: XCTestCase {
     }
 
     @MainActor
+    func testLocalPresetSwitchPersistsWithoutCloudUpload() async throws {
+        try await withPage(.engines) { page in
+            let vm = page.vm
+            XCTAssertEqual(vm.settings.localQwenURL, LocalQwenASRClient.sharedAddress)
+            try await page.click(uiText("SenseVoice · 轻量"))
+            XCTAssertEqual(saved(page).localQwenURL, LocalQwenASRClient.senseVoiceAddress)
+            XCTAssertEqual(vm.currentASRTitle, "SenseVoice")
+            XCTAssertEqual(vm.settings.asrMode, .localQwenHTTP)
+            XCTAssertFalse(vm.settings.allowExternalAudioUpload)
+            try await page.click("Qwen3-ASR")
+            XCTAssertEqual(saved(page).localQwenURL, LocalQwenASRClient.sharedAddress)
+            XCTAssertFalse(vm.usesSenseVoice)
+        }
+    }
+
+    @MainActor
     func testBrowsingASpeechServiceDoesNotSwitchToIt() async throws {
         try await withPage(.engines) { page in
             let vm = page.vm
@@ -199,9 +215,9 @@ final class SettingsInteractionTests: XCTestCase {
             XCTAssertNil(vm.enginesUI.viewedASR)
             XCTAssertEqual(saved(page).asrMode, .aliyunQwen)
 
-            try await page.click(ASREngineMode.localQwenHTTP.shortTitle)
+            try await page.click(uiText("本机识别"))
             XCTAssertEqual(vm.settings.asrMode, .aliyunQwen)
-            try await page.click(uiText("切换到本机千问"))
+            try await page.click(uiText("切换到本机识别"))
             XCTAssertEqual(vm.settings.asrMode, .localQwenHTTP)
         }
     }
@@ -418,5 +434,35 @@ final class SettingsInteractionTests: XCTestCase {
             XCTAssertFalse(delegate.applicationShouldHandleReopen(.shared, hasVisibleWindows: visible))
         }
         XCTAssertEqual(opened, 2)
+    }
+}
+
+extension SettingsInteractionTests {
+    @MainActor
+    func testReopenSavedCorrectionAndLearnWithoutRetyping() async throws {
+        let revision = "我在 LinuxDo 讨论。"
+        try await withPage(.history, prepare: { vm in
+            var record = HistoryRecord(activeAppName: "Notes", scene: .general,
+                rawText: "我在 Linux 度讨论。", finalText: "我在 Linux.do 讨论。",
+                selectedStyle: .aiPolished, asrEngineLabel: "Test", asrLatencyMs: 1)
+            record.revisedText = revision
+            vm.store.appendHistory(record)
+            vm.syncFromStore()
+        }) { page in
+            try await page.click(uiText("修订"))
+            let deadline = ContinuousClock.now + .seconds(5)
+            while page.window.attachedSheet == nil, ContinuousClock.now < deadline { try await page.settle() }
+            let editor = Page(vm: page.vm, directory: page.directory, window: try XCTUnwrap(page.window.attachedSheet))
+            try await editor.settle()
+            try await editor.click(uiText("记入词库"))
+            for _ in 0..<30 where page.vm.editingHistory { try await page.settle() }
+            let saved = LexiconStore(dataDirectory: page.directory)
+            XCTAssertEqual(saved.history.first?.displayText, revision)
+            let term = try XCTUnwrap(saved.entries.first { $0.term == "LinuxDo" })
+            XCTAssertEqual(Set(term.historyAliases ?? []), ["Linux.do", "Linux 度"])
+            try await page.click(uiText("撤销学习"))
+            XCTAssertFalse(page.vm.entries.contains { $0.term == "LinuxDo" })
+            XCTAssertEqual(page.vm.history.first?.displayText, revision)
+        }
     }
 }

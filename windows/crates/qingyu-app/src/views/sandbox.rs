@@ -75,7 +75,7 @@ fn render_voice_strip(ui: &mut Ui, theme: &Theme, state: &mut AppState, width: f
         HUDMode::Recording { .. } => ui_text("正在听写"),
         HUDMode::Transcribing { is_polishing: true, .. } => ui_text("正在润色"),
         HUDMode::Transcribing { .. } => ui_text("正在识别"),
-        _ => state.settings.asr_mode.short_title(),
+        _ => state.current_asr_title(),
     };
     let loc = state.current_engine_location();
     let tint = if recording { theme.danger } else { theme.accent };

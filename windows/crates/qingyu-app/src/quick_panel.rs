@@ -433,7 +433,7 @@ fn render_engine_dropdown(
             ui.style_mut().interaction.selectable_labels = false;
             ui.spacing_mut().item_spacing.x = 5.0;
             ui.label(
-                RichText::new(state.settings.asr_mode.short_title())
+                RichText::new(state.current_asr_title())
                     .font(theme.font_bold(TypeScale::Action))
                     .color(theme.accent),
             );
@@ -462,8 +462,13 @@ fn render_engine_dropdown(
                 let sel = mode == state.settings.asr_mode;
                 ui.horizontal(|ui| {
                     draw_icon(ui, icon_for_provider(mode), 13.0, if sel { theme.accent } else { theme.ink_secondary });
+                    let label = if mode == ASREngineMode::LocalQwenHTTP && state.uses_sense_voice() {
+                        "SenseVoice".to_owned()
+                    } else {
+                        mode.short_title()
+                    };
                     if ui
-                        .selectable_label(sel, RichText::new(mode.short_title()).font(theme.font(TypeScale::Action)))
+                        .selectable_label(sel, RichText::new(label).font(theme.font(TypeScale::Action)))
                         .clicked()
                     {
                         actions.push(QuickPanelAction::SelectEngine(mode));

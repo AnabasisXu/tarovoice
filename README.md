@@ -77,6 +77,8 @@ Turn off **Auto-insert** to review the text first. Open **Edits** to compare the
 
 Open **History → Edit**, correct the text and choose which changes to remember. Change “HY” to “AGY” once and “WHY” stays intact. For a one-character correction in Chinese, QingYu suggests the surrounding phrase. Undoing a learned correction keeps your revised text. Previously sent messages stay as they were.
 
+For a saved revision, reopen **Edit** and choose **Add to dictionary** to learn missed spellings. Correcting “Linux Do” to “LinuxDo” leaves “Linux” on its own intact.
+
 Prefer push-to-talk? Choose **Hold Right Option** under **Permissions**. Release the key to finish dictating.
 
 <details open>
@@ -101,8 +103,9 @@ Add names and project terms, search by pinyin or initials, and preview conflicts
 ## Where your audio goes
 
 - **Local by default.** QingYu looks for a running Qwen3-ASR service on port 8412. With the runtime and model installed, you can opt into a login agent on port 18412. It releases its model when the shared service returns. Bring your own model or provider credentials.
+- **Lightweight local option.** Connect [SenseVoice](docs/LOCAL_ASR.md#sensevoice) under **Speech & Style → Local ASR**. An existing compatible service on port 8412 is detected automatically. The optional CPU worker uses port 18413 alongside Qwen.
 - **Online by choice.** Configure Alibaba Qwen (including Qwen Audio 3.1), Doubao, Google Gemini, Google Cloud STT, OpenAI, Groq, Deepgram or a custom OpenAI-compatible endpoint under **Speech & Style**. Upload consent is per provider. Store your key in Keychain, keep it in memory for the session or use an environment variable.
-- **Editing and history.** Personal vocabulary hints stay local. External text polishing has its own opt-in. Apps on the privacy list use local recognition and local rules, require confirmation before insertion and skip history. Clipboard fallback is available when automatic insertion fails.
+- **Editing and history.** Online recognition receives no dictionary hints. If you enable online polishing, the spelling reminder can repeat up to 10 terms already in the corrected transcript. Apps on the privacy list use local recognition and local rules, require confirmation before insertion and skip history. Clipboard fallback is available when automatic insertion fails.
 - The standalone app can check GitHub daily after onboarding while the main window is open. You can turn checks off in the app menu. [Security and data handling](SECURITY.md)
 
 ## Build and verify

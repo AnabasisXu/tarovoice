@@ -345,16 +345,19 @@ public enum ChineseFormatter {
         // Store normalized pre-punctuation-style AI text on the `.llmRewrite` edit so toggling `.tonePolish`
         // (spaced/minimal punctuation) off in the HUD cleanly restores standard punctuation!
         let ruleWorking = working
-        let externalNormalized = externalPolishedText?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .isEmpty == false
-            ? finalizeTypography(applyingLearnedCorrections(externalPolishedText!.trimmingCharacters(in: .whitespacesAndNewlines), entries: entries), settings: settings, codingMode: codingMode)
-            : nil
+        let normalizedAI = externalPolishedText.flatMap { text -> String? in
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : finalizeTypography(trimmed, settings: settings, codingMode: codingMode)
+        }
+        let restorations = normalizedAI.map { result in
+            spellingEdits(in: result, prepared: afterSafeAliases, entries: entries, coding: codingMode)
+        } ?? []
+        let externalNormalized = normalizedAI.map { applyingAliases(restorations, to: $0) }
         let externalClean = externalNormalized.map { norm -> String in
             effectivePunct == .standard ? norm : applyPunctuationStyle(norm, style: effectivePunct)
         }
         var llmApplied = false
-        if let extNorm = externalNormalized, let ext = externalClean, !ext.isEmpty, ext != ruleWorking {
+        if let extNorm = externalNormalized, let ext = externalClean, !ext.isEmpty, ext != ruleWorking || !restorations.isEmpty {
             let qualityNote: String? = settings.rewriteStrictGuard
                 ? llmRewriteQualityNote(
                     from: afterSafeAliases,
@@ -369,12 +372,18 @@ public enum ChineseFormatter {
                 kind: .llmRewrite,
                 risk: .high,
                 original: ruleWorking,
-                replacement: extNorm,
+                replacement: isAcceptable ? (normalizedAI ?? extNorm) : extNorm,
                 reason: isAcceptable ? uiText("AI 语义润色") : uiText("AI 润色（\(qualityNote!)）"),
                 applied: isAcceptable,
                 protectionNote: qualityNote
             ))
             if isAcceptable {
+                for var correction in restorations {
+                    correction.kind = .termRestoration
+                    correction.id = nextID("spelling")
+                    correction.reason = correction.kind.label
+                    edits.append(correction)
+                }
                 if effectivePunct != .standard && !addedPunctStyleEdit && ext != extNorm {
                     edits.append(TextEditItem(
                         id: nextID("punct"),
@@ -520,7 +529,7 @@ public enum ChineseFormatter {
         if let llm = edits.first(where: { $0.kind == .llmRewrite && $0.applied }) {
             // Start from the accepted normalized LLM rewrite, layer homophone suggestions,
             // then re-apply active punctuation style so users can independently undo spaced/minimal punctuation.
-            text = llm.replacement
+            text = applyingAliases(edits, to: llm.replacement, kind: .termRestoration)
             for edit in edits where edit.applied && edit.kind == .homophone {
                 text = replaceExactOnceOrAll(in: text, original: edit.original, replacement: edit.replacement)
             }
@@ -543,7 +552,7 @@ public enum ChineseFormatter {
                     if let range = editRange(edit, in: text) {
                         text.replaceSubrange(range, with: edit.replacement)
                     }
-                case .aliasCorrection, .punctuationAndSpacing, .enumeration, .tonePolish, .llmRewrite, .spokenNumber:
+                case .aliasCorrection, .termRestoration, .punctuationAndSpacing, .enumeration, .tonePolish, .llmRewrite, .spokenNumber:
                     break
                 }
             }
@@ -720,22 +729,90 @@ public enum ChineseFormatter {
 
     // MARK: - 1. Lexicon Alias Replacement
 
-    private static func applyingLearnedCorrections(_ text: String, entries: [LexiconEntry]) -> String {
-        let learned = entries.filter { $0.enabled && $0.historyAliases?.isEmpty == false }
-        guard !learned.isEmpty else { return text }
-        let edits = collectAliasEdits(in: text, entries: learned).filter { edit in
-            edit.applied && learned.contains { $0.term == edit.replacement && $0.historyAliases?.contains(edit.original) == true }
+    /// Keep the model's wording, including its omissions and self-corrections.
+    /// Only reconcile names actually present in the input, never the entire lexicon.
+    private static func spellingEdits(in result: String, prepared: String, entries: [LexiconEntry], coding: Bool) -> [TextEditItem] {
+        guard !coding else { return [] }
+        let blocked = protectedRanges(prepared)
+        let initials = Set(prepared)
+        let alreadyProtected = protectedRanges(result)
+        var missing: [String: Int] = [:]
+        let active = entries.filter { entry in
+            guard entry.enabled, let first = entry.term.first, initials.contains(first), prepared.contains(entry.term),
+                  let re = makeAliasRegex(entry.term) else { return false }
+            func exactCount(_ text: String, _ excluded: [NSRange]) -> Int {
+                availableRanges(re, in: text, excluding: excluded).filter { match in
+                    Range(match, in: text).map { text[$0] == entry.term } == true
+                }.count
+            }
+            let count = exactCount(prepared, blocked) - exactCount(result, alreadyProtected)
+            guard count > 0 else { return false }
+            missing[entry.term] = count
+            return true
         }
-        return applyingAliases(edits, to: text)
+        let edits = collectAliasEdits(in: result, entries: active, restoring: true).filter(\.applied)
+        // If the model also used a legitimate homonym, don't replace every occurrence.
+        let totals = Dictionary(grouping: edits, by: \.replacement).mapValues { group in
+            group.reduce(0) { $0 + ($1.aliasRanges?.count ?? 0) }
+        }
+        return edits.filter { totals[$0.replacement, default: 0] <= missing[$0.replacement, default: 0] }
     }
 
-    static func collectAliasEdits(in text: String, entries: [LexiconEntry]) -> [TextEditItem] {
+    /// Generate spelling variants only at a confirmed word boundary. Never use
+    /// the Latin stem alone as an alias for a longer name.
+    private static func variants(of alias: String, for term: String) -> [String] {
+        guard term.allSatisfy({ $0.isASCII && $0.isLetter }) else { return [] }
+        let stem = String(alias.prefix { $0.isASCII && $0.isLetter })
+        guard stem.count >= 2, stem.count < term.count, term.lowercased().hasPrefix(stem.lowercased()) else { return [] }
+        let tail = String(alias.dropFirst(stem.count).drop(while: { " .-·".contains($0) }))
+        let suffix = String(term.dropFirst(stem.count))
+        let mixed = PinyinHelper.isPureCJK(tail) && (1...4).contains(tail.count)
+        guard mixed || tail.lowercased() == suffix.lowercased() else { return [] }
+        var forms = [stem + " " + suffix, stem + "." + suffix]
+        if mixed { forms += [stem + tail, stem + " " + tail] }
+        return forms
+    }
+
+    // A learned phrase may straddle a different word in the new sentence.
+    // Compare spans, so a separate occurrence in the same line still matches.
+    private static let phraseBoundaries = try! NSRegularExpression(pattern:
+        #"(?:等待|把握|找准|抓住|错过|选择|寻找|最佳|合适的)时机|度量|度数|度假|库文件|库函数|库目录|库存|\b(?:can|could|would|will|does|did|should|might|must)\s+[A-Za-z]+\s+do\b"#,
+        options: [.caseInsensitive])
+
+    static func collectAliasEdits(in text: String, entries: [LexiconEntry], restoring: Bool = false) -> [TextEditItem] {
         var pairs: [(alias: String, entry: LexiconEntry)] = []
+        let lower = text.lowercased()
+        let initials = Set(lower.unicodeScalars)
+        var generated: [(String, LexiconEntry)] = []
         for entry in entries where entry.enabled {
+            let learned = entry.historyAliases ?? []
             for alias in entry.aliases where !alias.isEmpty {
+                if let first = alias.unicodeScalars.first, PinyinHelper.isCJKScalar(first),
+                   !initials.contains(first) { continue }
+                // Avoid compiling regexes for thousands of unrelated aliases.
+                if lower.contains(alias.lowercased()) { pairs.append((alias, entry)) }
+                if restoring || learned.contains(alias) {
+                    for form in variants(of: alias, for: entry.term) where lower.contains(form.lowercased()) {
+                        generated.append((form, entry))
+                    }
+                }
+            }
+            if (restoring || !learned.isEmpty), entry.term.count >= 2,
+               entry.term.allSatisfy({ $0.isASCII && $0.isLetter }) {
+                if lower.contains(entry.term.lowercased()) { generated.append((entry.term.lowercased(), entry)) }
+                if restoring && entry.term.count <= 8 && entry.term == entry.term.uppercased() {
+                    let letters = entry.term.map(String.init).joined(separator: " ")
+                    if lower.contains(letters.lowercased()) { generated.append((letters, entry)) }
+                }
+            }
+        }
+        if !generated.isEmpty {
+            let explicit = Set(pairs.map { $0.alias.lowercased() })
+            for (alias, entry) in generated where !explicit.contains(alias.lowercased()) {
                 pairs.append((alias, entry))
             }
         }
+        guard !pairs.isEmpty else { return [] }
         pairs.sort { lhs, rhs in
             if lhs.alias.count != rhs.alias.count { return lhs.alias.count > rhs.alias.count }
             return lhs.alias < rhs.alias
@@ -743,6 +820,7 @@ public enum ChineseFormatter {
 
         let people = Set(entries.filter { $0.category == .peopleBrand }.map(\.term))
         var blocked = protectedRanges(text) + nameRanges(in: text, people: people)
+        let contexts = phraseBoundaries.matches(in: text, range: NSRange(text.startIndex..., in: text)).map(\.range)
         var results: [TextEditItem] = []
         var seenPairs = Set<String>()
 
@@ -751,6 +829,12 @@ public enum ChineseFormatter {
             guard seenPairs.insert(key).inserted, let regex = makeAliasRegex(alias) else { continue }
             let matches = availableRanges(regex, in: text, excluding: blocked).filter { match in
                 guard let r = Range(match, in: text) else { return false }
+                if entry.historyAliases?.isEmpty == false || restoring {
+                    if contexts.contains(where: { context in
+                        let overlap = NSIntersectionRange(context, match).length
+                        return overlap > 0 && overlap < context.length
+                    }) { return false }
+                }
                 return String(text[r]) != entry.term
             }
             guard !matches.isEmpty else { continue }
@@ -794,8 +878,8 @@ public enum ChineseFormatter {
         return out
     }
 
-    static func applyingAliases(_ edits: [TextEditItem], to text: String) -> String {
-        let aliases = edits.filter { $0.applied && $0.kind == .aliasCorrection }
+    static func applyingAliases(_ edits: [TextEditItem], to text: String, kind: EditKind = .aliasCorrection) -> String {
+        let aliases = edits.filter { $0.applied && $0.kind == kind }
         let planned = aliases.flatMap { edit in
             (edit.aliasRanges ?? []).map { ($0, edit.replacement) }
         }

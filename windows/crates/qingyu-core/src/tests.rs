@@ -198,8 +198,8 @@ async fn unused_loopback_url() -> String {
 
 #[test]
 fn test_i18n_counts_and_lookups() {
-    assert_eq!(translation_count(InterfaceLanguage::En), 1214);
-    assert_eq!(translation_count(InterfaceLanguage::Ja), 1214);
+    assert_eq!(translation_count(InterfaceLanguage::En), 1229);
+    assert_eq!(translation_count(InterfaceLanguage::Ja), 1229);
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::ZhHans, false), "AI 润色");
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::En, false), "AI polish");
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::Ja, false), "AI 整形");
@@ -957,6 +957,42 @@ fn test_store_imports_and_conflicts() {
 // MARK: - LocalQwenASRClient & Cloud ASR
 
 #[tokio::test]
+async fn sense_voice_reuses_shared_service_without_starting_qwen() {
+    let dir = TempDir::new("sense-voice");
+    let wav = dir.path().join("sample.wav");
+    fs::write(&wav, make_pcm16_wav(16_000, 1, &[0u8; 320])).unwrap();
+    let (backup, requests) = spawn_mock_server(|_| MockResponse::text(503, "not ready")).await;
+    for model in ["SenseVoiceSmall-int8", "sherpa-onnx-sense-voice-zh-en", "sense_voice"] {
+        let (shared, _) = spawn_mock_server(move |req| match req.target.as_str() {
+            "/health" => MockResponse::json(200, json!({"ok": true, "model": model})),
+            "/transcribe" => MockResponse::text(200, "语音测试"),
+            _ => MockResponse::text(404, "nope"),
+        }).await;
+        let c = LocalQwenASRClient::with_test_resident(&shared, &backup, 5.0, true, true);
+        let status = c.check_health().await;
+        assert!(status.is_healthy);
+        assert_eq!(status.local_state, Some(LocalServiceState::Shared));
+        assert!(status.is_sense_voice);
+        let result = c.transcribe(&wav, &[], None).await.unwrap();
+        assert_eq!(result.engine_label, "SenseVoice");
+        assert_eq!(result.location, EngineLocation::Local);
+    }
+    assert!(requests.lock().unwrap().is_empty());
+    let (resident, _) = spawn_mock_server(|req| match req.target.as_str() {
+        "/health" => MockResponse::json(200, json!({"ok": true, "model": "SenseVoice", "service": "qingyu-local-v1"})),
+        _ => MockResponse::text(200, "语音测试"),
+    }).await;
+    let (unrelated, _) = spawn_mock_server(|_| MockResponse::text(404, "nope")).await;
+    let client = LocalQwenASRClient::with_test_resident(unrelated, resident, 5.0, true, true);
+    let status = client.check_health().await;
+    assert_eq!(status.local_state, Some(LocalServiceState::ResidentWithConflict));
+    assert!(status.is_sense_voice);
+    assert_eq!(client.transcribe(&wav, &[], None).await.unwrap().engine_label, "SenseVoice");
+    let dedicated = LocalQwenASRClient::new(LocalQwenASRClient::SENSE_VOICE_ADDRESS, 5.0, true);
+    assert_eq!(dedicated.display_name(), "SenseVoice");
+}
+
+#[tokio::test]
 async fn test_local_qwen_tarobird_and_agent_states() {
     let status_mode = Arc::new(Mutex::new("ready"));
     let sm = Arc::clone(&status_mode);
@@ -1496,6 +1532,17 @@ fn test_local_install_validation_and_discovery() {
     assert!(prompt.contains("pip install qwen-asr"));
     assert!(prompt.contains("qingyu_local_win.py"));
     assert!(!prompt.contains("/Users/"));
+}
+
+#[test]
+fn sense_voice_setup_is_independent_of_qwen() {
+    let prompt = sense_voice_setup_prompt();
+    assert!(prompt.contains(&format!("{LOCAL_ASR_GUIDE_URL}#sensevoice")));
+    assert!(prompt.contains("SenseVoice") && prompt.contains("18413"));
+    assert!(!prompt.contains("18412") && !prompt.contains("qingyu_local_win.py"));
+    assert!(!prompt.contains('\n'));
+    assert!(SENSE_VOICE_MODEL_URL.contains("sense-voice"));
+    assert_ne!(SENSE_VOICE_MODEL_URL, MODEL_DOWNLOAD_URL);
 }
 
 // MARK: - HUD Position & Update Check
@@ -2551,4 +2598,107 @@ fn stale_credentials_disabled_terms_and_conflicting_aliases_are_ignored() {
     assert!(!pair.teach(&mut entries));
     assert!(!crate::history::Correction::suggestions("HY", "XYZ")[0].teach(&mut entries));
     assert_eq!(entries.len(), 1);
+}
+
+#[test]
+fn shared_revision_pairs() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../eval/history_learning_cases.json");
+    let cases: Vec<[String; 4]> = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    for [old, new, from, to] in cases {
+        let pairs = history::Correction::suggestions(&old, &new);
+        let expected = if from.is_empty() { vec![] } else { vec![history::Correction { from, to }] };
+        assert_eq!(pairs, expected, "{old}");
+    }
+}
+
+#[test]
+fn spelling_relearns_saved_revision_and_raw_variants() {
+    let dir = TempDir::new("spellings");
+    let mut store = LexiconStore::open(Some(dir.path().to_path_buf()), true);
+    let draft = "我在 LinuxDo 讨论。";
+    let id = Uuid::new_v4();
+    let rec = HistoryRecord {
+        id, revised_text: Some(draft.into()), timestamp: Utc::now(), active_app_name: "Test".into(),
+        scene: SceneMode::Chat, raw_text: "我在 Linux 度讨论。".into(),
+        final_text: "我在 Linux.do 讨论。".into(), selected_style: CandidateStyle::AiPolished,
+        asr_engine_label: "stub".into(), engine_location: EngineLocation::Local,
+        asr_latency_ms: 1, applied_replacements: vec![], applied_edits: vec![],
+    };
+    store.append_history(rec.clone());
+    let pairs = history::Correction::review(&rec, draft, &store.entries);
+    assert_eq!(pairs.iter().map(|p| p.from.as_str()).collect::<Vec<_>>(), ["Linux.do","Linux 度"]);
+    assert_eq!(store.revise_history(id, draft, &pairs), Some(2));
+    let copy = LexiconStore::open(Some(dir.path().to_path_buf()), false);
+    assert!(history::Correction::review(&rec, draft, &copy.entries).is_empty());
+    assert_eq!(copy.entries.iter().filter(|e| e.term == "LinuxDo").count(), 1);
+    for input in ["Linux度","Linux 度","Linux Do","Linux.do","linuxdo"] {
+        let raw = format!("请打开 {input}，在 Linux 系统上测试。");
+        let result = ChineseFormatter::format(&raw, SceneMode::General, &copy.settings, &copy.entries, None);
+        assert_eq!(result.primary_text,"请打开 LinuxDo，在 Linux 系统上测试。");
+    }
+    let raw = "Linux 系统。https://linux.do/help 和 me@linux.do";
+    let result = ChineseFormatter::format(raw, SceneMode::General, &copy.settings, &copy.entries, None);
+    assert_eq!(result.primary_text, raw);
+}
+
+#[test]
+fn spelling_restores_only_present_words_and_undo() {
+    let cfg = AppSettings::default();
+    let mut word = LexiconEntry::new("LinuxDo");
+    word.aliases = vec!["Linux Do".into()];
+    let mut entries = vec![word];
+    assert!(history::Correction::suggestions("HY", "AGY")[0].teach(&mut entries));
+    let raw = "我想打开 Linux Do。";
+    let ai = "打开 Linux.do 和 HY。";
+    let out = ChineseFormatter::format(raw, SceneMode::General, &cfg, &entries, Some(ai));
+    assert_eq!(out.primary_text, "打开 LinuxDo 和 HY。");
+    let mut edits = out.edits;
+    let i = edits.iter().position(|e| e.kind == EditKind::TermRestoration).unwrap();
+    let render = |items: &[TextEditItem]| ChineseFormatter::recompute_text(raw, items, &cfg, SceneMode::General);
+    assert_eq!(render(&edits), out.primary_text);
+    edits[i].applied = false;
+    assert_eq!(render(&edits), ai);
+    edits[i].applied = true;
+    edits.iter_mut().find(|e| e.kind == EditKind::LlmRewrite).unwrap().applied = false;
+    assert_eq!(render(&edits), "我想打开 LinuxDo。");
+    assert_eq!(ChineseFormatter::format(raw, SceneMode::General, &cfg, &entries, Some("打开新方案。")).primary_text, "打开新方案。");
+}
+
+#[test]
+fn spelling_remote_prompt_contains_only_visible_terms() {
+    let mut word = LexiconEntry::new("LinuxDo");
+    word.aliases = vec!["Linux Do".into()];
+    let entries = [word, LexiconEntry::new("晴宇"), LexiconEntry::new("私人专名")];
+    let raw = "请把 Linux Do 发给清雨";
+    let cfg = AppSettings::default();
+    let (local, hints) = ChineseFormatter::prepare_for_llm(raw, &entries, &cfg, 10);
+    let (cloud, visible) = ChineseFormatter::prepare_for_destination(raw, &entries, &cfg, SceneMode::General, 10, false);
+    assert_eq!(local, cloud);
+    assert!(hints.contains(&"晴宇".into()));
+    assert_eq!(visible, ["LinuxDo"]);
+    let terms = rewrite::visible_terms(&cloud, &["Linux".into(),"LinuxDo".into(),"晴宇".into(),"私人专名".into()]);
+    assert_eq!(terms,["LinuxDo"]);
+    let body = build_rewrite_messages(&cloud, SceneMode::General, &terms);
+    assert!(body.as_array().unwrap().last().unwrap()["content"].as_str().unwrap().contains("优先保留以下专有名词拼写：LinuxDo。"));
+}
+
+#[test]
+fn spelling_case_and_competing_outputs() {
+    let mut entries = Vec::new();
+    for (from, to) in [("Linux Do","Linuxdo"), ("Linux 度","LinuxDo"), ("HY","AGY")] {
+        let pair = history::Correction { from: from.into(), to: to.into() };
+        assert!(pair.teach(&mut entries));
+    }
+    assert_eq!(entries.len(), 2);
+    assert!(history::Correction::suggestions("时机测试","实机测试")[0].teach(&mut entries));
+    let run = |raw: &str, reply: Option<&str>| {
+        ChineseFormatter::format(raw, SceneMode::General, &AppSettings::default(), &entries, reply).primary_text
+    };
+    assert_eq!(run("等待时机测试新版，再做时机测试。", None), "等待时机测试新版，再做实机测试。");
+    assert_eq!(run("打开 Linux 度量工具和 Linux 度。", None), "打开 Linux 度量工具和 LinuxDo。");
+    assert_eq!(run("What can Linux do for me?", None), "What can Linux do for me?");
+    assert_eq!(run("Linux Do 和 Linux度。", None),"LinuxDo 和 LinuxDo。");
+    assert_eq!(run("打开 HY。", Some("现在打开 A G Y。")),"现在打开 AGY。");
+    assert_eq!(run("打开 HY。", Some("使用 AGY 或 HY。")),"使用 AGY 或 HY。");
+    assert_eq!(run("打开 HY。", Some("使用 HY 或 HY。")),"使用 HY 或 HY。");
 }

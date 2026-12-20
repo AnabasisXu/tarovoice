@@ -146,18 +146,26 @@ public protocol ASRTranscribing: Sendable {
     func transcribe(audioFileURL: URL, contextHints: [String], language: String?) async throws -> ASRResult
 }
 
-/// Read-only HTTP client for the existing loopback Qwen3-ASR 0.6B service (default 127.0.0.1:8412).
+/// Shared loopback transport for Qwen3-ASR and SenseVoice. Keep the original settings key.
 /// Never modifies the server or sends audio outside localhost.
 public final class LocalQwenASRClient: ASRTranscribing {
     public let baseURLString: String
     public let timeoutSeconds: Double
     private let session: URLSession
 
-    public var displayName: String { uiText("本机 Qwen3-ASR 0.6B") }
+    public var displayName: String {
+        Self.isSenseVoiceAddress(baseURLString) ? "SenseVoice" : uiText("本机 Qwen3-ASR 0.6B")
+    }
     public var engineLocation: EngineLocation { .local }
 
     public static let sharedAddress = "http://127.0.0.1:8412"
     public static let residentAddress = "http://127.0.0.1:18412"
+    public static let senseVoiceAddress = "http://127.0.0.1:18413"
+    public static func isSenseVoiceAddress(_ address: String) -> Bool {
+        let value = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        return value == senseVoiceAddress || value == senseVoiceAddress + "/"
+    }
+
     private let localAgentEnabled: Bool
 
     public static func isDefaultAddress(_ address: String) -> Bool {
@@ -221,7 +229,8 @@ public final class LocalQwenASRClient: ASRTranscribing {
         do {
             let (data, response) = try await get("health")
             guard let http = response as? HTTPURLResponse else { return conflict() }
-            if !expectAgent, http.statusCode == 200,
+            let dedicated = Self.isSenseVoiceAddress(base.absoluteString)
+            if !expectAgent, !dedicated, http.statusCode == 200,
                String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines) == "ok" {
                 // Do not mistake a generic "ok" from an unrelated process for an ASR server.
                 let status: Data
@@ -273,11 +282,15 @@ public final class LocalQwenASRClient: ASRTranscribing {
                 return result(.conflict, uiText("服务待确认"), uiText("\(port) 未返回模型名称，请核对是否为本机语音服务。"))
             }
             let name = URL(fileURLWithPath: model).lastPathComponent
-            if Self.isDefaultAddress(base.absoluteString) && !isAgent &&
-                !(model.localizedCaseInsensitiveContains("qwen") && model.localizedCaseInsensitiveContains("asr")) {
+            let normalized = model.lowercased().filter { $0 != "-" && $0 != "_" }
+            let isSenseVoice = normalized.contains("sensevoice")
+            let sharedQwen = model.localizedCaseInsensitiveContains("qwen") && model.localizedCaseInsensitiveContains("asr")
+            if !isSenseVoice && (dedicated || (Self.isDefaultAddress(base.absoluteString) && !isAgent && !sharedQwen)) {
                 return result(.conflict, uiText("服务待确认"), uiText("\(port) 返回了其他模型，请检查服务地址或模型名称。"))
             }
-            return result(isAgent ? .resident : .shared, isAgent ? uiText("清语常驻中") : uiText("本机已就绪"), "\(name) · \(address)")
+            var health = result(isAgent ? .resident : .shared, isAgent ? uiText("清语常驻中") : uiText("本机已就绪"), "\(name) · \(address)")
+            health.isSenseVoice = isSenseVoice
+            return health
         } catch let err as URLError where [.cannotConnectToHost, .cannotFindHost].contains(err.code) {
             return result(.offline, uiText("服务未启动"), uiText("未连接到 \(address)"))
         } catch {
@@ -320,14 +333,16 @@ public final class LocalQwenASRClient: ASRTranscribing {
         }
 
         var base = try validatedBaseURL()
-        if localAgentEnabled || Self.isDefaultAddress(baseURLString) {
+        var label = displayName
+        if localAgentEnabled || Self.isDefaultAddress(baseURLString) || Self.isSenseVoiceAddress(baseURLString) {
             let (endpoint, status) = await resolve(base)
             try Task.checkCancellation()
             guard status.isHealthy else { throw ASRError.serviceUnavailable(status.detail) }
             base = endpoint
+            label = status.isSenseVoice ? "SenseVoice" : uiText("本机 Qwen3-ASR 0.6B")
         }
         do {
-            return try await post(path: path, to: base)
+            return try await post(path: path, to: base, label: label)
         } catch ASRError.serverError(503, "model not ready")
                     where localAgentEnabled && base.absoluteString == Self.residentAddress {
             // The worker can yield between its health reply and accepting this POST.
@@ -337,11 +352,11 @@ public final class LocalQwenASRClient: ASRTranscribing {
             let status = await probe(shared, expectAgent: false)
             try Task.checkCancellation()
             guard status.localState == .shared else { throw ASRError.serviceUnavailable(status.detail) }
-            return try await post(path: path, to: shared)
+            return try await post(path: path, to: shared, label: status.isSenseVoice ? "SenseVoice" : displayName)
         }
     }
 
-    private func post(path: String, to base: URL) async throws -> ASRResult {
+    private func post(path: String, to base: URL, label: String) async throws -> ASRResult {
         let url = base.appendingPathComponent("transcribe")
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
@@ -361,7 +376,7 @@ public final class LocalQwenASRClient: ASRTranscribing {
                 throw ASRError.timeout(timeoutSeconds)
             }
             if err.code == .cannotConnectToHost || err.code == .networkConnectionLost || err.code == .cannotFindHost {
-                throw ASRError.serviceUnavailable(uiText("无法连接 \(base.absoluteString)，请确认本机 Qwen3-ASR 服务正在运行"))
+                throw ASRError.serviceUnavailable(uiText("无法连接 \(base.absoluteString)，请确认本机语音服务正在运行"))
             }
             throw err
         }
@@ -374,7 +389,7 @@ public final class LocalQwenASRClient: ASRTranscribing {
         let body = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if http.statusCode == 200 {
             guard !body.isEmpty else { throw ASRError.emptyTranscript }
-            return ASRResult(text: body, latencyMs: latency, engineLabel: displayName, location: .local)
+            return ASRResult(text: body, latencyMs: latency, engineLabel: http.value(forHTTPHeaderField: "X-ASR-Model") == "SenseVoice" ? "SenseVoice" : label, location: .local)
         }
 
         if body.lowercased().contains("empty transcript") ||

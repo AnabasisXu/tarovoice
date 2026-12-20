@@ -561,7 +561,7 @@ public final class LexiconStore {
     public func reviseHistory(id: UUID, text: String, selected: Set<HistoryCorrection>) -> Int? {
         guard let i = history.firstIndex(where: { $0.id == id }),
               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-        let pairs = HistoryCorrection.suggestions(history[i].displayText, text).filter(selected.contains)
+        let pairs = HistoryCorrection.review(history[i], draft: text, entries: entries).filter(selected.contains)
         var changed = history
         changed[i].revisedText = text == history[i].finalText ? nil : text
         var next = entries

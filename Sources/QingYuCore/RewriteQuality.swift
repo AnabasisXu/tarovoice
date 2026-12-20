@@ -20,7 +20,8 @@ extension ChineseFormatter {
         entries: [LexiconEntry],
         settings: AppSettings,
         scene: SceneMode = .general,
-        maxTerms: Int = 10
+        maxTerms: Int = 10,
+        includeRelatedTerms: Bool = true
     ) -> (text: String, matchedTerms: [String]) {
         let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return ("", []) }
@@ -47,6 +48,19 @@ extension ChineseFormatter {
             if seen.insert(key).inserted && terms.count < maxTerms {
                 terms.append(t)
             }
+        }
+
+        // Remote requests can repeat only spellings already present in the
+        // exact outgoing text. Do not search homophones or consult unused aliases.
+        if !includeRelatedTerms {
+            for edit in appliedAliases where edit.applied { add(edit.replacement) }
+            let initials = Set(prepared)
+            for entry in entries {
+                if terms.count >= maxTerms { break }
+                guard let first = entry.term.first, initials.contains(first), entry.term.count >= 2 else { continue }
+                if prepared.contains(entry.term) { add(entry.term) }
+            }
+            return (prepared, terms)
         }
 
         // 1. Terms produced by alias plan (including high-risk alias hits).
@@ -78,7 +92,7 @@ extension ChineseFormatter {
             let term = entry.term.trimmingCharacters(in: .whitespacesAndNewlines)
             guard term.count >= 2 else { continue }
             guard term.unicodeScalars.contains(where: { (0x4E00...0x9FFF).contains($0.value) }) else { continue }
-            let sylls = PinyinHelper.analyze(term).syllables
+            let sylls = entry.pinyin.isEmpty ? PinyinHelper.analyze(term).syllables : entry.pinyin.split(separator: " ").map(String.init)
             guard sylls.count >= 2 else { continue }
             let needle = " " + sylls.joined(separator: " ") + " "
             if joinedText.contains(needle) {

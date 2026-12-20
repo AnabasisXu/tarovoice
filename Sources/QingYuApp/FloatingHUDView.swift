@@ -857,7 +857,7 @@ struct CompactCandidateHUD: View {
             return "\(edit.kind.label)：\(edit.reason)"
         case .fillerRemoval:
             return edit.reason
-        case .aliasCorrection, .homophone, .spokenNumber:
+        case .aliasCorrection, .termRestoration, .homophone, .spokenNumber:
             return "\(edit.original) → \(edit.replacement)（\(edit.kind.label)）"
         case .selfCorrection, .llmRewrite:
             let shortOrig = edit.original.count > 26 ? String(edit.original.prefix(26)) + "…" : edit.original

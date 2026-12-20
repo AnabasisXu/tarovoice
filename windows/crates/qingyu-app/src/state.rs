@@ -40,7 +40,7 @@ use crate::icons::Icon;
 use crate::theme::Theme;
 use crate::widgets::{extract_host, is_loopback_host};
 
-pub const APP_VERSION: &str = "0.8.0";
+pub const APP_VERSION: &str = "0.8.1";
 const MAX_UNDO_STEPS: usize = 20;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -1098,10 +1098,27 @@ impl AppState {
         clear_tray_captured_window();
     }
 
+    pub fn uses_sense_voice(&self) -> bool {
+        if self.engine_health.is_healthy && self.engine_health.location == EngineLocation::Local
+            && self.engine_health.local_state.is_some()
+        {
+            return self.engine_health.is_sense_voice;
+        }
+        LocalQwenASRClient::is_sense_voice_address(&self.settings.local_qwen_url)
+    }
+
+    pub fn current_asr_title(&self) -> String {
+        if self.settings.asr_mode == ASREngineMode::LocalQwenHTTP && self.uses_sense_voice() {
+            "SenseVoice".to_owned()
+        } else {
+            self.settings.asr_mode.short_title()
+        }
+    }
+
     pub fn engine_status_line(&self) -> String {
         if self.recorder.is_recording() {
-            format!("{}{}", self.settings.asr_mode.short_title(), ui_text(" · 正在听写"))
-        } else if let HUDMode::Transcribing { is_polishing, .. } = self.hud_mode {
+            format!("{}{}", self.current_asr_title(), ui_text(" · 正在听写"))
+        } else if let HUDMode::Transcribing { is_polishing, ref engine_label, .. } = self.hud_mode {
             if is_polishing {
                 format!(
                     "{}{}",
@@ -1109,10 +1126,10 @@ impl AppState {
                     ui_text(" · 正在润色")
                 )
             } else {
-                format!("{}{}", self.settings.asr_mode.short_title(), ui_text(" · 正在识别"))
+                format!("{}{}", engine_label, ui_text(" · 正在识别"))
             }
         } else {
-            format!("{} · {}", self.settings.asr_mode.short_title(), self.engine_health.title)
+            format!("{} · {}", self.current_asr_title(), self.engine_health.title)
         }
     }
 
@@ -1402,6 +1419,15 @@ impl AppState {
 
     pub fn persist_settings(&mut self) {
         if let Ok(mut guard) = self.store.lock() {
+            if guard.settings.local_qwen_url != self.settings.local_qwen_url
+                || guard.settings.asr_mode != self.settings.asr_mode
+            {
+                self.health_request_id = Uuid::new_v4();
+                self.is_checking_health = false;
+                self.local_service_message = None;
+                self.local_prompt_copied_at = None;
+                self.engine_health = EngineHealth::unknown();
+            }
             guard.settings = self.settings.clone();
             if self.preview.is_none() {
                 guard.save_settings();
@@ -2493,7 +2519,11 @@ impl AppState {
         // Report the engine that will really run: local for private apps even when a cloud provider
         // is selected, and the current one if the user moved to a local engine while recording.
         self.hud_mode = HUDMode::Transcribing {
-            engine_label: current_dest.mode.short_title(),
+            engine_label: if current_dest.mode == ASREngineMode::LocalQwenHTTP && self.uses_sense_voice() {
+                "SenseVoice".to_owned()
+            } else {
+                current_dest.mode.short_title()
+            },
             location: current_dest.location,
             is_polishing: false,
         };
@@ -3197,6 +3227,7 @@ impl AppState {
     }
 
     pub fn resolve_focus_mismatch(&mut self, resolution: FocusMismatchResolution) {
+        if !matches!(self.hud_mode, HUDMode::FocusMismatch(_)) { return; }
         let HUDMode::FocusMismatch(prompt) = std::mem::replace(&mut self.hud_mode, HUDMode::Hidden) else {
             return;
         };
@@ -3848,7 +3879,7 @@ impl AppState {
         self.sync_from_store();
         self.update_sandbox_live_associations();
         let message = if n < selected.len() { "修订已保存，重复或冲突项未学习" }
-            else if n > 0 { "修订已保存并记入词库" } else { "修订已保存" };
+            else if n > 0 { "修订已保存并记入词库" } else { "修订已保存，词库未变" };
         self.show_banner(error.unwrap_or_else(||ui_text(message)), false);
     }
 

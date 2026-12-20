@@ -2,18 +2,19 @@ use std::time::Instant;
 
 use egui::{vec2, Align, Color32, CursorIcon, Layout, RichText, Sense, Ui};
 use qingyu_core::{
-    setup_prompt, ui_text, EngineLocation, LocalServiceState, LOCAL_ASR_GUIDE_URL,
-    MODEL_DOWNLOAD_URL,
+    setup_prompt, ui_text, EngineLocation, LocalQwenASRClient, LocalServiceState, LOCAL_ASR_GUIDE_URL,
+    sense_voice_setup_prompt, MODEL_DOWNLOAD_URL, SENSE_VOICE_MODEL_URL,
 };
 
 use crate::icons::{draw_icon, Icon};
 use crate::state::{local_is_default_address, AppState};
 use crate::theme::{lerp_color, Theme, TypeScale};
-use crate::widgets::{compact_switch, pill_tag, styled_button, ButtonStyle};
+use crate::widgets::{compact_switch, pill_tag, segmented_control, styled_button, ButtonStyle};
 
 /// `quiet_when_ready` drops the headline once the service works and aligns everything to the left.
 pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, compact: bool, quiet_when_ready: bool) {
     let standard = local_is_default_address(&state.settings.local_qwen_url);
+    let dedicated = LocalQwenASRClient::is_sense_voice_address(&state.settings.local_qwen_url);
     let local_state = state.engine_health.local_state;
     let offline = local_state == Some(LocalServiceState::Offline);
     let ready = state.engine_health.is_healthy && state.engine_health.location == EngineLocation::Local;
@@ -21,13 +22,23 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
     let autostart = state.local_service_status.autostart_enabled;
     let installed = state.local_install.is_complete();
     let offer_agent = standard && !resident_running && offline && installed;
-    let needs_setup = standard && offline && !resident_running && !autostart && !offer_agent;
+    let needs_setup = if dedicated {
+        matches!(local_state, Some(LocalServiceState::Offline | LocalServiceState::Conflict | LocalServiceState::Failed))
+    } else {
+        standard && offline && !resident_running && !autostart && !offer_agent
+    };
     let warning = local_state.is_some_and(LocalServiceState::has_conflict)
         || local_state == Some(LocalServiceState::Failed)
         || state.local_service_message.is_some();
 
     let title = if ready && local_state == Some(LocalServiceState::ResidentWithConflict) {
         ui_text("端口冲突，已切换到清语常驻")
+    } else if ready && state.uses_sense_voice() {
+        ui_text("SenseVoice 已就绪")
+    } else if dedicated && offline {
+        ui_text("设置本机 SenseVoice")
+    } else if dedicated && local_state.is_none() {
+        ui_text("正在检测 SenseVoice")
     } else if ready {
         if local_state == Some(LocalServiceState::Resident) {
             ui_text("本机千问常驻中")
@@ -50,20 +61,24 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
         state.engine_health.title.clone()
     };
 
-    let description = if ready || warning || (!offline && local_state.is_some()) || !standard {
+    let description = if dedicated && local_state.is_none() {
+        LocalQwenASRClient::SENSE_VOICE_ADDRESS.to_owned()
+    } else if ready || warning || (!offline && local_state.is_some()) || !standard {
         state.engine_health.detail.clone()
     } else {
         ui_text("Qwen3-ASR-0.6B · 语音在这台 Mac 上识别")
     };
 
-    let hint = if let Some(ref msg) = state.local_service_message {
+    let hint = if dedicated && offline {
+        ui_text("把提示词发给本机 AI 助手，或按指南启动服务。")
+    } else if let Some(ref msg) = state.local_service_message {
         msg.clone()
     } else if ready {
         if local_state == Some(LocalServiceState::ResidentWithConflict) {
             ui_text("原有程序仍在运行，无需更改它的设置。")
         } else if local_state == Some(LocalServiceState::Resident) {
             ui_text("登录后自动启动，退出清语也能保持运行。")
-        } else if autostart {
+        } else if standard && autostart {
             ui_text("优先使用已有服务，清语常驻待命。")
         } else {
             ui_text("正在复用已有服务，无需重复安装。")
@@ -94,11 +109,32 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
     ui.with_layout(Layout::top_down(align), |ui| {
         ui.spacing_mut().item_spacing.y = if compact { 11.0 } else { 14.0 };
 
+        if standard || dedicated {
+            let mut use_lightweight = dedicated;
+            let shared_name = if standard && state.uses_sense_voice() {
+                ui_text("共享服务 · 8412")
+            } else {
+                "Qwen3-ASR".to_owned()
+            };
+            let choices = [(false, shared_name), (true, ui_text("SenseVoice · 轻量"))];
+            if segmented_control(ui, theme, &mut use_lightweight, &choices, avail_w.min(370.0), 36.0) {
+                let url = if use_lightweight {
+                    LocalQwenASRClient::SENSE_VOICE_ADDRESS
+                } else {
+                    LocalQwenASRClient::SHARED_ADDRESS
+                };
+                if state.settings.set_local_qwen_url(url) == Ok(true) {
+                    state.persist_settings();
+                    state.refresh_engine_health();
+                }
+            }
+        }
+
         // Status badge when ready or conflict/loading/failed
         if let Some(st) = local_state.filter(|_| !quiet) {
             match st {
                 LocalServiceState::Shared => {
-                    pill_tag(ui, theme, &ui_text("共用 TaroBird"), theme.success, theme.success_soft, Color32::TRANSPARENT, Some(Icon::CheckCircle));
+                    pill_tag(ui, theme, &state.engine_health.title, theme.success, theme.success_soft, Color32::TRANSPARENT, Some(Icon::CheckCircle));
                 }
                 LocalServiceState::Resident => {
                     pill_tag(ui, theme, &ui_text("清语常驻中"), theme.success, theme.success_soft, Color32::TRANSPARENT, Some(Icon::CheckCircle));
@@ -149,7 +185,7 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
         let btn_area_w = avail_w.min(440.0);
         if needs_setup {
             let copied = state.local_prompt_copied_at.is_some();
-            let show_download = state.local_install.model.is_none();
+            let show_download = dedicated || state.local_install.model.is_none();
             let each_w = if show_download { (btn_area_w - 12.0) * 0.5 } else { btn_area_w.min(240.0) };
             ui.allocate_ui_with_layout(
                 vec2(if show_download { btn_area_w } else { each_w }, 46.0),
@@ -163,11 +199,7 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
                     let lbl = ui_text(if copied { "已复制提示词" } else { "复制安装提示词" });
                     let ic = if copied { Icon::Check } else { Icon::Copy };
                     if styled_button(ui, theme, &lbl, Some(ic), None, pstyle, true).clicked() {
-                        let prompt = setup_prompt();
-                        if state.copy_text(&prompt) {
-                            state.local_prompt_copied_at = Some(Instant::now());
-                            state.show_banner(ui_text("已复制安装提示词"), false);
-                        }
+                        copy_setup_prompt(state, dedicated);
                     }
 
                     if show_download {
@@ -187,7 +219,7 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
                         if styled_button(ui, theme, &ui_text("模型下载页"), Some(Icon::ArrowUpRight), None, sstyle, true)
                             .clicked()
                         {
-                            state.open_external_url(MODEL_DOWNLOAD_URL);
+                            state.open_external_url(if dedicated { SENSE_VOICE_MODEL_URL } else { MODEL_DOWNLOAD_URL });
                         }
                     }
                 },
@@ -236,6 +268,8 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
         let mut clicked_stop = false;
         let mut clicked_recheck = false;
         let guide_lbl = ui_text("安装指南");
+        let show_prompt_link = ready && state.uses_sense_voice();
+        let prompt_lbl = ui_text(if state.local_prompt_copied_at.is_some() { "已复制提示词" } else { "复制安装提示词" });
         let model_lbl = ui_text("选择模型文件夹");
         let stop_lbl = ui_text("关闭清语常驻");
         let recheck_lbl = ui_text(if state.is_checking_health { "检测中…" } else { "重新检测" });
@@ -243,11 +277,15 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
         let measure = |s: &str| ui.painter().layout_no_wrap(s.to_string(), font.clone(), theme.accent).size().x;
         let mut links_w = measure(&guide_lbl) + measure(&recheck_lbl) + 17.0;
         let mut link_count = 2usize;
-        if needs_setup || offer_agent || installed {
+        if show_prompt_link {
+            links_w += measure(&prompt_lbl);
+            link_count += 1;
+        }
+        if standard && (needs_setup || offer_agent || installed) {
             links_w += measure(&model_lbl);
             link_count += 1;
         }
-        if resident_running || autostart {
+        if standard && (resident_running || autostart) {
             links_w += measure(&stop_lbl);
             link_count += 1;
         }
@@ -274,12 +312,15 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
             if link_btn(ui, &guide_lbl, None) {
                 clicked_guide = true;
             }
-            if needs_setup || offer_agent || installed {
+            if show_prompt_link && link_btn(ui, &prompt_lbl, None) {
+                copy_setup_prompt(state, true);
+            }
+            if standard && (needs_setup || offer_agent || installed) {
                 if link_btn(ui, &model_lbl, None) {
                     clicked_model = true;
                 }
             }
-            if resident_running || autostart {
+            if standard && (resident_running || autostart) {
                 if link_btn(ui, &stop_lbl, None) && !state.changing_local_service {
                     clicked_stop = true;
                 }
@@ -290,7 +331,11 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
         });
 
         if clicked_guide {
-            state.open_external_url(LOCAL_ASR_GUIDE_URL);
+            if state.uses_sense_voice() {
+                state.open_external_url(&format!("{LOCAL_ASR_GUIDE_URL}#sensevoice"));
+            } else {
+                state.open_external_url(LOCAL_ASR_GUIDE_URL);
+            }
         }
         if clicked_model {
             state.choose_local_model_folder();
@@ -303,4 +348,12 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
             state.refresh_engine_health();
         }
     });
+}
+
+fn copy_setup_prompt(state: &mut AppState, sense_voice: bool) {
+    let prompt = if sense_voice { sense_voice_setup_prompt() } else { setup_prompt() };
+    if state.copy_text(&prompt) {
+        state.local_prompt_copied_at = Some(Instant::now());
+        state.show_banner(ui_text("已复制安装提示词"), false);
+    }
 }

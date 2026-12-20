@@ -167,6 +167,91 @@ fn collect_text(shape: &Shape, out: &mut Vec<(String, Rect)>) {
 }
 
 #[test]
+fn focus_card_resolves_once_and_new_session_resets_to_copy() {
+    use crate::hud::{render_focus_mismatch_card, HudAction};
+    use crate::state::{FocusMismatchPrompt, FocusMismatchResolution::*};
+    use egui::Key;
+    use qingyu_core::FocusTarget;
+    use qingyu_platform::FocusSnapshot;
+
+    let page = Page::open(AppTab::Engines);
+    let session = page.state.build_showcase_session("测试", SceneMode::General, "Notes", 1);
+    let snapshot = |pid, app| FocusSnapshot {
+        target: FocusTarget::new(pid, "test.exe", app),
+        is_password: false, element_runtime_id: None, caret: None, hwnd: 1, is_elevated: false,
+    };
+    let mut prompt = FocusMismatchPrompt {
+        text: session.edited_text.clone(), raw_text: session.raw_text.clone(),
+        style: session.primary_style, session, expected: snapshot(10, "Notes"), actual: snapshot(20, "Browser"),
+    };
+    let press = |prompt: &FocusMismatchPrompt, key| {
+        let mut actions = vec![];
+        let events = [true, false].into_iter().map(|pressed| Event::Key {
+            key, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE,
+        }).collect();
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SCREEN)),
+            focused: true, events, ..Default::default()
+        };
+        let _ = page.ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                render_focus_mismatch_card(ui, &page.theme, prompt, true, &mut actions)
+            });
+        });
+        actions.into_iter().filter_map(|action| match action {
+            HudAction::ResolveFocusMismatch(choice) => Some(choice),
+            _ => None,
+        }).collect::<Vec<_>>()
+    };
+    assert!(press(&prompt, Key::ArrowDown).is_empty());
+    assert_eq!(press(&prompt, Key::Enter), [InsertIntoActual]);
+    prompt.session.id = uuid::Uuid::new_v4();
+    assert_eq!(press(&prompt, Key::Enter), [CopyOnly]);
+    assert!(press(&prompt, Key::ArrowUp).is_empty());
+    assert_eq!(press(&prompt, Key::Enter), [ReturnToExpected]);
+}
+
+#[test]
+fn local_switch_persists_and_never_enables_uploads() {
+    use qingyu_core::LocalQwenASRClient;
+    let mut page = Page::open(AppTab::Engines);
+    assert_eq!(page.stored().local_qwen_url, LocalQwenASRClient::SHARED_ADDRESS);
+    page.click("SenseVoice · 轻量");
+    assert_eq!(page.stored().local_qwen_url, LocalQwenASRClient::SENSE_VOICE_ADDRESS);
+    assert_eq!(page.state.current_asr_title(), "SenseVoice");
+    assert!(page.shows("SenseVoice"));
+    assert!(!page.shows("本机千问 Qwen3-ASR 0.6B"));
+    assert_eq!(page.stored().asr_mode, ASREngineMode::LocalQwenHTTP);
+    assert!(!page.stored().allow_external_audio_upload);
+    page.click("Qwen3-ASR");
+    assert_eq!(page.stored().local_qwen_url, LocalQwenASRClient::SHARED_ADDRESS);
+    assert!(!page.state.uses_sense_voice());
+}
+
+#[test]
+fn sense_voice_setup_links_follow_service_state_even_with_qwen_installed() {
+    use qingyu_core::{EngineHealth, EngineLocation, LocalServiceState};
+    let mut page = Page::open(AppTab::Engines);
+    page.click("SenseVoice · 轻量");
+    page.state.local_install.model = Some("qwen".into());
+    page.state.local_install.python = Some("python".into());
+    for state in [LocalServiceState::Offline, LocalServiceState::Conflict, LocalServiceState::Failed, LocalServiceState::Shared] {
+        let ready = state == LocalServiceState::Shared;
+        page.state.engine_health = EngineHealth::new(ready, EngineLocation::Local,
+            "SenseVoice", "127.0.0.1:18413", None, Some(state));
+        page.state.engine_health.is_sense_voice = ready;
+        page.frame(Vec::new());
+        page.frame(Vec::new());
+        assert!(page.shows("复制安装提示词"));
+        assert_eq!(page.shows("模型下载页"), !ready);
+        assert!(!page.shows("选择模型文件夹") && !page.shows("开启常驻"));
+    }
+    page.state.local_prompt_copied_at = Some(std::time::Instant::now());
+    page.click("Qwen3-ASR");
+    assert!(page.state.local_prompt_copied_at.is_none());
+}
+
+#[test]
 fn browsing_a_speech_service_does_not_switch_to_it() {
     let mut page = Page::open(AppTab::Engines);
     let mode = ASREngineMode::AliyunQwen;
@@ -194,9 +279,9 @@ fn browsing_a_speech_service_does_not_switch_to_it() {
     assert_eq!(page.state.engines_ui.viewed_asr, None);
     assert_eq!(page.stored().asr_mode, mode);
 
-    page.click_rail("本机千问");
+    page.click_rail("本机识别");
     assert_eq!(page.state.settings.asr_mode, mode);
-    page.click("切换到本机千问");
+    page.click("切换到本机识别");
     assert_eq!(page.state.settings.asr_mode, ASREngineMode::LocalQwenHTTP);
 }
 

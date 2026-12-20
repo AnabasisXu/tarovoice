@@ -422,12 +422,23 @@ final class AppViewModel: ObservableObject {
         hudController = nil
     }
 
+    var usesSenseVoice: Bool {
+        if engineHealth.isHealthy && engineHealth.location == .local && engineHealth.localState != nil {
+            return engineHealth.isSenseVoice
+        }
+        return LocalQwenASRClient.isSenseVoiceAddress(settings.localQwenURL)
+    }
+
+    var currentASRTitle: String {
+        settings.asrMode == .localQwenHTTP && usesSenseVoice ? "SenseVoice" : settings.asrMode.shortTitle
+    }
+
     var engineStatusLine: String {
         switch hudMode {
         case .recording(_, _, let location): return location.label + uiText(" · 正在听写")
         case .transcribing(let engine, _, let isPolishing):
             return engine + (isPolishing ? uiText(" · 正在润色") : uiText(" · 正在识别"))
-        default: return settings.asrMode.shortTitle + " · " + engineHealth.title
+        default: return currentASRTitle + " · " + engineHealth.title
         }
     }
 
@@ -1416,7 +1427,8 @@ final class AppViewModel: ObservableObject {
             target: target, destination: original ?? selected, focus: recordingFocus)
         let sceneOverride: SceneMode? = inSandbox ? sandboxScene : nil
 
-        setHUDMode(.transcribing(engineLabel: client.displayName, location: client.engineLocation), openPanel: !inSandbox || isFloatingPanelVisible)
+        let label = client.engineLocation == .local && usesSenseVoice ? "SenseVoice" : client.displayName
+        setHUDMode(.transcribing(engineLabel: label, location: client.engineLocation), openPanel: !inSandbox || isFloatingPanelVisible)
 
         transcriptionTask?.cancel()
         preservePendingDirectPolishIfAny()
@@ -2775,7 +2787,7 @@ final class AppViewModel: ObservableObject {
         syncFromStore()
         updateSandboxLiveAssociations()
         let result = count < selected.count ? uiText("修订已保存，重复或冲突项未学习")
-            : count > 0 ? uiText("修订已保存并记入词库") : uiText("修订已保存")
+            : count > 0 ? uiText("修订已保存并记入词库") : uiText("修订已保存，词库未变")
         showBanner(store.lastPersistenceError ?? result)
         return true
     }

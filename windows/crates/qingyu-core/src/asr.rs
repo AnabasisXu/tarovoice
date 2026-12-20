@@ -140,7 +140,7 @@ impl ASRProvider for ASRClient {
     }
 }
 
-/// Read-only HTTP client for the loopback Qwen3-ASR 0.6B service (default `127.0.0.1:8412`,
+/// Shared local HTTP transport for Qwen3-ASR and SenseVoice (default `127.0.0.1:8412`,
 /// resident fallback `127.0.0.1:18412`). Never sends audio outside literal loopback.
 #[derive(Clone, Debug)]
 pub struct LocalQwenASRClient {
@@ -171,6 +171,13 @@ struct TaroBirdStatus {
 
 impl LocalQwenASRClient {
     pub const SHARED_ADDRESS: &'static str = "http://127.0.0.1:8412";
+    pub const SENSE_VOICE_ADDRESS: &'static str = "http://127.0.0.1:18413";
+
+    pub fn is_sense_voice_address(address: &str) -> bool {
+        let address = address.trim();
+        address.strip_suffix('/').unwrap_or(address) == Self::SENSE_VOICE_ADDRESS
+    }
+
     pub const RESIDENT_ADDRESS: &'static str = "http://127.0.0.1:18412";
 
     pub fn is_default_address(address: &str) -> bool {
@@ -229,7 +236,11 @@ impl LocalQwenASRClient {
     }
 
     pub fn display_name(&self) -> String {
-        ui_text("本机 Qwen3-ASR 0.6B")
+        if Self::is_sense_voice_address(&self.base_url) {
+            "SenseVoice".to_owned()
+        } else {
+            ui_text("本机 Qwen3-ASR 0.6B")
+        }
     }
 
     pub fn engine_location(&self) -> EngineLocation {
@@ -380,7 +391,8 @@ impl LocalQwenASRClient {
             }
         };
 
-        if !expect_agent
+        let dedicated = Self::is_sense_voice_address(base.as_str());
+        if !expect_agent && !dedicated
             && status_code == 200
             && String::from_utf8_lossy(&data).trim() == "ok"
         {
@@ -514,17 +526,16 @@ impl LocalQwenASRClient {
         }
         let name = model.rsplit(['/', '\\']).next().unwrap_or(model);
         let model_lower = model.to_ascii_lowercase();
-        if self.is_default_shared(base)
-            && !is_agent
-            && !(model_lower.contains("qwen") && model_lower.contains("asr"))
-        {
+        let is_sense_voice = model_lower.replace(['-', '_'], "").contains("sensevoice");
+        let shared_qwen = model_lower.contains("qwen") && model_lower.contains("asr");
+        if !is_sense_voice && (dedicated || (self.is_default_shared(base) && !is_agent && !shared_qwen)) {
             return result(
                 LocalServiceState::Conflict,
                 ui_text("服务待确认"),
                 ui_text_fmt("{0} 返回了其他模型，请检查服务地址或模型名称。", &[&port_str]),
             );
         }
-        result(
+        let mut health = result(
             if is_agent {
                 LocalServiceState::Resident
             } else {
@@ -536,7 +547,9 @@ impl LocalQwenASRClient {
                 ui_text("本机已就绪")
             },
             format!("{name} · {address}"),
-        )
+        );
+        health.is_sense_voice = is_sense_voice;
+        health
     }
 
     pub async fn check_agent_port(&self) -> EngineHealth {
@@ -613,18 +626,20 @@ impl LocalQwenASRClient {
         let path_str = standardized_local_path(audio_file);
 
         let shared = self.validated_base_url()?;
-        let (target, is_resident) = if self.local_agent_enabled || Self::is_default_address(&self.base_url) {
+        let (target, is_resident, sense_voice) = if self.local_agent_enabled
+            || self.is_default_shared(&shared) || Self::is_sense_voice_address(&self.base_url)
+        {
             let (endpoint, is_res, status) = self.resolve(&shared).await;
             if !status.is_healthy {
                 return Err(ASRError::ServiceUnavailable(status.detail));
             }
-            (endpoint, is_res)
+            (endpoint, is_res, status.is_sense_voice)
         } else {
-            (shared.clone(), false)
+            (shared.clone(), false, false)
         };
 
         let timeout_secs = CloudASRSupport::effective_timeout(self.timeout_seconds, meta.len());
-        match self.post(&path_str, &target, timeout_secs).await {
+        match self.post(&path_str, &target, timeout_secs, sense_voice).await {
             Ok(res) => Ok(res),
             Err(ASRError::ServerError(503, body))
                 if body == "model not ready" && self.local_agent_enabled && is_resident =>
@@ -633,13 +648,13 @@ impl LocalQwenASRClient {
                 if status.local_state != Some(LocalServiceState::Shared) {
                     return Err(ASRError::ServiceUnavailable(status.detail));
                 }
-                self.post(&path_str, &shared, timeout_secs).await
+                self.post(&path_str, &shared, timeout_secs, status.is_sense_voice).await
             }
             Err(err) => Err(err),
         }
     }
 
-    async fn post(&self, path: &str, base: &Url, timeout_secs: f64) -> Result<ASRResult, ASRError> {
+    async fn post(&self, path: &str, base: &Url, timeout_secs: f64, sense_voice: bool) -> Result<ASRResult, ASRError> {
         let client = Self::shared_http_client(base)?;
         let url = join_route(base, "transcribe");
         let start = Instant::now();
@@ -658,7 +673,7 @@ impl LocalQwenASRClient {
                 if err.is_connect() {
                     let base_str = base.as_str().trim_end_matches('/');
                     return Err(ASRError::ServiceUnavailable(ui_text_fmt(
-                        "无法连接 {0}，请确认本机 Qwen3-ASR 服务正在运行",
+                        "无法连接 {0}，请确认本机语音服务正在运行",
                         &[base_str],
                     )));
                 }
@@ -670,6 +685,7 @@ impl LocalQwenASRClient {
         };
         let latency = start.elapsed().as_millis() as i64;
         let status = resp.status().as_u16();
+        let sense_voice = sense_voice || resp.headers().get("X-ASR-Model").is_some_and(|v| v == "SenseVoice");
         let bytes = resp
             .bytes()
             .await
@@ -683,7 +699,7 @@ impl LocalQwenASRClient {
             return Ok(ASRResult::new(
                 body,
                 latency,
-                self.display_name(),
+                if sense_voice { "SenseVoice".to_owned() } else { ui_text("本机 Qwen3-ASR 0.6B") },
                 EngineLocation::Local,
             ));
         }

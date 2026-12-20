@@ -314,6 +314,19 @@ private enum PreviewSnapshotRenderer {
         guard saveMainWindow(vmOnboard, width: 1220, height: 808,
                              to: dirURL.appendingPathComponent("engines-tarobird.png")) else { return false }
 
+        vmOnboard.settings.localQwenURL = LocalQwenASRClient.senseVoiceAddress
+        vmOnboard.engineHealth = EngineHealth(isHealthy: false, title: uiText("服务未启动"),
+            detail: uiText("未连接到 \("127.0.0.1:18413")"), localState: .offline)
+        guard localWelcome("welcome-sensevoice-setup"),
+              saveMainWindow(vmOnboard, width: 1220, height: 808,
+                             to: dirURL.appendingPathComponent("engines-sensevoice-setup.png")) else { return false }
+        vmOnboard.engineHealth = EngineHealth(isHealthy: true, title: uiText("本机已就绪"),
+            detail: "SenseVoiceSmall-int8 · 127.0.0.1:18413", localState: .shared)
+        vmOnboard.engineHealth.isSenseVoice = true
+        guard localWelcome("welcome-sensevoice"),
+              saveMainWindow(vmOnboard, width: 1220, height: 808,
+                             to: dirURL.appendingPathComponent("engines-sensevoice.png")) else { return false }
+
         // Standalone transparent HUD card & recording capsule for README hero banner compositing
         let heroHUD = CompactCandidateHUD(
             session: session,

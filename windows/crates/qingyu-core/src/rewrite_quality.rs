@@ -60,6 +60,17 @@ impl ChineseFormatter {
         scene: SceneMode,
         max_terms: usize,
     ) -> (String, Vec<String>) {
+        Self::prepare_for_destination(raw_text, entries, settings, scene, max_terms, true)
+    }
+
+    pub fn prepare_for_destination(
+        raw_text: &str,
+        entries: &[LexiconEntry],
+        settings: &AppSettings,
+        scene: SceneMode,
+        max_terms: usize,
+        include_related_terms: bool,
+    ) -> (String, Vec<String>) {
         let trimmed = raw_text.trim();
         if trimmed.is_empty() {
             return (String::new(), Vec::new());
@@ -84,6 +95,19 @@ impl ChineseFormatter {
 
         let mut terms: Vec<String> = Vec::new();
         let mut seen: BTreeSet<String> = BTreeSet::new();
+
+        if !include_related_terms {
+            for edit in applied_aliases.iter().filter(|e| e.applied) {
+                push_unique_term(&mut terms, &mut seen, &edit.replacement, max_terms);
+            }
+            for entry in entries.iter().filter(|e| e.enabled) {
+                if terms.len() >= max_terms { break; }
+                if entry.term.chars().count() >= 2 && prepared.contains(&entry.term) {
+                    push_unique_term(&mut terms, &mut seen, &entry.term, max_terms);
+                }
+            }
+            return (prepared, terms);
+        }
 
         for edit in &alias_plan {
             push_unique_term(&mut terms, &mut seen, &edit.replacement, max_terms);
@@ -131,7 +155,12 @@ impl ChineseFormatter {
             if term.chars().count() < 2 || !term.chars().any(|c| ('\u{4E00}'..='\u{9FFF}').contains(&c)) {
                 continue;
             }
-            let sylls = PinyinHelper::analyze(term).syllables;
+            let fallback;
+            let pinyin = if entry.pinyin.is_empty() {
+                fallback = PinyinHelper::analyze(term).joined;
+                &fallback
+            } else { &entry.pinyin };
+            let sylls: Vec<_> = pinyin.split_whitespace().collect();
             if sylls.len() < 2 {
                 continue;
             }

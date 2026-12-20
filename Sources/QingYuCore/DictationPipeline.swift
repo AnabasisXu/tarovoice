@@ -350,11 +350,10 @@ public final class DictationPipeline {
         let effectiveBundleID = target?.bundleID ?? activeBundleID
         let client = makeASRClient(for: effectiveBundleID)
         let initialSettings = store.settings
-        // The external upload toggle covers audio only, not the personal dictionary.
-        let hints = client is LocalQwenASRClient ? store.contextHints(limit: 40) : []
+        // Local Qwen's /transcribe request uses only the audio path.
         let asr = try await client.transcribe(
             audioFileURL: url,
-            contextHints: hints,
+            contextHints: [],
             language: client is LocalQwenASRClient ? "zh" : nil
         )
         try Task.checkCancellation()
@@ -395,8 +394,10 @@ public final class DictationPipeline {
         guard !isPrivateApp(bundleID: activeBundleID) else { return nil }
         let settings = store.settings
         let entries = store.entries
+        let endpoint = settings.effectiveRewriteEndpoint(for: settings.rewritePresetID)
+        let local = URL(string: endpoint).map(EngineEndpoint.loopback) == true
         let prepTask = Task.detached(priority: .userInitiated) {
-            ChineseFormatter.prepareForLLM(rawText: rawText, entries: entries, settings: settings, scene: scene, maxTerms: 10)
+            ChineseFormatter.prepareForLLM(rawText: rawText, entries: entries, settings: settings, scene: scene, maxTerms: 10, includeRelatedTerms: local)
         }
         let (prepared, matchedTerms) = await withTaskCancellationHandler {
             await prepTask.value
