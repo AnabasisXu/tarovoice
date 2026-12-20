@@ -2,26 +2,11 @@
 
 **English** &nbsp; · &nbsp; [简体中文](README.zh-CN.md) &nbsp; · &nbsp; [日本語](README.ja.md)
 
-<a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/hero-banner-en.png" width="100%" alt="QingYu voice typing in a team chat on macOS and Windows" /></a>
+<a href="https://github.com/cloveric/tarovoice/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/hero-banner-dark-en.webp"><img src="docs/assets/home/hero-banner-en.webp" width="100%" alt="QingYu voice typing in a team chat on macOS and Windows"></picture></a>
 
 # QingYu · Local voice typing for Mac and Windows
 
-Dictate a reply, a project name or a whole paragraph. **QingYu** puts it at your cursor and remembers the spellings you choose to teach it.
-
-<p>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.3"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.8.3" /></a>
-  <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14+" /></a>
-  <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/windows.svg" height="22" alt="Windows 10 / 11" /></a>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.3"><img src="docs/assets/badges/verified-en.svg" height="22" alt="Apple notarized" /></a>
-  <a href="LICENSE"><img src="docs/assets/badges/license.svg" height="22" alt="Apache 2.0" /></a>
-  <br />
-  <a href="docs/LOCAL_ASR.md"><img src="docs/assets/badges/local.svg" height="22" alt="SenseVoice + Qwen3-ASR" /></a>
-  <a href="docs/PROVIDERS.md"><img src="docs/assets/badges/asr-en.svg" height="22" alt="8 API options" /></a>
-  <a href="Package.swift"><img src="docs/assets/badges/swift.svg" height="22" alt="Swift" /></a>
-  <a href="windows/README.md"><img src="docs/assets/badges/rust.svg" height="22" alt="Rust and egui" /></a>
-  <a href="https://github.com/cloveric/tarovoice/actions/workflows/ci.yml"><img src="https://github.com/cloveric/tarovoice/actions/workflows/ci.yml/badge.svg?branch=main" height="22" alt="Mac CI" /></a>
-  <a href="https://github.com/cloveric/tarovoice/actions/workflows/windows-ci.yml"><img src="https://github.com/cloveric/tarovoice/actions/workflows/windows-ci.yml/badge.svg?branch=main" height="22" alt="Windows CI" /></a>
-</p>
+Press a shortcut, speak, and the text lands at your cursor. **QingYu** is open source, can transcribe entirely on your computer, and remembers the spellings you teach it.
 
 <a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.3/QingYu-v0.8.3-arm64.dmg"><img src="docs/assets/badges/download-en.svg" width="244" height="56" alt="Download for Mac · Apple silicon" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.3/QingYu-v0.8.3-win-x64-setup.exe"><img src="docs/assets/badges/download-win-en.svg" width="244" height="56" alt="Download for Windows x64" /></a>
 
@@ -29,11 +14,35 @@ Dictate a reply, a project name or a whole paragraph. **QingYu** puts it at your
 
 Apple silicon · macOS 14+　/　Windows 10 or 11 · x64 · unsigned
 
+<p>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.3"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.8.3" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14+" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/windows.svg" height="22" alt="Windows 10 / 11" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.3"><img src="docs/assets/badges/verified-en.svg" height="22" alt="Apple notarized" /></a>
+  <a href="LICENSE"><img src="docs/assets/badges/license.svg" height="22" alt="Apache 2.0" /></a>
+</p>
+
+[What’s new](#whats-new) · [Get started](#get-started) · [Pick an engine](#pick-an-engine) · [Teach a spelling](#teach-a-spelling) · [AI polish](#ai-polish) · [Shortcuts](#shortcuts-and-insertion) · [Extras](#everyday-extras) · [Privacy](#data-and-privacy) · [Build](#build)
+
 </div>
 
-[Get started](#get-started) · [Pick an engine](#pick-an-engine) · [Teach a spelling](#teach-a-spelling) · [AI polish](#ai-polish) · [Data and privacy](#data-and-privacy) · [Build](#build)
+<p align="center">
+  <a href="#ai-polish"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-language-dark-en.webp"><img src="docs/assets/home/card-language-en.webp" width="49%" alt="Written in the language you spoke. Mix English, Chinese and Japanese, and AI polish keeps each one as you said it."></picture></a>
+  <a href="#teach-a-spelling"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-learn-dark-en.webp"><img src="docs/assets/home/card-learn-en.webp" width="49%" alt="Fix it once and it sticks. Correct HY to AGY, tick what to remember, and WHY stays as it is."></picture></a>
+  <a href="#ai-polish"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-polish-dark-en.webp"><img src="docs/assets/home/card-polish-en.webp" width="49%" alt="From spoken to ready to send. Three levels, six tones and your own instructions, with a local model or your own API key."></picture></a>
+  <a href="#pick-an-engine"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-local-dark-en.webp"><img src="docs/assets/home/card-local-en.webp" width="49%" alt="Transcribe on your own computer. SenseVoice runs on a CPU, Qwen3-ASR is one click away, and there are eight API options."></picture></a>
+  <a href="#shortcuts-and-insertion"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-shortcut-dark-en.webp"><img src="docs/assets/home/card-shortcut-en.webp" width="49%" alt="Record your own shortcut. Hold to talk, or press to start and press to stop. Press Esc to cancel."></picture></a>
+  <a href="#everyday-extras"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-theme-dark-en.webp"><img src="docs/assets/home/card-theme-en.webp" width="49%" alt="Four palettes, light and dark, with a larger text size, on Mac and Windows."></picture></a>
+</p>
 
-> **New in v0.8.3** · Press **Esc** to cancel dictation before text appears. You can change the key in **Permissions**. On Windows, local Qwen can restart automatically if the service stops.
+## What’s new
+
+- **v0.8.3** · Press Esc to cancel while recording, transcribing or polishing. You can change the key. On Windows, start local Qwen once or at every login, and QingYu tries to recover its own worker if it stops. The dictionary editor no longer gets stuck behind a gray overlay.
+- **v0.8.2** · AI polish keeps English, Chinese and Japanese in the language you spoke. Record your own shortcut, or double-tap right Ctrl. On Windows, choose the paste key for terminals and remote desktops. The Mac command-line tool has its own download.
+- **v0.8.1** · Run SenseVoice locally, next to Qwen3-ASR. Copy a setup prompt for your AI assistant. On Windows, the focus card works from the keyboard.
+- **v0.8.0** · Edit any entry in History, choose which corrections to remember and undo them later. The dictionary and prediction pages have a cleaner layout.
+
+[Full changelog](CHANGELOG.md) (in Chinese)
 
 ## Get started
 
@@ -57,25 +66,13 @@ Apple silicon · macOS 14+　/　Windows 10 or 11 · x64 · unsigned
 
 **Speech & Style → Local ASR** stays available after setup. A SenseVoice service already running on `8412` can be shared. Interface language and speech language are independent. The interface supports English, Chinese and Japanese. Speech languages depend on the model.
 
-| Set up a service | Check the active model and port |
-| --- | --- |
-| ![Local setup with a prompt for your assistant](docs/assets/onboarding-light-en.png) | ![SenseVoice running on the local port](docs/assets/engines-light-en.png) |
-
 ## Teach a spelling
-
-<table>
-<tr><td width="49%" valign="top">
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/history-edit-dark-en.png" /><img src="docs/assets/history-edit-en.png" width="100%" alt="History shows the original AGY, the inserted HY and the selected correction" /></picture>
-</td><td valign="top">
 
 **Did the recognizer miss it, or did polishing change it?**
 
 Open **History → Edit** to compare what the model heard with what was inserted. Fix `HY` to `AGY` and check the correction you want to remember. The next matching word can use your spelling. `WHY` stays intact.
 
 A one-character change can use the words around it. You can also reopen a saved edit, add a missed term or undo the learning while keeping the revised text. Existing messages stay unchanged.
-
-</td></tr>
-</table>
 
 ## AI polish
 
@@ -85,12 +82,7 @@ Local formatting works on its own. SenseVoice is a good choice for quick replies
 - **With your own key** · DeepSeek, Qwen, Doubao, Gemini, OpenAI, Groq or your own compatible server.
 - **When a response takes too long** · Keep the locally formatted text. If a late revision is available, you can choose to apply it.
 
-| Fix one spelling at a time | Switch modes without opening settings |
-| --- | --- |
-| ![Compare the transcript with reversible GitHub and API edits](docs/assets/edit-en.png) | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/panels-dark-en.png"><img src="docs/assets/panels-light-en.png" alt="Floating and menu bar controls" /></picture> |
-
-<details open>
-<summary><b>Shortcuts and remote terminals</b></summary>
+## Shortcuts and insertion
 
 Press **Esc** to cancel dictation, including while holding the talk key or waiting for text. To change it, go to **Permissions → Cancel dictation**. The shortcut is only active while dictating.
 
@@ -102,7 +94,16 @@ Prefer a preset? Hold **right Option** on Mac or **right Alt** on Windows. On ke
 
 [Shortcut picker](docs/assets/shortcuts-en.png) · [Light HUD](docs/assets/hud-light-en.png) · [Dark HUD](docs/assets/hud-dark-en.png) · [Dictionary](docs/assets/lexicon-light-en.png) · [Practice area](docs/assets/sandbox-light-en.png)
 
-</details>
+## Everyday extras
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/platforms-dark-en.webp"><img src="docs/assets/home/platforms-en.webp" width="100%" alt="The dictionary on a Mac next to AI polish settings on Windows"></picture>
+
+- **Dictionary** · Add names and project terms, search by spelling or pinyin, and import or export the list as JSON.
+- **Scenes** · Chat, code, email and notes each get their own formatting. QingYu can pick one from the app you are using.
+- **Punctuation** · Standard, spaces instead of commas, or nothing at all.
+- **Predictions** · Tap a suggestion to finish a common phrase. You can add your own.
+- **Floating button and menu bar** · Start dictating, switch modes or copy a recent result without opening the main window.
+- **In-app updates** · QingYu checks GitHub Releases and verifies the download before installing.
 
 ## Data and privacy
 
@@ -111,6 +112,8 @@ Prefer a preset? Hold **right Option** on Mac or **right Alt** on Windows. On ke
 - **Private apps** use local recognition and formatting, skip history and ask before insertion. Keys can live in the system credential store, the current session or environment variables. [Data handling](SECURITY.md)
 
 ## Build
+
+<a href="https://github.com/cloveric/tarovoice/actions/workflows/ci.yml"><img src="https://github.com/cloveric/tarovoice/actions/workflows/ci.yml/badge.svg?branch=main" height="22" alt="Mac CI" /></a> <a href="https://github.com/cloveric/tarovoice/actions/workflows/windows-ci.yml"><img src="https://github.com/cloveric/tarovoice/actions/workflows/windows-ci.yml/badge.svg?branch=main" height="22" alt="Windows CI" /></a>
 
 The Mac app uses SwiftUI and AppKit with no third-party Swift packages. The [Windows app](windows/README.md) uses Rust and egui. Check out the [source](https://github.com/cloveric/tarovoice) and run the relevant commands from the project root.
 
