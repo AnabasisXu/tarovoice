@@ -208,7 +208,16 @@ def check_local_health(base_url: str) -> Dict[str, Any]:
             return {"ok": False, "error": "本机评测仅允许回环地址"}
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
         with opener.open(base_url.rstrip("/") + "/health", timeout=5) as resp:
-            return json.loads(resp.read().decode("utf-8"))
+            body = resp.read().strip()
+        if body == b"ok":
+            with opener.open(base_url.rstrip("/") + "/status", timeout=5) as resp:
+                status = json.loads(resp.read())
+            ready = (status.get("service") == "tarobot-qwen3-asr"
+                     and type(status.get("format")) is int and status["format"] == 1
+                     and status.get("exiting") is not True and status.get("modelPresent") is not False)
+            return {"ok": ready, "model": "Qwen3-ASR" if ready else ""}
+        result = json.loads(body)
+        return result if isinstance(result, dict) else {"ok": False}
     except Exception as exc:
         return {"ok": False, "error": str(exc)}
 

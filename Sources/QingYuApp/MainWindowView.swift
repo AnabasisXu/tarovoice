@@ -210,7 +210,12 @@ struct MainWindowView: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title).font(.qingYu(.action, weight: .medium)).foregroundStyle(QingYuTheme.ink)
             if let note {
-                Text(note).font(.qingYu(.caption)).foregroundStyle(QingYuTheme.inkTertiary)
+                // Too long for “DeepSeek · Ready”: the name is enough, the dot already shows the state.
+                ViewThatFits(in: .horizontal) {
+                    Text(note)
+                    Text(note.components(separatedBy: " · ")[0])
+                }
+                .font(.qingYu(.caption)).foregroundStyle(QingYuTheme.inkTertiary)
             }
         }
         .lineLimit(1)

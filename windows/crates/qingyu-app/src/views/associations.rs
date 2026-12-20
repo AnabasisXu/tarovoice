@@ -13,7 +13,7 @@ use crate::icons::{draw_icon, Icon};
 use crate::state::AppState;
 use crate::theme::{with_alpha, Theme, TypeScale};
 use crate::widgets::{
-    compact_switch, hairline_divider, matched_card, page_subtitle, page_title_bar, pill_tag,
+    compact_switch, hairline_divider, matched_card, mini_switch, page_subtitle, page_title_bar, pill_tag,
     primary_button, primary_button_enabled, section_card, split_row, stepper_button, styled_button,
     styled_text_edit, suggestion_chip, text_width, wrapped_height, ButtonStyle, PAGE_MARGIN,
 };
@@ -40,7 +40,13 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                 ui.set_width(w);
                 ui.spacing_mut().item_spacing.y = 18.0;
 
-                page_subtitle(ui, theme, &ui_text("结合中文续写规则、词库前缀/拼音补全与个人历史习惯，在候选条下方提供一键续写。"));
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    page_subtitle(ui, theme, &ui_text("结合中文续写规则、词库前缀/拼音补全与个人历史习惯，在候选条下方提供一键续写。"));
+                    let note = ui_text("AI 润色后的文字同样适用。联想和纠错建议只在确认浮窗里出现，直接上屏时不显示。");
+                    let note = RichText::new(note).font(theme.font(TypeScale::Note)).color(theme.ink_tertiary);
+                    ui.add(egui::Label::new(note).wrap());
+                });
 
                 // Toggles + live preview side by side
                 let left_w = 356.0_f32.min(w * 0.44);
@@ -345,7 +351,7 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                                             edit_rule = Some(rule.clone());
                                         }
                                         let mut en = rule.enabled;
-                                        if compact_switch(ui, theme, ("assoc_en", rule.id), &mut en).changed() {
+                                        if mini_switch(ui, theme, ("assoc_en", rule.id), &mut en).changed() {
                                             toggle_id = Some(rule.id);
                                         }
                                     });

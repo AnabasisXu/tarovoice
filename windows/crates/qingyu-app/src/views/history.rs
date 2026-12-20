@@ -16,6 +16,10 @@ use crate::widgets::{
 
 pub fn title_bar(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
     page_title_bar(ui, theme, &ui_text("历史记录"), |ui| {
+        if state.latest_undo_label() == Some(ui_text("历史纠错").as_str())
+            && secondary_button(ui, theme, &ui_text("撤销学习"), None).clicked() {
+            state.undo_lexicon_action();
+        }
         if state.history.is_empty() {
             return;
         }
@@ -72,7 +76,7 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
             .history
             .iter()
             .filter(|rec| {
-                q.is_empty()
+                q.is_empty() || rec.display_text().to_lowercase().contains(&q)
                     || rec.final_text.to_lowercase().contains(&q)
                     || rec.raw_text.to_lowercase().contains(&q)
                     || rec.active_app_name.to_lowercase().contains(&q)
@@ -105,6 +109,7 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
             return;
         }
 
+        let mut save = None;
         let mut copy_req: Option<(Uuid, String)> = None;
         let mut del_req: Option<Uuid> = None;
         let mut toggle_diff: Option<Uuid> = None;
@@ -118,7 +123,7 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                 ui.spacing_mut().item_spacing.y = 10.0;
                 for rec in &filtered {
                     let is_copied = copied_id == Some(rec.id);
-                    let has_diff = rec.raw_text != rec.final_text;
+                    let has_diff = rec.raw_text != rec.display_text();
                     let show_diff = state.history_diff_ids.contains(&rec.id);
                     let ts = rec.timestamp.with_timezone(&Local).format("%m-%d %H:%M:%S").to_string();
 
@@ -160,7 +165,7 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                                     .interact(Sense::click())
                                     .on_hover_cursor(CursorIcon::PointingHand);
                                 if cp_resp.clicked() {
-                                    copy_req = Some((rec.id, rec.final_text.clone()));
+                                    copy_req = Some((rec.id, rec.display_text().to_owned()));
                                 }
                                 if has_diff {
                                     let d_resp = ui
@@ -183,7 +188,7 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
 
                         ui.add(
                             egui::Label::new(
-                                RichText::new(&rec.final_text)
+                                RichText::new(rec.display_text())
                                     .font(theme.font_bold(TypeScale::Body))
                                     .color(theme.ink),
                             )
@@ -191,9 +196,44 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                             .wrap(),
                         );
 
+                        if rec.revised_text.is_some() {
+                            ui.label(RichText::new(ui_text_fmt("上屏时：{0}", &[&rec.final_text]))
+                                .font(theme.font(TypeScale::Note)).color(theme.ink_secondary));
+                        }
+                        if state.history_draft.as_ref().is_some_and(|v| v.0 == rec.id) {
+                            let (_, text, excluded) = state.history_draft.as_mut().unwrap();
+                            let mut cancel = false;
+                            ui.push_id(rec.id, |ui| {
+                                ui.add(TextEdit::multiline(text).desired_width(f32::INFINITY)
+                                    .font(theme.font(TypeScale::Body)).desired_rows(3));
+                                inline_diff_view(ui, theme, &TextDiff::diff(rec.display_text(), text));
+                                let mut pairs = qingyu_core::history::Correction::suggestions(rec.display_text(), text);
+                                if !pairs.is_empty() { ui.strong(ui_text("记住以下纠正")); }
+                                for pair in &pairs {
+                                    let mut checked = !excluded.contains(pair);
+                                    ui.horizontal_wrapped(|ui| {
+                                        if ui.checkbox(&mut checked, format!("{}  →  {}",pair.from,pair.to)).changed() {
+                                            if checked { excluded.retain(|v|v!=pair); } else { excluded.push(pair.clone()); }
+                                        }
+                                        ui.weak(ui_text(if pair.appears_in_transcript(&rec.raw_text) { "识别原文中已有" } else { "仅在整理后出现" }));
+                                    });
+                                }
+                                ui.horizontal(|ui| {
+                                    if crate::widgets::primary_button_enabled(ui,theme,&ui_text("保存修订"),None,
+                                        !text.trim().is_empty() && text != rec.display_text()).clicked() {
+                                        pairs.retain(|p|!excluded.contains(p));
+                                        save = Some((rec.id,text.clone(),pairs));
+                                    }
+                                    cancel = secondary_button(ui,theme,&ui_text("取消"),None).clicked();
+                                });
+                            });
+                            if cancel { state.history_draft = None; }
+                        } else if state.history_draft.is_none() && ui.link(ui_text("修订")).clicked() {
+                            state.history_draft = Some((rec.id,rec.display_text().to_owned(),Vec::new()));
+                        }
                         if has_diff {
                             if show_diff {
-                                let segs = TextDiff::diff(&rec.raw_text, &rec.final_text);
+                                let segs = TextDiff::diff(&rec.raw_text, rec.display_text());
                                 Frame::new()
                                     .fill(theme.surface_subtle)
                                     .corner_radius(CornerRadius::same(8))
@@ -217,10 +257,12 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                 }
             });
 
+        if let Some((id, text, pairs)) = save { state.revise_history(id, &text, &pairs); }
         if let Some((id, text)) = copy_req {
             state.copy_history_item(id, &text);
         }
         if let Some(id) = del_req {
+            if state.history_draft.as_ref().is_some_and(|v| v.0 == id) { state.history_draft = None; }
             state.delete_history_item(id);
         }
         if let Some(id) = toggle_diff {

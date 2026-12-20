@@ -40,7 +40,7 @@ use crate::icons::Icon;
 use crate::theme::Theme;
 use crate::widgets::{extract_host, is_loopback_host};
 
-pub const APP_VERSION: &str = "0.7.5";
+pub const APP_VERSION: &str = "0.8.0";
 const MAX_UNDO_STEPS: usize = 20;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -492,7 +492,7 @@ pub enum EnginesPage {
 }
 
 /// Browsing state of "Speech & Style". It never changes which service is in use.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct EnginesUiState {
     pub page: EnginesPage,
     /// `None` means the service in use.
@@ -500,6 +500,18 @@ pub struct EnginesUiState {
     pub viewed_preset: Option<String>,
     pub model_picker_open: bool,
     pub more_open: bool,
+}
+
+impl Default for EnginesUiState {
+    fn default() -> Self {
+        Self {
+            page: EnginesPage::default(),
+            viewed_asr: None,
+            viewed_preset: None,
+            model_picker_open: true,
+            more_open: false,
+        }
+    }
 }
 
 pub struct PreviewRunner {
@@ -522,6 +534,8 @@ impl PreviewRunner {
             "sandbox",
             "engines",
             "engines_polish",
+            "engines_polish_off",
+            "engines_polish_more",
             "engines_model",
             "lexicon",
             "onboarding",
@@ -532,6 +546,7 @@ impl PreviewRunner {
             "theme",
             "associations",
             "history",
+            "history_revision",
         ];
         Self {
             output_dir,
@@ -701,6 +716,7 @@ pub struct AppState {
     pub open_main_for_rewrite_requested: bool,
 
     // History
+    pub history_draft: Option<(Uuid, String, Vec<qingyu_core::history::Correction>)>,
     pub history_query: String,
     pub history_diff_ids: std::collections::HashSet<Uuid>,
     pub history_confirm_clear: bool,
@@ -924,6 +940,7 @@ impl AppState {
             local_llm_probe_task: None,
             local_llm_probe_result: None,
             open_main_for_rewrite_requested: false,
+            history_draft: None,
             history_query: String::new(),
             history_diff_ids: std::collections::HashSet::new(),
             history_confirm_clear: false,
@@ -1218,6 +1235,7 @@ impl AppState {
         ]
         .into_iter()
         .map(|text| HistoryRecord {
+            revised_text: None,
             id: Uuid::new_v4(),
             timestamp: Utc::now(),
             active_app_name: ui_text("记事本"),
@@ -1264,10 +1282,12 @@ impl AppState {
                     Some(qingyu_core::LocalServiceState::Shared),
                 );
             }
-            "engines_polish" | "engines_model" => {
+            "engines_polish" | "engines_polish_off" | "engines_polish_more" | "engines_model" => {
                 self.selected_tab = AppTab::Engines;
                 self.settings.asr_mode = ASREngineMode::LocalQwenHTTP;
-                self.settings.ai_polish_enabled = true;
+                self.settings.ai_polish_enabled = screen != "engines_polish_off";
+                self.settings.rewrite_preset_id = "deepseek".to_string();
+                self.llm_secret_presence_cache.insert("deepseek".to_string(), true);
                 self.engine_health = EngineHealth::new(
                     true,
                     EngineLocation::Local,
@@ -1276,12 +1296,12 @@ impl AppState {
                     Some(2),
                     Some(qingyu_core::LocalServiceState::Shared),
                 );
-                let model = screen == "engines_model";
+                let more = screen == "engines_polish_more";
                 self.engines_ui = EnginesUiState {
                     page: EnginesPage::Polish,
-                    viewed_preset: model.then(|| "deepseek".to_string()),
-                    model_picker_open: model,
-                    more_open: !model,
+                    viewed_preset: (screen == "engines_model").then(|| "googleGemini".to_string()),
+                    model_picker_open: !more,
+                    more_open: more,
                     ..Default::default()
                 };
             }
@@ -1300,6 +1320,7 @@ impl AppState {
             "lexicon" => {
                 self.settings.ai_polish_enabled = false;
                 self.selected_tab = AppTab::Lexicon;
+                self.selected_lexicon_id = self.entries.get(2).map(|e| e.id);
                 self.settings.asr_mode = ASREngineMode::LocalQwenHTTP;
                 self.engine_health = EngineHealth::new(
                     true,
@@ -1355,6 +1376,14 @@ impl AppState {
             "theme" => self.selected_tab = AppTab::Theme,
             "associations" => self.selected_tab = AppTab::Associations,
             "history" => self.selected_tab = AppTab::History,
+            "history_revision" => {
+                self.selected_tab = AppTab::History;
+                if let Some(item) = self.history.first_mut() {
+                    item.raw_text = "请用 AGY 做时机测试。".into();
+                    item.final_text = "请用 HY 做时机测试。".into();
+                    self.history_draft = Some((item.id, "请用 AGY 做实机测试。".into(), Vec::new()));
+                }
+            }
             _ => {}
         }
     }
@@ -2404,6 +2433,7 @@ impl AppState {
     }
 
     pub fn transcribe_local_audio_file(&mut self, path: PathBuf) {
+        if self.recorder.is_recording() { return; }
         self.clear_preserved_audio();
         let dest = AudioDestination::resolve(&self.settings, None);
         self.locked_focus = None;
@@ -2425,18 +2455,18 @@ impl AppState {
     ) {
         let current_dest = self.current_audio_destination(in_sandbox);
         if !dest.permits(&current_dest) {
-            if delete_on_success {
-                AudioRecorder::cleanup_file(&audio_path);
-            }
-            self.preserved_audio_path = None;
-            self.preserved_audio_delete_on_success = false;
-            self.preserved_audio_destination = None;
+            let retry = audio_path.is_file();
+            self.preserved_audio_path = retry.then_some(audio_path);
+            self.preserved_audio_duration_ms = duration_ms;
+            self.preserved_audio_sandbox = in_sandbox;
+            self.preserved_audio_delete_on_success = delete_on_success;
+            self.preserved_audio_destination = Some(dest.clone());
             self.hud_mode = HUDMode::Error(HUDErrorInfo {
                 kind: HUDErrorKind::Generic,
                 title: ui_text("引擎已切换"),
                 message: ui_text("录音期间识别引擎已切换为其他云端服务，已取消发送以保护隐私。"),
                 location: dest.location,
-                can_retry_audio: false,
+                can_retry_audio: retry,
                 can_retry_recording: true,
                 can_open_mic_settings: false,
                 can_recheck_engine: false,
@@ -2566,7 +2596,7 @@ impl AppState {
 
     pub fn simulate_raw_text(&mut self, raw: &str, scene: SceneMode, preview_only: bool) {
         let trimmed = raw.trim();
-        if trimmed.is_empty() {
+        if trimmed.is_empty() || self.recorder.is_recording() {
             return;
         }
         let req_id = Uuid::new_v4();
@@ -2574,6 +2604,9 @@ impl AppState {
         self.preserve_pending_direct_polish();
         self.abort_active_task();
         self.abort_polish_task();
+        self.recording_in_sandbox = true;
+        self.recording_commit_style = None;
+        self.locked_focus = None;
         let pipeline = Arc::clone(&self.pipeline);
         let tx = self.tx.clone();
         let repaint = Arc::clone(&self.repaint_ctx);
@@ -2633,7 +2666,8 @@ impl AppState {
             );
 
         let commit_style = self.recording_commit_style.take().unwrap_or(self.settings.commit_style);
-        if commit_style == CommitStyle::DirectWithUndo && !session.is_private_app {
+        if commit_style == CommitStyle::DirectWithUndo && self.settings.commit_style == CommitStyle::DirectWithUndo
+            && !session.is_private_app {
             if will_polish {
                 self.start_direct_polish(session, in_sandbox);
                 return;
@@ -2737,7 +2771,7 @@ impl AppState {
         if let Some(item) = session.edits.iter_mut().find(|e| e.id == edit_id) {
             let new_applied = !item.applied;
             let kind = item.kind;
-            let should_learn = new_applied && item.learnable_pair && self.settings.auto_learn_corrections;
+            let should_learn = new_applied && item.learnable_pair && !session.is_private_app && self.settings.auto_learn_corrections;
             let orig = item.original.clone();
             let repl = item.replacement.clone();
             item.applied = new_applied;
@@ -2784,6 +2818,9 @@ impl AppState {
             session.associations = self
                 .pipeline
                 .suggest_associations(&session.edited_text, session.is_private_app);
+            if session.is_polishing && kind != EditKind::LlmRewrite {
+                session.has_manual_edits = true;
+            }
             if should_learn {
                 self.learn_pair(&orig, &repl);
             }
@@ -2865,6 +2902,16 @@ impl AppState {
         in_sandbox: bool,
         is_manual: bool,
     ) {
+        if text.trim().is_empty() {
+            if let HUDMode::Candidates { ref mut committed_once, .. } = self.hud_mode { *committed_once = false; }
+            self.show_banner(ui_text("当前内容为空，已取消上屏"), false);
+            return;
+        }
+        if !is_manual && self.settings.commit_style == CommitStyle::CandidateBar {
+            self.hud_mode = HUDMode::Candidates {session, active_drawer: None, committed_once: false};
+            self.sync_pending_draft();
+            return;
+        }
         if in_sandbox {
             let prev = self.sandbox_text.clone();
             self.sandbox_text = append_sandbox_text(&prev, &text);
@@ -3571,6 +3618,7 @@ impl AppState {
             return;
         };
         let rec = HistoryRecord {
+            revised_text: None,
             id: Uuid::new_v4(),
             timestamp: Utc::now(),
             active_app_name: draft.active_app_name.clone(),
@@ -3612,6 +3660,7 @@ impl AppState {
         }
         let rec_id = Uuid::new_v4();
         let rec = HistoryRecord {
+            revised_text: None,
             id: rec_id,
             timestamp: Utc::now(),
             active_app_name: session.active_app_name.clone(),
@@ -3782,7 +3831,29 @@ impl AppState {
         self.sync_from_store();
     }
 
+    pub fn revise_history(&mut self, id: Uuid, text: &str, selected: &[qingyu_core::history::Correction]) {
+        let result = self.store.lock().ok().and_then(|mut store| {
+            let old = store.snapshot_entries(ui_text("历史纠错"));
+            store.revise_history(id, text, selected).map(|n| (n, old, store.last_persistence_error.clone()))
+        });
+        let Some((n, old, error)) = result else {
+            self.show_banner(ui_text("未能保存修订"), false);
+            return;
+        };
+        if n > 0 {
+            self.lexicon_undo_stack.push(old);
+            if self.lexicon_undo_stack.len() > MAX_UNDO_STEPS { self.lexicon_undo_stack.remove(0); }
+        }
+        self.history_draft = None;
+        self.sync_from_store();
+        self.update_sandbox_live_associations();
+        let message = if n < selected.len() { "修订已保存，重复或冲突项未学习" }
+            else if n > 0 { "修订已保存并记入词库" } else { "修订已保存" };
+        self.show_banner(error.unwrap_or_else(||ui_text(message)), false);
+    }
+
     pub fn clear_history(&mut self) {
+        self.history_draft = None;
         if let Ok(mut guard) = self.store.lock() {
             guard.clear_history();
         }
@@ -3983,10 +4054,10 @@ impl AppState {
                 let var = cfg.api_key_env_var.trim();
                 !var.is_empty() && std::env::var(var).ok().is_some_and(|v| !v.trim().is_empty())
             }
-            CredentialStorageMode::SessionOnly => self.pipeline.session_store().has_llm(preset_id),
+            CredentialStorageMode::SessionOnly => self.pipeline.session_store().has_llm(&cfg.account(preset_id)),
             CredentialStorageMode::Keychain => *self
                 .llm_secret_presence_cache
-                .get(preset_id)
+                .get(&cfg.account(preset_id))
                 .unwrap_or(&false),
         }
     }
@@ -3996,18 +4067,18 @@ impl AppState {
         if cfg.credential_mode != CredentialStorageMode::Keychain {
             return;
         }
-        let has = self.persistent_secrets_available && self.secret_store.has_llm(preset_id);
+        let has = self.persistent_secrets_available && self.secret_store.has_llm(&cfg.account(preset_id));
         self.llm_secret_presence_cache
-            .insert(preset_id.to_string(), has);
+            .insert(cfg.account(preset_id), has);
     }
 
     pub fn refresh_all_llm_secret_presence(&mut self) {
         self.refresh_all_cloud_secret_presence();
         for preset in &RewritePresetCatalog::shared().presets {
             if !preset.is_local {
-                let has = self.persistent_secrets_available && self.secret_store.has_llm(&preset.id);
+                let has = self.persistent_secrets_available && self.secret_store.has_llm(&self.settings.rewrite_config(Some(&preset.id)).account(&preset.id));
                 self.llm_secret_presence_cache
-                    .insert(preset.id.clone(), has);
+                    .insert(self.settings.rewrite_config(Some(&preset.id)).account(&preset.id), has);
             }
         }
     }
@@ -4025,11 +4096,11 @@ impl AppState {
                         "当前环境无法使用系统凭据管理器，请切换为「仅本次生效」或「环境变量」。",
                     ))
                 } else {
-                    self.secret_store.set_llm(preset_id, trimmed)
+                    self.secret_store.set_llm(&cfg.account(preset_id), trimmed)
                 }
             }
             CredentialStorageMode::SessionOnly => {
-                self.pipeline.session_store().set_llm(preset_id, trimmed)
+                self.pipeline.session_store().set_llm(&cfg.account(preset_id), trimmed)
             }
             CredentialStorageMode::Environment => return false,
         };
@@ -4037,7 +4108,7 @@ impl AppState {
             Ok(()) => {
                 if cfg.credential_mode == CredentialStorageMode::Keychain {
                     self.llm_secret_presence_cache
-                        .insert(preset_id.to_string(), true);
+                        .insert(cfg.account(preset_id), true);
                 }
                 let title = RewritePresetCatalog::shared()
                     .preset(preset_id)
@@ -4057,13 +4128,13 @@ impl AppState {
         match cfg.credential_mode {
             CredentialStorageMode::Keychain => {
                 if self.persistent_secrets_available {
-                    let _ = self.secret_store.delete_llm(preset_id);
+                    let _ = self.secret_store.delete_llm(&cfg.account(preset_id));
                 }
                 self.llm_secret_presence_cache
-                    .insert(preset_id.to_string(), false);
+                    .insert(cfg.account(preset_id), false);
             }
             CredentialStorageMode::SessionOnly => {
-                let _ = self.pipeline.session_store().delete_llm(preset_id);
+                let _ = self.pipeline.session_store().delete_llm(&cfg.account(preset_id));
             }
             CredentialStorageMode::Environment => {}
         }
@@ -4102,7 +4173,17 @@ impl AppState {
         let old = self.settings.rewrite_config(Some(preset_id));
         let mut cfg = old.clone();
         mutate(&mut cfg);
+        if cfg.endpoint.contains(['?', '#', '@']) {
+            self.show_banner(ui_text("请勿在接口地址中填写查询参数、账号或密钥"), false);
+            return;
+        }
         self.settings.set_rewrite_config(cfg.clone(), Some(preset_id));
+        if cfg.endpoint != old.endpoint {
+            if self.viewed_rewrite_preset_id() == preset_id {
+                self.llm_key_draft.clear();
+            }
+            self.refresh_llm_secret_presence(preset_id);
+        }
         if cfg != old && self.settings.rewrite_preset_id == preset_id {
             if let Some(handle) = self.rewrite_test_task.take() {
                 handle.abort();
@@ -4152,9 +4233,9 @@ impl AppState {
                 let var = cfg.api_key_env_var.trim();
                 !var.is_empty() && std::env::var(var).ok().is_some_and(|v| !v.trim().is_empty())
             }
-            CredentialStorageMode::SessionOnly => self.pipeline.session_store().has_llm(id),
+            CredentialStorageMode::SessionOnly => self.pipeline.session_store().has_llm(&cfg.account(id)),
             CredentialStorageMode::Keychain => {
-                *self.llm_secret_presence_cache.get(id).unwrap_or(&false)
+                *self.llm_secret_presence_cache.get(&cfg.account(id)).unwrap_or(&false)
             }
         }
     }
@@ -4228,6 +4309,7 @@ impl AppState {
             false
         } else {
             self.settings.ai_polish_enabled = false;
+            if self.pending_direct_polish.is_some() { self.dismiss_hud(); } else { self.cancel_polish(); }
             self.last_polish_status = None;
             self.last_polish_failed = false;
             self.settings.sync_legacy_rewrite_fields(None);
@@ -4744,7 +4826,7 @@ impl AppState {
     }
 
     pub fn is_dictation_busy(&self) -> bool {
-        self.recorder.is_recording()
+        self.recorder.is_recording() || self.preserved_audio_path.is_some() || self.history_draft.is_some()
             || matches!(
                 self.hud_mode,
                 HUDMode::Recording { .. }
@@ -4766,6 +4848,11 @@ impl AppState {
     }
 
     pub fn apply_ready_update(&mut self) {
+        if self.is_dictation_busy() {
+            self.show_update_dialog = false;
+            self.show_banner(ui_text("请先完成当前听写或编辑，再重启安装"), false);
+            return;
+        }
         if let UpdateDownloadState::ReadyToInstall(path) = self.update_state.clone() {
             self.install_downloaded_update(path);
         }
@@ -5136,6 +5223,61 @@ mod tests {
     use super::*;
 
     const PRIVATE_APP: &str = "keepass.exe";
+
+    fn preview_state() -> AppState {
+        let dir = std::env::temp_dir().join(Uuid::new_v4().to_string());
+        AppState::new(Some(dir), Some(PreviewConfig {
+            dark: false,
+            language: InterfaceLanguage::ZhHans,
+            palette: AppPalette::MonoWarmGray,
+            large_text: false,
+            page_height: None,
+        }), false)
+    }
+
+    #[test]
+    fn changing_cloud_while_recording_retains_retry_and_defers_install() {
+        let mut state = preview_state();
+        let recorded = AudioDestination::resolve(&cloud_settings(), None);
+        state.settings.asr_mode = ASREngineMode::OpenAI;
+        let path = std::env::temp_dir().join(format!("{}.wav", Uuid::new_v4()));
+        std::fs::write(&path, b"test").unwrap();
+        state.start_transcription(path.clone(), 900, true, recorded.clone(), true);
+        assert_eq!(state.preserved_audio_destination.as_ref(), Some(&recorded));
+        assert_eq!(state.preserved_audio_path.as_ref(), Some(&path));
+        assert!(state.is_dictation_busy() && path.is_file());
+        assert!(matches!(state.hud_mode, HUDMode::Error(ref e) if e.can_retry_audio));
+        state.clear_preserved_audio();
+        assert!(!path.exists());
+        assert!(!state.is_dictation_busy());
+    }
+
+    #[test]
+    fn private_edits_do_not_learn_and_candidate_preference_wins() {
+        let mut state = preview_state();
+        state.settings.auto_learn_corrections = true;
+        state.recording_commit_style = Some(CommitStyle::DirectWithUndo);
+        state.settings.commit_style = CommitStyle::CandidateBar;
+        let ordinary = state.build_showcase_session("明天见", SceneMode::General, "Demo", 1);
+        state.handle_transcription_session(ordinary, true, false, false);
+        assert!(matches!(state.hud_mode, HUDMode::Candidates { .. }));
+        let mut session = state.build_showcase_session("轻羽", SceneMode::General, "Demo", 1);
+        session.is_private_app = true;
+        session.active_bundle_id = PRIVATE_APP.into();
+        session.edits = vec![qingyu_core::TextEditItem::new("p", EditKind::Homophone,
+            qingyu_core::EditRisk::High, "轻羽", "晴宇", "", false, None, true)];
+        session.edited_text = ChineseFormatter::recompute_text(
+            &session.raw_text, &session.edits, &state.settings, session.scene);
+        state.handle_transcription_session(session, true, false, false);
+        let before = state.store.lock().unwrap().entries.clone();
+        state.toggle_edit("p");
+        assert!(matches!(&state.hud_mode, HUDMode::Candidates { session, .. } if session.edits[0].applied));
+        assert_eq!(state.store.lock().unwrap().entries, before);
+        state.recording_in_sandbox = false;
+        state.recording_commit_style = Some(CommitStyle::DirectWithUndo);
+        state.simulate_raw_text("试写", SceneMode::General, false);
+        assert!(state.recording_in_sandbox && state.recording_commit_style.is_none());
+    }
 
     fn cloud_settings() -> AppSettings {
         let mut settings = AppSettings::default();

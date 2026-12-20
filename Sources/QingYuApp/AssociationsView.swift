@@ -36,7 +36,13 @@ struct AssociationsView: View {
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    PageSubtitle(uiText("结合中文续写规则、词库前缀/拼音补全与个人历史习惯，在候选条下方提供一键续写。"))
+                    VStack(alignment: .leading, spacing: 4) {
+                        PageSubtitle(uiText("结合中文续写规则、词库前缀/拼音补全与个人历史习惯，在候选条下方提供一键续写。"))
+                        Text(uiText("AI 润色后的文字同样适用。联想和纠错建议只在确认浮窗里出现，直接上屏时不显示。"))
+                            .font(.qingYu(.note))
+                            .foregroundStyle(QingYuTheme.inkTertiary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
 
                     // Toggles + live preview side by side
                     HStack(alignment: .top, spacing: 14) {
@@ -191,7 +197,7 @@ struct AssociationsView: View {
                                         ))
                                         .labelsHidden()
                                         .toggleStyle(.switch)
-                                        .controlSize(.regular)
+                                        .controlSize(.mini)
 
                                         Button {
                                             viewModel.deleteAssociation(id: rule.id)
@@ -218,9 +224,16 @@ struct AssociationsView: View {
     }
 
     private func settingToggle(_ title: String, isOn: Binding<Bool>) -> some View {
-        Toggle(title, isOn: isOn)
-            .font(.qingYu(.action))
-            .toggleStyle(.switch)
-            .controlSize(.regular)
+        HStack(spacing: 12) {
+            Text(title)
+                .font(.qingYu(.action))
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityHidden(true)
+            Spacer(minLength: 0)
+            Toggle(title, isOn: isOn)
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.small)
+        }
     }
 }

@@ -197,6 +197,12 @@ public final class DictationPipeline {
         let preset = RewritePresetCatalog.shared.preset(id: id)
         let cfg = config ?? s.rewriteConfig(for: id)
 
+        let ep = s.effectiveRewriteEndpoint(for: id, config: cfg)
+        let isEffectiveLoopback = URL(string: ep).map(EngineEndpoint.loopback) ?? cfg.isLoopbackEndpoint
+        if isEffectiveLoopback {
+            return ResolvedLLMCredentials(apiKey: nil, hasKey: true, sourceLabel: uiText("本机免密钥"))
+        }
+
         if cfg.reuseASRKey, let asrMode = preset.reusableASR {
             let asrCreds = resolveCredentials(for: asrMode, metadataOnly: metadataOnly)
             return ResolvedLLMCredentials(
@@ -205,12 +211,6 @@ public final class DictationPipeline {
                 sourceLabel: uiText("复用 \(asrMode.shortTitle) Key"),
                 missingHint: uiText("尚未保存 \(asrMode.shortTitle) 语音识别 Key，请先配置或取消复用")
             )
-        }
-
-        let ep = s.effectiveRewriteEndpoint(for: id, config: cfg)
-        let isEffectiveLoopback = URL(string: ep).map(EngineEndpoint.loopback) ?? cfg.isLoopbackEndpoint
-        if isEffectiveLoopback {
-            return ResolvedLLMCredentials(apiKey: nil, hasKey: true, sourceLabel: uiText("本机免密钥"))
         }
 
         switch cfg.credentialMode {
@@ -226,7 +226,7 @@ public final class DictationPipeline {
             )
         case .keychain, .sessionOnly:
             if metadataOnly {
-                let has = llmSecretPresenceResolver?(id, cfg.credentialMode) ?? false
+                let has = llmSecretPresenceResolver?(cfg.account(id), cfg.credentialMode) ?? false
                 return ResolvedLLMCredentials(
                     apiKey: nil,
                     hasKey: has,
@@ -234,7 +234,7 @@ public final class DictationPipeline {
                     missingHint: uiText("请在「识别与润色」粘贴并保存 \(preset.localizedShortTitle) API Key")
                 )
             }
-            let val = llmSecretResolver?(id, cfg.credentialMode)
+            let val = llmSecretResolver?(cfg.account(id), cfg.credentialMode)
             return ResolvedLLMCredentials(
                 apiKey: val,
                 sourceLabel: cfg.credentialMode.title,

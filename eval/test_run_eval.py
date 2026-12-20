@@ -17,5 +17,15 @@ class EvalTests(unittest.TestCase):
         self.assertEqual(number_hits("13.14 和 18412 及 100%", ["3.14", "8412", "100"]), 1)
         self.assertEqual(number_hits("3.14", ["3", "14"]), 0)
 
+    def test_tarobird_health_needs_matching_status(self):
+        import io
+        from unittest.mock import patch
+        for status, ready in [(b'{"service":"tarobot-qwen3-asr","format":1}', True),
+                              (b'{"service":"tarobot-qwen3-asr","format":1,"exiting":true}', False),
+                              (b'{}', False)]:
+            with patch("urllib.request.build_opener") as make:
+                make.return_value.open.side_effect = [io.BytesIO(b"ok"), io.BytesIO(status)]
+                self.assertEqual(check_local_health("http://127.0.0.1:8412")["ok"], ready)
+
     def test_nonlocal_health_check_rejected_before_transport(self):
         self.assertFalse(check_local_health("https://example.invalid")["ok"])

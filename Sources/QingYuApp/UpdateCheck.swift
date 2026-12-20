@@ -89,7 +89,7 @@ struct ReleaseNotice: Codable, Identifiable, Equatable, Sendable {
         #elseif arch(x86_64)
         if let exact = dmgs.first(where: { $0.name.lowercased().contains("x86_64") || $0.name.lowercased().contains("amd64") }) { return exact }
         #endif
-        return dmgs.first(where: { $0.name.lowercased().contains("universal") }) ?? dmgs.first
+        return dmgs.first(where: { $0.name.lowercased().contains("universal") })
     }
 
     static func version(_ tag: String) -> [Int]? {
@@ -392,17 +392,25 @@ private enum MacUpdater {
         process.arguments = ["detach", mountPoint.path, "-quiet"]
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
-        try? process.run()
-        process.waitUntilExit()
+        do { try process.run(); process.waitUntilExit() } catch { return }
     }
 
-    static func findAppBundle(in mountPoint: URL) throws -> URL {
-        let fm = FileManager.default
-        let preferred = mountPoint.appendingPathComponent("QingYu.app", isDirectory: true)
-        if fm.fileExists(atPath: preferred.path) { return preferred }
-        let items = try fm.contentsOfDirectory(at: mountPoint, includingPropertiesForKeys: nil)
-        if let app = items.first(where: { $0.pathExtension == "app" }) { return app }
-        throw UpdateInstallError.missingAppInDMG
+    static func findAppBundle(in mountPoint: URL, expectedVersion: String?) throws -> URL {
+        let app = mountPoint.appendingPathComponent("QingYu.app", isDirectory: true)
+        guard let bundle = Bundle(url: app), bundle.bundleIdentifier == "com.tarobird.qingyu",
+              let executable = bundle.executableURL, FileManager.default.isExecutableFile(atPath: executable.path),
+              let expectedVersion, let expected = ReleaseNotice.version(expectedVersion),
+              let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+              ReleaseNotice.version(version) == expected else { throw UpdateInstallError.missingAppInDMG }
+        #if arch(arm64)
+        let cpu = Int32(CPU_TYPE_ARM64)
+        #else
+        let cpu = Int32(CPU_TYPE_X86_64)
+        #endif
+        guard bundle.executableArchitectures?.contains(NSNumber(value: cpu)) == true else {
+            throw UpdateInstallError.missingAppInDMG
+        }
+        return app
     }
 
     static func launchUpdaterScript(
@@ -422,8 +430,16 @@ private enum MacUpdater {
           [ -n "$WORK" ] && /bin/rm -rf "$WORK" >/dev/null 2>&1 || true
           if [ "$WAIT_OK" -eq 1 ] && [ -e "$DST" ]; then
             if [ "$FAILED" -eq 0 ]; then
-              /usr/bin/xattr -dr com.apple.quarantine "$DST" >/dev/null 2>&1 || true
-              /usr/bin/open -n "$DST" >/dev/null 2>&1 || true
+              if /usr/bin/open -n "$DST" >/dev/null 2>&1; then
+                /bin/rm -rf "$BACKUP"
+              elif [ -e "$BACKUP" ] && /bin/mv "$DST" "$STAGE"; then
+                if /bin/mv "$BACKUP" "$DST"; then
+                  /bin/rm -rf "$STAGE"
+                  /usr/bin/open -n "$DST" --args --update-failed >/dev/null 2>&1 || true
+                else
+                  /bin/mv "$STAGE" "$DST"
+                fi
+              fi
             else
               /usr/bin/open -n "$DST" --args --update-failed >/dev/null 2>&1 || true
             fi
@@ -455,7 +471,6 @@ private enum MacUpdater {
           /bin/rm -rf "$STAGE"
           exit 1
         fi
-        /bin/rm -rf "$BACKUP"
         FAILED=0
         """
         try Data(script.utf8).write(to: scriptURL, options: .atomic)
@@ -514,12 +529,12 @@ extension AppViewModel {
     private static let cachedReleaseKey = "cachedReleaseNotice"
 
     var isDictationBusy: Bool {
-        if recorder.isRecording { return true }
+        if hasPendingDictation || editingHistory { return true }
         switch hudMode {
         case .recording, .transcribing, .candidates, .focusMismatch:
             return true
-        case .hidden, .committed, .error:
-            return false
+        case .error(let info): return info.canRetryAudio || info.preservedText != nil
+        case .hidden, .committed: return false
         }
     }
 
@@ -716,6 +731,11 @@ extension AppViewModel {
     }
 
     func applyReadyUpdate() {
+        if isDictationBusy {
+            showUpdateSheet = false
+            showBanner(uiText("请先完成当前听写或编辑，再重启安装"))
+            return
+        }
         guard updateDownloadState.isReady,
               let dmgURL = readyUpdateDMG,
               let targetApp = readyUpdateTargetApp,
@@ -736,23 +756,29 @@ extension AppViewModel {
     private func installVerifiedDMG(dmgURL: URL, targetApp: URL, workDir: URL, runID: UUID) async {
         var mountedPoint: URL?
         var scriptLaunched = false
+        var deferredInstall = false
         defer {
             if !scriptLaunched {
                 if let mp = mountedPoint {
                     Task.detached { MacUpdater.detachDMG(at: mp) }
                 }
-                try? FileManager.default.removeItem(at: workDir)
-                if updateWorkDir == workDir { updateWorkDir = nil }
-                readyUpdateDMG = nil
-                readyUpdateTargetApp = nil
+                if !deferredInstall {
+                    try? FileManager.default.removeItem(at: workDir)
+                    if updateWorkDir == workDir {
+                        updateWorkDir = nil
+                        readyUpdateDMG = nil
+                        readyUpdateTargetApp = nil
+                    }
+                }
             }
         }
         do {
             updateDownloadState = .installing
+            let expectedVersion = updateNotice?.tag_name
             let (mp, srcApp) = try await Task.detached(priority: .userInitiated) {
                 let mp = try MacUpdater.mountDMG(at: dmgURL)
                 do {
-                    let app = try MacUpdater.findAppBundle(in: mp)
+                    let app = try MacUpdater.findAppBundle(in: mp, expectedVersion: expectedVersion)
                     return (mp, app)
                 } catch {
                     MacUpdater.detachDMG(at: mp)
@@ -763,8 +789,14 @@ extension AppViewModel {
             try Task.checkCancellation()
             guard updateDownloadID == runID else { return }
 
-            await dismissAllSheetsBeforeTermination()
+            if !isDictationBusy { await dismissAllSheetsBeforeTermination() }
             guard updateDownloadID == runID else { return }
+            if isDictationBusy {
+                deferredInstall = true
+                updateDownloadTask = nil
+                updateDownloadState = .readyToInstall
+                return
+            }
 
             try MacUpdater.launchUpdaterScript(
                 mountPoint: mp,

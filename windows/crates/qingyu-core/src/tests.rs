@@ -198,8 +198,8 @@ async fn unused_loopback_url() -> String {
 
 #[test]
 fn test_i18n_counts_and_lookups() {
-    assert_eq!(translation_count(InterfaceLanguage::En), 1200);
-    assert_eq!(translation_count(InterfaceLanguage::Ja), 1200);
+    assert_eq!(translation_count(InterfaceLanguage::En), 1214);
+    assert_eq!(translation_count(InterfaceLanguage::Ja), 1214);
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::ZhHans, false), "AI 润色");
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::En, false), "AI polish");
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::Ja, false), "AI 整形");
@@ -818,6 +818,7 @@ fn test_store_defaults_persistence_corrupt_refusal_and_history_cap() {
     // History cap 300.
     for i in 0..315 {
         store.append_history(HistoryRecord {
+            revised_text: None,
             id: Uuid::new_v4(),
             timestamp: Utc::now(),
             active_app_name: "Notepad".to_string(),
@@ -2227,6 +2228,7 @@ async fn ai_polish_mock_server_retry_errors_probe_and_ddc() {
         g.settings.rewrite_preset_id = "custom_openai".to_string();
         g.settings.set_rewrite_config(
             RewriteProviderConfig {
+                legacy_endpoint: None,
                 endpoint: format!("{short_llm_url}/v1/chat/completions"),
                 model: "mock-fast".to_string(),
                 credential_mode: CredentialStorageMode::Environment,
@@ -2473,4 +2475,80 @@ fn test_v071_intensity_custom_instruction_punctuation_and_split_english() {
         ChineseFormatter::recompute_text("下午三点开会", &manual_enabled, &s, SceneMode::General),
         "下午四点开会 记得准时参加"
     );
+}
+
+#[test]
+fn history_context_learning_roundtrip() {
+    use crate::history::Correction;
+    let dir = TempDir::new("learn");
+    let mut store = LexiconStore::open(Some(dir.path().to_path_buf()), true);
+    let before = "请用 HY 做时机测试。";
+    let after = "请用 AGY 做实机测试。";
+    let id = Uuid::new_v4();
+    store.append_history(HistoryRecord {
+        id, revised_text: None, timestamp: Utc::now(), active_app_name: "Test".to_owned(),
+        scene: SceneMode::General, raw_text: "请用 AGY 做时机测试。".to_owned(),
+        final_text: before.to_owned(), selected_style: CandidateStyle::AiPolished,
+        asr_engine_label: "stub".to_owned(), engine_location: EngineLocation::Local,
+        asr_latency_ms: 1, applied_replacements: vec![], applied_edits: vec![],
+    });
+    let pairs = Correction::suggestions(before, after);
+    assert_eq!(pairs.iter().map(|p| p.from.as_str()).collect::<Vec<_>>(), ["HY","时机测试"]);
+    assert_eq!(store.revise_history(id,after,&pairs),Some(2));
+    let loaded=LexiconStore::open(Some(dir.path().to_path_buf()),false);
+    assert_eq!(loaded.history[0].display_text(),after);
+    assert_eq!(loaded.history[0].final_text,before);
+    let next = "等待时机。明天做时机测试。HY WHY HYDRA https://example.com/HY";
+    for ai in [None,Some(next)] {
+        let result=ChineseFormatter::format(next,SceneMode::General,&loaded.settings,&loaded.entries,ai);
+        assert_eq!(result.primary_text,"等待时机。明天做实机测试。AGY WHY HYDRA https://example.com/HY");
+    }
+    assert_eq!(Correction::suggestions("请做时机测试一下","请做时际测试一下")[0].from, "时机测试");
+    assert_eq!(Correction::suggestions("国际机测试","机器机测试")[0].from, "国际机测试");
+    assert!(Correction::suggestions("机","际").is_empty());
+    assert!(Correction::suggestions("句子！","句子。").is_empty());
+}
+
+#[test]
+fn strict_polish_keeps_clause_meaning() {
+    let mut cfg = AppSettings::default();
+    cfg.rewrite_strict_guard = true;
+    for (old,new) in [
+        ("不要删除草稿，也不要发送邮件。","不要删除草稿，也发送邮件。"),
+        ("给小林 200 元，给小王 300 元。","给小林 300 元，给小王 200 元。"),
+        ("Please do not send the document.","Please send the document."),
+        ("本番には送信しないでください。","本番には送信してください。")
+    ] {
+        assert_ne!(ChineseFormatter::format(old,SceneMode::General,&cfg,&[],Some(new)).primary_style,CandidateStyle::AiPolished);
+    }
+}
+
+#[test]
+fn stale_credentials_disabled_terms_and_conflicting_aliases_are_ignored() {
+    let mut cfg = AppSettings::default();
+    let mut provider = cfg.rewrite_config(Some("custom"));
+    provider.endpoint = "https://example.invalid/first".into();
+    cfg.set_rewrite_config(provider.clone(), Some("custom"));
+    let first = cfg.rewrite_config(Some("custom")).account("custom");
+    provider.endpoint = "https://other.invalid/second".into();
+    cfg.set_rewrite_config(provider.clone(), Some("custom"));
+    let second = cfg.rewrite_config(Some("custom")).account("custom");
+    assert_ne!(first, second);
+    provider.endpoint = "https://other.invalid/second?key=fixture".into();
+    cfg.set_rewrite_config(provider, Some("custom"));
+    assert!(!serde_json::to_string(&cfg).unwrap().contains("fixture"));
+    let mut item = LexiconEntry::new("晴宇");
+    item.aliases = vec!["轻羽".into()];
+    item.enabled = false;
+    let (text, hints) = ChineseFormatter::prepare_for_llm("发给轻羽", &[item], &cfg, 10);
+    assert_eq!(text, "发给轻羽");
+    assert!(hints.is_empty());
+    let mut entries = Vec::new();
+    let pair = &crate::history::Correction::suggestions("HY", "AGY")[0];
+    assert!(!pair.appears_in_transcript("WHY HYDRA https://example.com/HY"));
+    assert!(pair.appears_in_transcript("请打开 hy"));
+    assert!(pair.teach(&mut entries));
+    assert!(!pair.teach(&mut entries));
+    assert!(!crate::history::Correction::suggestions("HY", "XYZ")[0].teach(&mut entries));
+    assert_eq!(entries.len(), 1);
 }

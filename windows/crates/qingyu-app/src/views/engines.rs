@@ -824,9 +824,6 @@ fn render_polish_page(ui: &mut Ui, theme: &Theme, state: &mut AppState, w: f32) 
         if setting_switch(ui, theme, "engines_ai_polish_sw", &ui_text("AI 润色"), &note, &mut on) {
             state.toggle_ai_polish(on);
         }
-        if !state.settings.ai_polish_enabled && !state.engines_ui.model_picker_open {
-            return;
-        }
 
         hairline_divider(ui, theme.border);
         let preset = state.settings.active_rewrite_preset();

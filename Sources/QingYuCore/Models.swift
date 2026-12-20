@@ -156,6 +156,7 @@ public struct LexiconEntry: Codable, Identifiable, Equatable, Sendable {
     public var pinyin: String
     public var initials: String
     public var category: LexiconCategory
+    public var historyAliases: [String]?
     public var aliases: [String]
     public var frequency: Int
     public var lastUsedAt: Date?
@@ -726,6 +727,8 @@ public struct HistoryRecord: Codable, Identifiable, Equatable, Sendable {
     public var activeAppName: String
     public var scene: SceneMode
     public var rawText: String
+    public var revisedText: String?
+    public var displayText: String { revisedText ?? finalText }
     public var finalText: String
     public var selectedStyle: CandidateStyle
     public var asrEngineLabel: String
@@ -769,6 +772,7 @@ public struct HistoryRecord: Codable, Identifiable, Equatable, Sendable {
         activeAppName = try c.decode(String.self, forKey: .activeAppName)
         scene = try c.decode(SceneMode.self, forKey: .scene)
         rawText = try c.decode(String.self, forKey: .rawText)
+        revisedText = try c.decodeIfPresent(String.self, forKey: .revisedText)
         finalText = try c.decode(String.self, forKey: .finalText)
         selectedStyle = (try? c.decode(CandidateStyle.self, forKey: .selectedStyle)) ?? .polished
         asrEngineLabel = try c.decode(String.self, forKey: .asrEngineLabel)
@@ -1393,7 +1397,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         let preset = RewritePresetCatalog.shared.preset(id: id)
         if let saved = rewriteProviderConfigs[id] {
             var cfg = saved
-            if cfg.apiKeyEnvVar.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !preset.envVar.isEmpty {
+            if cfg.legacyEndpoint == nil && cfg.apiKeyEnvVar.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !preset.envVar.isEmpty {
                 cfg.apiKeyEnvVar = preset.envVar
             }
             return cfg
@@ -1411,6 +1415,18 @@ public struct AppSettings: Codable, Equatable, Sendable {
 
     public mutating func setRewriteConfig(_ config: RewriteProviderConfig, for presetID: String? = nil) {
         let id = presetID ?? rewritePresetID
+        guard !config.endpoint.contains(where: { "?#@".contains($0) }) else { return }
+        let old = rewriteConfig(for: id)
+        var config = config
+        config.legacyEndpoint = old.legacyEndpoint
+        let prior = effectiveRewriteEndpoint(for: id, config: old)
+        if prior != effectiveRewriteEndpoint(for: id, config: config) {
+            // A rejected address saved by an older build must not follow a corrected URL into settings.
+            let original = old.legacyEndpoint ?? prior
+            config.legacyEndpoint = original.contains(where: { "?#@".contains($0) }) ? "" : original
+            config.reuseASRKey = false
+            if config.apiKeyEnvVar == old.apiKeyEnvVar { config.apiKeyEnvVar = "" }
+        }
         rewriteProviderConfigs[id] = config
         if id == rewritePresetID {
             syncLegacyRewriteFields(from: config)

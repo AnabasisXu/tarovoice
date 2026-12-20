@@ -642,7 +642,7 @@ impl OpenAICompatibleLLMRewriteProvider {
             let (body, applied_patch, applied_temp) = self.build_request_body_opts(
                 prepared_text,
                 scene,
-                matched_terms,
+                if is_loopback { matched_terms } else { &[] },
                 include_thinking,
                 include_temp,
             )?;
@@ -712,7 +712,7 @@ impl OpenAICompatibleLLMRewriteProvider {
             .timeout(timeout)
             .header(reqwest::header::CONTENT_TYPE, "application/json")
             .json(body);
-        if !key.is_empty() {
+        if !is_loopback && !key.is_empty() {
             let auth = HeaderValue::from_str(&format!("Bearer {key}"))
                 .map_err(|_| (RewriteError::MissingAPIKey(ui_text("API Key 包含非法字符")), false))?;
             req = req.header(reqwest::header::AUTHORIZATION, auth);

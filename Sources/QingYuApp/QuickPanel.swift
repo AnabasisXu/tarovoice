@@ -348,11 +348,11 @@ struct RecentDictations: View {
     private func row(_ item: HistoryRecord) -> some View {
         let done = copied == item.id
         return Button {
-            copied = copy(item.finalText) ? item.id : nil
+            copied = copy(item.displayText) ? item.id : nil
             feedbackID = UUID()
         } label: {
             HStack(spacing: 9) {
-                Text(item.finalText)
+                Text(item.displayText)
                     .font(.qingYu(.action))
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -372,7 +372,7 @@ struct RecentDictations: View {
             if inside { hovered = item.id } else if hovered == item.id { hovered = nil }
         }
         .help(done ? uiText("已复制") : uiText("点击复制全文"))
-        .accessibilityLabel(Text(item.finalText))
+        .accessibilityLabel(Text(item.displayText))
         .accessibilityHint(done ? uiText("已复制") : uiText("复制全文"))
     }
 }

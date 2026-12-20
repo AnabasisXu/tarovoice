@@ -7,7 +7,7 @@ import AppKit
 /// An empty toolbar would make room for a taller row too, but before macOS 27 it takes the clicks
 /// meant for the controls below it. So the buttons are moved instead.
 struct MainWindowChrome: NSViewRepresentable {
-    static let barHeight: CGFloat = 52
+    static let barHeight: CGFloat = 62
     /// Where the content of the top row can start, right of the window buttons.
     static let buttonsWidth: CGFloat = 82
     /// The height of the standard title bar, which SwiftUI adds to the content.

@@ -802,11 +802,15 @@ impl LexiconStore {
     // MARK: - CRUD & Learning
 
     pub fn upsert_entry(&mut self, entry: LexiconEntry) {
-        let normalized = entry.normalized();
+        let mut normalized = entry.normalized();
         if normalized.term.is_empty() {
             return;
         }
         if let Some(idx) = self.entries.iter().position(|e| e.id == normalized.id) {
+            if normalized.term == self.entries[idx].term {
+                normalized.history_aliases = self.entries[idx].history_aliases.iter()
+                    .filter(|alias| normalized.aliases.contains(alias)).cloned().collect();
+            }
             self.entries[idx] = normalized;
         } else if let Some(idx) = self
             .entries
@@ -974,6 +978,23 @@ impl LexiconStore {
             );
         }
         self.save_associations();
+    }
+
+    pub fn revise_history(&mut self, id: Uuid, text: &str, selected: &[crate::history::Correction]) -> Option<usize> {
+        if text.trim().is_empty() { return None; }
+        let i = self.history.iter().position(|r| r.id == id)?;
+        let pairs = crate::history::Correction::suggestions(self.history[i].display_text(), text);
+        let mut changed = self.history.clone();
+        changed[i].revised_text = (text != self.history[i].final_text).then(|| text.to_owned());
+        if !self.write_json(&changed, HISTORY_FILE) { return None; }
+        self.history = changed;
+        let mut next = self.entries.clone();
+        let n = pairs.iter().filter(|p| selected.contains(p) && p.teach(&mut next)).count();
+        if n > 0 {
+            if !self.write_json(&next, ENTRIES_FILE) { return Some(0); }
+            self.entries = next;
+        }
+        Some(n)
     }
 
     pub fn append_history(&mut self, record: HistoryRecord) {

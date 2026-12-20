@@ -5,12 +5,14 @@ on:
     branches: ["main", "feat/windows-app"]
     paths:
       - "windows/**"
+      - "eval/smoke_release.py"
       - "Sources/QingYuApp/Resources/**"
       - "docs/assets/app-icon-macos.png"
       - ".github/workflows/windows-ci.yml"
   pull_request:
     paths:
       - "windows/**"
+      - "eval/smoke_release.py"
       - "Sources/QingYuApp/Resources/**"
       - "docs/assets/app-icon-macos.png"
       - ".github/workflows/windows-ci.yml"
@@ -77,9 +79,9 @@ jobs:
 
       - name: Test, build & package Windows release
         run: |
-          ./windows/scripts/build-windows.ps1 -Version "0.7.5"
-          if (-not (Test-Path "windows/dist/QingYu-v0.7.5-win-x64-setup.exe")) {
-            throw "Expected NSIS installer windows/dist/QingYu-v0.7.5-win-x64-setup.exe was not generated."
+          ./windows/scripts/build-windows.ps1 -Version "0.8.0"
+          if (-not (Test-Path "windows/dist/QingYu-v0.8.0-win-x64-setup.exe")) {
+            throw "Expected NSIS installer windows/dist/QingYu-v0.8.0-win-x64-setup.exe was not generated."
           }
 
       - name: Upload Windows artifacts
@@ -91,3 +93,32 @@ jobs:
             windows/dist/QingYu-v*-win-x64-setup.exe
             windows/dist/SHA256SUMS.txt
           retention-days: 14
+
+      - name: Verify the packaged CLI from the portable ZIP
+        run: |
+          $archive = Get-Item windows/dist/QingYu-v*-win-x64.zip
+          Expand-Archive -LiteralPath $archive.FullName -DestinationPath "$env:RUNNER_TEMP/smoke"
+          $package = Join-Path "$env:RUNNER_TEMP/smoke" $archive.BaseName
+          python -X utf8 -B eval/smoke_release.py "$package/qingyu-cli.exe" --ci-stub
+          if ($LASTEXITCODE -ne 0) { throw "Packaged CLI smoke test failed" }
+
+      - name: Launch the packaged desktop app and capture the history editor
+        run: |
+          $package = (Get-Item "$env:RUNNER_TEMP/smoke/QingYu-v*-win-x64").FullName
+          $preview = Start-Process -FilePath "$package/QingYu.exe" -RedirectStandardError "windows/dist/preview.log" -WorkingDirectory "$pwd" -ArgumentList @('--render-previews','windows/dist/previews','--language','zh-Hans') -PassThru
+          if (-not $preview.WaitForExit(120000)) {
+            $preview.Kill()
+            throw "Desktop preview timed out"
+          }
+          if ($preview.ExitCode -ne 0 -or -not (Test-Path windows/dist/previews/history.png) -or -not (Test-Path windows/dist/previews/history_revision.png)) {
+            Get-Content windows/dist/preview.log -Tail 30
+            throw "Desktop preview failed with code $($preview.ExitCode)"
+          }
+
+      - name: Upload history preview
+        uses: actions/upload-artifact@v4
+        with:
+          name: qingyu-windows-preview
+          path: windows/dist/previews/history*.png
+          if-no-files-found: error
+          retention-days: 7

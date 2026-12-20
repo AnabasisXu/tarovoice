@@ -3,6 +3,7 @@ import QingYuCore
 
 struct HistoryView: View {
     @ObservedObject var viewModel: AppViewModel
+    @State private var editing: HistoryRecord?
     @State private var query = ""
     @State private var confirmsClear = false
 
@@ -10,7 +11,8 @@ struct HistoryView: View {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !q.isEmpty else { return viewModel.history }
         return viewModel.history.filter {
-            $0.finalText.lowercased().contains(q)
+            $0.displayText.lowercased().contains(q)
+                || $0.finalText.lowercased().contains(q)
                 || $0.rawText.lowercased().contains(q)
                 || $0.activeAppName.lowercased().contains(q)
         }
@@ -25,6 +27,12 @@ struct HistoryView: View {
     var body: some View {
         VStack(spacing: 0) {
             PageTitleBar(uiText("历史记录")) {
+                if !viewModel.pendingRecordings.isEmpty {
+                    Button(uiText("重试上一段")) { viewModel.retryPendingRecording() }
+                }
+                if viewModel.latestLexiconUndo?.label == uiText("历史纠错") {
+                    Button(uiText("撤销学习")) { viewModel.undoLexiconAction() }.buttonStyle(.plain)
+                }
                 if !viewModel.history.isEmpty {
                     Button {
                         confirmsClear = true
@@ -98,17 +106,25 @@ struct HistoryView: View {
                                                 .font(.qingYu(.caption))
                                                 .monospacedDigit()
                                                 .foregroundStyle(QingYuTheme.inkTertiary)
-                                            Button(uiText("复制")) { viewModel.copyText(rec.finalText) }
+                                            Button(uiText("修订")) { editing = rec }
+                                                .font(.qingYu(.note, weight: .medium))
+                                                .foregroundStyle(QingYuTheme.accent)
+                                                .buttonStyle(.plain)
+                                            Button(uiText("复制")) { viewModel.copyText(rec.displayText) }
                                                 .font(.qingYu(.note, weight: .medium))
                                                 .foregroundStyle(QingYuTheme.accent)
                                                 .buttonStyle(.plain)
                                         }
 
-                                        Text(rec.finalText)
+                                        Text(rec.displayText)
                                             .font(.qingYu(.body, weight: .medium))
                                             .foregroundStyle(QingYuTheme.ink)
                                             .lineSpacing(4)
 
+                                        if rec.revisedText != nil {
+                                            Text(uiText("上屏时：\(rec.finalText)"))
+                                                .font(.qingYu(.note)).foregroundStyle(QingYuTheme.inkSecondary)
+                                        }
                                         if rec.rawText != rec.finalText {
                                             Text(uiText("原文：\(rec.rawText)"))
                                                 .font(.qingYu(.note))
@@ -124,5 +140,85 @@ struct HistoryView: View {
             }
             .pageMargins()
         }
+        .sheet(item: $editing, onDismiss: { viewModel.editingHistory = false }) { record in
+            HistoryRevisionView(viewModel: viewModel, record: record)
+                .onAppear { viewModel.editingHistory = true }
+                .onDisappear { viewModel.editingHistory = false }
+        }
+    }
+}
+
+struct HistoryRevisionView: View {
+    @ObservedObject var viewModel: AppViewModel
+    let record: HistoryRecord
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft: String
+    @State private var excluded: Set<HistoryCorrection> = []
+
+    init(viewModel: AppViewModel, record: HistoryRecord, draft: String? = nil) {
+        self.viewModel = viewModel
+        self.record = record
+        _draft = State(initialValue: draft ?? record.displayText)
+    }
+
+    var body: some View {
+        let pairs = HistoryCorrection.suggestions(record.displayText, draft)
+        VStack(alignment: .leading, spacing: 16) {
+            Text(uiText("修订听写")).font(.qingYu(.heading, weight: .bold))
+            TextEditor(text: $draft)
+                .font(.qingYu(.editor))
+                .scrollContentBackground(.hidden)
+                .padding(10)
+                .background(RoundedRectangle(cornerRadius: 10).fill(QingYuTheme.surface))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(QingYuTheme.border))
+                .frame(height: 122)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    InlineDiffView(segments: TextDiff.diff(from: record.displayText, to: draft))
+                    Text(uiText("原文：\(record.rawText)"))
+                        .foregroundStyle(QingYuTheme.inkSecondary)
+                    if record.rawText != record.finalText || record.revisedText != nil {
+                        Text(uiText("上屏时：\(record.finalText)")).foregroundStyle(QingYuTheme.inkSecondary)
+                    }
+                    if !pairs.isEmpty {
+                        Divider()
+                        Text(uiText("记住以下纠正")).font(.qingYu(.section, weight: .semibold))
+                        ForEach(pairs, id: \.self) { pair in
+                            Toggle(isOn: Binding(get: { !excluded.contains(pair) }, set: { value in
+                                if value { excluded.remove(pair) } else { excluded.insert(pair) }
+                            })) {
+                                HStack {
+                                    Text(verbatim: "\(pair.from)   →   \(pair.to)").font(.qingYu(.body, weight: .medium))
+                                    Spacer()
+                                    Text(pair.appearsInTranscript(record.rawText) ? uiText("识别原文中已有") : uiText("仅在整理后出现"))
+                                        .foregroundStyle(QingYuTheme.inkSecondary)
+                                }
+                            }.toggleStyle(.checkbox)
+                        }
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+            HStack {
+                Spacer()
+                Button(uiText("取消")) { dismiss() }.keyboardShortcut(.cancelAction)
+                let canSave = !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && draft != record.displayText
+                Button {
+                    if viewModel.reviseHistory(record, text: draft, selected: Set(pairs).subtracting(excluded)) { dismiss() }
+                } label: {
+                    Text(uiText("保存修订"))
+                        .font(.qingYu(.action, weight: .semibold))
+                        .foregroundStyle(QingYuTheme.accentButtonFg)
+                        .padding(.horizontal, 16)
+                        .frame(height: 34)
+                        .background(QingYuTheme.accentButtonBg, in: RoundedRectangle(cornerRadius: 9))
+                        .opacity(canSave ? 1 : 0.45)
+                }
+                .keyboardShortcut(.return, modifiers: .command)
+                .buttonStyle(.plain)
+                .disabled(!canSave)
+            }.controlSize(.large)
+        }
+        .font(.qingYu(.action)).foregroundStyle(QingYuTheme.ink)
+        .padding(24).frame(width: 560, height: 490).background(QingYuTheme.canvas).tint(QingYuTheme.accent)
     }
 }

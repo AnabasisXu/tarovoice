@@ -1,8 +1,9 @@
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use egui::{
-    pos2, vec2, Align, Color32, CornerRadius, CursorIcon, Frame, Id, Key, Layout, Margin, Rect,
-    RichText, ScrollArea, Sense, Stroke, StrokeKind, TextEdit, Ui,
+    pos2, vec2, Align, Color32, CornerRadius, CursorIcon, Frame, Galley, Id, Key, Layout, Margin,
+    Pos2, Rect, Response, RichText, ScrollArea, Sense, Stroke, StrokeKind, TextEdit, Ui, Vec2,
 };
 use qingyu_core::{
     ui_text, ui_text_fmt, ChineseFormatter, ConflictSeverity, EditRisk, ImportRowStatus,
@@ -12,11 +13,11 @@ use uuid::Uuid;
 
 use crate::icons::{draw_icon, paint_icon, Icon};
 use crate::state::{AppState, LexiconEditorModal, LexiconImportModal};
-use crate::theme::{lerp_color, with_alpha, Theme, TypeScale};
+use crate::theme::{with_alpha, Theme, TypeScale};
 use crate::widgets::{
-    checkbox_row, combo_chevron, hairline_divider, modal_card, page_subtitle, page_title_bar,
+    checkbox_row, combo_chevron, elided_galley, icon_button, mini_switch, pill_size, hairline_divider, modal_card, page_subtitle, page_title_bar,
     pill_tag, primary_button, primary_button_enabled, secondary_button, styled_button,
-    styled_multiline_edit, styled_text_edit, wrapped_height, ButtonStyle, PAGE_MARGIN,
+    styled_multiline_edit, styled_text_edit, ButtonStyle, MINI_SWITCH, PAGE_MARGIN,
 };
 
 pub fn title_bar(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
@@ -37,11 +38,8 @@ pub fn title_bar(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
             state.lexicon_import = Some(LexiconImportModal::default());
         }
         if let Some(undo_lbl) = state.latest_undo_label().map(str::to_string) {
-            let st = ButtonStyle::accent_soft(theme);
-            if styled_button(ui, theme, &ui_text("撤销"), Some(Icon::Undo), None, st, true)
-                .on_hover_text(ui_text_fmt("撤销：{0} (⌘Z)", &[&undo_lbl]))
-                .clicked()
-            {
+            let tip = ui_text_fmt("撤销：{0} (⌘Z)", &[&undo_lbl]);
+            if icon_button(ui, theme, Icon::Undo, 32.0, 15.0, theme.ink_secondary, Color32::TRANSPARENT, false, &tip).clicked() {
                 state.undo_lexicon_action();
             }
         }
@@ -87,6 +85,7 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
         (conflicts, cids, base)
     };
 
+    let mut scroll_to = None;
     if no_modal && !search_focused && !filtered.is_empty() {
         let (down, up, enter) = ui.input_mut(|i| {
             (
@@ -105,6 +104,7 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                 None => 0,
             };
             state.selected_lexicon_id = Some(filtered[next_idx].id);
+            scroll_to = state.selected_lexicon_id;
         } else if enter {
             if let Some(id) = state.selected_lexicon_id {
                 if let Some(entry) = filtered.iter().find(|e| e.id == id) {
@@ -212,16 +212,16 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
 
         // 4. Category filter chips
         ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-            let all_title = ui_text_fmt("全部 ({0})", &[&state.entries.len().to_string()]);
-            if category_chip(ui, theme, &all_title, state.lexicon_category.is_none() && !state.lexicon_conflicts_only) {
+            ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+            let all = state.lexicon_category.is_none() && !state.lexicon_conflicts_only;
+            if category_chip(ui, theme, &ui_text("全部"), state.entries.len(), all) {
                 state.lexicon_category = None;
                 state.lexicon_conflicts_only = false;
             }
             for cat in LexiconCategory::ALL {
                 let cnt = state.entries.iter().filter(|e| e.category == cat).count();
-                let title = format!("{} ({cnt})", cat.title());
-                if category_chip(ui, theme, &title, state.lexicon_category == Some(cat) && !state.lexicon_conflicts_only) {
+                let active = state.lexicon_category == Some(cat) && !state.lexicon_conflicts_only;
+                if category_chip(ui, theme, &cat.title(), cnt, active) {
                     state.lexicon_category = Some(cat);
                     state.lexicon_conflicts_only = false;
                 }
@@ -230,21 +230,16 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
 
         // 5. Table card
         let table_h = (ui.available_height()).max(220.0);
-        let col_term = 172.0_f32;
-        let col_cat = 86.0_f32;
-        let col_freq = 48.0_f32;
-        let fixed = 34.0 + col_term + col_cat + col_freq + 32.0;
-        // In a narrow window the row actions shrink to icons (with tooltips), otherwise the table
-        // would be wider than the window and "delete" out of reach.
-        let full_ops = if theme.large_text { 306.0_f32 } else { 278.0_f32 };
-        let icon_ops = w - fixed - full_ops < 160.0;
-        let col_ops = if icon_ops { 150.0 } else { full_ops };
-        let col_alias = (w - fixed - col_ops).max(160.0);
+        let inner_w = w - 2.0 - 2.0 * ROW_PAD_X;
+        let cols = Columns {
+            term: (inner_w * 0.27).clamp(170.0, 240.0),
+            category: 84.0,
+            frequency: 44.0,
+            enabled: 44.0,
+            width: inner_w,
+        };
 
-        let mut action_pin: Option<Uuid> = None;
-        let mut action_edit: Option<LexiconEntry> = None;
-        let mut action_toggle: Option<Uuid> = None;
-        let mut action_delete: Option<Uuid> = None;
+        let mut action = None;
 
         Frame::new()
             .fill(theme.surface)
@@ -258,46 +253,23 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                 ui.spacing_mut().item_spacing.y = 0.0;
 
                 // Table header
-                Frame::new()
-                    .fill(theme.surface_subtle)
-                    .corner_radius(CornerRadius {
-                        nw: Theme::CARD_RADIUS,
-                        ne: Theme::CARD_RADIUS,
-                        sw: 0,
-                        se: 0,
-                    })
-                    .inner_margin(Margin::symmetric(16, 10))
-                    .show(ui, |ui| {
-                        ui.set_width(w - 32.0);
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 8.0;
-                            let hdr = |ui: &mut Ui, width: f32, text: String, right: bool| {
-                                let layout = if right {
-                                    Layout::right_to_left(Align::Center)
-                                } else {
-                                    Layout::left_to_right(Align::Center)
-                                };
-                                ui.allocate_ui_with_layout(vec2(width, 20.0), layout, |ui| {
-                                    ui.set_width(width);
-                                    ui.set_max_width(width);
-                                    ui.label(
-                                        RichText::new(text)
-                                            .font(theme.font_bold(TypeScale::Note))
-                                            .color(theme.ink_secondary),
-                                    );
-                                });
-                            };
-                            hdr(ui, col_term, ui_text("词条 / 拼音 / 状态"), false);
-                            hdr(ui, col_cat, ui_text("分类"), false);
-                            hdr(ui, col_alias, ui_text("别名与备注"), false);
-                            hdr(ui, col_freq, ui_text("词频"), true);
-                            hdr(ui, col_ops, ui_text("操作"), true);
-                        });
-                    });
+                let (rect, _) = ui.allocate_exact_size(vec2(w, HEADER_H), Sense::hover());
+                let font = theme.font(TypeScale::Caption);
+                let left = rect.left() + ROW_PAD_X;
+                let label = |text: &str, x: f32, width: f32, right: bool| {
+                    let galley = elided_galley(ui.painter(), text, font.clone(), theme.ink_tertiary, width);
+                    let x = if right { x + width - galley.size().x } else { x };
+                    ui.painter().galley(pos2(x, rect.center().y - galley.size().y * 0.5), galley, theme.ink_tertiary);
+                };
+                label(&ui_text("词条"), left, cols.term, false);
+                label(&ui_text("分类"), left + cols.category_x(), cols.category, false);
+                label(&ui_text("别名与备注"), left + cols.alias_x(), cols.alias(), false);
+                label(&ui_text("词频"), left + cols.frequency_x(), cols.frequency, true);
+                label(&ui_text("启用"), left + cols.enabled_x(), cols.enabled, true);
                 hairline_divider(ui, theme.border);
 
                 // Scrollable rows
-                let body_h = (table_h - 42.0 - 34.0).max(120.0);
+                let body_h = (table_h - HEADER_H - FOOTER_H - 2.0).max(120.0);
                 if filtered.is_empty() {
                     ui.allocate_ui(vec2(w, body_h), |ui| {
                         ui.vertical_centered(|ui| {
@@ -330,246 +302,248 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                             ui.spacing_mut().item_spacing.y = 0.0;
                             for entry in &filtered {
                                 let selected = state.selected_lexicon_id == Some(entry.id);
-                                let has_conflict = conflict_ids.contains(&entry.id);
-                                let row_resp = Frame::new()
-                                    .fill(if selected { with_alpha(theme.accent_soft, 0.48) } else { Color32::TRANSPARENT })
-                                    .inner_margin(Margin::symmetric(16, 10))
-                                    .show(ui, |ui| {
-                                        ui.set_width(w - 32.0);
-                                        ui.horizontal(|ui| {
-                                            ui.spacing_mut().item_spacing.x = 8.0;
-
-                                            // Col 1: term + status pills + pinyin
-                                            ui.allocate_ui_with_layout(vec2(col_term, 40.0), Layout::top_down(Align::LEFT), |ui| {
-                                                ui.set_width(col_term);
-                                                ui.set_max_width(col_term);
-                                                ui.spacing_mut().item_spacing.y = 3.0;
-                                                    ui.horizontal_wrapped(|ui| {
-                                                        ui.spacing_mut().item_spacing = vec2(5.0, 2.0);
-                                                        ui.label(
-                                                            RichText::new(&entry.term)
-                                                                .font(theme.font_bold(TypeScale::Body))
-                                                                .color(if entry.enabled { theme.ink } else { theme.ink_tertiary }),
-                                                        );
-                                                        if entry.pinned {
-                                                            pill_tag(ui, theme, &ui_text("置顶"), theme.accent, theme.accent_soft, Color32::TRANSPARENT, Some(Icon::PinFilled));
-                                                        }
-                                                        if !entry.enabled {
-                                                            pill_tag(ui, theme, &ui_text("已停用"), theme.ink_tertiary, theme.surface_subtle, Color32::TRANSPARENT, Some(Icon::PauseCircle));
-                                                        }
-                                                        if has_conflict {
-                                                            pill_tag(ui, theme, &ui_text("冲突"), theme.warning, theme.warning_soft, Color32::TRANSPARENT, Some(Icon::AlertTriangle));
-                                                        }
-                                                    });
-                                                    ui.label(
-                                                        RichText::new(ui_text_fmt("{0} · 首字母 {1}", &[&entry.pinyin, &entry.initials]))
-                                                            .font(theme.font(TypeScale::Caption))
-                                                            .color(theme.ink_tertiary),
-                                                    );
-                                            });
-
-                                            // Col 2: category pill
-                                            ui.allocate_ui_with_layout(vec2(col_cat, 32.0), Layout::left_to_right(Align::Center), |ui| {
-                                                ui.set_width(col_cat);
-                                                ui.set_max_width(col_cat);
-                                                pill_tag(ui, theme, &entry.category.title(), theme.ink_secondary, theme.surface_subtle, Color32::TRANSPARENT, None);
-                                            });
-
-                                            // Col 3: aliases & note
-                                            ui.allocate_ui_with_layout(vec2(col_alias, 36.0), Layout::top_down(Align::LEFT), |ui| {
-                                                ui.set_width(col_alias);
-                                                ui.set_max_width(col_alias);
-                                                ui.spacing_mut().item_spacing.y = 4.0;
-                                                if !entry.aliases.is_empty() {
-                                                    alias_chips(ui, theme, entry, col_alias);
-                                                }
-                                                    if entry.aliases.is_empty() {
-                                                        // Only text: center it like the other columns.
-                                                        let note = if entry.note.is_empty() { "Ag" } else { entry.note.as_str() };
-                                                        let text_h = wrapped_height(ui, note, theme.font(TypeScale::Note), col_alias);
-                                                        ui.add_space(((36.0 - text_h) * 0.5).max(0.0));
-                                                    }
-                                                    if !entry.note.is_empty() {
-                                                        ui.label(
-                                                            RichText::new(&entry.note)
-                                                                .font(theme.font(TypeScale::Note))
-                                                                .color(theme.ink_secondary),
-                                                        );
-                                                    }
-                                                    if entry.aliases.is_empty() && entry.note.is_empty() {
-                                                        ui.label(
-                                                            RichText::new(ui_text("仅参与同音建议与热词提示"))
-                                                                .font(theme.font(TypeScale::Note))
-                                                                .color(theme.ink_tertiary),
-                                                        );
-                                                    }
-                                            });
-
-                                            // Col 4: frequency
-                                            ui.allocate_ui_with_layout(vec2(col_freq, 32.0), Layout::right_to_left(Align::Center), |ui| {
-                                                ui.set_width(col_freq);
-                                                ui.set_max_width(col_freq);
-                                                ui.label(
-                                                    RichText::new(entry.frequency.to_string())
-                                                        .font(theme.font(TypeScale::Action))
-                                                        .color(theme.ink_secondary),
-                                                );
-                                            });
-
-                                            // Col 5: explicit labeled action buttons
-                                            ui.allocate_ui_with_layout(vec2(col_ops, 34.0), Layout::right_to_left(Align::Center), |ui| {
-                                                ui.set_width(col_ops);
-                                                ui.set_max_width(col_ops);
-                                                ui.spacing_mut().item_spacing.x = 5.0;
-                                                if row_action_btn(ui, theme, icon_ops, &ui_text("删除"), Icon::Trash, false, theme.danger, theme.danger_soft, true).clicked() {
-                                                    action_delete = Some(entry.id);
-                                                }
-                                                let en_lbl = ui_text(if entry.enabled { "启用" } else { "停用" });
-                                                let en_ic = if entry.enabled { Icon::CheckCircle } else { Icon::PauseCircle };
-                                                let en_tint = if entry.enabled { theme.success } else { theme.ink_tertiary };
-                                                let en_bg = if entry.enabled { theme.success_soft } else { theme.surface_subtle };
-                                                if row_action_btn(ui, theme, icon_ops, &en_lbl, en_ic, entry.enabled, en_tint, en_bg, false).clicked() {
-                                                    action_toggle = Some(entry.id);
-                                                }
-                                                if row_action_btn(ui, theme, icon_ops, &ui_text("编辑"), Icon::Edit, false, theme.ink, theme.surface_subtle, false).clicked() {
-                                                    action_edit = Some(entry.clone());
-                                                }
-                                                let pin_ic = if entry.pinned { Icon::PinFilled } else { Icon::Pin };
-                                                if row_action_btn(ui, theme, icon_ops, &ui_text("置顶"), pin_ic, entry.pinned, theme.accent, theme.accent_soft, false).clicked() {
-                                                    action_pin = Some(entry.id);
-                                                }
-                                            });
-                                        });
-                                    })
-                                    .response;
-                                let row_rect = row_resp.rect;
-                                let click_rect = egui::Rect::from_min_max(
-                                    row_rect.min,
-                                    egui::pos2((row_rect.right() - col_ops - 20.0).max(row_rect.left() + 40.0), row_rect.bottom()),
-                                );
-                                let click_resp = ui.interact(click_rect, Id::new(("lex_row", entry.id)), Sense::click());
-                                if click_resp.clicked() {
-                                    state.selected_lexicon_id = Some(entry.id);
+                                let conflict = conflict_ids.contains(&entry.id);
+                                let (resp, done) = lexicon_row(ui, theme, entry, selected, conflict, &cols);
+                                if scroll_to == Some(entry.id) {
+                                    resp.scroll_to_me(None);
                                 }
-                                if click_resp.double_clicked() {
-                                    action_edit = Some(entry.clone());
+                                if done.is_some() {
+                                    action = done;
                                 }
-                                hairline_divider(ui, with_alpha(theme.border, 0.7));
                             }
                         });
                 }
 
-                // Footer keyboard shortcut bar
+                // Footer: what the rows can do, and how many there are
                 hairline_divider(ui, theme.border);
-                Frame::new()
-                    .fill(with_alpha(theme.surface_subtle, 0.6))
-                    .corner_radius(CornerRadius {
-                        nw: 0,
-                        ne: 0,
-                        sw: Theme::CARD_RADIUS,
-                        se: Theme::CARD_RADIUS,
-                    })
-                    .inner_margin(Margin::symmetric(16, 7))
-                    .show(ui, |ui| {
-                        ui.set_width(w - 32.0);
-                        ui.horizontal(|ui| {
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                ui.spacing_mut().item_spacing.x = 12.0;
-                                ui.label(
-                                    RichText::new(ui_text_fmt("共显示 {0} 条", &[&filtered.len().to_string()]))
-                                        .font(theme.font(TypeScale::Caption))
-                                        .color(theme.ink_secondary),
-                                );
-                                // The hint gets what is left, so it never runs into the count.
-                                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                                    ui.spacing_mut().item_spacing.x = 8.0;
-                                    draw_icon(ui, Icon::Keyboard, 13.5, theme.ink_tertiary);
-                                    ui.add(
-                                        egui::Label::new(
-                                            RichText::new(ui_text(
-                                                "快捷键：⌘F 搜索 · ⌘N 新建 · ⌘Z 撤销 · ↑↓ 选择行 · 回车编辑（所有按钮均支持 Tab 聚焦）",
-                                            ))
-                                            .font(theme.font(TypeScale::Caption))
-                                            .color(theme.ink_tertiary),
-                                        )
-                                        .truncate(),
-                                    );
-                                });
-                            });
-                        });
-                    });
+                let (rect, _) = ui.allocate_exact_size(vec2(w, FOOTER_H), Sense::hover());
+                let font = theme.font(TypeScale::Caption);
+                let count = ui_text_fmt("共显示 {0} 条", &[&filtered.len().to_string()]);
+                let count = ui.painter().layout_no_wrap(count, font.clone(), theme.ink_tertiary);
+                let count_x = rect.right() - ROW_PAD_X - count.size().x;
+                let hint_x = rect.left() + ROW_PAD_X;
+                let hint = ui_text("指向或选中一行，可置顶、编辑、删除 · ↑↓ 选择 · 回车编辑 · ⌘N 新建 · ⌘Z 撤销");
+                let hint = elided_galley(ui.painter(), &hint, font, theme.ink_tertiary, count_x - 16.0 - hint_x);
+                let y = |h: f32| rect.center().y - h * 0.5;
+                ui.painter().galley(pos2(count_x, y(count.size().y)), count, theme.ink_tertiary);
+                ui.painter().galley(pos2(hint_x, y(hint.size().y)), hint, theme.ink_tertiary);
             });
 
-        if let Some(id) = action_pin {
-            state.toggle_entry_pinned(id);
-        }
-        if let Some(entry) = action_edit {
-            state.lexicon_editor = Some(LexiconEditorModal::from_entry(&entry));
-        }
-        if let Some(id) = action_toggle {
-            state.toggle_entry_enabled(id);
-        }
-        if let Some(id) = action_delete {
-            state.delete_entry(id);
+        match action {
+            Some(RowAction::Select(id)) => state.selected_lexicon_id = Some(id),
+            Some(RowAction::Edit(id)) => {
+                state.lexicon_editor = filtered.iter().find(|e| e.id == id).map(LexiconEditorModal::from_entry);
+            }
+            Some(RowAction::TogglePin(id)) => state.toggle_entry_pinned(id),
+            Some(RowAction::ToggleEnabled(id)) => state.toggle_entry_enabled(id),
+            Some(RowAction::Delete(id)) => state.delete_entry(id),
+            None => {}
         }
     });
 }
 
-fn category_chip(ui: &mut Ui, theme: &Theme, title: &str, active: bool) -> bool {
-    let st = ButtonStyle {
-        bg: if active { theme.accent_soft } else { theme.surface },
-        bg_hover: if active { theme.accent_soft } else { theme.surface_subtle },
-        bg_active: theme.accent_soft,
-        fg: if active { theme.accent } else { theme.ink_secondary },
-        border: if active { theme.accent_border } else { theme.border },
-        radius: 255,
-        pad_x: 11.0,
-        min_height: 29.0,
-        min_width: 0.0,
-        scale: TypeScale::Action,
-        bold: active,
+fn category_chip(ui: &mut Ui, theme: &Theme, title: &str, count: usize, active: bool) -> bool {
+    const PAD_X: f32 = 10.0;
+    const GAP: f32 = 5.0;
+    let (font, ink, count_ink) = if active {
+        (theme.font_bold(TypeScale::Action), theme.accent, theme.accent)
+    } else {
+        (theme.font(TypeScale::Action), theme.ink_secondary, theme.ink_tertiary)
     };
-    styled_button(ui, theme, title, None, None, st, true).clicked()
+    let title = ui.painter().layout_no_wrap(title.to_string(), font, ink);
+    let count = ui.painter().layout_no_wrap(count.to_string(), theme.font(TypeScale::Caption), count_ink);
+    let size = vec2(title.size().x + GAP + count.size().x + 2.0 * PAD_X, title.size().y + 10.0);
+    let (rect, resp) = ui.allocate_exact_size(size.ceil(), Sense::click());
+    let resp = resp.on_hover_cursor(CursorIcon::PointingHand);
+    if ui.is_rect_visible(rect) {
+        let p = ui.painter();
+        if active || resp.hovered() {
+            let fill = if active { theme.accent_soft } else { theme.surface_subtle };
+            p.rect_filled(rect, CornerRadius::same((rect.height() * 0.5) as u8), fill);
+        }
+        let x = rect.left() + PAD_X;
+        let count_x = x + title.size().x + GAP;
+        p.galley(pos2(x, rect.center().y - title.size().y * 0.5), title, ink);
+        p.galley(pos2(count_x, rect.center().y - count.size().y * 0.5), count, count_ink);
+    }
+    resp.clicked()
 }
 
-#[allow(clippy::too_many_arguments)]
-fn row_action_btn(
+const ROW_PAD_X: f32 = 16.0;
+const HEADER_H: f32 = 36.0;
+const FOOTER_H: f32 = 34.0;
+
+struct Columns {
+    term: f32,
+    category: f32,
+    frequency: f32,
+    enabled: f32,
+    width: f32,
+}
+
+impl Columns {
+    const GAP: f32 = 12.0;
+
+    fn category_x(&self) -> f32 {
+        self.term + Self::GAP
+    }
+
+    fn alias_x(&self) -> f32 {
+        self.category_x() + self.category + Self::GAP
+    }
+
+    fn enabled_x(&self) -> f32 {
+        self.width - self.enabled
+    }
+
+    fn frequency_x(&self) -> f32 {
+        self.enabled_x() - Self::GAP - self.frequency
+    }
+
+    fn alias(&self) -> f32 {
+        self.frequency_x() - Self::GAP - self.alias_x()
+    }
+}
+
+enum RowAction {
+    Select(Uuid),
+    Edit(Uuid),
+    TogglePin(Uuid),
+    ToggleEnabled(Uuid),
+    Delete(Uuid),
+}
+
+/// For “API” the pinyin would only repeat the term.
+fn shows_pinyin(entry: &LexiconEntry) -> bool {
+    let letters = |text: &str| text.to_lowercase().split_whitespace().collect::<String>();
+    !entry.pinyin.is_empty() && letters(&entry.pinyin) != letters(&entry.term)
+}
+
+/// One entry. The buttons only appear on the row under the pointer and on the selected one, so the
+/// list stays calm.
+fn lexicon_row(
     ui: &mut Ui,
     theme: &Theme,
-    icon_only: bool,
-    label: &str,
-    icon: Icon,
-    active: bool,
-    tint: Color32,
-    soft_bg: Color32,
-    is_danger: bool,
-) -> egui::Response {
-    let fg = if active {
-        tint
-    } else if is_danger {
-        theme.danger
-    } else {
-        theme.ink_secondary
-    };
-    let bg = if active { soft_bg } else { with_alpha(theme.surface_subtle, 0.78) };
-    let st = ButtonStyle {
-        bg,
-        bg_hover: lerp_color(bg, tint, 0.12),
-        bg_active: lerp_color(bg, tint, 0.20),
-        fg,
-        border: if active { with_alpha(tint, 0.45) } else { theme.border },
-        radius: 7,
-        pad_x: 7.5,
-        min_height: theme.control_height() - 2.0,
-        min_width: 0.0,
-        scale: TypeScale::Note,
-        bold: active,
-    };
-    if icon_only {
-        styled_button(ui, theme, "", Some(icon), None, st, true).on_hover_text(label)
-    } else {
-        styled_button(ui, theme, label, Some(icon), None, st, true)
+    entry: &LexiconEntry,
+    selected: bool,
+    conflict: bool,
+    cols: &Columns,
+) -> (Response, Option<RowAction>) {
+    const PAD_Y: f32 = 8.0;
+    let fade = |color: Color32| if entry.enabled { color } else { with_alpha(color, 0.55) };
+    let chips = AliasChips::layout(ui, theme, entry, cols.alias());
+    let note = (!entry.note.is_empty()).then(|| {
+        elided_galley(ui.painter(), &entry.note, theme.font(TypeScale::Note), theme.ink_tertiary, cols.alias())
+    });
+    let note_h = note.as_ref().map_or(0.0, |g| g.size().y + if chips.height > 0.0 { 4.0 } else { 0.0 });
+    let detail_h = chips.height + note_h;
+
+    let size = vec2(cols.width + 2.0 * ROW_PAD_X, (detail_h + 2.0 * PAD_Y).max(44.0).round() + 1.0);
+    let (_, rect) = ui.allocate_space(size);
+    let resp = ui.interact(rect, Id::new(("lex_row", entry.id)), Sense::click());
+    let mut action = None;
+    if resp.double_clicked() {
+        action = Some(RowAction::Edit(entry.id));
+    } else if resp.clicked() {
+        action = Some(RowAction::Select(entry.id));
     }
+    if !ui.is_rect_visible(rect) {
+        return (resp, action);
+    }
+
+    let hovered = ui.rect_contains_pointer(rect);
+    let left = rect.left() + ROW_PAD_X;
+    let mid = rect.center().y;
+    let p = ui.painter().clone();
+    if selected {
+        p.rect_filled(rect, CornerRadius::ZERO, with_alpha(theme.accent_soft, 0.6));
+    } else if hovered {
+        p.rect_filled(rect, CornerRadius::ZERO, theme.surface_subtle);
+    }
+    p.hline(left..=rect.right() - ROW_PAD_X, rect.bottom() - 0.5, Stroke::new(1.0_f32, with_alpha(theme.border, 0.5)));
+
+    // Term, with the pin, a conflict and the pinyin behind it
+    let tag = conflict.then(|| pill_size(ui, theme, &ui_text("冲突"), true));
+    let reserved = if entry.pinned { 17.0 } else { 0.0 } + tag.map_or(0.0, |s| s.x + 6.0);
+    let term = elided_galley(&p, &entry.term, theme.font_bold(TypeScale::Body), theme.ink, cols.term - reserved);
+    let mut x = left + term.size().x;
+    p.galley_with_override_text_color(pos2(left, mid - term.size().y * 0.5), term, fade(theme.ink));
+    if entry.pinned {
+        paint_icon(&p, Rect::from_center_size(pos2(x + 11.5, mid), vec2(12.0, 12.0)), Icon::PinFilled, fade(theme.accent));
+        x += 17.0;
+    }
+    if let Some(size) = tag {
+        let tag_rect = Rect::from_min_size(pos2(x + 6.0, mid - size.y * 0.5), size);
+        let mut child = ui.new_child(egui::UiBuilder::new().id_salt(("lex_tag", entry.id)).max_rect(tag_rect));
+        let icon = Some(Icon::AlertTriangle);
+        pill_tag(&mut child, theme, &ui_text("冲突"), theme.warning, theme.warning_soft, Color32::TRANSPARENT, icon);
+        x += 6.0 + size.x;
+    }
+    let pinyin_w = left + cols.term - x - 7.0;
+    if shows_pinyin(entry) && pinyin_w > 24.0 {
+        let pinyin = elided_galley(&p, &entry.pinyin, theme.font(TypeScale::Caption), theme.ink_tertiary, pinyin_w);
+        p.galley_with_override_text_color(pos2(x + 7.0, mid - pinyin.size().y * 0.5 + 1.0), pinyin, fade(theme.ink_tertiary));
+    }
+    let term_rect = Rect::from_min_max(rect.min, pos2(left + cols.term, rect.bottom()));
+    if ui.rect_contains_pointer(term_rect) {
+        let spelling = ui_text_fmt("{0} · 首字母 {1}", &[&entry.pinyin, &entry.initials]);
+        resp.clone().on_hover_text(format!("{}\n{spelling}", entry.term));
+    }
+
+    let category = entry.category.title();
+    let category = elided_galley(&p, &category, theme.font(TypeScale::Note), theme.ink_tertiary, cols.category);
+    let pos = pos2(left + cols.category_x(), mid - category.size().y * 0.5);
+    p.galley_with_override_text_color(pos, category, fade(theme.ink_tertiary));
+
+    // Aliases, and the note below them
+    let alias_x = left + cols.alias_x();
+    let top = mid - detail_h * 0.5;
+    chips.paint(ui, theme, pos2(alias_x, top), &resp, &fade);
+    if let Some(note) = note {
+        let pos = pos2(alias_x, top + detail_h - note.size().y);
+        p.galley_with_override_text_color(pos, note, fade(theme.ink_tertiary));
+    }
+
+    let font = theme.font(TypeScale::Note);
+    let frequency = p.layout_no_wrap(entry.frequency.to_string(), font, theme.ink_tertiary);
+    let frequency_x = left + cols.frequency_x();
+    let pos = pos2(frequency_x + cols.frequency - frequency.size().x, mid - frequency.size().y * 0.5);
+    p.galley(pos, frequency, theme.ink_tertiary);
+
+    let mut enabled = entry.enabled;
+    let switch = Rect::from_center_size(pos2(rect.right() - ROW_PAD_X - MINI_SWITCH.x * 0.5, mid), MINI_SWITCH);
+    let mut child = ui.new_child(egui::UiBuilder::new().id_salt(("lex_switch", entry.id)).max_rect(switch));
+    if mini_switch(&mut child, theme, ("lex_enabled", entry.id), &mut enabled).changed() {
+        action = Some(RowAction::ToggleEnabled(entry.id));
+    }
+
+    if selected || hovered {
+        const BUTTON: f32 = 30.0;
+        let bar = vec2(3.0 * BUTTON + 4.0, BUTTON);
+        let bar = Rect::from_min_size(pos2(frequency_x - Columns::GAP - bar.x, mid - BUTTON * 0.5), bar);
+        p.rect_filled(bar, CornerRadius::same(8), theme.surface);
+        p.rect_stroke(bar, CornerRadius::same(8), Stroke::new(1.0_f32, theme.border), StrokeKind::Inside);
+        let mut child = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt(("lex_actions", entry.id))
+                .max_rect(bar.shrink2(vec2(2.0, 1.0)))
+                .layout(Layout::left_to_right(Align::Center)),
+        );
+        child.spacing_mut().item_spacing.x = 2.0;
+        let pin = if entry.pinned { (Icon::PinFilled, "取消置顶", theme.accent) } else { (Icon::Pin, "置顶", theme.ink_secondary) };
+        for (button, (icon, tip, ink)) in
+            [pin, (Icon::Edit, "编辑", theme.ink_secondary), (Icon::Trash, "删除", theme.danger)].into_iter().enumerate()
+        {
+            if icon_button(&mut child, theme, icon, 28.0, 14.5, ink, Color32::TRANSPARENT, false, &ui_text(tip)).clicked() {
+                action = Some(match button {
+                    0 => RowAction::TogglePin(entry.id),
+                    1 => RowAction::Edit(entry.id),
+                    _ => RowAction::Delete(entry.id),
+                });
+            }
+        }
+    }
+    (resp, action)
 }
 
 fn export_json(state: &mut AppState) {
@@ -980,53 +954,62 @@ pub fn render_import_modal(ctx: &egui::Context, theme: &Theme, state: &mut AppSt
 
 /// Alias chips of one entry. They wrap inside the column and are all laid out on the same line,
 /// centered in the row when a single line is enough.
-fn alias_chips(ui: &mut Ui, theme: &Theme, entry: &LexiconEntry, width: f32) {
+/// The aliases of an entry, wrapped to the width of their column.
+struct AliasChips {
+    /// Position from the top left, whether the alias is risky, and its text.
+    chips: Vec<(Rect, bool, Arc<Galley>)>,
+    height: f32,
+}
+
+impl AliasChips {
     const GAP: f32 = 4.0;
     const PAD_X: f32 = 7.0;
     const RISK_ICON: f32 = 11.5;
-    let font = theme.font(TypeScale::Caption);
-    let height = (wrapped_height(ui, "Ag", font.clone(), f32::INFINITY) + 7.0).round();
-    let chips: Vec<_> = entry
-        .aliases
-        .iter()
-        .map(|alias| {
-            let high = ChineseFormatter::classify_alias_risk(alias, entry).0 == EditRisk::High;
-            let color = if high { theme.warning } else { theme.ink_secondary };
-            let galley = ui.painter().layout_no_wrap(alias.clone(), font.clone(), color);
-            let icon_w = if high { RISK_ICON + 3.0 } else { 0.0 };
-            (high, color, icon_w, vec2((galley.size().x + icon_w + 2.0 * PAD_X).ceil(), height), galley)
-        })
-        .collect();
 
-    let total = chips.iter().map(|c| c.3.x + GAP).sum::<f32>() - GAP;
-    if total <= width && entry.note.is_empty() {
-        ui.add_space(((36.0 - height) * 0.5).max(0.0));
-    }
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(GAP, GAP);
-        for (high, color, icon_w, size, galley) in chips {
-            let (rect, resp) = ui.allocate_exact_size(size, Sense::hover());
-            if ui.is_rect_visible(rect) {
-                let p = ui.painter();
-                let (fill, border) = if high {
-                    (theme.warning_soft, theme.warning_border)
-                } else {
-                    (theme.surface_subtle, theme.border)
-                };
-                p.rect_filled(rect, CornerRadius::same(6), fill);
-                p.rect_stroke(rect, CornerRadius::same(6), Stroke::new(1.0_f32, border), StrokeKind::Inside);
-                let x = rect.left() + PAD_X;
-                if high {
-                    let center = pos2(x + RISK_ICON * 0.5, rect.center().y);
-                    paint_icon(p, Rect::from_center_size(center, vec2(RISK_ICON, RISK_ICON)), Icon::ShieldAlert, color);
-                }
-                p.galley(pos2(x + icon_w, rect.center().y - galley.size().y * 0.5), galley, color);
+    fn layout(ui: &Ui, theme: &Theme, entry: &LexiconEntry, width: f32) -> Self {
+        let mut chips = Vec::new();
+        let (mut x, mut y, mut height) = (0.0, 0.0, 0.0);
+        for alias in &entry.aliases {
+            let risky = ChineseFormatter::classify_alias_risk(alias, entry).0 == EditRisk::High;
+            let ink = if risky { theme.warning } else { theme.ink_secondary };
+            let extra = 2.0 * Self::PAD_X + if risky { Self::RISK_ICON + 3.0 } else { 0.0 };
+            let galley = elided_galley(ui.painter(), alias, theme.font(TypeScale::Caption), ink, width - extra);
+            let size = vec2(galley.size().x + extra, galley.size().y + 6.0).ceil();
+            if x > 0.0 && x + size.x > width {
+                x = 0.0;
+                y = height + Self::GAP;
             }
-            resp.on_hover_text(ui_text(if high {
-                "高风险别名：命中时仅作为建议，不静默替换"
-            } else {
-                "低风险别名：命中时自动替换并可撤销"
-            }));
+            chips.push((Rect::from_min_size(pos2(x, y), size), risky, galley));
+            x += size.x + Self::GAP;
+            height = y + size.y;
         }
-    });
+        Self { chips, height }
+    }
+
+    fn paint(self, ui: &Ui, theme: &Theme, origin: Pos2, row: &Response, fade: &dyn Fn(Color32) -> Color32) {
+        let p = ui.painter();
+        for (rect, risky, galley) in self.chips {
+            let rect = rect.translate(origin.to_vec2());
+            let (fill, ink) = if risky {
+                (theme.warning_soft, theme.warning)
+            } else {
+                (theme.surface_subtle, theme.ink_secondary)
+            };
+            p.rect_filled(rect, CornerRadius::same(6), fade(fill));
+            let mut x = rect.left() + Self::PAD_X;
+            if risky {
+                let icon = Rect::from_center_size(pos2(x + Self::RISK_ICON * 0.5, rect.center().y), Vec2::splat(Self::RISK_ICON));
+                paint_icon(p, icon, Icon::ShieldAlert, fade(ink));
+                x += Self::RISK_ICON + 3.0;
+            }
+            p.galley_with_override_text_color(pos2(x, rect.center().y - galley.size().y * 0.5), galley, fade(ink));
+            if ui.rect_contains_pointer(rect) {
+                row.clone().on_hover_text(ui_text(if risky {
+                    "高风险别名：命中时仅作为建议，不静默替换"
+                } else {
+                    "低风险别名：命中时自动替换并可撤销"
+                }));
+            }
+        }
+    }
 }

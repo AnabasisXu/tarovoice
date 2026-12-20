@@ -291,6 +291,9 @@ impl ChineseFormatter {
         if let Some(reason) = Self::number_or_negation_risk(alias, &entry.term) {
             return (EditRisk::High, Some(reason));
         }
+        if entry.history_aliases.iter().any(|s| s == alias) {
+            return (EditRisk::Low, None);
+        }
         let alias_compact: String = alias
             .chars()
             .filter(|c| c.is_ascii_alphabetic())
@@ -577,7 +580,13 @@ impl ChineseFormatter {
         let external_norm_owned = external_polished_text
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .map(|s| Self::finalize_typography(s, settings, coding_mode));
+            .map(|s| {
+                let learned: Vec<_> = entries.iter().filter(|e| e.enabled && !e.history_aliases.is_empty()).cloned().collect();
+                let edits: Vec<_> = collect_alias_edits(s, &learned).into_iter().filter(|item| {
+                    item.applied && learned.iter().any(|e| e.term == item.replacement && e.history_aliases.contains(&item.original))
+                }).collect();
+                Self::finalize_typography(&applying_aliases(&edits, s), settings, coding_mode)
+            });
         let external_clean_owned = external_norm_owned.as_deref().map(|norm| {
             if effective_punct == PunctuationStyle::Standard {
                 norm.to_string()
@@ -1530,7 +1539,7 @@ impl ChineseFormatter {
         if short_tail.chars().count() >= 2 {
             for rec in history.iter().take(40) {
                 let sentences: Vec<&str> = rec
-                    .final_text
+                    .display_text()
                     .split(['。', '！', '？', '!', '?', '\n'])
                     .map(str::trim)
                     .filter(|s| !s.is_empty())
@@ -1724,7 +1733,7 @@ fn edit_range(edit: &TextEditItem, text: &str) -> Option<(usize, usize)> {
     ranges.get(index).copied()
 }
 
-fn find_alias_matches(text: &str, alias: &str, blocked: &[(usize, usize)]) -> Vec<(usize, usize)> {
+pub(crate) fn find_alias_matches(text: &str, alias: &str, blocked: &[(usize, usize)]) -> Vec<(usize, usize)> {
     if alias.is_empty() {
         return Vec::new();
     }

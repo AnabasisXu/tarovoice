@@ -179,6 +179,13 @@ public struct RewritePresetCatalog: Codable, Equatable, Sendable {
 
 /// Per-preset non-secret configuration for AI text polishing.
 public struct RewriteProviderConfig: Codable, Equatable, Sendable {
+    // Original accounts were keyed only by provider. Keep them available at their original address.
+    public var legacyEndpoint: String?
+    public func account(_ id: String) -> String {
+        let address = endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+        let effective = address.isEmpty ? RewritePresetCatalog.shared.preset(id: id).endpoint : address
+        return legacyEndpoint == nil || legacyEndpoint == effective ? id : id + "|" + effective
+    }
     public var endpoint: String
     public var model: String
     public var credentialMode: CredentialStorageMode
@@ -207,6 +214,7 @@ public struct RewriteProviderConfig: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        legacyEndpoint = try? c.decodeIfPresent(String.self, forKey: .legacyEndpoint)
         endpoint = (try? c.decodeIfPresent(String.self, forKey: .endpoint)) ?? ""
         model = (try? c.decodeIfPresent(String.self, forKey: .model)) ?? ""
         credentialMode = (try? c.decodeIfPresent(CredentialStorageMode.self, forKey: .credentialMode)) ?? .keychain
