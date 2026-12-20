@@ -7,10 +7,10 @@
 Mac と Windows で多言語の音声入力。ローカルの Qwen またはお手持ちの API キーで認識し、ミリ秒級のローカル整形とオプションの低遅延 AI 仕上げを組み合わせられます。
 
 <p>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.7.5"><img src="docs/assets/badges/tag.svg" height="22" alt="清語 v0.7.5" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.0"><img src="docs/assets/badges/tag.svg" height="22" alt="清語 v0.8.0" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14 以降" /></a>
   <a href="docs/PROVIDERS.md"><img src="docs/assets/badges/asr-ja.svg" height="22" alt="端末内での認識と 8 種類の API" /></a>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.7.5"><img src="docs/assets/badges/verified-ja.svg" height="22" alt="Apple 公証済み" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.0"><img src="docs/assets/badges/verified-ja.svg" height="22" alt="Apple 公証済み" /></a>
   <br />
   <a href="Package.swift"><img src="docs/assets/badges/swift.svg" height="22" alt="Swift 5 と 6" /></a>
   <a href="Package.swift"><img src="docs/assets/badges/deps-ja.svg" height="22" alt="外部の Swift パッケージに依存しません" /></a>
@@ -20,13 +20,13 @@ Mac と Windows で多言語の音声入力。ローカルの Qwen またはお�
 
 <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/hero-banner-ja.png" width="100%" alt="清語で録音を始め、話した内容を入力するまで" /></a>
 
-<a href="https://github.com/cloveric/tarovoice/releases/download/v0.7.5/QingYu-v0.7.5-arm64.dmg"><img src="docs/assets/badges/download-ja.svg" width="244" height="56" alt="清語 Mac 版をダウンロード · Apple シリコン · 4.8 MB DMG" /></a>&nbsp;&nbsp;<a href="https://github.com/cloveric/tarovoice/releases/download/v0.7.5/QingYu-v0.7.5-win-x64-setup.exe"><img src="docs/assets/badges/download-win-ja.svg" width="244" height="56" alt="清語 Windows 版をダウンロード · Windows x64 · 5.7 MB EXE" /></a>
+<a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.0/QingYu-v0.8.0-arm64.dmg"><img src="docs/assets/badges/download-ja.svg" width="244" height="56" alt="清語 Mac 版をダウンロード · Apple シリコン · 5.0 MB DMG" /></a>&nbsp;&nbsp;<a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.0/QingYu-v0.8.0-win-x64-setup.exe"><img src="docs/assets/badges/download-win-ja.svg" width="244" height="56" alt="清語 Windows 版をダウンロード · Windows x64 · 5.7 MB EXE" /></a>
 
-[使い方](#使い方) &nbsp; &nbsp; [AI&nbsp;仕上げ](#ai-文章仕上げオプション) &nbsp; &nbsp; [Windows](windows/README.md) &nbsp; &nbsp; [画面紹介](#画面紹介) &nbsp; &nbsp; [ローカル設定](docs/LOCAL_ASR.md) &nbsp; &nbsp; [クラウド&nbsp;API](docs/PROVIDERS.md) &nbsp; &nbsp; [チェックサム](https://github.com/cloveric/tarovoice/releases/tag/v0.7.5) &nbsp; &nbsp; [更新履歴](CHANGELOG.md)
+[使い方](#使い方) &nbsp; &nbsp; [AI&nbsp;仕上げ](#ai-文章仕上げオプション) &nbsp; &nbsp; [Windows](windows/README.md) &nbsp; &nbsp; [画面紹介](#画面紹介) &nbsp; &nbsp; [ローカル設定](docs/LOCAL_ASR.md) &nbsp; &nbsp; [クラウド&nbsp;API](docs/PROVIDERS.md) &nbsp; &nbsp; [チェックサム](https://github.com/cloveric/tarovoice/releases/tag/v0.8.0) &nbsp; &nbsp; [更新履歴](CHANGELOG.md)
 
 </div>
 
-> **v0.7.5 の新機能** · Mac でメイン画面を閉じたあと、Dock のアイコンをクリックしても開かない問題を修正しました。タイトルバーが独立した行を占めなくなり、Mac ではウインドウのボタンがアプリ名と、Windows ではページ名と同じ行に並びます。サイドバー下部は白いカードをやめてすっきりした一覧にし、デスクトップのフロートはスイッチで切り替えられます。サービス一覧の「端末内」と「オンライン」は色とアイコンで区別し、キーが必要かどうかも表示します。
+> **v0.8.0 の新機能** · 履歴から入力内容を修正し、覚えさせたい語句を選べます。中国語で一文字だけ直すと、前後を含む語句が候補になります。認識した原文と入力時の文章を見比べたり、修正版を残したまま学習を取り消したりできます。
 
 ## 使い方
 
@@ -73,7 +73,7 @@ Mac と Windows で多言語の音声入力。ローカルの Qwen またはお�
 </tr>
 </table>
 
-**履歴の修正から学習 · v0.8.0 ソースビルド**
+**履歴の修正から学習**
 
 「履歴 → 修正」でテキストを直し、辞書に覚えさせる項目を選びます。「HY」を「AGY」に修正しても、「WHY」はそのままです。中国語で一文字だけ直した場合は前後の語を含む候補が表示されます。学習を取り消しても履歴の修正は残り、他のアプリに送信済みの文章も変わりません。
 
@@ -117,7 +117,7 @@ swift test
 ./scripts/run.sh
 ```
 
-v0.7.5 では Swift 102 件、Python 11 件、Windows Rust 102 件（共通 AI 品質ケース 158 件を含む）のテストに合格しました。クラウド API のテストにはオフラインのモックを使用しています。合成音声 16 件は回帰テスト用です。実際の認識結果は話し方や録音環境によって異なります。
+v0.8.0 では Swift 112 件、Python 12 件、Windows Rust 106 件（共通 AI 品質ケース 158 件を含む）のテストに合格しました。クラウド API のテストにはオフラインのモックを使用しています。合成音声 16 件は回帰テスト用です。実際の認識結果は話し方や録音環境によって異なります。
 
 [開発ガイドと CLI](docs/DEVELOPMENT.md) · [設計](docs/DESIGN.md) · [評価](eval/README.md) · [更新履歴](CHANGELOG.md) · [開発への参加](CONTRIBUTING.md)
 

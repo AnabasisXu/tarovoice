@@ -7,10 +7,10 @@
 Multilingual dictation for Mac and Windows. Run Qwen locally or use your own API key, with millisecond local formatting and optional low-latency AI polish.
 
 <p>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.7.5"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.7.5" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.0"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.8.0" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14 or later" /></a>
   <a href="docs/PROVIDERS.md"><img src="docs/assets/badges/asr-en.svg" height="22" alt="Local ASR and 8 API options" /></a>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.7.5"><img src="docs/assets/badges/verified-en.svg" height="22" alt="Notarized by Apple" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.0"><img src="docs/assets/badges/verified-en.svg" height="22" alt="Notarized by Apple" /></a>
   <br />
   <a href="Package.swift"><img src="docs/assets/badges/swift.svg" height="22" alt="Swift 5 and 6" /></a>
   <a href="Package.swift"><img src="docs/assets/badges/deps-en.svg" height="22" alt="No third-party Swift packages" /></a>
@@ -20,13 +20,13 @@ Multilingual dictation for Mac and Windows. Run Qwen locally or use your own API
 
 <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/hero-banner-en.png" width="100%" alt="QingYu dictation on Mac, from recording to inserted text" /></a>
 
-<a href="https://github.com/cloveric/tarovoice/releases/download/v0.7.5/QingYu-v0.7.5-arm64.dmg"><img src="docs/assets/badges/download-en.svg" width="244" height="56" alt="Download QingYu for Mac · Apple silicon · 4.8 MB DMG" /></a>&nbsp;&nbsp;<a href="https://github.com/cloveric/tarovoice/releases/download/v0.7.5/QingYu-v0.7.5-win-x64-setup.exe"><img src="docs/assets/badges/download-win-en.svg" width="244" height="56" alt="Download QingYu for Windows · Windows x64 · 5.7 MB EXE" /></a>
+<a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.0/QingYu-v0.8.0-arm64.dmg"><img src="docs/assets/badges/download-en.svg" width="244" height="56" alt="Download QingYu for Mac · Apple silicon · 5.0 MB DMG" /></a>&nbsp;&nbsp;<a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.0/QingYu-v0.8.0-win-x64-setup.exe"><img src="docs/assets/badges/download-win-en.svg" width="244" height="56" alt="Download QingYu for Windows · Windows x64 · 5.7 MB EXE" /></a>
 
-[Quick&nbsp;start](#quick-start) &nbsp; &nbsp; [AI&nbsp;Polish](#optional-ai-backend-polish) &nbsp; &nbsp; [Windows](windows/README.md) &nbsp; &nbsp; [Screenshots](#qingyu-in-action) &nbsp; &nbsp; [Local&nbsp;setup](docs/LOCAL_ASR.md) &nbsp; &nbsp; [Cloud&nbsp;APIs](docs/PROVIDERS.md) &nbsp; &nbsp; [Checksums](https://github.com/cloveric/tarovoice/releases/tag/v0.7.5) &nbsp; &nbsp; [Changelog](CHANGELOG.md)
+[Quick&nbsp;start](#quick-start) &nbsp; &nbsp; [AI&nbsp;Polish](#optional-ai-backend-polish) &nbsp; &nbsp; [Windows](windows/README.md) &nbsp; &nbsp; [Screenshots](#qingyu-in-action) &nbsp; &nbsp; [Local&nbsp;setup](docs/LOCAL_ASR.md) &nbsp; &nbsp; [Cloud&nbsp;APIs](docs/PROVIDERS.md) &nbsp; &nbsp; [Checksums](https://github.com/cloveric/tarovoice/releases/tag/v0.8.0) &nbsp; &nbsp; [Changelog](CHANGELOG.md)
 
 </div>
 
-> **New in v0.7.5** · On Mac, clicking the Dock icon now brings the main window back after you close it. The title bar no longer takes a row of its own: on Mac the window buttons sit next to the app name, on Windows they share the top row with the page title. The bottom of the sidebar is a plain list instead of a stack of white cards, and the desktop widget is now a switch. In the service lists, **Local** and **Online** have their own color and icon and say whether a key is needed.
+> **New in v0.8.0** · Edit a past dictation and pick the corrections you want QingYu to remember. A one-character fix in Chinese keeps its surrounding phrase. Compare the transcript with what was inserted, and undo learning without losing your edit.
 
 ## Quick start
 
@@ -73,7 +73,7 @@ Turn off **Auto-insert** to review the text first. Open **Edits** to compare the
 </tr>
 </table>
 
-**Learn from edits · v0.8.0 source build**
+**Learn from edits**
 
 Open **History → Edit**, correct the text and choose which changes to remember. Change “HY” to “AGY” once and “WHY” stays intact. For a one-character correction in Chinese, QingYu suggests the surrounding phrase. Undoing a learned correction keeps your revised text. Previously sent messages stay as they were.
 
@@ -117,7 +117,7 @@ swift test
 ./scripts/run.sh
 ```
 
-Version 0.7.5 passed 102 Swift tests, 11 Python tests and 102 Windows Rust tests (including 158 shared AI polish quality cases). Cloud protocol tests use offline mocks. The 16 synthetic audio samples are regression fixtures. Results with live speech and third-party editors may vary.
+Version 0.8.0 passed 112 Swift tests, 12 Python tests and 106 Windows Rust tests (including 158 shared AI polish quality cases). Cloud protocol tests use offline mocks. The 16 synthetic audio samples are regression fixtures. Results with live speech and third-party editors may vary.
 
 [Build notes and CLI](docs/DEVELOPMENT.md) · [Architecture](docs/DESIGN.md) · [Evaluation](eval/README.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
