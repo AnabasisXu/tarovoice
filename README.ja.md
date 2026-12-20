@@ -4,13 +4,13 @@
 
 # 清語 · QingYu（TaroVoice）
 
-Mac と Windows で多言語の音声入力。ローカルの Qwen またはお手持ちの API キーで認識し、ミリ秒級のローカル整形とオプションの低遅延 AI 仕上げを組み合わせられます。
+Mac と Windows で多言語の音声入力。ローカルの Qwen、SenseVoice またはお手持ちの API キーで認識し、ミリ秒級のローカル整形とオプションの低遅延 AI 仕上げを組み合わせられます。
 
 <p>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.0"><img src="docs/assets/badges/tag.svg" height="22" alt="清語 v0.8.0" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.1"><img src="docs/assets/badges/tag.svg" height="22" alt="清語 v0.8.1" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14 以降" /></a>
   <a href="docs/PROVIDERS.md"><img src="docs/assets/badges/asr-ja.svg" height="22" alt="端末内での認識と 8 種類の API" /></a>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.0"><img src="docs/assets/badges/verified-ja.svg" height="22" alt="Apple 公証済み" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.1"><img src="docs/assets/badges/verified-ja.svg" height="22" alt="Apple 公証済み" /></a>
   <br />
   <a href="Package.swift"><img src="docs/assets/badges/swift.svg" height="22" alt="Swift 5 と 6" /></a>
   <a href="Package.swift"><img src="docs/assets/badges/deps-ja.svg" height="22" alt="外部の Swift パッケージに依存しません" /></a>
@@ -20,19 +20,19 @@ Mac と Windows で多言語の音声入力。ローカルの Qwen またはお�
 
 <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/hero-banner-ja.png" width="100%" alt="清語で録音を始め、話した内容を入力するまで" /></a>
 
-<a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.0/QingYu-v0.8.0-arm64.dmg"><img src="docs/assets/badges/download-ja.svg" width="244" height="56" alt="清語 Mac 版をダウンロード · Apple シリコン · 5.0 MB DMG" /></a>&nbsp;&nbsp;<a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.0/QingYu-v0.8.0-win-x64-setup.exe"><img src="docs/assets/badges/download-win-ja.svg" width="244" height="56" alt="清語 Windows 版をダウンロード · Windows x64 · 5.7 MB EXE" /></a>
+<a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.1/QingYu-v0.8.1-arm64.dmg"><img src="docs/assets/badges/download-ja.svg" width="244" height="56" alt="清語 Mac 版をダウンロード · Apple シリコン · 5.0 MB DMG" /></a>&nbsp;&nbsp;<a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.1/QingYu-v0.8.1-win-x64-setup.exe"><img src="docs/assets/badges/download-win-ja.svg" width="244" height="56" alt="清語 Windows 版をダウンロード · Windows x64 · 5.8 MB EXE" /></a>
 
-[使い方](#使い方) &nbsp; &nbsp; [AI&nbsp;仕上げ](#ai-文章仕上げオプション) &nbsp; &nbsp; [Windows](windows/README.md) &nbsp; &nbsp; [画面紹介](#画面紹介) &nbsp; &nbsp; [ローカル設定](docs/LOCAL_ASR.md) &nbsp; &nbsp; [クラウド&nbsp;API](docs/PROVIDERS.md) &nbsp; &nbsp; [チェックサム](https://github.com/cloveric/tarovoice/releases/tag/v0.8.0) &nbsp; &nbsp; [更新履歴](CHANGELOG.md)
+[使い方](#使い方) &nbsp; &nbsp; [AI&nbsp;仕上げ](#ai-文章仕上げオプション) &nbsp; &nbsp; [Windows](windows/README.md) &nbsp; &nbsp; [画面紹介](#画面紹介) &nbsp; &nbsp; [ローカル設定](docs/LOCAL_ASR.md) &nbsp; &nbsp; [クラウド&nbsp;API](docs/PROVIDERS.md) &nbsp; &nbsp; [チェックサム](https://github.com/cloveric/tarovoice/releases/tag/v0.8.1) &nbsp; &nbsp; [更新履歴](CHANGELOG.md)
 
 </div>
 
-> **v0.8.0 の新機能** · 履歴から入力内容を修正し、覚えさせたい語句を選べます。中国語で一文字だけ直すと、前後を含む語句が候補になります。認識した原文と入力時の文章を見比べたり、修正版を残したまま学習を取り消したりできます。
+> **v0.8.1 の新機能** · 「ローカル認識 → [SenseVoice · 軽量](docs/LOCAL_ASR.md#sensevoice)」で「AI 用手順をコピー」を選ぶと、設定を AI に依頼できます。Qwen との併用も可能です。修正済みの履歴から固有名詞を追加で学習でき、AI 仕上げ後も表記を確認します。
 
 ## 使い方
 
-1. **清語をインストールする**　DMG を開き、アプリを「アプリケーション」にドラッグします。更新時は先に旧版を終了してください。設定は引き継がれます。
-2. **認識エンジンを選ぶ**　TaroBird のローカルサービスを利用中なら「再検出」を押します。初めて使う場合は[設定ガイド](docs/LOCAL_ASR.md)に沿って Qwen3-ASR を準備し、「常駐を有効にする」を選びます。[オンラインサービス](docs/PROVIDERS.md)を使う場合は、ご自身の API キーを入力して音声の送信を許可してください。利用料がかかる場合があります。
-3. **話してみる**　マイクとアクセシビリティの使用を許可します。入力欄で <kbd>Option ⌥</kbd> + <kbd>スペース</kbd> を押し、話し終えたらもう一度押します。初期設定では、認識結果がそのまま入力されます。
+1. **清語をインストールする**　Mac では DMG を開き、アプリを「アプリケーション」にドラッグします。Windows ではインストーラーを実行するか ZIP を展開します。更新時は先に旧版を終了してください。設定は引き継がれます。
+2. **認識エンジンを選ぶ**　TaroBird のローカルサービスを利用中なら「再検出」を押します。初めて使う場合は[設定ガイド](docs/LOCAL_ASR.md)に沿って Qwen3-ASR または SenseVoice を準備します。[オンラインサービス](docs/PROVIDERS.md)を使う場合は、ご自身の API キーを入力して音声の送信を許可してください。利用料がかかる場合があります。
+3. **話してみる**　マイクの使用を許可します。Mac でほかのアプリに直接入力するには、アクセシビリティの許可も必要です。入力欄で <kbd>Option ⌥</kbd> + <kbd>スペース</kbd>（Windows は <kbd>Alt</kbd> + <kbd>スペース</kbd>）を押し、話し終えたらもう一度押します。初期設定では、認識結果がそのまま入力されます。
 
 モデルやキーがなくても、端末内で文章の整形を試せます。ようこそ画面で「スキップして試す」を選び、左の列の例文を貼り付けて「整形」を押してください。
 
@@ -120,7 +120,7 @@ swift test
 ./scripts/run.sh
 ```
 
-v0.8.0 では Swift 112 件、Python 12 件、Windows Rust 106 件（共通 AI 品質ケース 158 件を含む）のテストに合格しました。クラウド API のテストにはオフラインのモックを使用しています。合成音声 16 件は回帰テスト用です。実際の認識結果は話し方や録音環境によって異なります。
+v0.8.1 では Swift 123 件、Python 13 件、Windows Rust 118 件（共通 AI 品質ケース 173 件を含む）のテストに合格しました。クラウド API のテストにはオフラインのモックを使用しています。合成音声 16 件は回帰テスト用です。実際の認識結果は話し方や録音環境によって異なります。
 
 [開発ガイドと CLI](docs/DEVELOPMENT.md) · [設計](docs/DESIGN.md) · [評価](eval/README.md) · [更新履歴](CHANGELOG.md) · [開発への参加](CONTRIBUTING.md)
 
