@@ -3848,7 +3848,7 @@ impl AppState {
         self.sync_from_store();
         self.update_sandbox_live_associations();
         let message = if n < selected.len() { "修订已保存，重复或冲突项未学习" }
-            else if n > 0 { "修订已保存并记入词库" } else { "修订已保存" };
+            else if n > 0 { "修订已保存并记入词库" } else { "修订已保存，词库未变" };
         self.show_banner(error.unwrap_or_else(||ui_text(message)), false);
     }
 

@@ -724,3 +724,35 @@ extension CloudASRProviderTests {
         XCTAssertEqual(failed.localState, .failed)
     }
 }
+
+extension CloudASRProviderTests {
+    func testSpellingLineInActualPolishRequests() async throws {
+        let preset = RewritePresetCatalog.shared.preset(id: "custom")
+        let hints = ["LinuxDo", "Linux", "未命中的同音词"]
+        for local in [false, true] {
+            StubURLProtocol.reset { request, _ in
+                let ok = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+                let body = #"{"choices":[{"finish_reason":"stop","message":{"content":"打开 Linux.do。"}}]}"#
+                return (ok, Data(body.utf8))
+            }
+            var cfg = preset.defaultConfig
+            cfg.endpoint = local ? "http://127.0.0.1:8412/mock" : "https://example.invalid/mock"
+            cfg.model = "fixture"
+            let writer = OpenAICompatibleRewriter(preset: preset, config: cfg, apiKey: "fixture",
+                privateAppBundleIDs: ["app.private"], session: session)
+            _ = try await writer.rewrite(preparedText: "打开 LinuxDo。", scene: .general,
+                                         matchedTerms: hints, activeBundleID: "app.private")
+            XCTAssertTrue(StubURLProtocol.captured.isEmpty)
+            let reply = try await writer.rewrite(preparedText: "打开 LinuxDo。", scene: .general,
+                                                  matchedTerms: hints, activeBundleID: "app.notes")
+            XCTAssertEqual(reply?.text, "打开 Linux.do。")
+            XCTAssertEqual(StubURLProtocol.captured.count, 1)
+            let data = try XCTUnwrap(StubURLProtocol.captured.first?.1)
+            let json = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+            let messages = try XCTUnwrap(json["messages"] as? [[String: String]])
+            let expected = RewritePromptBuilder.buildMessages(preparedText: "打开 LinuxDo。", scene: .general,
+                                                                matchedTerms: local ? hints : ["LinuxDo"])
+            XCTAssertEqual(messages, expected)
+        }
+    }
+}

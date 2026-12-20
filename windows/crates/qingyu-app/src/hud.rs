@@ -1379,7 +1379,7 @@ fn edit_summary(edit: &TextEditItem) -> String {
             format!("{}：{}", edit.kind.label(), edit.reason)
         }
         EditKind::FillerRemoval => edit.reason.clone(),
-        EditKind::AliasCorrection | EditKind::Homophone | EditKind::SpokenNumber => {
+        EditKind::AliasCorrection | EditKind::TermRestoration | EditKind::Homophone | EditKind::SpokenNumber => {
             format!("{} → {}（{}）", edit.original, edit.replacement, edit.kind.label())
         }
         EditKind::SelfCorrection | EditKind::LlmRewrite => {

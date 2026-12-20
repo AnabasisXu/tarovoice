@@ -204,6 +204,16 @@ public enum RewritePromptBuilder {
         return base
     }
 
+    // Recheck at the actual destination, including retries and provider changes.
+    static func visibleTerms(in text: String, candidates: [String]) -> [String] {
+        candidates.filter { term in
+            guard !term.isEmpty, text.contains(term),
+                  let regex = ChineseFormatter.makeAliasRegex(term) else { return false }
+            return regex.matches(in: text, range: NSRange(text.startIndex..., in: text))
+                .contains { Range($0.range, in: text).map { String(text[$0]) == term } == true }
+        }
+    }
+
     public static func buildMessages(
         preparedText: String,
         scene: SceneMode,
@@ -491,7 +501,7 @@ public final class OpenAICompatibleRewriter: TextRewriting {
             let built = try buildRequestBody(
                 preparedText: preparedText,
                 scene: scene,
-                matchedTerms: isLoopback ? matchedTerms : [],
+                matchedTerms: isLoopback ? matchedTerms : RewritePromptBuilder.visibleTerms(in: preparedText, candidates: matchedTerms),
                 includeThinkingPatch: includeThinking,
                 includeTemperature: includeTemp
             )

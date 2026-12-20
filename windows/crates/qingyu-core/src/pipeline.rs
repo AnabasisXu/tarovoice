@@ -567,21 +567,14 @@ impl DictationPipeline {
             .unwrap_or(active_bundle_id)
             .to_string();
         let client = self.make_asr_client(Some(&effective_bundle_id), None, false);
-        let (initial_settings, hints) = {
-            let guard = self.store.lock().expect("store lock");
-            let hints = if client.is_local_qwen() {
-                guard.context_hints(40)
-            } else {
-                Vec::new()
-            };
-            (guard.settings.clone(), hints)
-        };
+        // Local Qwen accepts only a path, never a context list.
+        let initial_settings = self.store.lock().expect("store lock").settings.clone();
         let lang = if client.is_local_qwen() {
             Some("zh")
         } else {
             None
         };
-        let asr = client.transcribe(audio_file, &hints, lang).await?;
+        let asr = client.transcribe(audio_file, &[], lang).await?;
         let asr_changed = {
             let guard = self.store.lock().expect("store lock");
             Self::asr_destination_changed(&initial_settings, &guard.settings)
@@ -635,7 +628,9 @@ impl DictationPipeline {
         };
         let raw_owned = raw_text.to_string();
         let (prepared, matched_terms) = tokio::task::spawn_blocking(move || {
-            ChineseFormatter::prepare_for_llm_for_scene(&raw_owned, &entries, &settings, scene, 10)
+            let endpoint = settings.effective_rewrite_endpoint(None, None);
+            let local = EngineEndpoint::parse_allowed(&endpoint).is_some_and(|u| EngineEndpoint::loopback(&u));
+            ChineseFormatter::prepare_for_destination(&raw_owned, &entries, &settings, scene, 10, local)
         })
         .await
         .expect("prepare_for_llm task");

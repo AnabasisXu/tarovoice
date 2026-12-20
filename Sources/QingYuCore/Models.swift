@@ -438,6 +438,7 @@ public enum EditKind: String, Codable, Sendable {
     case homophone
     case tonePolish
     case llmRewrite
+    case termRestoration
     case spokenNumber
 
     public var label: String {
@@ -450,6 +451,7 @@ public enum EditKind: String, Codable, Sendable {
         case .homophone: return uiText("同音建议")
         case .tonePolish: return uiText("语气调整")
         case .llmRewrite: return uiText("AI 润色")
+        case .termRestoration: return uiText("恢复词库拼写")
         case .spokenNumber: return uiText("数字格式")
         }
     }

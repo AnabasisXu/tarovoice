@@ -207,7 +207,11 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                                 ui.add(TextEdit::multiline(text).desired_width(f32::INFINITY)
                                     .font(theme.font(TypeScale::Body)).desired_rows(3));
                                 inline_diff_view(ui, theme, &TextDiff::diff(rec.display_text(), text));
-                                let mut pairs = qingyu_core::history::Correction::suggestions(rec.display_text(), text);
+                                let mut pairs = qingyu_core::history::Correction::review(rec, text, &state.entries);
+                                let replay = text == rec.display_text() && rec.revised_text.is_some() && !pairs.is_empty();
+                                if pairs.is_empty() && text != rec.display_text() {
+                                    ui.weak(ui_text("这次只保存文字，没有可学习的词条"));
+                                }
                                 if !pairs.is_empty() { ui.strong(ui_text("记住以下纠正")); }
                                 for pair in &pairs {
                                     let mut checked = !excluded.contains(pair);
@@ -215,12 +219,12 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                                         if ui.checkbox(&mut checked, format!("{}  →  {}",pair.from,pair.to)).changed() {
                                             if checked { excluded.retain(|v|v!=pair); } else { excluded.push(pair.clone()); }
                                         }
-                                        ui.weak(ui_text(if pair.appears_in_transcript(&rec.raw_text) { "识别原文中已有" } else { "仅在整理后出现" }));
+                                        ui.weak(ui_text(if pair.appears_in_transcript(&rec.raw_text) { "识别原文中已有" } else if rec.selected_style == qingyu_core::CandidateStyle::AiPolished { "润色后出现" } else { "仅在整理后出现" }));
                                     });
                                 }
                                 ui.horizontal(|ui| {
-                                    if crate::widgets::primary_button_enabled(ui,theme,&ui_text("保存修订"),None,
-                                        !text.trim().is_empty() && text != rec.display_text()).clicked() {
+                                    if crate::widgets::primary_button_enabled(ui,theme,&ui_text(if replay { "记入词库" } else { "保存修订" }),None,
+                                        !text.trim().is_empty() && (text != rec.display_text() || (replay && pairs.iter().any(|p| !excluded.contains(p))))).clicked() {
                                         pairs.retain(|p|!excluded.contains(p));
                                         save = Some((rec.id,text.clone(),pairs));
                                     }

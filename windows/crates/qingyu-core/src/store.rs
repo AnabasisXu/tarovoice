@@ -983,7 +983,7 @@ impl LexiconStore {
     pub fn revise_history(&mut self, id: Uuid, text: &str, selected: &[crate::history::Correction]) -> Option<usize> {
         if text.trim().is_empty() { return None; }
         let i = self.history.iter().position(|r| r.id == id)?;
-        let pairs = crate::history::Correction::suggestions(self.history[i].display_text(), text);
+        let pairs = crate::history::Correction::review(&self.history[i], text, &self.entries);
         let mut changed = self.history.clone();
         changed[i].revised_text = (text != self.history[i].final_text).then(|| text.to_owned());
         if !self.write_json(&changed, HISTORY_FILE) { return None; }

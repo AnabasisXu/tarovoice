@@ -1215,3 +1215,9 @@
 "上一段录音可在历史页重试" = "Retry the previous recording in History";
 "上一段听写已保存到历史记录" = "Previous dictation saved to History";
 "请先完成当前听写或编辑，再重启安装" = "Finish dictating or editing before restarting.";
+
+"这次只保存文字，没有可学习的词条" = "This edit only updates the text. No term was found to learn.";
+"润色后出现" = "Appeared after AI polish";
+"记入词库" = "Add to dictionary";
+"修订已保存，词库未变" = "Revision saved. Dictionary unchanged.";
+"恢复词库拼写" = "Restore dictionary spelling";

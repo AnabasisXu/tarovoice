@@ -420,3 +420,33 @@ final class SettingsInteractionTests: XCTestCase {
         XCTAssertEqual(opened, 2)
     }
 }
+
+extension SettingsInteractionTests {
+    @MainActor
+    func testReopenSavedCorrectionAndLearnWithoutRetyping() async throws {
+        let revision = "我在 LinuxDo 讨论。"
+        try await withPage(.history, prepare: { vm in
+            var record = HistoryRecord(activeAppName: "Notes", scene: .general,
+                rawText: "我在 Linux 度讨论。", finalText: "我在 Linux.do 讨论。",
+                selectedStyle: .aiPolished, asrEngineLabel: "Test", asrLatencyMs: 1)
+            record.revisedText = revision
+            vm.store.appendHistory(record)
+            vm.syncFromStore()
+        }) { page in
+            try await page.click(uiText("修订"))
+            let deadline = ContinuousClock.now + .seconds(5)
+            while page.window.attachedSheet == nil, ContinuousClock.now < deadline { try await page.settle() }
+            let editor = Page(vm: page.vm, directory: page.directory, window: try XCTUnwrap(page.window.attachedSheet))
+            try await editor.settle()
+            try await editor.click(uiText("记入词库"))
+            for _ in 0..<30 where page.vm.editingHistory { try await page.settle() }
+            let saved = LexiconStore(dataDirectory: page.directory)
+            XCTAssertEqual(saved.history.first?.displayText, revision)
+            let term = try XCTUnwrap(saved.entries.first { $0.term == "LinuxDo" })
+            XCTAssertEqual(Set(term.historyAliases ?? []), ["Linux.do", "Linux 度"])
+            try await page.click(uiText("撤销学习"))
+            XCTAssertFalse(page.vm.entries.contains { $0.term == "LinuxDo" })
+            XCTAssertEqual(page.vm.history.first?.displayText, revision)
+        }
+    }
+}

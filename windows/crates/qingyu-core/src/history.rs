@@ -13,11 +13,43 @@ impl Correction {
         !crate::formatter::find_alias_matches(text, &self.from, &[]).is_empty()
     }
 
+    fn is_brand(old: &str, new: &str) -> bool {
+        if !(2..=32).contains(&new.len()) || !new.bytes().all(|b| b.is_ascii_alphabetic())
+            || old.chars().count() > 48 { return false; }
+        let compact: String = old.chars().filter(|c| !" .-·".contains(*c)).collect();
+        if compact.eq_ignore_ascii_case(new) { return true; }
+        let n = compact.bytes().take_while(u8::is_ascii_alphabetic).count();
+        let suffix = &compact[n..];
+        n >= 2 && n < new.len() && new[..n].eq_ignore_ascii_case(&compact[..n])
+            && (1..=4).contains(&suffix.chars().count()) && PinyinHelper::is_pure_cjk(suffix)
+            && crate::formatter::ChineseFormatter::number_or_negation_risk(old, new).is_none()
+    }
+
+    pub fn review(record: &crate::models::HistoryRecord, draft: &str, entries: &[LexiconEntry]) -> Vec<Self> {
+        let replay = record.revised_text.is_some() && draft == record.display_text();
+        let before = if replay { &record.final_text } else { record.display_text() };
+        let mut pairs = Self::suggestions(before, draft);
+        if !pairs.is_empty() && record.raw_text != before {
+            for pair in Self::suggestions(&record.raw_text, draft) {
+                if pair.from.len() < pair.to.len() && pair.to.to_ascii_lowercase().starts_with(&pair.from.to_ascii_lowercase()) {
+                    continue;
+                }
+                if pairs.iter().any(|p| p.to == pair.to) && !pairs.iter().any(|p| p.from.eq_ignore_ascii_case(&pair.from)) {
+                    pairs.push(pair);
+                }
+            }
+        }
+        if replay {
+            pairs.retain(|p| !entries.iter().any(|e| e.term == p.to && e.history_aliases.iter().any(|a| a.eq_ignore_ascii_case(&p.from))));
+        }
+        pairs
+    }
+
     pub fn suggestions(before: &str, after: &str) -> Vec<Self> {
         let (mut left, mut removed, mut added) = (String::new(), String::new(), String::new());
         let mut pairs = Vec::new();
         let mut parts = TextDiff::diff(before, after);
-        if before.split_whitespace().count() > 1
+        if before.split_whitespace().count() > 1 && !Self::is_brand(before, after)
             && !parts.iter().any(|part| {
                 part.kind == DiffSegmentKind::Unchanged
                     && part.text.chars().any(char::is_alphabetic)
@@ -29,17 +61,30 @@ impl Correction {
             "",
             DiffSegmentKind::Unchanged,
         ));
-        for part in parts {
+        for (i, part) in parts.iter().enumerate() {
             match part.kind {
                 DiffSegmentKind::Deleted => removed.push_str(&part.text),
                 DiffSegmentKind::Inserted => added.push_str(&part.text),
                 DiffSegmentKind::Unchanged => {
-                    if let Some(pair) = Self::phrase(&left, &removed, &added, &part.text) {
+                    // Don't split one mixed-script correction at a shared space.
+                    if (!removed.is_empty() || !added.is_empty())
+                        && part.text.chars().all(|c| " .-·".contains(c))
+                        && i + 1 < parts.len() {
+                        let single = i + 2 == parts.len() || parts[i + 2].kind == DiffSegmentKind::Unchanged;
+                        if (single || removed.is_empty() || added.is_empty())
+                            && [&removed, &added, &parts[i + 1].text].iter()
+                                .any(|s| s.bytes().any(|b| b.is_ascii_alphabetic())) {
+                            removed.push_str(&part.text);
+                            added.push_str(&part.text);
+                            continue;
+                        }
+                    }
+                    if let Some(pair) = Self::phrase(&left, removed.trim(), added.trim(), &part.text) {
                         if !pairs.contains(&pair) {
                             pairs.push(pair);
                         }
                     }
-                    left = part.text;
+                    left = part.text.clone();
                     removed.clear();
                     added.clear();
                 }
@@ -57,12 +102,12 @@ impl Correction {
     }
 
     fn phrase(left: &str, old: &str, new: &str, right: &str) -> Option<Self> {
-        if old.is_empty() || new.is_empty() {
+        if old.is_empty() || new.is_empty() || old == new {
             return None;
         }
         let latin =
             |s: &str| (2..=32).contains(&s.len()) && s.chars().all(|c| c.is_ascii_alphabetic());
-        if latin(old) && latin(new) {
+        if (latin(old) && latin(new)) || Self::is_brand(old, new) {
             return Some(Self {
                 from: old.into(),
                 to: new.into(),
@@ -74,6 +119,11 @@ impl Correction {
         let (a, b) = (old.chars().count(), new.chars().count());
         if a.max(b) > 4 {
             return None;
+        }
+        let stem: String = left.trim_end().chars().rev().take_while(|c| c.is_ascii_alphabetic()).collect();
+        if latin(&stem) && a.min(b) == 1 && a != b {
+            let name: String = stem.chars().rev().collect();
+            return Some(Self { from: format!("{name} {old}"), to: format!("{name} {new}") });
         }
         // Match a short phrase around a changed character, with preference for the following word.
         let room = 4 - a.min(b);
@@ -101,8 +151,8 @@ impl Correction {
         let left_rev: String = left
             .chars()
             .rev()
-            .take(room.saturating_sub(suffix.chars().count()))
-            .take_while(|c| PinyinHelper::is_cjk_char(*c))
+            .take(if suffix.chars().count() == 1 { 0 } else { room.saturating_sub(suffix.chars().count()) })
+            .take_while(|c| PinyinHelper::is_cjk_char(*c) && !"在做请把用是了的要再和".contains(*c))
             .collect();
         let prefix: String = left_rev.chars().rev().collect();
         if prefix.is_empty() && suffix.is_empty() && (a.min(b) < 2 || a.max(b) > 2) {
@@ -131,8 +181,16 @@ impl Correction {
             .iter_mut()
             .find(|e| e.term.eq_ignore_ascii_case(&self.to))
         {
-            if !e.enabled || e.term != self.to {
-                return false;
+            if !e.enabled { return false; }
+            let renamed = e.term != self.to;
+            if renamed {
+                if e.category != LexiconCategory::Custom || e.history_aliases.is_empty()
+                    || !e.aliases.iter().all(|a| e.history_aliases.contains(a)) {
+                    return false;
+                }
+                e.term.clone_from(&self.to);
+                e.aliases.retain(|a| a != &self.to);
+                e.history_aliases.retain(|a| a != &self.to);
             }
             let alias = e
                 .aliases
@@ -140,8 +198,8 @@ impl Correction {
                 .find(|a| a.eq_ignore_ascii_case(&self.from))
                 .unwrap_or(&self.from)
                 .clone();
-            if e.history_aliases.contains(&alias) {
-                return false;
+            if e.history_aliases.contains(&alias) || alias == self.to {
+                return renamed;
             }
             if !e.aliases.contains(&alias) {
                 e.aliases.push(alias.clone());

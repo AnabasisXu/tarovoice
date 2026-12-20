@@ -162,7 +162,8 @@ struct HistoryRevisionView: View {
     }
 
     var body: some View {
-        let pairs = HistoryCorrection.suggestions(record.displayText, draft)
+        let pairs = HistoryCorrection.review(record, draft: draft, entries: viewModel.entries)
+        let replay = draft == record.displayText && record.revisedText != nil && !pairs.isEmpty
         VStack(alignment: .leading, spacing: 16) {
             Text(uiText("修订听写")).font(.qingYu(.heading, weight: .bold))
             TextEditor(text: $draft)
@@ -180,6 +181,9 @@ struct HistoryRevisionView: View {
                     if record.rawText != record.finalText || record.revisedText != nil {
                         Text(uiText("上屏时：\(record.finalText)")).foregroundStyle(QingYuTheme.inkSecondary)
                     }
+                    if pairs.isEmpty && draft != record.displayText {
+                        Text(uiText("这次只保存文字，没有可学习的词条")).foregroundStyle(QingYuTheme.inkSecondary)
+                    }
                     if !pairs.isEmpty {
                         Divider()
                         Text(uiText("记住以下纠正")).font(.qingYu(.section, weight: .semibold))
@@ -190,7 +194,7 @@ struct HistoryRevisionView: View {
                                 HStack {
                                     Text(verbatim: "\(pair.from)   →   \(pair.to)").font(.qingYu(.body, weight: .medium))
                                     Spacer()
-                                    Text(pair.appearsInTranscript(record.rawText) ? uiText("识别原文中已有") : uiText("仅在整理后出现"))
+                                    Text(pair.appearsInTranscript(record.rawText) ? uiText("识别原文中已有") : (record.selectedStyle == .aiPolished ? uiText("润色后出现") : uiText("仅在整理后出现")))
                                         .foregroundStyle(QingYuTheme.inkSecondary)
                                 }
                             }.toggleStyle(.checkbox)
@@ -201,11 +205,11 @@ struct HistoryRevisionView: View {
             HStack {
                 Spacer()
                 Button(uiText("取消")) { dismiss() }.keyboardShortcut(.cancelAction)
-                let canSave = !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && draft != record.displayText
+                let canSave = !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (draft != record.displayText || (replay && !Set(pairs).subtracting(excluded).isEmpty))
                 Button {
                     if viewModel.reviseHistory(record, text: draft, selected: Set(pairs).subtracting(excluded)) { dismiss() }
                 } label: {
-                    Text(uiText("保存修订"))
+                    Text(replay ? uiText("记入词库") : uiText("保存修订"))
                         .font(.qingYu(.action, weight: .semibold))
                         .foregroundStyle(QingYuTheme.accentButtonFg)
                         .padding(.horizontal, 16)

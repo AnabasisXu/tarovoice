@@ -645,6 +645,7 @@ pub enum EditKind {
     Homophone,
     TonePolish,
     LlmRewrite,
+    TermRestoration,
     SpokenNumber,
 }
 
@@ -659,6 +660,7 @@ impl EditKind {
             Self::Homophone => ui_text("同音建议"),
             Self::TonePolish => ui_text("语气调整"),
             Self::LlmRewrite => ui_text("AI 润色"),
+            Self::TermRestoration => ui_text("恢复词库拼写"),
             Self::SpokenNumber => ui_text("数字格式"),
         }
     }

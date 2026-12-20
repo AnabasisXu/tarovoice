@@ -2775,7 +2775,7 @@ final class AppViewModel: ObservableObject {
         syncFromStore()
         updateSandboxLiveAssociations()
         let result = count < selected.count ? uiText("修订已保存，重复或冲突项未学习")
-            : count > 0 ? uiText("修订已保存并记入词库") : uiText("修订已保存")
+            : count > 0 ? uiText("修订已保存并记入词库") : uiText("修订已保存，词库未变")
         showBanner(store.lastPersistenceError ?? result)
         return true
     }
