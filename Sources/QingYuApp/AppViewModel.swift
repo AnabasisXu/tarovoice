@@ -154,7 +154,7 @@ struct EnginesUIState: Equatable {
     /// `nil` means the service in use.
     var viewedASR: ASREngineMode?
     var viewedPresetID: String?
-    var modelPickerOpen = false
+    var modelPickerOpen = true
     var moreOpen = false
 }
 
@@ -236,6 +236,7 @@ final class AppViewModel: ObservableObject {
     @Published var localLLMProbeResult: LocalLLMProbeResult?
     /// 「识别与润色」页面的浏览状态。只影响界面，不改变正在使用的服务。
     @Published var enginesUI = EnginesUIState()
+    @Published var selectedLexiconID: UUID?
 
     let store: LexiconStore
     let pipeline: DictationPipeline

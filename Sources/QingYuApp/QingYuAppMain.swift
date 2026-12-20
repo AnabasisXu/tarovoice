@@ -182,6 +182,7 @@ private enum PreviewSnapshotRenderer {
         }
         vmLex.engineHealth = vmSandbox.engineHealth
         vmLex.selectedSection = .lexicon
+        vmLex.selectedLexiconID = vmLex.entries.dropFirst(2).first?.id
         vmLex.lexiconUndoStack.append(LexiconUndoItem(label: uiText("新增「清语测试」"), previousEntries: vmLex.entries))
 
         let r1 = saveOffscreenWindow(hudLight, size: NSSize(width: 1190, height: 1140), dark: false, to: dirURL.appendingPathComponent("v03-hud-light.png"))
@@ -205,13 +206,15 @@ private enum PreviewSnapshotRenderer {
 
         // Settings pages that open in more than one state, with an in-memory demo key.
         let demoSecrets = InMemorySecretStore()
-        try? demoSecrets.saveLLM("demo", presetID: "googleGemini", storage: .keychain)
+        for id in ["googleGemini", "deepseek"] {
+            try? demoSecrets.saveLLM("demo", presetID: id, storage: .keychain)
+        }
         func settingsShot(_ name: String, section: NavSection, dark: Bool = false, height: CGFloat = 808,
                           _ setup: (AppViewModel) -> Void = { _ in }) -> Bool {
             let vm = AppViewModel(dataDirectory: tempData.appendingPathComponent(name), enableSystemHooks: false,
                                   secretStore: demoSecrets)
             vm.settings.asrMode = .localQwenHTTP
-            vm.settings.rewritePresetID = "googleGemini"
+            vm.settings.rewritePresetID = "deepseek"
             vm.engineHealth = vmSandbox.engineHealth
             vm.micPermission = .authorized
             vm.accessibilityTrusted = true
@@ -228,17 +231,19 @@ private enum PreviewSnapshotRenderer {
         guard settingsShot("engines-browse", section: .engines, { $0.enginesUI.viewedASR = .aliyunQwen }),
               settingsShot("engines-polish", section: .engines, showPolish),
               settingsShot("engines-polish-dark", section: .engines, dark: true, showPolish),
+              settingsShot("engines-polish-off", section: .engines, { $0.enginesUI.page = .polish }),
               settingsShot("engines-polish-model", section: .engines, {
                   showPolish($0)
-                  $0.enginesUI.modelPickerOpen = true
-                  $0.enginesUI.viewedPresetID = "deepseek"
+                  $0.enginesUI.viewedPresetID = "googleGemini"
               }),
               settingsShot("engines-polish-more", section: .engines, height: 900, {
                   showPolish($0)
                   $0.settings.rewriteToneStyle = .warm
+                  $0.enginesUI.modelPickerOpen = false
                   $0.enginesUI.moreOpen = true
               }),
               settingsShot("modes", section: .modes),
+              settingsShot("associations", section: .associations),
               settingsShot("modes-dark", section: .modes, dark: true),
               settingsShot("modes-chat", section: .modes, height: 880, {
                   $0.settings.defaultScene = .chat
@@ -616,6 +621,8 @@ private enum PreviewSnapshotRenderer {
             defer: false
         )
         win.isReleasedWhenClosed = false
+        // The real pointer must not highlight anything in the screenshots.
+        win.ignoresMouseEvents = true
         win.appearance = appearance
         if transparent {
             win.isOpaque = false

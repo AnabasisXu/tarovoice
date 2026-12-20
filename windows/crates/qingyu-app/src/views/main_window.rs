@@ -423,7 +423,12 @@ fn footer_row(
         }
     }
     let title = elided_galley(p, title, title_font, theme.ink, text_w);
-    let note = note.map(|note| elided_galley(p, note, note_font, theme.ink_tertiary, text_w));
+    let note = note.map(|note| {
+        // Too long for “DeepSeek · Ready”: the name is enough, the dot already shows the state.
+        let fits = p.layout_no_wrap(note.to_string(), note_font.clone(), theme.ink_tertiary).size().x <= text_w;
+        let shown = if fits { note } else { note.split(" · ").next().unwrap_or(note) };
+        elided_galley(p, shown, note_font, theme.ink_tertiary, text_w)
+    });
     let total_h = title.size().y + note.as_ref().map_or(0.0, |g| GAP + g.size().y);
     let top = rect.center().y - total_h * 0.5;
     let note_top = top + title.size().y + GAP;

@@ -191,14 +191,20 @@ final class SettingsInteractionTests: XCTestCase {
             let deepSeek = RewritePresetCatalog.shared.preset(id: "deepseek").localizedShortTitle
             try await page.click(EnginesPage.polish.title)
             XCTAssertEqual(vm.enginesUI.page, .polish)
-            let showsModel = try await page.isShown(uiText("更换"), expecting: false)
-            XCTAssertFalse(showsModel, "The model is hidden while AI polish is off")
+            let listed = try await page.isShown(deepSeek, expecting: true)
+            XCTAssertTrue(listed, "The models are listed right away, also while AI polish is off")
+
+            try await page.click(uiText("收起"))
+            XCTAssertFalse(vm.enginesUI.modelPickerOpen)
+            let collapsed = try await page.isShown(deepSeek, expecting: false)
+            XCTAssertFalse(collapsed)
+            try await page.click(uiText("更换"))
+            XCTAssertTrue(vm.enginesUI.modelPickerOpen, "The list can be reopened while AI polish is off")
 
             try await page.click(uiText("开关 AI 润色"))
             XCTAssertTrue(vm.settings.aiPolishEnabled)
-            XCTAssertFalse(vm.enginesUI.modelPickerOpen)
+            XCTAssertTrue(vm.enginesUI.modelPickerOpen)
 
-            try await page.click(uiText("更换"))
             try await page.click(deepSeek)
             XCTAssertEqual(vm.enginesUI.viewedPresetID, "deepseek")
             XCTAssertEqual(vm.settings.rewritePresetID, "googleGemini")
@@ -226,6 +232,7 @@ final class SettingsInteractionTests: XCTestCase {
     func testTurningOnPolishWithoutAKeyOpensTheModelSetup() async throws {
         try await withPage(.engines, prepare: { $0.settings.rewritePresetID = "deepseek" }) { page in
             try await page.click(EnginesPage.polish.title)
+            page.vm.enginesUI.modelPickerOpen = false
             try await page.click(uiText("开关 AI 润色"))
             XCTAssertFalse(page.vm.settings.aiPolishEnabled)
             XCTAssertTrue(page.vm.enginesUI.modelPickerOpen)
@@ -311,9 +318,45 @@ final class SettingsInteractionTests: XCTestCase {
         XCTAssertEqual(vm.enginesUI.page, .speech)
         XCTAssertNil(vm.enginesUI.viewedASR)
 
+        vm.enginesUI.modelPickerOpen = false
         vm.openRewriteSettings()
         XCTAssertEqual(vm.enginesUI.page, .polish)
         XCTAssertTrue(vm.enginesUI.modelPickerOpen)
+    }
+
+    @MainActor
+    func testDictionaryRowControls() async throws {
+        try await withPage(.lexicon) { page in
+            let vm = page.vm
+            let api = vm.entries.first { $0.term == "API" }
+            let entry = try XCTUnwrap(api)
+            @MainActor func current() -> LexiconEntry? { vm.entries.first { $0.id == entry.id } }
+            let toggle = uiText("启用词条「\(entry.term)」")
+            let edit = uiText("编辑词条「\(entry.term)」")
+
+            let early = try await page.isShown(edit, expecting: false)
+            XCTAssertFalse(early, "A row shows its buttons only when pointed at or selected")
+            // Set directly: tap gestures in a scroll view do not react to clicks made inside the process.
+            vm.selectedLexiconID = entry.id
+            let shown = try await page.isShown(edit)
+            XCTAssertTrue(shown)
+
+            try await page.click(toggle)
+            XCTAssertEqual(current()?.enabled, !entry.enabled)
+            try await page.click(toggle)
+            XCTAssertEqual(current()?.enabled, entry.enabled)
+
+            try await page.click(uiText("删除词条「\(entry.term)」，删除后可按 ⌘Z 撤销"))
+            XCTAssertNil(current())
+            let latest = vm.latestLexiconUndo
+            let undo = try XCTUnwrap(latest)
+            try await page.click(uiText("撤销上一步词库操作：\(undo.label)"))
+            XCTAssertNotNil(current())
+
+            vm.selectedLexiconID = entry.id
+            try await page.click(entry.pinned ? uiText("取消置顶词条「\(entry.term)」") : uiText("置顶词条「\(entry.term)」以提高优先级"))
+            XCTAssertEqual(current()?.pinned, !entry.pinned)
+        }
     }
 
     @MainActor

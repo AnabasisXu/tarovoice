@@ -214,13 +214,18 @@ fn polish_page_separates_switching_from_browsing() {
 
     page.click("AI 润色");
     assert_eq!(page.state.engines_ui.page, EnginesPage::Polish);
-    assert!(!page.shows("更换"), "the model is hidden while AI polish is off");
+    assert!(page.shows("DeepSeek"), "the models are listed right away, also while AI polish is off");
+
+    page.click("收起");
+    assert!(!page.state.engines_ui.model_picker_open);
+    assert!(!page.shows("DeepSeek"));
+    page.click("更换");
+    assert!(page.state.engines_ui.model_picker_open, "the list can be reopened while AI polish is off");
 
     page.flip("AI 润色");
     assert!(page.state.settings.ai_polish_enabled);
-    assert!(!page.state.engines_ui.model_picker_open);
+    assert!(page.state.engines_ui.model_picker_open);
 
-    page.click("更换");
     page.click_rail("DeepSeek");
     assert_eq!(page.state.viewed_rewrite_preset_id(), "deepseek");
     assert_eq!(page.state.settings.rewrite_preset_id, "googleGemini");
@@ -247,6 +252,7 @@ fn turning_on_polish_without_a_key_opens_the_model_setup() {
     let mut page = Page::open(AppTab::Engines);
     page.state.select_rewrite_preset("deepseek");
     page.click("AI 润色");
+    page.state.engines_ui.model_picker_open = false;
     page.flip("AI 润色");
     assert!(!page.state.settings.ai_polish_enabled);
     assert!(page.state.engines_ui.model_picker_open);
@@ -315,6 +321,7 @@ fn quick_engine_panel_lands_on_the_speech_page() {
     let mut page = Page::open(AppTab::Sandbox);
     page.state.engines_ui.page = EnginesPage::Polish;
     page.state.engines_ui.viewed_asr = Some(ASREngineMode::Groq);
+    page.state.engines_ui.model_picker_open = false;
     assert!(page.state.select_quick_engine(ASREngineMode::AliyunQwen));
     assert_eq!(page.state.engines_ui.page, EnginesPage::Speech);
     assert_eq!(page.state.engines_ui.viewed_asr, None);
@@ -322,6 +329,42 @@ fn quick_engine_panel_lands_on_the_speech_page() {
     page.state.open_rewrite_settings();
     assert_eq!(page.state.engines_ui.page, EnginesPage::Polish);
     assert!(page.state.engines_ui.model_picker_open);
+}
+
+#[test]
+fn dictionary_row_controls_work() {
+    let mut page = Page::open(AppTab::Lexicon);
+    let entry = page.state.entries.iter().find(|e| e.term == "API").expect("API").clone();
+    let current = |page: &Page| page.state.entries.iter().find(|e| e.id == entry.id).cloned();
+    // From the right edge of the window: page margin, border and row padding.
+    let right = SCREEN.x - 24.0 - 1.0 - 16.0;
+    let switch_x = right - 16.0;
+    let button_x = |i: f32| right - 44.0 - 12.0 - 44.0 - 12.0 - 2.0 - 14.0 - (2.0 - i) * 30.0;
+
+    // Selects the row. Its buttons do not exist before, so the click cannot hit one.
+    let y = page.rect("API").center().y;
+    page.click("API");
+    assert_eq!(page.state.selected_lexicon_id, Some(entry.id));
+
+    page.click_at(pos2(switch_x, y));
+    assert_eq!(current(&page).unwrap().enabled, !entry.enabled);
+    page.click_at(pos2(switch_x, y));
+    assert_eq!(current(&page).unwrap().enabled, entry.enabled);
+
+    page.click_at(pos2(button_x(1.0), y));
+    assert_eq!(page.state.lexicon_editor.take().and_then(|m| m.editing_id), Some(entry.id));
+    page.frame(Vec::new());
+
+    page.click_at(pos2(button_x(2.0), y));
+    assert!(current(&page).is_none());
+    page.state.undo_lexicon_action();
+    page.frame(Vec::new());
+    assert!(current(&page).is_some());
+
+    let y = page.rect("API").center().y;
+    page.click("API");
+    page.click_at(pos2(button_x(0.0), y));
+    assert_eq!(current(&page).unwrap().pinned, !entry.pinned);
 }
 
 #[test]

@@ -492,7 +492,7 @@ pub enum EnginesPage {
 }
 
 /// Browsing state of "Speech & Style". It never changes which service is in use.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct EnginesUiState {
     pub page: EnginesPage,
     /// `None` means the service in use.
@@ -500,6 +500,18 @@ pub struct EnginesUiState {
     pub viewed_preset: Option<String>,
     pub model_picker_open: bool,
     pub more_open: bool,
+}
+
+impl Default for EnginesUiState {
+    fn default() -> Self {
+        Self {
+            page: EnginesPage::default(),
+            viewed_asr: None,
+            viewed_preset: None,
+            model_picker_open: true,
+            more_open: false,
+        }
+    }
 }
 
 pub struct PreviewRunner {
@@ -522,6 +534,8 @@ impl PreviewRunner {
             "sandbox",
             "engines",
             "engines_polish",
+            "engines_polish_off",
+            "engines_polish_more",
             "engines_model",
             "lexicon",
             "onboarding",
@@ -1264,10 +1278,12 @@ impl AppState {
                     Some(qingyu_core::LocalServiceState::Shared),
                 );
             }
-            "engines_polish" | "engines_model" => {
+            "engines_polish" | "engines_polish_off" | "engines_polish_more" | "engines_model" => {
                 self.selected_tab = AppTab::Engines;
                 self.settings.asr_mode = ASREngineMode::LocalQwenHTTP;
-                self.settings.ai_polish_enabled = true;
+                self.settings.ai_polish_enabled = screen != "engines_polish_off";
+                self.settings.rewrite_preset_id = "deepseek".to_string();
+                self.llm_secret_presence_cache.insert("deepseek".to_string(), true);
                 self.engine_health = EngineHealth::new(
                     true,
                     EngineLocation::Local,
@@ -1276,12 +1292,12 @@ impl AppState {
                     Some(2),
                     Some(qingyu_core::LocalServiceState::Shared),
                 );
-                let model = screen == "engines_model";
+                let more = screen == "engines_polish_more";
                 self.engines_ui = EnginesUiState {
                     page: EnginesPage::Polish,
-                    viewed_preset: model.then(|| "deepseek".to_string()),
-                    model_picker_open: model,
-                    more_open: !model,
+                    viewed_preset: (screen == "engines_model").then(|| "googleGemini".to_string()),
+                    model_picker_open: !more,
+                    more_open: more,
                     ..Default::default()
                 };
             }
@@ -1300,6 +1316,7 @@ impl AppState {
             "lexicon" => {
                 self.settings.ai_polish_enabled = false;
                 self.selected_tab = AppTab::Lexicon;
+                self.selected_lexicon_id = self.entries.get(2).map(|e| e.id);
                 self.settings.asr_mode = ASREngineMode::LocalQwenHTTP;
                 self.engine_health = EngineHealth::new(
                     true,

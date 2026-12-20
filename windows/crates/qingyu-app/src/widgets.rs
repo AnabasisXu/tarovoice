@@ -40,8 +40,11 @@ pub fn section_card<R>(
     })
 }
 
-/// Height of the window buttons at the top right. The page titles and the app name line up with them.
+/// Height of the window buttons at the top right.
 pub const CAPTION_H: f32 = 48.0;
+/// The title row of a page, and the line its title is centered on, level with the logo in the sidebar.
+const TITLE_ROW_H: f32 = 60.0;
+const TITLE_CENTER_Y: f32 = 36.0;
 const CAPTION_BUTTON_W: f32 = 46.0;
 /// Margins of everything below the title row of a page.
 pub const PAGE_MARGIN: Margin = Margin { left: 24, right: 24, top: 0, bottom: 24 };
@@ -50,11 +53,11 @@ pub const PAGE_MARGIN: Margin = Margin { left: 24, right: 24, top: 0, bottom: 24
 /// the page scrolls below it, so nothing ever slides under the window buttons.
 pub fn page_title_bar(ui: &mut Ui, theme: &Theme, title: &str, actions: impl FnOnce(&mut Ui)) {
     let top = ui.cursor().min;
-    let row = Rect::from_min_size(top, vec2(ui.available_width(), CAPTION_H));
+    let row = Rect::from_min_size(top, vec2(ui.available_width(), TITLE_ROW_H));
     window_drag_area(ui, row, "page_title_bar");
 
     let inner = Rect::from_min_max(
-        pos2(row.left() + PAGE_MARGIN.leftf(), row.top()),
+        pos2(row.left() + PAGE_MARGIN.leftf(), row.top() + 2.0 * TITLE_CENTER_Y - TITLE_ROW_H),
         pos2(row.right() - 3.0 * CAPTION_BUTTON_W - 10.0, row.bottom()),
     );
     let mut side = ui.new_child(
@@ -71,8 +74,7 @@ pub fn page_title_bar(ui: &mut Ui, theme: &Theme, title: &str, actions: impl FnO
     let pos = pos2(inner.left(), inner.center().y - galley.size().y * 0.5);
     ui.painter().galley(pos, galley, theme.ink);
 
-    // The page starts right below the title, a little above the lower edge of the window buttons.
-    ui.allocate_rect(Rect::from_min_size(top, vec2(row.width(), CAPTION_H - 6.0)), Sense::hover());
+    ui.allocate_rect(row, Sense::hover());
     ui.add_space(-ui.spacing().item_spacing.y);
 }
 
@@ -870,8 +872,18 @@ pub fn panel_switch(ui: &mut Ui, theme: &Theme, id_salt: impl std::hash::Hash, o
 }
 
 pub fn compact_switch(ui: &mut Ui, theme: &Theme, id_salt: impl std::hash::Hash, on: &mut bool) -> Response {
-    let desired = vec2(40.0, 22.0);
-    let (rect, mut resp) = ui.allocate_exact_size(desired, Sense::click());
+    switch_sized(ui, theme, id_salt, on, vec2(40.0, 22.0))
+}
+
+/// For a column of switches, where the usual size would dominate the list.
+pub const MINI_SWITCH: Vec2 = vec2(32.0, 18.0);
+
+pub fn mini_switch(ui: &mut Ui, theme: &Theme, id_salt: impl std::hash::Hash, on: &mut bool) -> Response {
+    switch_sized(ui, theme, id_salt, on, MINI_SWITCH)
+}
+
+fn switch_sized(ui: &mut Ui, theme: &Theme, id_salt: impl std::hash::Hash, on: &mut bool, size: Vec2) -> Response {
+    let (rect, mut resp) = ui.allocate_exact_size(size, Sense::click());
     resp = resp.on_hover_cursor(CursorIcon::PointingHand);
     if resp.clicked() {
         *on = !*on;
@@ -881,11 +893,11 @@ pub fn compact_switch(ui: &mut Ui, theme: &Theme, id_salt: impl std::hash::Hash,
     let t = ui.ctx().animate_bool_with_time(id, *on, 0.14);
     if ui.is_rect_visible(rect) {
         let p = ui.painter();
-        let radius = CornerRadius::same(11);
+        let radius = CornerRadius::same((size.y * 0.5) as u8);
         let track_bg = lerp_color(theme.surface_subtle, theme.accent_button_bg, t);
         p.rect_filled(rect, radius, track_bg);
         p.rect_stroke(rect, radius, Stroke::new(1.0_f32, theme.border_strong), StrokeKind::Inside);
-        let knob_r = 8.0;
+        let knob_r = size.y * 0.5 - 3.0;
         let knob_x = egui::lerp((rect.left() + 3.0 + knob_r)..=(rect.right() - 3.0 - knob_r), t);
         let knob_color = lerp_color(theme.ink_secondary, theme.accent_button_fg, t);
         p.circle_filled(pos2(knob_x, rect.center().y), knob_r, knob_color);

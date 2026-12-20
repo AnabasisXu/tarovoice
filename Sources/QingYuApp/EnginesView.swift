@@ -496,15 +496,13 @@ struct EnginesView: View {
                         .toggleStyle(.switch)
                         .accessibilityLabel(uiText("开关 AI 润色"))
                     }
-                    if on || picking {
-                        SettingRowDivider()
-                        SettingRow(uiText("模型"), cfg.model.isEmpty ? preset.localizedShortTitle : "\(preset.localizedShortTitle) · \(cfg.model)") {
-                            HStack(spacing: 12) {
-                                statusLabel(configured ? uiText("已就绪") : uiText("待配置"), ok: configured)
-                                plainButton(picking ? uiText("收起") : uiText("更换")) {
-                                    viewModel.enginesUI.modelPickerOpen.toggle()
-                                    viewModel.enginesUI.viewedPresetID = nil
-                                }
+                    SettingRowDivider()
+                    SettingRow(uiText("模型"), cfg.model.isEmpty ? preset.localizedShortTitle : "\(preset.localizedShortTitle) · \(cfg.model)") {
+                        HStack(spacing: 12) {
+                            statusLabel(configured ? uiText("已就绪") : uiText("待配置"), ok: configured)
+                            plainButton(picking ? uiText("收起") : uiText("更换")) {
+                                viewModel.enginesUI.modelPickerOpen.toggle()
+                                viewModel.enginesUI.viewedPresetID = nil
                             }
                         }
                     }
