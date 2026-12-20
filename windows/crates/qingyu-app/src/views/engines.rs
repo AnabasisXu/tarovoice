@@ -95,7 +95,11 @@ fn render_speech_page(ui: &mut Ui, theme: &Theme, state: &mut AppState, w: f32) 
                     );
                     ui.add(
                         egui::Label::new(
-                            RichText::new(active.title()).font(theme.font_bold(TypeScale::Section)).color(theme.ink),
+                            RichText::new(if active == ASREngineMode::LocalQwenHTTP && state.uses_sense_voice() {
+                                "SenseVoice".to_owned()
+                            } else {
+                                active.title()
+                            }).font(theme.font_bold(TypeScale::Section)).color(theme.ink),
                         )
                         .truncate(),
                     );
@@ -130,7 +134,8 @@ fn render_asr_rail(ui: &mut Ui, theme: &Theme, state: &mut AppState, row_w: f32)
     let mut picked = None;
     let mut row = |ui: &mut Ui, mode: ASREngineMode| {
         let ready = mode.is_cloud() && state.is_provider_quick_ready(mode);
-        if rail_row(ui, theme, &mode.short_title(), viewed == mode, active == mode, ready, row_w) {
+        let label = if mode == ASREngineMode::LocalQwenHTTP { ui_text("本机识别") } else { mode.short_title() };
+        if rail_row(ui, theme, &label, viewed == mode, active == mode, ready, row_w) {
             picked = Some(mode);
         }
     };
@@ -408,12 +413,12 @@ fn credential_storage_row(
 
 fn render_local_config_panel(ui: &mut Ui, theme: &Theme, state: &mut AppState, iw: f32) {
     let mode = ASREngineMode::LocalQwenHTTP;
-    panel_title(ui, theme, &mode.title(), None);
+    panel_title(ui, theme, &ui_text("本机识别"), None);
     if state.settings.asr_mode == mode {
         render_local_setup(ui, theme, state, true, true);
     } else {
         paragraph(ui, theme, &ui_text("语音在这台 Mac 上识别，免费，音频不出电脑。"));
-        if primary_button_enabled(ui, theme, &ui_text("切换到本机千问"), None, true).clicked() {
+        if primary_button_enabled(ui, theme, &ui_text("切换到本机识别"), None, true).clicked() {
             state.select_asr_provider(mode);
         }
     }
@@ -753,7 +758,7 @@ fn render_cloud_config_panel(
         let ready = state.is_provider_quick_ready(mode);
         let note = ui_text_fmt(
             "授权并保存密钥后可切换，现在仍使用{0}",
-            &[&state.settings.asr_mode.short_title()],
+            &[&state.current_asr_title()],
         );
         if switch_button(ui, theme, &mode.short_title(), ready, &note) {
             state.select_asr_provider(mode);

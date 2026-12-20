@@ -12,6 +12,7 @@ pub(crate) const WINDOWS_TEXT: &[(&str, &str, &str)] = &[
     ("快捷入口", "Quick access", "クイックアクセス"),
 
     // Dictation and insertion
+    ("↑↓ 选择 · Enter 确认 · Esc 取消", "↑↓ Select · Enter Confirm · Esc Cancel", "↑↓ 選択 · Enter 決定 · Esc キャンセル"),
     ("当前窗口", "the current window", "現在のウィンドウ"),
     ("记事本", "Notepad", "メモ帳"),
     ("示例撤销", "Sample undo", "取り消しの例"),

@@ -54,7 +54,7 @@ final class SettingsInteractionTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(60))
         }
 
-        private static let controls: Set<String> = ["AXButton", "AXCheckBox", "AXSwitch", "AXDisclosureTriangle", "AXPopUpButton"]
+        private static let controls: Set<String> = ["AXButton", "AXCheckBox", "AXSwitch", "AXDisclosureTriangle", "AXPopUpButton", "AXRadioButton"]
 
         /// Controls with this label, right of the sidebar. List entries may add a state, as in “DeepSeek、已配置”.
         private func matches(_ label: String, inSidebar: Bool = false) -> [Element] {
@@ -177,6 +177,22 @@ final class SettingsInteractionTests: XCTestCase {
     }
 
     @MainActor
+    func testLocalPresetSwitchPersistsWithoutCloudUpload() async throws {
+        try await withPage(.engines) { page in
+            let vm = page.vm
+            XCTAssertEqual(vm.settings.localQwenURL, LocalQwenASRClient.sharedAddress)
+            try await page.click(uiText("SenseVoice · 轻量"))
+            XCTAssertEqual(saved(page).localQwenURL, LocalQwenASRClient.senseVoiceAddress)
+            XCTAssertEqual(vm.currentASRTitle, "SenseVoice")
+            XCTAssertEqual(vm.settings.asrMode, .localQwenHTTP)
+            XCTAssertFalse(vm.settings.allowExternalAudioUpload)
+            try await page.click("Qwen3-ASR")
+            XCTAssertEqual(saved(page).localQwenURL, LocalQwenASRClient.sharedAddress)
+            XCTAssertFalse(vm.usesSenseVoice)
+        }
+    }
+
+    @MainActor
     func testBrowsingASpeechServiceDoesNotSwitchToIt() async throws {
         try await withPage(.engines) { page in
             let vm = page.vm
@@ -199,9 +215,9 @@ final class SettingsInteractionTests: XCTestCase {
             XCTAssertNil(vm.enginesUI.viewedASR)
             XCTAssertEqual(saved(page).asrMode, .aliyunQwen)
 
-            try await page.click(ASREngineMode.localQwenHTTP.shortTitle)
+            try await page.click(uiText("本机识别"))
             XCTAssertEqual(vm.settings.asrMode, .aliyunQwen)
-            try await page.click(uiText("切换到本机千问"))
+            try await page.click(uiText("切换到本机识别"))
             XCTAssertEqual(vm.settings.asrMode, .localQwenHTTP)
         }
     }

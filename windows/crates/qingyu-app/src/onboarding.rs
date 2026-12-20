@@ -387,7 +387,7 @@ fn featured_engine_card(
         p.text(
             pos2(tx, rect.center().y - 10.0),
             Align2::LEFT_CENTER,
-            mode.short_title(),
+            if mode == ASREngineMode::LocalQwenHTTP { ui_text("本机识别") } else { mode.short_title() },
             theme.font_bold(TypeScale::Body),
             theme.ink,
         );
@@ -703,7 +703,7 @@ fn render_step_ready(ui: &mut Ui, theme: &Theme, state: &AppState) {
 
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(10.0, 8.0);
-            summary_chip(ui, theme, &ui_text("当前引擎"), &active.short_title(), icon_for_provider(active));
+            summary_chip(ui, theme, &ui_text("当前引擎"), &state.current_asr_title(), icon_for_provider(active));
             summary_chip(ui, theme, &ui_text("快捷键"), &state.settings.hotkey_preset.title(), Icon::Keyboard);
             summary_chip(ui, theme, &ui_text("安全保护"), &ui_text("隐私应用强制本机"), Icon::Shield);
         });

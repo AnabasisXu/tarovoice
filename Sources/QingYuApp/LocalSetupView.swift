@@ -17,6 +17,10 @@ struct LocalSetupView: View {
     private var agent: LocalAgentStatus { viewModel.localAgent }
     private var install: LocalASRInstallation { viewModel.installation }
     private var standard: Bool { LocalQwenASRClient.isDefaultAddress(viewModel.settings.localQwenURL) }
+    private var dedicated: Bool { LocalQwenASRClient.isSenseVoiceAddress(viewModel.settings.localQwenURL) }
+    private var guide: URL {
+        viewModel.usesSenseVoice ? URL(string: "#sensevoice", relativeTo: LocalSetup.guideURL)!.absoluteURL : LocalSetup.guideURL
+    }
     private var offline: Bool { health.localState == .offline }
     private var ready: Bool { health.isHealthy && health.location == .local }
     private var offerAgent: Bool { standard && agent == .off && offline && install.complete }
@@ -27,6 +31,8 @@ struct LocalSetupView: View {
 
     private var title: String {
         if ready && health.localState == .residentWithConflict { return uiText("端口冲突，已切换到清语常驻") }
+        if ready && viewModel.usesSenseVoice { return uiText("SenseVoice 已就绪") }
+        if dedicated && health.localState == nil { return uiText("正在检测 SenseVoice") }
         if ready { return health.localState == .resident ? uiText("本机千问常驻中") : uiText("本机千问已就绪") }
         if agent == .approval && standard { return uiText("允许清语在后台运行") }
         if offline && standard {
@@ -39,16 +45,18 @@ struct LocalSetupView: View {
     }
 
     private var description: String {
+        if dedicated && health.localState == nil { return LocalQwenASRClient.senseVoiceAddress }
         if ready || warning || (!offline && health.localState != nil) || !standard { return health.detail }
         return uiText("Qwen3-ASR-0.6B · 语音在这台 Mac 上识别")
     }
 
     private var hint: String {
+        if dedicated && offline { return uiText("请按指南启动 SenseVoice 服务，再点「重新检测」。") }
         if let message = viewModel.agentMessage { return message }
         if ready {
             if health.localState == .residentWithConflict { return uiText("原有程序仍在运行，无需更改它的设置。") }
             if health.localState == .resident { return uiText("登录后自动启动，退出清语也能保持运行。") }
-            return agent == .enabled ? uiText("优先使用已有服务，清语常驻待命。") : uiText("正在复用已有服务，无需重复安装。")
+            return standard && agent == .enabled ? uiText("优先使用已有服务，清语常驻待命。") : uiText("正在复用已有服务，无需重复安装。")
         }
         if agent == .approval && standard { return uiText("在「登录项与扩展」中允许清语在后台运行。") }
         if health.localState == .conflict { return uiText("可在「识别与润色」更改地址。清语不会停止已有服务。") }
@@ -64,7 +72,25 @@ struct LocalSetupView: View {
     }
 
     var body: some View {
-        Group {
+        VStack(alignment: quietWhenReady ? .leading : .center, spacing: 12) {
+            if standard || dedicated {
+                Picker(uiText("本机识别"), selection: Binding(
+                    get: { dedicated },
+                    set: { useLightweight in
+                        viewModel.settings.localQwenURL = useLightweight
+                            ? LocalQwenASRClient.senseVoiceAddress : LocalQwenASRClient.sharedAddress
+                        viewModel.persistSettings()
+                        Task { await viewModel.refreshEngineHealth() }
+                    }
+                )) {
+                    Text(standard && viewModel.usesSenseVoice ? uiText("共享服务 · 8412") : "Qwen3-ASR").tag(false)
+                    Text(uiText("SenseVoice · 轻量")).tag(true)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .controlSize(.large)
+                .frame(maxWidth: 370)
+            }
             if quietWhenReady && ready && !warning { quietBody } else { setupBody }
         }
         .task(id: viewModel.settings.localQwenURL) {
@@ -115,15 +141,15 @@ struct LocalSetupView: View {
                 Button { Task { await viewModel.changeLocalAgent(enable: true) } } label: {
                     action(viewModel.changingAgent ? uiText("正在检测…") : uiText("开启常驻"), "power")
                 }.disabled(viewModel.changingAgent)
-            } else if agent == .approval {
+            } else if standard && agent == .approval {
                 Button { viewModel.openLoginItems() } label: { action(uiText("前往登录项"), "arrow.up.right") }
             }
             HStack(spacing: 20) {
-                Link(uiText("安装指南"), destination: LocalSetup.guideURL)
+                Link(uiText("安装指南"), destination: guide)
                 if (needsSetup || offerAgent) && agent != .unavailable {
                     Button(uiText("选择模型文件夹")) { viewModel.chooseLocalModel() }
                 }
-                if agent.registered {
+                if standard && agent.registered {
                     Button(uiText("关闭清语常驻")) { Task { await viewModel.changeLocalAgent(enable: false) } }
                         .disabled(viewModel.changingAgent)
                 }
@@ -154,8 +180,8 @@ struct LocalSetupView: View {
                 .foregroundStyle(QingYuTheme.inkTertiary)
                 .textSelection(.enabled)
             HStack(spacing: 18) {
-                Link(uiText("安装指南"), destination: LocalSetup.guideURL)
-                if agent.registered {
+                Link(uiText("安装指南"), destination: guide)
+                if standard && agent.registered {
                     Button(uiText("关闭清语常驻")) { Task { await viewModel.changeLocalAgent(enable: false) } }
                         .disabled(viewModel.changingAgent)
                         .buttonStyle(.plain)

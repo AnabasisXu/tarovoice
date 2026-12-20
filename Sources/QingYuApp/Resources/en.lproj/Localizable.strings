@@ -1221,3 +1221,12 @@
 "记入词库" = "Add to dictionary";
 "修订已保存，词库未变" = "Revision saved. Dictionary unchanged.";
 "恢复词库拼写" = "Restore dictionary spelling";
+
+"本机识别" = "Local ASR";
+"切换到本机识别" = "Use local ASR";
+"SenseVoice 已就绪" = "SenseVoice is ready";
+"正在检测 SenseVoice" = "Checking SenseVoice";
+"请按指南启动 SenseVoice 服务，再点「重新检测」。" = "Start SenseVoice using the guide, then click Check again.";
+"共享服务 · 8412" = "Shared · 8412";
+"SenseVoice · 轻量" = "SenseVoice · Lite";
+"无法连接 {0}，请确认本机语音服务正在运行" = "Can’t connect to {0}. Check that local ASR is running.";

@@ -486,7 +486,7 @@ fn render_sidebar_footer(ui: &mut Ui, theme: &Theme, state: &mut AppState, width
     // 3. Speech recognition
     let health = state.engine_health.clone();
     let dot = if health.is_healthy { theme.success } else { theme.warning };
-    let engine = state.settings.asr_mode.short_title();
+    let engine = state.current_asr_title();
     let mut refresh = false;
     footer_row(ui, theme, width, FooterMark::Dot(dot), &engine, Some(&health.title), 28.0, |ui| {
         let tip = ui_text("重新检测识别引擎");

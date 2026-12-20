@@ -132,6 +132,13 @@ def probe_duration_sec(path: Path) -> Optional[float]:
         return None
 
 
+def resource_port(base_url: str, override: Optional[int] = None) -> int:
+    if override is not None:
+        return override
+    url = urllib.parse.urlsplit(base_url)
+    return url.port or (443 if url.scheme == "https" else 80)
+
+
 def find_pid_by_port(port: int) -> Optional[int]:
     try:
         out = subprocess.check_output(
@@ -376,7 +383,7 @@ def main() -> int:
     parser.add_argument("--label", default="run", help="Label for this evaluation run")
     parser.add_argument("--cli", type=Path, help="Path to qingyu-cli binary")
     parser.add_argument("--base-url", default="http://127.0.0.1:8412", help="Local ASR base URL for health check")
-    parser.add_argument("--port", type=int, default=8412, help="Local ASR TCP port for resource sampling")
+    parser.add_argument("--port", type=int, help="Resource sampling port (defaults to the port in --base-url)")
     parser.add_argument("--out-prefix", type=Path, help="Output path prefix (writes .json and .md)")
     parser.add_argument("--compare", nargs=2, type=Path, help="Compare two saved result JSON files")
     args = parser.parse_args()
@@ -398,15 +405,15 @@ def main() -> int:
     samples = manifest_data.get("samples", [])
 
     health = check_local_health(args.base_url)
-    pid = find_pid_by_port(args.port)
+    if not health.get("ok"):
+        print("本机服务未就绪，已停止评测", file=sys.stderr)
+        return 1
+    pid = find_pid_by_port(resource_port(args.base_url, args.port))
     res_before = sample_process_resources(pid)
 
     results: List[Dict[str, Any]] = []
     with tempfile.TemporaryDirectory(prefix="qingyu-eval-data-") as tmp_data:
         data_dir = Path(tmp_data)
-        if not health.get("ok"):
-            print("本机服务未就绪，已停止评测", file=sys.stderr)
-            return 1
         (data_dir / "settings.json").write_text(json.dumps({"localQwenURL": args.base_url}), encoding="utf-8")
         for sample in samples:
             raw_path = Path(sample["audio_path"])

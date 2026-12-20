@@ -56,6 +56,9 @@ fn caret_matches_undo(current: Option<CaretRange>, want: CaretRange) -> bool {
 }
 
 #[cfg(windows)]
+pub(crate) use imp::mask_alt_menu;
+
+#[cfg(windows)]
 mod imp {
     use std::ffi::c_void;
     use std::sync::{Mutex, OnceLock};
@@ -454,6 +457,19 @@ mod imp {
                     dwExtraInfo: INJECTED_EVENT_MARKER,
                 },
             },
+        }
+    }
+
+    pub(crate) fn mask_alt_menu() {
+        // A balanced, unassigned virtual key makes this a chord to the
+        // receiving app. It does not type a character or release Alt.
+        let mask = VIRTUAL_KEY(0xE8);
+        let keys = [key_input(mask, false), key_input(mask, true)];
+        unsafe {
+            let size = std::mem::size_of::<INPUT>() as i32;
+            if SendInput(&keys, size) == 1 {
+                let _ = SendInput(&keys[1..], size);
+            }
         }
     }
 

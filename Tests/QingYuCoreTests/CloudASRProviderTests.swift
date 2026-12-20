@@ -577,6 +577,32 @@ extension CloudASRProviderTests {
         return LocalQwenASRClient(session: session, localAgentEnabled: agent)
     }
 
+    func testSenseVoiceReusesSharedServiceAndDoesNotFallBackFromDedicatedPort() async throws {
+        for address in [LocalQwenASRClient.sharedAddress, LocalQwenASRClient.senseVoiceAddress + "/"] {
+            for model in ["SenseVoiceSmall-int8", "sherpa-onnx-sense-voice-zh-en", "sense_voice"] {
+                let client = localClient(address: address, primary: #"{"ok":true,"model":"\#(model)"}"#, backup: agentReply)
+                let status = await client.checkHealth()
+                XCTAssertEqual(status.localState, .shared)
+                XCTAssertTrue(status.isSenseVoice)
+                XCTAssertTrue(status.isHealthy)
+                let result = try await client.transcribe(audioFileURL: wavURL, contextHints: [], language: nil)
+                XCTAssertEqual(result.engineLabel, "SenseVoice")
+                XCTAssertEqual(result.location, .local)
+                XCTAssertTrue(StubURLProtocol.captured.allSatisfy { $0.0.url?.port == URL(string: address)?.port })
+            }
+        }
+        let resident = localClient(backup: #"{"ok":true,"service":"qingyu-local-v1","model":"SenseVoiceSmall"}"#)
+        let residentStatus = await resident.checkHealth()
+        XCTAssertEqual(residentStatus.localState, .resident)
+        XCTAssertTrue(residentStatus.isSenseVoice)
+        let result = try await resident.transcribe(audioFileURL: wavURL, contextHints: [], language: nil)
+        XCTAssertEqual(result.engineLabel, "SenseVoice")
+        let unavailable = localClient(address: LocalQwenASRClient.senseVoiceAddress, backup: agentReply)
+        let status = await unavailable.checkHealth()
+        XCTAssertEqual(status.localState, .offline)
+        XCTAssertEqual(StubURLProtocol.captured.map { $0.0.url?.port }, [18413])
+    }
+
     func testTaroBirdPlainHealthAndStatusShareWithOrWithoutAgent() async throws {
         for agent in [false, true] {
             let client = taroBirdClient(agent: agent, status: taroBirdStatus)

@@ -56,7 +56,7 @@ struct SandboxView: View {
         case .recording: status = uiText("正在听写")
         case .transcribing(_, _, true): status = uiText("正在润色")
         case .transcribing: status = uiText("正在识别")
-        default: status = viewModel.settings.asrMode.shortTitle
+        default: status = viewModel.currentASRTitle
         }
         let tint = recording ? QingYuTheme.danger : QingYuTheme.accent
         return HStack(spacing: 20) {
@@ -260,7 +260,7 @@ struct SandboxView: View {
 
     private func pickAudioFile() {
         let panel = NSOpenPanel()
-        panel.title = uiText("选择本地音频文件（将发往 \(viewModel.settings.asrMode.shortTitle)）")
+        panel.title = uiText("选择本地音频文件（将发往 \(viewModel.currentASRTitle)）")
         panel.allowedContentTypes = [.wav, .mp3, .mpeg4Audio, .aiff, .audio]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false

@@ -85,6 +85,12 @@ cargo run -p qingyu-cli -- format "嗯，产品评审会定在明天下午三点
 cargo run -p qingyu-cli -- health --local-agent
 ```
 
+## 轻量识别与键盘操作
+
+在「识别与润色 → 本机识别」可选 [SenseVoice](../docs/LOCAL_ASR.md#sensevoice)。兼容服务已在 8412 上运行时可直接复用。与千问同时使用时，可在 18413 启动独立的 SenseVoice 服务。
+
+使用 Alt+Space 听写后，若前台窗口发生变化，在获得焦点的提示框中用 ↑↓ 选择，Enter 确认，Esc 取消。默认选中「仅复制到剪贴板」。
+
 ## 可选：配置 Windows 本机千问 Qwen3-ASR
 
 若想完全离线运行（不依赖任何云端 API Key）：

@@ -1390,6 +1390,35 @@ fn edit_summary(edit: &TextEditItem) -> String {
     }
 }
 
+const FOCUS_CHOICES: [FocusMismatchResolution; 3] = [
+    FocusMismatchResolution::CopyOnly,
+    FocusMismatchResolution::InsertIntoActual,
+    FocusMismatchResolution::ReturnToExpected,
+];
+
+// Process a whole frame in order. A key held across the transition must not confirm twice.
+fn focus_shortcut(input: &mut egui::InputState, selected: &mut usize) -> Option<FocusMismatchResolution> {
+    if !input.focused { return None; }
+    let mut confirmed = None;
+    input.events.retain(|event| {
+        let egui::Event::Key { key, pressed: true, repeat, modifiers, .. } = event else {
+            return true;
+        };
+        if !modifiers.is_none() { return true; }
+        let n = FOCUS_CHOICES.len();
+        match key {
+            Key::ArrowUp => *selected = (*selected + n - 1) % n,
+            Key::ArrowDown => *selected = (*selected + 1) % n,
+            Key::Enter => {
+                if !repeat && confirmed.is_none() { confirmed = Some(FOCUS_CHOICES[*selected]); }
+            }
+            _ => return true,
+        }
+        false
+    });
+    confirmed
+}
+
 pub fn render_focus_mismatch_card(
     ui: &mut Ui,
     theme: &Theme,
@@ -1458,28 +1487,37 @@ pub fn render_focus_mismatch_card(
                     );
                 });
 
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
-                let mut s1 = ButtonStyle::subtle(theme);
-                s1.fg = theme.ink_secondary;
-                s1.border = Color32::TRANSPARENT;
-                if styled_button(ui, theme, &ui_text("仅复制到剪贴板"), None, None, s1, true).clicked() {
-                    actions.push(HudAction::ResolveFocusMismatch(FocusMismatchResolution::CopyOnly));
+            let id = ui.make_persistent_id(("focus-choice", prompt.session.id));
+            let mut selected = ui.data(|d| d.get_temp::<usize>(id)).unwrap_or_default();
+            let mut resolved = None;
+            if is_desktop && !ui.memory(|m| m.any_popup_open()) {
+                resolved = ui.input_mut(|i| focus_shortcut(i, &mut selected));
+                ui.data_mut(|d| d.insert_temp(id, selected));
+            }
+            let labels = [
+                ui_text("仅复制到剪贴板"),
+                ui_text_fmt("插入「{0}」", &[&truncate_chars(&prompt.actual.target.app_name, 16)]),
+                ui_text_fmt("切回「{0}」上屏", &[&truncate_chars(&prompt.expected.target.app_name, 16)]),
+            ];
+            ui.spacing_mut().item_spacing.y = 6.0;
+            for (idx, label) in labels.iter().enumerate() {
+                let mut style = if selected == idx {
+                    ButtonStyle::primary(theme)
+                } else {
+                    ButtonStyle::secondary(theme)
+                };
+                style.min_width = ui.available_width();
+                if styled_button(ui, theme, label, None, None, style, true).clicked() && resolved.is_none() {
+                    resolved = Some(FOCUS_CHOICES[idx]);
                 }
-
-                let mut s2 = ButtonStyle::secondary(theme);
-                s2.border = theme.border_strong;
-                let act_lbl = ui_text_fmt("插入「{0}」", &[&prompt.actual.target.app_name]);
-                if styled_button(ui, theme, &act_lbl, None, None, s2, true).clicked() {
-                    actions.push(HudAction::ResolveFocusMismatch(FocusMismatchResolution::InsertIntoActual));
-                }
-
-                let s3 = ButtonStyle::primary(theme);
-                let exp_lbl = ui_text_fmt("切回「{0}」上屏", &[&prompt.expected.target.app_name]);
-                if styled_button(ui, theme, &exp_lbl, None, None, s3, true).clicked() {
-                    actions.push(HudAction::ResolveFocusMismatch(FocusMismatchResolution::ReturnToExpected));
-                }
-            });
+            }
+            if is_desktop {
+                ui.label(RichText::new(ui_text("↑↓ 选择 · Enter 确认 · Esc 取消"))
+                    .font(theme.font(TypeScale::Caption)).color(theme.ink_secondary));
+            }
+            if let Some(choice) = resolved {
+                actions.push(HudAction::ResolveFocusMismatch(choice));
+            }
             });
         });
 }
@@ -1911,5 +1949,37 @@ mod tests {
     #[test]
     fn movement_without_a_press_on_the_handle_is_ignored() {
         assert!(run(&[(false, true, 50.0), (false, true, 80.0), (false, false, 80.0)]).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod focus_key_tests {
+    use super::*;
+
+    #[test]
+    fn focus_keys_copy_by_default_wrap_and_ignore_modified_or_repeated_enter() {
+        use FocusMismatchResolution::*;
+        let mut i = egui::InputState::default();
+        i.focused = true;
+        let mut selected = 0;
+        let key = |key, repeat, modifiers| egui::Event::Key {
+            key, physical_key: None, pressed: true, repeat, modifiers,
+        };
+        let plain = |k| key(k, false, egui::Modifiers::NONE);
+        i.events = vec![plain(Key::Enter)];
+        assert_eq!(focus_shortcut(&mut i, &mut selected), Some(CopyOnly));
+        assert!(i.events.is_empty());
+        i.events = vec![plain(Key::ArrowUp), plain(Key::Enter), plain(Key::Enter)];
+        assert_eq!(focus_shortcut(&mut i, &mut selected), Some(ReturnToExpected));
+        i.events = vec![plain(Key::ArrowDown), plain(Key::ArrowDown), plain(Key::Enter)];
+        assert_eq!(focus_shortcut(&mut i, &mut selected), Some(InsertIntoActual));
+        i.events = vec![key(Key::Enter, true, egui::Modifiers::NONE),
+                        key(Key::Enter, false, egui::Modifiers::ALT), plain(Key::Escape)];
+        assert_eq!(focus_shortcut(&mut i, &mut selected), None);
+        assert_eq!(i.events.len(), 2);
+        i.focused = false;
+        i.events = vec![plain(Key::Enter)];
+        assert_eq!(focus_shortcut(&mut i, &mut selected), None);
+        assert_eq!(i.events.len(), 1);
     }
 }

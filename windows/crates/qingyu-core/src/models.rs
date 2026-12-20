@@ -2476,6 +2476,8 @@ impl LocalServiceState {
 pub struct EngineHealth {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub local_state: Option<LocalServiceState>,
+    #[serde(default)]
+    pub is_sense_voice: bool,
     pub is_healthy: bool,
     pub location: EngineLocation,
     pub title: String,
@@ -2497,6 +2499,7 @@ impl EngineHealth {
     ) -> Self {
         Self {
             local_state,
+            is_sense_voice: false,
             is_healthy,
             location,
             title: title.into(),

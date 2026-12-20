@@ -198,8 +198,8 @@ async fn unused_loopback_url() -> String {
 
 #[test]
 fn test_i18n_counts_and_lookups() {
-    assert_eq!(translation_count(InterfaceLanguage::En), 1219);
-    assert_eq!(translation_count(InterfaceLanguage::Ja), 1219);
+    assert_eq!(translation_count(InterfaceLanguage::En), 1227);
+    assert_eq!(translation_count(InterfaceLanguage::Ja), 1227);
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::ZhHans, false), "AI 润色");
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::En, false), "AI polish");
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::Ja, false), "AI 整形");
@@ -955,6 +955,42 @@ fn test_store_imports_and_conflicts() {
 }
 
 // MARK: - LocalQwenASRClient & Cloud ASR
+
+#[tokio::test]
+async fn sense_voice_reuses_shared_service_without_starting_qwen() {
+    let dir = TempDir::new("sense-voice");
+    let wav = dir.path().join("sample.wav");
+    fs::write(&wav, make_pcm16_wav(16_000, 1, &[0u8; 320])).unwrap();
+    let (backup, requests) = spawn_mock_server(|_| MockResponse::text(503, "not ready")).await;
+    for model in ["SenseVoiceSmall-int8", "sherpa-onnx-sense-voice-zh-en", "sense_voice"] {
+        let (shared, _) = spawn_mock_server(move |req| match req.target.as_str() {
+            "/health" => MockResponse::json(200, json!({"ok": true, "model": model})),
+            "/transcribe" => MockResponse::text(200, "语音测试"),
+            _ => MockResponse::text(404, "nope"),
+        }).await;
+        let c = LocalQwenASRClient::with_test_resident(&shared, &backup, 5.0, true, true);
+        let status = c.check_health().await;
+        assert!(status.is_healthy);
+        assert_eq!(status.local_state, Some(LocalServiceState::Shared));
+        assert!(status.is_sense_voice);
+        let result = c.transcribe(&wav, &[], None).await.unwrap();
+        assert_eq!(result.engine_label, "SenseVoice");
+        assert_eq!(result.location, EngineLocation::Local);
+    }
+    assert!(requests.lock().unwrap().is_empty());
+    let (resident, _) = spawn_mock_server(|req| match req.target.as_str() {
+        "/health" => MockResponse::json(200, json!({"ok": true, "model": "SenseVoice", "service": "qingyu-local-v1"})),
+        _ => MockResponse::text(200, "语音测试"),
+    }).await;
+    let (unrelated, _) = spawn_mock_server(|_| MockResponse::text(404, "nope")).await;
+    let client = LocalQwenASRClient::with_test_resident(unrelated, resident, 5.0, true, true);
+    let status = client.check_health().await;
+    assert_eq!(status.local_state, Some(LocalServiceState::ResidentWithConflict));
+    assert!(status.is_sense_voice);
+    assert_eq!(client.transcribe(&wav, &[], None).await.unwrap().engine_label, "SenseVoice");
+    let dedicated = LocalQwenASRClient::new(LocalQwenASRClient::SENSE_VOICE_ADDRESS, 5.0, true);
+    assert_eq!(dedicated.display_name(), "SenseVoice");
+}
 
 #[tokio::test]
 async fn test_local_qwen_tarobird_and_agent_states() {

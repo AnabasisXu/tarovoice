@@ -214,7 +214,7 @@ struct OnboardingView: View {
                     .background(active ? QingYuTheme.accentButtonBg : QingYuTheme.surfaceSubtle,
                                 in: RoundedRectangle(cornerRadius: 11))
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(mode.shortTitle).font(.qingYu(.body, weight: .semibold))
+                    Text(mode == .localQwenHTTP ? uiText("本机识别") : mode.shortTitle).font(.qingYu(.body, weight: .semibold))
                     Text(note).font(.qingYu(.note)).foregroundStyle(QingYuTheme.inkSecondary)
                 }
                 Spacer(minLength: 0)
@@ -462,7 +462,7 @@ struct OnboardingView: View {
             }
 
             HStack(spacing: 10) {
-                summaryChip(label: uiText("当前引擎"), value: activeMode.shortTitle, icon: activeMode.symbolName)
+                summaryChip(label: uiText("当前引擎"), value: viewModel.currentASRTitle, icon: activeMode.symbolName)
                 summaryChip(label: uiText("快捷键"), value: viewModel.settings.hotkeyPreset.title, icon: "command")
                 summaryChip(label: uiText("安全保护"), value: uiText("隐私应用强制本机"), icon: "lock.shield.fill")
             }

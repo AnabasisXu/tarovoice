@@ -107,6 +107,7 @@ Mac 和 Windows 上的多语言语音输入法。支持本机千问离线识别�
 | 使用方式 | 在哪里设置 | 需要准备什么 |
 | --- | --- | --- |
 | [本机千问](docs/LOCAL_ASR.md) · 默认 | 欢迎页可复制给 AI 助手的安装提示词 | 优先复用本机 8412 服务。清语可在 18412 独立常驻，需另备运行环境和 Qwen3-ASR 0.6B 模型 |
+| [SenseVoice](docs/LOCAL_ASR.md#sensevoice) · 轻量 | 欢迎页或「识别与润色 → 本机识别」 | 可复用 8412 上已有的兼容服务，也可另备模型和运行环境，在 18413 与千问并行 |
 | [阿里千问](docs/PROVIDERS.md) | 「识别与润色」→「阿里千问」→「高级参数」 | 自备百炼密钥。支持 Qwen3-ASR Flash 和 Qwen Audio 3.1 ASR Flash |
 | [其他在线服务](docs/PROVIDERS.md) | 点菜单栏或浮标面板顶部的引擎名 | 火山豆包、Google Gemini、Google Cloud STT、OpenAI、Groq、Deepgram 可分别配置 |
 | 自定义兼容 | 「识别与润色」→「自定义兼容」 | 兼容 OpenAI 音频转写的接口地址与模型名。支持本机回环服务 |

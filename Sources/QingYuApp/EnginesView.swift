@@ -82,7 +82,7 @@ struct EnginesView: View {
                         Text(uiText("正在使用"))
                             .font(.qingYu(.caption))
                             .foregroundStyle(QingYuTheme.inkTertiary)
-                        Text(activeMode.title)
+                        Text(activeMode == .localQwenHTTP && viewModel.usesSenseVoice ? "SenseVoice" : activeMode.title)
                             .font(.qingYu(.section, weight: .semibold))
                             .foregroundStyle(QingYuTheme.ink)
                     }
@@ -114,7 +114,7 @@ struct EnginesView: View {
 
     private func asrRailRow(_ mode: ASREngineMode) -> some View {
         railRow(
-            mode.shortTitle,
+            mode == .localQwenHTTP ? uiText("本机识别") : mode.shortTitle,
             selected: viewedMode == mode,
             inUse: activeMode == mode,
             ready: mode.isCloud && viewModel.isProviderQuickReady(mode)
@@ -123,7 +123,7 @@ struct EnginesView: View {
 
     private var localConfigPanel: some View {
         VStack(alignment: .leading, spacing: 14) {
-            panelTitle(ASREngineMode.localQwenHTTP.title)
+            panelTitle(uiText("本机识别"))
             if activeMode == .localQwenHTTP {
                 LocalSetupView(viewModel: viewModel, compact: true, quietWhenReady: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -131,7 +131,7 @@ struct EnginesView: View {
                 Text(uiText("语音在这台 Mac 上识别，免费，音频不出电脑。"))
                     .font(.qingYu(.action))
                     .foregroundStyle(QingYuTheme.inkSecondary)
-                primaryButton(uiText("切换到本机千问"), enabled: true) {
+                primaryButton(uiText("切换到本机识别"), enabled: true) {
                     viewModel.selectASRProvider(.localQwenHTTP)
                 }
             }
@@ -417,7 +417,7 @@ struct EnginesView: View {
                         viewModel.selectASRProvider(mode)
                     }
                     if !ready {
-                        Text(uiText("授权并保存密钥后可切换，现在仍使用\(activeMode.shortTitle)"))
+                        Text(uiText("授权并保存密钥后可切换，现在仍使用\(viewModel.currentASRTitle)"))
                             .font(.qingYu(.caption))
                             .foregroundStyle(QingYuTheme.inkTertiary)
                     }

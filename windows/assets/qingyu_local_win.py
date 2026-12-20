@@ -58,7 +58,8 @@ def shared_status(connect=http.client.HTTPConnection):
         model = info.get("model")
         if info.get("ok") is True and isinstance(model, str):
             model = model.strip().lower()
-            if model and (info.get("service") == "qingyu-local-v1" or ("qwen" in model and "asr" in model)):
+            if model and (info.get("service") == "qingyu-local-v1" or ("qwen" in model and "asr" in model)
+                          or "sensevoice" in model.replace("-", "").replace("_", "")):
                 return "ready"
         if info.get("ok") is True:
             return "unconfirmed"

@@ -257,7 +257,7 @@ struct QuickPanel: View {
                 }
             )) {
                 ForEach(ASREngineMode.allCases) { mode in
-                    Label(mode.shortTitle, systemImage: mode.symbolName).tag(mode)
+                    Label(mode == .localQwenHTTP && viewModel.usesSenseVoice ? "SenseVoice" : mode.shortTitle, systemImage: mode.symbolName).tag(mode)
                 }
             }
             .pickerStyle(.inline)
@@ -266,7 +266,7 @@ struct QuickPanel: View {
             }
         } label: {
             HStack(spacing: 5) {
-                Text(viewModel.settings.asrMode.shortTitle)
+                Text(viewModel.currentASRTitle)
                     .font(.qingYu(.action, weight: .semibold))
                 Image(systemName: "chevron.down")
                     .font(.system(size: 11, weight: .bold))

@@ -1,5 +1,5 @@
 import unittest
-from run_eval import check_local_health, normalize_list_markers, number_hits, tokenize_mixed
+from run_eval import check_local_health, resource_port, normalize_list_markers, number_hits, tokenize_mixed
 
 
 class EvalTests(unittest.TestCase):
@@ -16,6 +16,12 @@ class EvalTests(unittest.TestCase):
         self.assertEqual(normalize_list_markers("第一名和第二名", text, "notes"), text)
         self.assertEqual(number_hits("13.14 和 18412 及 100%", ["3.14", "8412", "100"]), 1)
         self.assertEqual(number_hits("3.14", ["3", "14"]), 0)
+
+    def test_sample_the_selected_service(self):
+        self.assertEqual(resource_port("http://127.0.0.1:18413"), 18413)
+        self.assertEqual(resource_port("http://127.0.0.1:8412/"), 8412)
+        self.assertEqual(resource_port("https://localhost/api"), 443)
+        self.assertEqual(resource_port("http://127.0.0.1:18413", 12345), 12345)
 
     def test_tarobird_health_needs_matching_status(self):
         import io
