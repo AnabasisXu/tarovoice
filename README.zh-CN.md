@@ -8,17 +8,17 @@
 
 按下快捷键说话，文字落在光标处。开源，可以全程在本机识别。名字听错了改一次，下次就照你的写法来。
 
-<a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.4/QingYu-v0.8.4-arm64.dmg"><img src="docs/assets/badges/download-zh.svg" width="244" height="56" alt="下载 Mac 版 · Apple 芯片" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.4/QingYu-v0.8.4-win-x64-setup.exe"><img src="docs/assets/badges/download-win-zh.svg" width="244" height="56" alt="下载 Windows x64 安装包" /></a>
+<a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.5/QingYu-v0.8.5-arm64.dmg"><img src="docs/assets/badges/download-zh.svg" width="244" height="56" alt="下载 Mac 版 · Apple 芯片" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.5/QingYu-v0.8.5-win-x64-setup.exe"><img src="docs/assets/badges/download-win-zh.svg" width="244" height="56" alt="下载 Windows x64 安装包" /></a>
 
-[Windows 免安装版](https://github.com/cloveric/tarovoice/releases/download/v0.8.4/QingYu-v0.8.4-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.8.4/QingYu-CLI-v0.8.4-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.8.4/SHA256SUMS.txt) &nbsp; · &nbsp; [版本说明](https://github.com/cloveric/tarovoice/releases/tag/v0.8.4)
+[Windows 免安装版](https://github.com/cloveric/tarovoice/releases/download/v0.8.5/QingYu-v0.8.5-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.8.5/QingYu-CLI-v0.8.5-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.8.5/SHA256SUMS.txt) &nbsp; · &nbsp; [版本说明](https://github.com/cloveric/tarovoice/releases/tag/v0.8.5)
 
 Mac 版已签名并公证，适用于 macOS 14 及以上。Windows 版暂未签名。
 
 <p>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.4"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.8.4" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.5"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.8.5" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14+" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/windows.svg" height="22" alt="Windows 10 / 11" /></a>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.4"><img src="docs/assets/badges/verified-zh.svg" height="22" alt="Apple 已公证" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.5"><img src="docs/assets/badges/verified-zh.svg" height="22" alt="Apple 已公证" /></a>
   <a href="LICENSE"><img src="docs/assets/badges/license.svg" height="22" alt="Apache 2.0" /></a>
 </p>
 
@@ -37,6 +37,7 @@ Mac 版已签名并公证，适用于 macOS 14 及以上。Windows 版暂未签�
 
 ## 最近更新
 
+- **v0.8.5** · 新增 [X-ASR](docs/LOCAL_ASR.md#x-asr) 本机流式听写，中英文可混说。录音时就开始识别，松手后再上屏完整结果。模型和服务需单独配置，更新保留原来的引擎选择。
 - **v0.8.4** · Mac 上点「切回」后，清语会等原应用回到前台再粘贴。Windows 从托盘或浮窗开始听写时，即使别的窗口抢到焦点，清语也会记住原输入窗口。
 - **v0.8.3** · 说到一半想重来，按 Esc 取消，识别中和润色时也有效，按键可以改。Windows 本机千问可以只启动一次，也可以登录后常驻，掉线时会尝试恢复。词库编辑窗变灰、无法输入的问题已修复。
 - **v0.8.2** · AI 润色保持原来的语言，中英日混说也一样。可以录制自己的快捷键，也能双击右 Ctrl 开始和结束。Windows 可为终端和远程桌面选择粘贴键。Mac 命令行工具可单独下载。
