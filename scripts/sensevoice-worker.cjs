@@ -28,7 +28,8 @@ const recognizer = new sherpa.OfflineRecognizer({
 
 // Keep long recordings bounded. Look for a quiet 40 ms span before a cut.
 function transcribe(filename) {
-  const {sampleRate, samples} = sherpa.readWave(filename);
+  // V8-sandboxed Electron requires a JS-owned buffer. The samples remain PCM floats.
+  const {sampleRate, samples} = sherpa.readWave(filename, false);
   if (!samples?.length || !sampleRate) return '';
   const parts = [];
   for (let start = 0; start < samples.length;) {
