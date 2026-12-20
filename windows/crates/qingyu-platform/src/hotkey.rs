@@ -82,6 +82,7 @@ pub(crate) struct HotkeyStateMachine {
     modifier_tap: Option<u32>,
     cancel: Option<(uuid::Uuid, CustomHotkey)>,
     cancel_tap: bool,
+    cancelled_modifier: Option<u32>,
 }
 
 impl HotkeyStateMachine {
@@ -112,6 +113,7 @@ impl HotkeyStateMachine {
             modifier_tap: None,
             cancel: None,
             cancel_tap: false,
+            cancelled_modifier: None,
         }
     }
 
@@ -250,7 +252,12 @@ impl HotkeyStateMachine {
     fn match_cancel(&mut self, code: u32, down: bool) -> Option<KeyDecision> {
         let (session, key) = self.cancel?;
         let held = self.held_modifiers();
-        if self.lctrl_is_synthetic_altgr {
+        // Some layouts prefix Right Alt with a synthetic left Ctrl. If Right
+        // Alt started this hold, Esc is still Cancel, never HoldEnded. Ignore
+        // the synthetic Ctrl itself and leave unrelated AltGr chords alone.
+        if self.lctrl_is_synthetic_altgr
+            && (code == vk::LCONTROL || !self.hold_active || self.custom.is_some())
+        {
             self.cancel_tap = false;
             return None;
         }
@@ -278,7 +285,15 @@ impl HotkeyStateMachine {
             self.consumed[code as usize] = true;
         }
         self.modifier_tap = None;
-        // Releasing the push-to-talk key must not submit a cancelled recording.
+        // Modifier keys pass through to the OS. Ignore their repeats until
+        // release, just as consumed[] already does for non-modifier triggers.
+        if self.hold_active {
+            self.cancelled_modifier = match self.custom {
+                None => Some(vk::RMENU),
+                Some(k) if k.is_modifier() => Some(u32::from(k.key)),
+                _ => None,
+            };
+        }
         self.finish_hold();
         self.cancel = None;
         Some(KeyDecision { event: Some(HotkeyEvent::CancelDictation(session)), suppress: !key.is_modifier() })
@@ -348,6 +363,11 @@ impl HotkeyStateMachine {
             vk::LWIN => self.lwin_down = input.is_key_down,
             vk::RWIN => self.rwin_down = input.is_key_down,
             _ => {}
+        }
+
+        if self.cancelled_modifier == Some(code) {
+            if !input.is_key_down { self.cancelled_modifier = None; }
+            return KeyDecision::pass();
         }
 
         // A held Space can repeat after Alt is released. Keep the whole
@@ -812,6 +832,7 @@ mod tests {
             let cancel = sm.handle(key(27, true, 4));
             assert_eq!(cancel.event, Some(HotkeyEvent::CancelDictation(id)));
             assert!(cancel.suppress);
+            assert_eq!(sm.handle(key(code, true, 5)).event, None);
             assert_eq!(sm.handle(key(code, false, 5)).event, None);
             let repeat = sm.handle(key(27, true, 6));
             assert!(repeat.suppress && repeat.event.is_none());
@@ -1001,6 +1022,25 @@ mod tests {
     }
 
     #[test]
+    fn cancelling_altgr_hold_never_submits_or_restarts_the_utterance() {
+        let mut sm = HotkeyStateMachine::new(HotkeyPreset::RightOptionHold, true);
+        let id = uuid::Uuid::new_v4();
+        sm.handle(key(vk::LCONTROL, true, 1));
+        assert_eq!(sm.handle(key(vk::RMENU, true, 2)).event, Some(HotkeyEvent::HoldStarted));
+        sm.cancel = Some((id, CustomHotkey::ESCAPE));
+        assert_eq!(sm.handle(key(27, true, 3)), KeyDecision {
+            event: Some(HotkeyEvent::CancelDictation(id)), suppress: true,
+        });
+        assert!(sm.handle(key(27, false, 4)).suppress);
+        assert_eq!(sm.handle(key(vk::LCONTROL, true, 5)), KeyDecision::pass());
+        assert_eq!(sm.handle(key(vk::RMENU, true, 6)), KeyDecision::pass());
+        assert_eq!(sm.handle(key(vk::LCONTROL, false, 7)), KeyDecision::pass());
+        assert_eq!(sm.handle(key(vk::RMENU, false, 8)), KeyDecision::pass());
+        assert_eq!(sm.handle(key(vk::RMENU, true, 10)).event, Some(HotkeyEvent::HoldStarted));
+        assert_eq!(sm.handle(key(vk::RMENU, false, 11)).event, Some(HotkeyEvent::HoldEnded));
+    }
+
+    #[test]
     fn right_option_hold_and_altgr_cancel_behavior() {
         let mut sm = HotkeyStateMachine::new(HotkeyPreset::RightOptionHold, true);
         // Synthetic AltGr: non-extended LCONTROL within 50ms before RMENU.
@@ -1018,6 +1058,7 @@ mod tests {
         let mut lc_rep = key(vk::LCONTROL, true, 200);
         lc_rep.is_extended = false;
         assert_eq!(sm.handle(lc_rep), KeyDecision::pass());
+        sm.cancel = Some((uuid::Uuid::new_v4(), CustomHotkey::ESCAPE));
         // Pressing another key (e.g. 'E' = 0x45) ends hold once.
         assert_eq!(
             sm.handle(key(0x45, true, 210)),
