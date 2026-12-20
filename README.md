@@ -1,131 +1,136 @@
 <div align="center">
 
-**English** &nbsp;·&nbsp; [简体中文](README.zh-CN.md) &nbsp;·&nbsp; [日本語](README.ja.md)
+**English** &nbsp; · &nbsp; [简体中文](README.zh-CN.md) &nbsp; · &nbsp; [日本語](README.ja.md)
 
-# QingYu · TaroVoice
+<a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/hero-banner-en.png" width="100%" alt="QingYu voice typing in a team chat on macOS and Windows" /></a>
 
-Multilingual dictation for Mac and Windows. Run Qwen or SenseVoice on your device, or connect a cloud provider with your own key. Format text locally and turn on AI polish when you need it.
+# QingYu · Local voice typing for Mac and Windows
+
+Dictate a reply, a project name or a whole paragraph. **QingYu** puts it at your cursor and remembers the spellings you choose to teach it.
 
 <p>
   <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.1"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.8.1" /></a>
-  <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14 or later" /></a>
-  <a href="docs/PROVIDERS.md"><img src="docs/assets/badges/asr-en.svg" height="22" alt="Local ASR and 8 API options" /></a>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.1"><img src="docs/assets/badges/verified-en.svg" height="22" alt="Notarized by Apple" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14+" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/windows.svg" height="22" alt="Windows 10 / 11" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.1"><img src="docs/assets/badges/verified-en.svg" height="22" alt="Apple notarized" /></a>
+  <a href="LICENSE"><img src="docs/assets/badges/license.svg" height="22" alt="Apache 2.0" /></a>
   <br />
-  <a href="Package.swift"><img src="docs/assets/badges/swift.svg" height="22" alt="Swift 5 and 6" /></a>
-  <a href="Package.swift"><img src="docs/assets/badges/deps-en.svg" height="22" alt="No third-party Swift packages" /></a>
-  <a href="LICENSE"><img src="docs/assets/badges/license.svg" height="22" alt="Apache License 2.0" /></a>
-  <a href="https://github.com/cloveric/tarovoice/actions/workflows/ci.yml"><img src="https://github.com/cloveric/tarovoice/actions/workflows/ci.yml/badge.svg?branch=main" height="22" alt="CI status on main" /></a>
+  <a href="docs/LOCAL_ASR.md"><img src="docs/assets/badges/local.svg" height="22" alt="SenseVoice + Qwen3-ASR" /></a>
+  <a href="docs/PROVIDERS.md"><img src="docs/assets/badges/asr-en.svg" height="22" alt="8 API options" /></a>
+  <a href="Package.swift"><img src="docs/assets/badges/swift.svg" height="22" alt="Swift" /></a>
+  <a href="windows/README.md"><img src="docs/assets/badges/rust.svg" height="22" alt="Rust and egui" /></a>
+  <a href="https://github.com/cloveric/tarovoice/actions/workflows/ci.yml"><img src="https://github.com/cloveric/tarovoice/actions/workflows/ci.yml/badge.svg?branch=main" height="22" alt="Mac CI" /></a>
+  <a href="https://github.com/cloveric/tarovoice/actions/workflows/windows-ci.yml"><img src="https://github.com/cloveric/tarovoice/actions/workflows/windows-ci.yml/badge.svg?branch=main" height="22" alt="Windows CI" /></a>
 </p>
 
-<a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/hero-banner-en.png" width="100%" alt="QingYu dictation on Mac, from recording to inserted text" /></a>
+<a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.1/QingYu-v0.8.1-arm64.dmg"><img src="docs/assets/badges/download-en.svg" width="244" height="56" alt="Download for Mac · Apple silicon" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.1/QingYu-v0.8.1-win-x64-setup.exe"><img src="docs/assets/badges/download-win-en.svg" width="244" height="56" alt="Download for Windows x64" /></a>
 
-<a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.1/QingYu-v0.8.1-arm64.dmg"><img src="docs/assets/badges/download-en.svg" width="244" height="56" alt="Download QingYu for Mac · Apple silicon · 5.0 MB DMG" /></a>&nbsp;&nbsp;<a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.1/QingYu-v0.8.1-win-x64-setup.exe"><img src="docs/assets/badges/download-win-en.svg" width="244" height="56" alt="Download QingYu for Windows · Windows x64 · 5.8 MB EXE" /></a>
+[Windows portable ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.8.1/QingYu-v0.8.1-win-x64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.8.1/SHA256SUMS.txt) &nbsp; · &nbsp; [Release notes](https://github.com/cloveric/tarovoice/releases/tag/v0.8.1)
 
-[Quick&nbsp;start](#quick-start) &nbsp; &nbsp; [AI&nbsp;Polish](#optional-ai-backend-polish) &nbsp; &nbsp; [Windows](windows/README.md) &nbsp; &nbsp; [Screenshots](#qingyu-in-action) &nbsp; &nbsp; [Local&nbsp;setup](docs/LOCAL_ASR.md) &nbsp; &nbsp; [Cloud&nbsp;APIs](docs/PROVIDERS.md) &nbsp; &nbsp; [Checksums](https://github.com/cloveric/tarovoice/releases/tag/v0.8.1) &nbsp; &nbsp; [Changelog](CHANGELOG.md)
+Apple silicon · macOS 14+　/　Windows 10 or 11 · x64 · unsigned
 
 </div>
 
-> **New in v0.8.1** · Run [SenseVoice](docs/LOCAL_ASR.md#sensevoice) on your CPU alongside Qwen. Choose **Local ASR → SenseVoice · Lite → Copy AI prompt** to get setup help. Reopen a history edit to teach QingYu a missed name and keep its spelling through AI polish.
+[Get started](#get-started) · [Pick an engine](#pick-an-engine) · [Teach a spelling](#teach-a-spelling) · [AI polish](#ai-polish) · [Data and privacy](#data-and-privacy) · [Build](#build)
 
-## Quick start
+> **In source for v0.8.2** · Record a shortcut, hold Control to talk or double-tap right Ctrl. The downloads above still point to v0.8.1. Screenshots show the new interface.
 
-1. Quit an older copy first. On Mac, open the DMG and drag QingYu to Applications. On Windows, run the installer or unpack the portable ZIP.
-2. Reuse an existing TaroBird service or [set up local Qwen3-ASR or SenseVoice](docs/LOCAL_ASR.md). You can also choose an [online provider](docs/PROVIDERS.md) and authorize it with your own key. Online providers may charge for usage.
-3. Allow microphone access. On Mac, allow Accessibility for cross-app insertion. Press <kbd>Option</kbd> + <kbd>Space</kbd> on Mac or <kbd>Alt</kbd> + <kbd>Space</kbd> on Windows to speak and press again to finish. QingYu inserts the transcript into the active text field by default. Upgrades preserve your preferences.
+## Get started
 
-To try the local formatter without a model or a key, choose **Skip to practice** on the welcome screen. Paste a sentence from the left column and click **Format**.
+1. **Choose your speech engine.** If TaroBird already runs a compatible service, click **Check again**. Otherwise, pick **SenseVoice** or **Qwen3-ASR** in setup. **Copy AI prompt** gives your local assistant instructions for installing and testing it. Models and runtimes are separate downloads. [Manual setup](docs/LOCAL_ASR.md)
+2. **Allow the microphone.** On Mac, enable Accessibility to paste into other apps. Put the cursor in a text field. Press <kbd>Option</kbd> + <kbd>Space</kbd> on Mac or <kbd>Alt</kbd> + <kbd>Space</kbd> on Windows. Speak, then press the same shortcut to finish.
+3. **Keep typing.** Auto-insert is on for new installs. For a final look before pasting, turn it off in the floating panel. Drag the panel away from the text and it will stay there for this session.
 
-| Spoken text | Formatted result |
+**Try it without a model.** Skip to **Try Dictation**, paste the first line below and click **Format**. These spelling fixes run locally.
+
+| Before | After |
 | --- | --- |
-| I’ll send you the Git Hub link after lunch. | I’ll send you the **GitHub** link after lunch. |
-| Please share the A P I docs by Friday. | Please share the **API** docs by Friday. |
-| Open the Swift UI project in X code. | Open the **SwiftUI** project in **Xcode**. |
+| Please send the Git Hub link and the A P I docs. | Please send the **GitHub** link and the **API** docs. |
 
-## Optional AI Backend Polish
+## Pick an engine
 
-Off by default so local rule formatting stays instant. Toggle **AI Polish** from the sidebar or floating capsule whenever you want a fast model to clean up spoken transcripts:
+| What you want | What to choose | How to connect |
+| --- | --- | --- |
+| Lightweight CPU dictation | [SenseVoice · Lite](docs/LOCAL_ASR.md#sensevoice) | Dedicated local service on `18413`. Can run alongside Qwen. |
+| Reuse a TaroBird installation | [Qwen3-ASR](docs/LOCAL_ASR.md) | The default checks `8412` for a compatible service. QingYu’s optional local Qwen worker uses `18412`. |
+| Use an API key | [Eight API options](docs/PROVIDERS.md) | Alibaba Qwen, Doubao, Gemini, Google Cloud STT, OpenAI, Groq, Deepgram or a compatible endpoint. Provider fees may apply. |
 
-- **11 online & local presets.** Built-in presets for **DeepSeek**, **Alibaba Qwen**, **Volcengine Doubao**, **Google Gemini Flash-Lite**, **OpenAI**, **Groq** (with thinking disabled by default for sub-second responses and one-click ASR key reuse), plus **Ollama**, **LM Studio**, **llama.cpp**, **MLX**, and any **OpenAI-compatible endpoint**.
-- **3 polish levels + 6 optional tone styles.** Choose **Light** (fillers, repairs, and proper-noun spelling only), **Natural** (default smooth prose), or **Concise** (distilled takeaways/bullets), optionally pair with **Warm**, **Poetic**, **Cool**, **Formal**, **Romantic**, or **Humorous** tone styles or a custom note. All tiers handle whole-sentence self-corrections and split English terms like `anti gravity → Antigravity` and `deep seek → DeepSeek`.
-- **Predictable triggers, quality checks & chat punctuation.** Trigger on **All sentences**, character count (40 / 60 / 100), or audio duration (10 / 15 s); fall back cleanly to local formatting on timeout with a non-intrusive late-apply pill; guard numbers, dates, and negations automatically; and pick **Standard**, **Spaced (chat style)**, or **Minimal** punctuation across both local rules and AI polish with independent undo.
+**Speech & Style → Local ASR** stays available after setup. A SenseVoice service already running on `8412` can be shared. Interface language and speech language are independent. The interface supports English, Chinese and Japanese. Speech languages depend on the model.
 
-## QingYu in action
+| Set up a service | Check the active model and port |
+| --- | --- |
+| ![Local setup with a prompt for your assistant](docs/assets/onboarding-light-en.png) | ![SenseVoice running on the local port](docs/assets/engines-light-en.png) |
+
+## Teach a spelling
 
 <table>
-<tr>
-<td width="50%" valign="top">
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/panels-dark-en.png" /><img src="docs/assets/panels-light-en.png" width="100%" alt="Menu bar and desktop controls with recent dictations" /></picture>
+<tr><td width="49%" valign="top">
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/history-edit-dark-en.png" /><img src="docs/assets/history-edit-en.png" width="100%" alt="History shows the original AGY, the inserted HY and the selected correction" /></picture>
+</td><td valign="top">
 
-**Reuse a recent line**
+**Did the recognizer miss it, or did polishing change it?**
 
-Click a recent entry to copy its full text. Click the engine name below QingYu to switch providers. The desktop panel keeps history out of view.
+Open **History → Edit** to compare what the model heard with what was inserted. Fix `HY` to `AGY` and check the correction you want to remember. The next matching word can use your spelling. `WHY` stays intact.
 
-</td>
-<td width="50%" valign="top">
-<img src="docs/assets/edit-en.png" width="100%" alt="A local example with two spelling fixes you can undo separately" />
+A one-character change can use the words around it. You can also reopen a saved edit, add a missed term or undo the learning while keeping the revised text. Existing messages stay unchanged.
 
-**Review each edit**
-
-Turn off **Auto-insert** to review the text first. Open **Edits** to compare the transcript and undo individual changes. You can keep “API” and restore “Git Hub” in one click.
-
-</td>
-</tr>
+</td></tr>
 </table>
 
-**Learn from edits**
+## AI polish
 
-Open **History → Edit**, correct the text and choose which changes to remember. Change “HY” to “AGY” once and “WHY” stays intact. For a one-character correction in Chinese, QingYu suggests the surrounding phrase. Undoing a learned correction keeps your revised text. Previously sent messages stay as they were.
+Local formatting works on its own. SenseVoice is a good choice for quick replies. For longer thoughts, try **AI polish** to fix punctuation and catch errors in context. It adds a model round trip. In v0.8.2, once enabled, it runs on every eligible utterance by default. Existing length and duration preferences stay in place. Pick **Light Faithful**, **Natural Polish** or **Concise Summary** and add a tone or custom instruction if you want one.
 
-For a saved revision, reopen **Edit** and choose **Add to dictionary** to learn missed spellings. Correcting “Linux Do” to “LinuxDo” leaves “Linux” on its own intact.
+- **On your device** · Ollama, LM Studio, llama.cpp or MLX.
+- **With your own key** · DeepSeek, Qwen, Doubao, Gemini, OpenAI, Groq or your own compatible server.
+- **When a response takes too long** · Keep the locally formatted text. If a late revision is available, you can choose to apply it.
 
-Prefer push-to-talk? Choose **Hold Right Option** under **Permissions**. Release the key to finish dictating.
+| Fix one spelling at a time | Switch modes without opening settings |
+| --- | --- |
+| ![Compare the transcript with reversible GitHub and API edits](docs/assets/edit-en.png) | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/panels-dark-en.png"><img src="docs/assets/panels-light-en.png" alt="Floating and menu bar controls" /></picture> |
 
 <details open>
-<summary><b>Explore setup, speech engines, your dictionary and the practice area</b></summary>
+<summary><b>Shortcuts and remote terminals · v0.8.2</b></summary>
 
-| Welcome | Speech & Style |
-| --- | --- |
-| ![Set up local Qwen](docs/assets/onboarding-light-en.png) | ![Configure a speech engine](docs/assets/engines-light-en.png) |
-| **Dictionary** | **Try Dictation** |
-| ![Review aliases and pinned terms](docs/assets/lexicon-light-en.png) | ![Compare a transcript with the formatted result](docs/assets/sandbox-light-en.png) |
+Choose **Permissions → Record shortcut**, press a key or chord, then select **Hold to talk** or **Toggle** and save. You can record left or right Control by itself. Switching back to a preset keeps your custom key.
 
-Add names and project terms, search by pinyin or initials, and preview conflicts before importing CSV or JSON. [Light panels](docs/assets/hud-light-en.png) · [Dark panels](docs/assets/hud-dark-en.png)
+Prefer a preset? Hold **right Option** on Mac or **right Alt** on Windows. On keyboards with **right Ctrl**, you can choose to double-tap it to start and double-tap again to stop.
+
+**Paste requested** means the app sent the shortcut. If a terminal didn’t receive the text, use the copy icon on the floating bar and paste manually. Windows users can choose **Ctrl+V**, **Ctrl+Shift+V** or **Shift+Insert** for [supported terminal and remote clients](windows/README.md). QingYu adds no Enter keystroke.
+
+[Shortcut picker](docs/assets/shortcuts-en.png) · [Light HUD](docs/assets/hud-light-en.png) · [Dark HUD](docs/assets/hud-dark-en.png) · [Dictionary](docs/assets/lexicon-light-en.png) · [Practice area](docs/assets/sandbox-light-en.png)
 
 </details>
 
-## Choosing a language
+## Data and privacy
 
-**Interface language.** Use the globe on the welcome screen or in the sidebar to follow macOS or choose English, Simplified Chinese or Japanese. This leaves speech recognition settings unchanged.
+- **Audio** stays on your device with a local engine. Cloud transcription needs consent for each provider. Recognition requests omit your personal dictionary.
+- **Text** can go to a separate service when you enable online AI polish. Spelling hints repeat at most ten matching terms already in the corrected transcript. Choose a local model for offline polish.
+- **Private apps** use local recognition and formatting, skip history and ask before insertion. Keys can live in the system credential store, the current session or environment variables. [Data handling](SECURITY.md)
 
-**Speech recognition.** Local Qwen detects English, Chinese and Japanese automatically. The languages available depend on your engine. Some cloud presets use a Chinese language hint. You can change it under **Speech & Style → Advanced**.
+## Build
 
-## Where your audio goes
+The Mac app uses SwiftUI and AppKit with no third-party Swift packages. The [Windows app](windows/README.md) uses Rust and egui. Check out the [source](https://github.com/cloveric/tarovoice) and run the relevant commands from the project root.
 
-- **Local by default.** QingYu looks for a running Qwen3-ASR service on port 8412. With the runtime and model installed, you can opt into a login agent on port 18412. It releases its model when the shared service returns. Bring your own model or provider credentials.
-- **Lightweight local option.** Connect [SenseVoice](docs/LOCAL_ASR.md#sensevoice) under **Speech & Style → Local ASR**. An existing compatible service on port 8412 is detected automatically. The optional CPU worker uses port 18413 alongside Qwen.
-- **Online by choice.** Configure Alibaba Qwen (including Qwen Audio 3.1), Doubao, Google Gemini, Google Cloud STT, OpenAI, Groq, Deepgram or a custom OpenAI-compatible endpoint under **Speech & Style**. Upload consent is per provider. Store your key in Keychain, keep it in memory for the session or use an environment variable.
-- **Editing and history.** Online recognition receives no dictionary hints. If you enable online polishing, the spelling reminder can repeat up to 10 terms already in the corrected transcript. Apps on the privacy list use local recognition and local rules, require confirmation before insertion and skip history. Clipboard fallback is available when automatic insertion fails.
-- The standalone app can check GitHub daily after onboarding while the main window is open. You can turn checks off in the app menu. [Security and data handling](SECURITY.md)
-
-## Build and verify
-
-Native SwiftUI and AppKit, with no third-party Swift package dependencies. Use macOS 14 or later and a Swift 6 toolchain.
+### macOS
 
 ```sh
-git clone https://github.com/cloveric/tarovoice.git
-cd tarovoice
 swift test
 ./scripts/build-app.sh release
-./scripts/run.sh
 ```
 
-Version 0.8.1 passed 123 Swift tests, 13 Python tests and 118 Windows Rust tests (including 173 shared AI polish quality cases). Cloud protocol tests use offline mocks. The 16 synthetic audio samples are regression fixtures. Results with live speech and third-party editors may vary.
+### Windows
 
-[Build notes and CLI](docs/DEVELOPMENT.md) · [Architecture](docs/DESIGN.md) · [Evaluation](eval/README.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
+```powershell
+cd windows
+cargo test --locked --workspace
+cargo build --release --locked --workspace
+```
+
+[Developer guide](docs/DEVELOPMENT.md) · [Architecture](docs/DESIGN.md) · [Evaluation](eval/README.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
 ## Thanks
 
-Thank you to the **[LINUX DO community](https://linux.do/)** and everyone who shares hands-on experience with local models and Chinese input.
+Thank you to the [**LINUX DO community**](https://linux.do/) for trying QingYu in real workflows and sharing feedback on local models, terminal input and shortcuts.
 
-QingYu is part of TaroBird. [Apache License 2.0](LICENSE) · [NOTICE](NOTICE) · [Report an issue](https://github.com/cloveric/tarovoice/issues)
+Part of TaroBird · [Apache 2.0](LICENSE) · [Notices](NOTICE) · [Report a problem](https://github.com/cloveric/tarovoice/issues)
