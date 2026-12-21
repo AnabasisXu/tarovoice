@@ -8,19 +8,19 @@
 
 返信もメモも、ショートカットを押して話すだけ。**清語**がカーソルの位置に文章を入力します。よく使う人名や用語を覚えさせて、音声認識から文章の整形までパソコンの中で完結できます。
 
-**v0.8.6 の新機能** · X-ASR で[中国語と英語を話しながらプレビュー](#最近の更新)。日本語の音声入力には SenseVoice または Qwen3-ASR をお使いください。
+**v0.8.7 の新機能** · [新しい文体「カウンセリング」と X-ASR のリアルタイムプレビュー](#最近の更新)。日本語の音声入力には SenseVoice または Qwen3-ASR をお使いください。
 
-<a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.6/QingYu-v0.8.6-arm64.dmg"><img src="docs/assets/badges/download-ja.svg" width="244" height="56" alt="Mac 版 · Apple シリコン" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.6/QingYu-v0.8.6-win-x64-setup.exe"><img src="docs/assets/badges/download-win-ja.svg" width="244" height="56" alt="Windows x64 版" /></a>
+<a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.7/QingYu-v0.8.7-arm64.dmg"><img src="docs/assets/badges/download-ja.svg" width="244" height="56" alt="Mac 版 · Apple シリコン" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.7/QingYu-v0.8.7-win-x64-setup.exe"><img src="docs/assets/badges/download-win-ja.svg" width="244" height="56" alt="Windows x64 版" /></a>
 
-[Windows ポータブル版](https://github.com/cloveric/tarovoice/releases/download/v0.8.6/QingYu-v0.8.6-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.8.6/QingYu-CLI-v0.8.6-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.8.6/SHA256SUMS.txt) &nbsp; · &nbsp; [リリースノート](https://github.com/cloveric/tarovoice/releases/tag/v0.8.6)
+[Windows ポータブル版](https://github.com/cloveric/tarovoice/releases/download/v0.8.7/QingYu-v0.8.7-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.8.7/QingYu-CLI-v0.8.7-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.8.7/SHA256SUMS.txt) &nbsp; · &nbsp; [リリースノート](https://github.com/cloveric/tarovoice/releases/tag/v0.8.7)
 
 Mac 版は署名・公証済みです。Windows 版は未署名です。
 
 <p>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.6"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.8.6" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.7"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.8.7" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14+" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/windows.svg" height="22" alt="Windows 10 / 11" /></a>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.6"><img src="docs/assets/badges/verified-ja.svg" height="22" alt="Apple 公証済み" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.7"><img src="docs/assets/badges/verified-ja.svg" height="22" alt="Apple 公証済み" /></a>
   <a href="LICENSE"><img src="docs/assets/badges/license.svg" height="22" alt="Apache 2.0" /></a>
 </p>
 
@@ -38,7 +38,7 @@ Mac 版は署名・公証済みです。Windows 版は未署名です。
 
 <p align="center"><a href="docs/assets/engines-xasr-ja.png"><img src="docs/assets/engines-xasr-ja.png" width="736" alt="X-ASR を選ぶと表示される「入力欄でリアルタイムプレビュー」のスイッチ"></a></p>
 
-[X-ASR の設定方法](docs/LOCAL_ASR.md#x-asr) · 導入済みの場合は[スクリプトを更新](scripts/xasr-worker.cjs)してサービスを再起動してください。モデルの再ダウンロードは不要です。
+[X-ASR の設定方法](docs/LOCAL_ASR.md#x-asr) · プレビューが使えている場合はアプリの更新だけで利用できます。非対応の旧サービスでは[スクリプトを更新](scripts/xasr-worker.cjs)して再起動してください。モデルの再ダウンロードは不要です。
 
 [すべての変更履歴](CHANGELOG.md)（中国語）
 
