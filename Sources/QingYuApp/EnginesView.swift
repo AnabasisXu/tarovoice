@@ -562,7 +562,9 @@ struct EnginesView: View {
                     }
                 }
                 SettingRowDivider()
-                SettingRow(uiText("语气风格"), uiText("只改口吻，不改事实和数字")) {
+                SettingRow(uiText("语气风格"), tone == .counseling
+                    ? uiText("温和地表达感受和需要，尊重对方的节奏")
+                    : uiText("只改口吻，不改事实和数字")) {
                     Menu {
                         ForEach(RewriteToneStyle.allCases) { style in
                             Button {
@@ -589,12 +591,17 @@ struct EnginesView: View {
 
     /// Fixed examples, so the preview never calls a model.
     private func effectSample(tier: RewriteIntensity, tone: RewriteToneStyle) -> some View {
-        let before = uiText("嗯，明天下午两点，不对，三点开评审会，我觉得那个文档还得再改一下，然后我晚点发群里。")
+        let before = tone == .counseling
+            ? uiText("嗯，你说你挺委屈的，就是想让我听你把话说完。")
+            : uiText("嗯，明天下午两点，不对，三点开评审会，我觉得那个文档还得再改一下，然后我晚点发群里。")
         let after: String
-        switch tier {
-        case .light: after = uiText("明天下午三点开评审会，我觉得文档还得再改一下，然后我晚点发群里。")
-        case .natural: after = uiText("明天下午三点开评审会。文档还需要再改一下，我晚点发到群里。")
-        case .concise: after = uiText("明天下午三点评审会；文档改完后发群。")
+        switch (tone, tier) {
+        case (.counseling, .light): after = uiText("你说你挺委屈的，就是想让我听你把话说完。")
+        case (.counseling, .natural): after = uiText("听起来，你心里挺委屈的，只是希望我能听你把话说完。")
+        case (.counseling, .concise): after = uiText("你很委屈，只想让我听你说完。")
+        case (_, .light): after = uiText("明天下午三点开评审会，我觉得文档还得再改一下，然后我晚点发群里。")
+        case (_, .natural): after = uiText("明天下午三点开评审会。文档还需要再改一下，我晚点发到群里。")
+        case (_, .concise): after = uiText("明天下午三点评审会；文档改完后发群。")
         }
         return Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 10) {
             SampleLine(uiText("原话"), before, strong: false)
@@ -757,6 +764,7 @@ struct EnginesView: View {
         switch style {
         case .none: return "minus.circle"
         case .warm: return "sun.max.fill"
+        case .counseling: return "ear"
         case .poetic: return "leaf.fill"
         case .cold: return "snowflake"
         case .strict: return "briefcase.fill"
@@ -769,6 +777,7 @@ struct EnginesView: View {
         switch style {
         case .none: return QingYuTheme.inkTertiary
         case .warm: return Color(red: 0.85, green: 0.45, blue: 0.14)
+        case .counseling: return .teal
         case .poetic: return Color(red: 0.18, green: 0.56, blue: 0.40)
         case .cold: return Color(red: 0.22, green: 0.46, blue: 0.72)
         case .strict: return QingYuTheme.inkSecondary

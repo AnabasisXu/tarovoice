@@ -374,6 +374,34 @@ fn browsing_a_speech_service_does_not_switch_to_it() {
 }
 
 #[test]
+fn counseling_picker_updates_examples_and_keeps_the_choice() {
+    use qingyu_core::RewriteToneStyle;
+    let mut page = Page::open(AppTab::Engines);
+    page.state.engines_ui.page = EnginesPage::Polish;
+    page.state.engines_ui.model_picker_open = false;
+    page.state.settings.ai_polish_enabled = true;
+    page.frame(Vec::new());
+    page.frame(Vec::new());
+    page.click("默认（无风格）");
+    page.click("心理咨询");
+    assert_eq!(page.stored().rewrite_tone_style, RewriteToneStyle::Counseling);
+    for (tier, text) in [
+        (RewriteIntensity::Light, "你说你挺委屈的，就是想让我听你把话说完。"),
+        (RewriteIntensity::Concise, "你很委屈，只想让我听你说完。"),
+        (RewriteIntensity::Natural, "听起来，你心里挺委屈的，只是希望我能听你把话说完。"),
+    ] {
+        page.click(&tier.title());
+        let sample = page.rect(text);
+        assert!(sample.right() <= SCREEN.x && sample.bottom() < page.rect("更多设置").top());
+        assert_eq!(page.stored().rewrite_tone_style, RewriteToneStyle::Counseling);
+    }
+    page.click("心理咨询");
+    page.click("温暖亲和");
+    assert_eq!(page.stored().rewrite_tone_style, RewriteToneStyle::Warm);
+    assert!(!page.shows("嗯，你说你挺委屈的，就是想让我听你把话说完。"));
+}
+
+#[test]
 fn polish_page_separates_switching_from_browsing() {
     let mut page = Page::open(AppTab::Engines);
     for id in ["googleGemini", "deepseek"] {

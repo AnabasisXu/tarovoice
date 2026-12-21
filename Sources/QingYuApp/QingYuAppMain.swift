@@ -238,6 +238,11 @@ private enum PreviewSnapshotRenderer {
         guard settingsShot("engines-browse", section: .engines, { $0.enginesUI.viewedASR = .aliyunQwen }),
               settingsShot("engines-polish", section: .engines, showPolish),
               settingsShot("engines-polish-dark", section: .engines, dark: true, showPolish),
+              settingsShot("engines-counseling", section: .engines, {
+                  showPolish($0)
+                  $0.settings.rewriteToneStyle = .counseling
+                  $0.enginesUI.modelPickerOpen = false
+              }),
               settingsShot("engines-polish-off", section: .engines, { $0.enginesUI.page = .polish }),
               settingsShot("engines-polish-model", section: .engines, {
                   showPolish($0)
@@ -429,6 +434,13 @@ private enum PreviewSnapshotRenderer {
         }
         QingYuTheme.largeText = true
         defer { QingYuTheme.largeText = false }
+        guard settingsShot("engines-counseling-large-dark", section: .engines, dark: true, height: 860, {
+            showPolish($0)
+            $0.settings.prefersLargeText = true
+            QingYuTheme.largeText = true
+            $0.settings.rewriteToneStyle = .counseling
+            $0.enginesUI.modelPickerOpen = false
+        }) else { return false }
         for vm in [vmSandbox, vmLex, vmEngines, vmPanel] { vm.settings.prefersLargeText = true }
         guard panels(true) else { return false }
         vmPanel.selectedSection = .history

@@ -30,7 +30,9 @@ Mac 版は署名・公証済みです。Windows 版は未署名です。
 
 ## 最近の更新
 
-**話しながら入力欄に直接書き込みます。** 直接入力モードでは、カーソル位置の下書きが随時更新されます。話し終えると、辞書の表記と必要に応じて AI 整形を反映した文章に置き換わります。録音中に <kbd>Esc</kbd> を押すと、未編集の下書きを取り消せます。
+**話しながら認識結果を確認できます。** Mac ではカーソルのそばか録音バーにプレビューを表示し、確定した文章だけを入力します。Windows の直接入力モードでは、対応する入力欄で下書きが随時更新されます。録音中に <kbd>Esc</kbd> で取り消せます。
+
+**カウンセリング** を AI 整形の文体に追加しました。話し手の立場や意向を保ち、助言を加えずに気持ちや望みを言葉にします。
 
 「認識と文章整形 → ローカル認識」で「**X-ASR · ストリーム**」を選び、「**入力欄でリアルタイムプレビュー**」をオンにします。初期設定はオフです。非対応の入力欄には、話し終えてからまとめて入力します。
 
@@ -55,7 +57,7 @@ Mac 版は署名・公証済みです。Windows 版は未署名です。
 <p align="center">
   <a href="#ai-整形"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-language-dark-ja.webp"><img src="docs/assets/home/card-language-ja.webp" width="49%" alt="話した言語のまま、文字に。日本語、英語、中国語が混ざっていても、AI 整形後も元の言語のままです。"></picture></a>
   <a href="#表記を覚えさせる"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-learn-dark-ja.webp"><img src="docs/assets/home/card-learn-ja.webp" width="49%" alt="一度直せば、次から正しく。HY を AGY に直して覚える語を選びます。WHY の中の文字は変わりません。"></picture></a>
-  <a href="#ai-整形"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-polish-dark-ja.webp"><img src="docs/assets/home/card-polish-ja.webp" width="49%" alt="話し言葉を、送れる文章に。整え方は 3 段階、トーンは 6 種類。ローカルモデルでも自分の API キーでも使えます。"></picture></a>
+  <a href="#ai-整形"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-polish-dark-ja.webp"><img src="docs/assets/home/card-polish-ja.webp" width="49%" alt="話し言葉を、送れる文章に。整え方は 3 段階、トーンは 7 種類。ローカルモデルでも自分の API キーでも使えます。"></picture></a>
   <a href="#エンジンを選ぶ"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-local-dark-ja.webp"><img src="docs/assets/home/card-local-ja.webp" width="49%" alt="パソコンの中だけで文字起こし。SenseVoice は CPU で動き、Qwen3-ASR や 8 種類の API も選べます。"></picture></a>
   <a href="#ショートカットと入力"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-shortcut-dark-ja.webp"><img src="docs/assets/home/card-shortcut-ja.webp" width="49%" alt="キーは自分で決める。押して話すか、押して開始・もう一度で終了。Esc でキャンセルできます。"></picture></a>
   <a href="#そのほかの機能"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-theme-dark-ja.webp"><img src="docs/assets/home/card-theme-ja.webp" width="49%" alt="4 つの配色、ライトもダークも。文字を大きくすることもでき、Mac でも Windows でも同じです。"></picture></a>

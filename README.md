@@ -30,7 +30,9 @@ Apple silicon · macOS 14+　/　Windows 10 or 11 · x64 · unsigned
 
 ## What’s new
 
-**Dictate directly into the active text field.** In direct-insert mode, X-ASR writes a draft as you speak. When you stop, your corrections and optional AI polish replace that draft. Press <kbd>Esc</kbd> while recording to remove an untouched draft.
+**Read along as you speak.** On Mac, X-ASR shows a floating preview near the cursor or in the recording bar. Only the final text goes into your app. On Windows, direct insertion updates a draft in supported text fields. Press <kbd>Esc</kbd> during recording to cancel.
+
+**Counseling** is a new optional AI polish tone. It preserves your point of view and puts feelings and needs into words without adding advice.
 
 In **Speech & Style → Local ASR**, choose **X-ASR · Streaming** and turn on **Live preview in the text field**. Unsupported editors receive the final text when you stop. The switch is off by default.
 
@@ -55,7 +57,7 @@ In **Speech & Style → Local ASR**, choose **X-ASR · Streaming** and turn on *
 <p align="center">
   <a href="#ai-polish"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-language-dark-en.webp"><img src="docs/assets/home/card-language-en.webp" width="49%" alt="Written in the language you spoke. Mix English, Chinese and Japanese, and AI polish keeps each one as you said it."></picture></a>
   <a href="#teach-a-spelling"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-learn-dark-en.webp"><img src="docs/assets/home/card-learn-en.webp" width="49%" alt="Fix it once and it sticks. Correct HY to AGY, tick what to remember, and WHY stays as it is."></picture></a>
-  <a href="#ai-polish"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-polish-dark-en.webp"><img src="docs/assets/home/card-polish-en.webp" width="49%" alt="From spoken to ready to send. Three levels, six tones and your own instructions, with a local model or your own API key."></picture></a>
+  <a href="#ai-polish"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-polish-dark-en.webp"><img src="docs/assets/home/card-polish-en.webp" width="49%" alt="From spoken to ready to send. Three levels, seven tones and your own instructions, with a local model or your own API key."></picture></a>
   <a href="#pick-an-engine"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-local-dark-en.webp"><img src="docs/assets/home/card-local-en.webp" width="49%" alt="Transcribe on your own computer. SenseVoice runs on a CPU, Qwen3-ASR is one click away, and there are eight API options."></picture></a>
   <a href="#shortcuts-and-insertion"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-shortcut-dark-en.webp"><img src="docs/assets/home/card-shortcut-en.webp" width="49%" alt="Record your own shortcut. Hold to talk, or press to start and press to stop. Press Esc to cancel."></picture></a>
   <a href="#everyday-extras"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-theme-dark-en.webp"><img src="docs/assets/home/card-theme-en.webp" width="49%" alt="Four palettes, light and dark, with a larger text size, on Mac and Windows."></picture></a>
