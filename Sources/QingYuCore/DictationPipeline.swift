@@ -82,11 +82,13 @@ public final class DictationPipeline {
         }
     }
 
-    public func makeASRClient(for bundleID: String? = nil, modeOverride: ASREngineMode? = nil, metadataOnly: Bool = false) -> ASRTranscribing {
+    public func makeASRClient(for bundleID: String? = nil, modeOverride: ASREngineMode? = nil, metadataOnly: Bool = false,
+                              audioFile: URL? = nil) -> ASRTranscribing {
         let s = store.settings
+        let timeout = Self.recognitionTimeout(base: s.asrTimeoutSeconds, audioFile: audioFile)
         let mode = bundleID.map { isPrivateApp(bundleID: $0) } == true ? .localQwenHTTP : (modeOverride ?? s.asrMode)
         func localClient() -> LocalQwenASRClient {
-            LocalQwenASRClient(baseURLString: s.localQwenURL, timeoutSeconds: s.asrTimeoutSeconds, session: session,
+            LocalQwenASRClient(baseURLString: s.localQwenURL, timeoutSeconds: timeout, session: session,
                                localAgentEnabled: localAgentEnabled)
         }
         if mode == .localQwenHTTP {
@@ -110,7 +112,7 @@ public final class DictationPipeline {
                 enableITN: cfg.enableITN,
                 credentials: creds,
                 allowExternalUpload: allowed,
-                timeoutSeconds: s.asrTimeoutSeconds,
+                timeoutSeconds: timeout,
                 session: session
             )
         case .volcengineDoubao:
@@ -123,7 +125,7 @@ public final class DictationPipeline {
                 language: cfg.language,
                 credentials: creds,
                 allowExternalUpload: allowed,
-                timeoutSeconds: s.asrTimeoutSeconds,
+                timeoutSeconds: timeout,
                 session: session
             )
         case .googleGemini:
@@ -133,7 +135,7 @@ public final class DictationPipeline {
                 language: cfg.language,
                 credentials: creds,
                 allowExternalUpload: allowed,
-                timeoutSeconds: s.asrTimeoutSeconds,
+                timeoutSeconds: timeout,
                 session: session
             )
         case .googleCloudSTT:
@@ -143,7 +145,7 @@ public final class DictationPipeline {
                 language: cfg.language,
                 credentials: creds,
                 allowExternalUpload: allowed,
-                timeoutSeconds: s.asrTimeoutSeconds,
+                timeoutSeconds: timeout,
                 session: session
             )
         case .deepgram:
@@ -154,7 +156,7 @@ public final class DictationPipeline {
                 smartFormat: cfg.enableITN,
                 credentials: creds,
                 allowExternalUpload: allowed,
-                timeoutSeconds: s.asrTimeoutSeconds,
+                timeoutSeconds: timeout,
                 session: session
             )
         case .openai, .groq:
@@ -163,7 +165,7 @@ public final class DictationPipeline {
                 model: cfg.model,
                 apiKeyEnvVar: cfg.apiKeyEnvVar,
                 allowExternalUpload: allowed,
-                timeoutSeconds: s.asrTimeoutSeconds,
+                timeoutSeconds: timeout,
                 session: session,
                 providerTitle: mode.shortTitle,
                 defaultLanguage: cfg.language,
@@ -177,7 +179,7 @@ public final class DictationPipeline {
                 model: cfg.model,
                 apiKeyEnvVar: cfg.apiKeyEnvVar,
                 allowExternalUpload: allowed,
-                timeoutSeconds: s.asrTimeoutSeconds,
+                timeoutSeconds: timeout,
                 session: session,
                 providerTitle: mode.shortTitle,
                 defaultLanguage: cfg.language,
@@ -185,6 +187,16 @@ public final class DictationPipeline {
                 allowLoopbackWithoutKey: true
             )
         }
+    }
+
+    /// Recognition time grows with the recording. A fixed limit fails long dictations, and every retry with them.
+    static func recognitionTimeout(base: Double, audioFile: URL?) -> Double {
+        let base = base.isFinite ? min(600, max(5, base)) : 25
+        // Not `resourceValues`: a URL caches those, and the file was still growing a moment ago.
+        guard let audioFile, let size = (try? FileManager.default.attributesOfItem(atPath: audioFile.path))?[.size] as? Int
+        else { return base }
+        let seconds = Double(size) / 32_000 // 16 kHz mono PCM16, as recorded by the app
+        return max(base, min(600, base + max(0, seconds - 30) * 0.5))
     }
 
     public func resolveLLMCredentials(
@@ -203,7 +215,7 @@ public final class DictationPipeline {
             return ResolvedLLMCredentials(apiKey: nil, hasKey: true, sourceLabel: uiText("本机免密钥"))
         }
 
-        if cfg.reuseASRKey, let asrMode = preset.reusableASR {
+        if cfg.reuseASRKey, let asrMode = preset.reusableASR, s.canReuseSpeechKey(for: id, config: cfg) {
             let asrCreds = resolveCredentials(for: asrMode, metadataOnly: metadataOnly)
             return ResolvedLLMCredentials(
                 apiKey: metadataOnly ? nil : asrCreds.primary,
@@ -281,6 +293,24 @@ public final class DictationPipeline {
         )
     }
 
+    /// The online services this dictation may use: only those the user has authorised and configured.
+    func onlineEndpoints(for bundleID: String) -> (speech: String?, polish: String?) {
+        guard !isPrivateApp(bundleID: bundleID) else { return (nil, nil) }
+        let s = store.settings
+        let cfg = s.cloudConfig(for: s.asrMode)
+        let speech = s.asrMode != .localQwenHTTP && s.isUploadConsented(for: s.asrMode) && s.asrMode.acceptsEndpoint(cfg.endpoint)
+            && resolveCredentials(for: s.asrMode, config: cfg, metadataOnly: true).hasPrimary
+        let polish = (s.aiPolishEnabled || s.rewriteMode == .openAICompatibleLLM) && isRewriteConfigured()
+        return (speech ? cfg.endpoint : nil, polish ? s.effectiveRewriteEndpoint(for: s.rewritePresetID) : nil)
+    }
+
+    /// Call when recording starts. See `EngineEndpoint.preconnect`.
+    public func preconnect(for bundleID: String) {
+        let (speech, polish) = onlineEndpoints(for: bundleID)
+        if let speech { Task { [session] in await EngineEndpoint.preconnect(speech, session: session) } }
+        if let polish { Task { await EngineEndpoint.preconnect(polish, session: OpenAICompatibleRewriter.sharedSession) } }
+    }
+
     public func makeRewriter() -> TextRewriting {
         guard store.settings.aiPolishEnabled || store.settings.rewriteMode == .openAICompatibleLLM else {
             return LocalRuleRewriter()
@@ -348,7 +378,7 @@ public final class DictationPipeline {
     ) async throws -> (asr: ASRResult, asrSettingsChanged: Bool) {
         try Task.checkCancellation()
         let effectiveBundleID = target?.bundleID ?? activeBundleID
-        let client = makeASRClient(for: effectiveBundleID)
+        let client = makeASRClient(for: effectiveBundleID, audioFile: url)
         let initialSettings = store.settings
         // Local Qwen's /transcribe request uses only the audio path.
         let asr = try await client.transcribe(

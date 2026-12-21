@@ -78,7 +78,7 @@ final class InterfaceLanguageTests: XCTestCase {
         await fulfillment(of: [changes], timeout: 1)
         XCTAssertEqual(InterfaceLanguage.saved(in: defaults), .english)
         XCTAssertEqual(NavSection.lexicon.title, "Dictionary")
-        XCTAssertEqual(vm.sandboxTargetAppName, "Practice area")
+        XCTAssertEqual(vm.sandboxTargetAppName, "Try Dictation")
         XCTAssertEqual(HotkeyPreset.optionSpace.keyNames, "Option + Space")
         XCTAssertEqual(formatted(), expected)
         let enSenseVoice = LocalSetup.senseVoicePrompt
@@ -86,7 +86,7 @@ final class InterfaceLanguageTests: XCTestCase {
         let enPrompt = LocalSetup.prompt
         vm.selectLanguage(.japanese, defaults: defaults)
         XCTAssertEqual(InterfaceLanguage.saved(in: defaults), .japanese)
-        XCTAssertEqual(NavSection.lexicon.title, "ユーザー辞書")
+        XCTAssertEqual(NavSection.lexicon.title, "辞書")
         XCTAssertEqual(HotkeyPreset.optionSpace.keyNames, "Option + スペース")
         XCTAssertNotEqual(enPrompt, LocalSetup.prompt)
         XCTAssertNotEqual(enSenseVoice, LocalSetup.senseVoicePrompt)

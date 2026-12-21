@@ -29,6 +29,8 @@ pub(crate) mod vk {
 }
 
 const ALTGR_SYNTHETIC_WINDOW_MS: u64 = 50;
+#[cfg(any(windows, test))]
+const RESYNC_GAP_MS: u64 = 1_000;
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct KeyInput {
@@ -83,6 +85,17 @@ pub(crate) struct HotkeyStateMachine {
     cancel: Option<(uuid::Uuid, CustomHotkey)>,
     cancel_tap: bool,
     cancelled_modifier: Option<u32>,
+    #[cfg(any(windows, test))]
+    last_key_ms: Option<u64>,
+}
+
+/// Releasing Alt or Win after nothing else was pressed opens the app's menu or Start, and the paste
+/// would then land there. Call for a release this program used as a shortcut.
+#[cfg(any(windows, test))]
+fn release_opens_menu(input: &KeyInput, decision: &KeyDecision) -> bool {
+    !input.is_key_down
+        && decision.event.is_some()
+        && matches!(input.vk_code, vk::MENU | vk::LMENU | vk::RMENU | vk::LWIN | vk::RWIN)
 }
 
 impl HotkeyStateMachine {
@@ -114,7 +127,49 @@ impl HotkeyStateMachine {
             cancel: None,
             cancel_tap: false,
             cancelled_modifier: None,
+            #[cfg(any(windows, test))]
+            last_key_ms: None,
         }
+    }
+
+    /// The lock screen, Ctrl+Alt+Del and UAC prompts swallow key-ups. Forgets every key still
+    /// believed to be down, otherwise shortcuts stop matching or a plain Space starts dictation.
+    #[cfg(any(windows, test))]
+    fn release_all(&mut self) -> Option<HotkeyEvent> {
+        let ended = self.finish_hold();
+        *self = Self {
+            preset: self.preset,
+            enabled: self.enabled,
+            custom: self.custom,
+            cancel: self.cancel,
+            capture_window: self.capture_window,
+            last_key_ms: self.last_key_ms,
+            ..Self::new(self.preset, self.enabled)
+        };
+        ended
+    }
+
+    /// Second guard for a missed key-up. Asks the system only after a pause, never inside a chord.
+    #[cfg(any(windows, test))]
+    fn resync(&mut self, input: &KeyInput, is_down: impl Fn(u32) -> bool) -> Option<HotkeyEvent> {
+        let previous = self.last_key_ms.replace(input.timestamp_ms);
+        let paused = previous.is_some_and(|t| input.timestamp_ms.abs_diff(t) > RESYNC_GAP_MS);
+        if !input.is_key_down || !paused {
+            return None;
+        }
+        let stale = [
+            (self.lctrl_down && !self.lctrl_is_synthetic_altgr, vk::LCONTROL),
+            (self.rctrl_down, vk::RCONTROL),
+            (self.lshift_down, vk::LSHIFT),
+            (self.rshift_down, vk::RSHIFT),
+            (self.lalt_down, vk::LMENU),
+            (self.ralt_down, vk::RMENU),
+            (self.lwin_down, vk::LWIN),
+            (self.rwin_down, vk::RWIN),
+        ]
+        .into_iter()
+        .any(|(believed, code)| believed && code != input.vk_code && !is_down(code));
+        if stale { self.release_all() } else { None }
     }
 
     #[allow(dead_code)]
@@ -489,6 +544,7 @@ mod imp {
     use windows::Win32::Foundation::{HINSTANCE, LPARAM, LRESULT, WPARAM};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::System::Threading::GetCurrentThreadId;
+    use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
     use windows::Win32::UI::WindowsAndMessaging::{
         CallNextHookEx, DispatchMessageW, GetForegroundWindow, GetMessageW, PeekMessageW, PostThreadMessageW,
         SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, HHOOK, KBDLLHOOKSTRUCT,
@@ -534,8 +590,15 @@ mod imp {
                             active.machine.capture_window = 0;
                             let _ = active.tx.send(HotkeyEvent::CancelCapture);
                         }
+                        let is_down = |code: u32| (unsafe { GetAsyncKeyState(code as i32) } as u16 & 0x8000) != 0;
+                        if !input.is_injected {
+                            if let Some(ev) = active.machine.resync(&input, is_down) {
+                                let _ = active.tx.send(ev);
+                            }
+                        }
                         let decision = active.machine.handle(input);
-                        let mask = active.machine.mask_alt_menu(&decision);
+                        let mask = active.machine.mask_alt_menu(&decision)
+                            || super::release_opens_menu(&input, &decision);
                         let pending = decision.event.map(|ev| (active.tx.clone(), ev));
                         // SendInput can reenter the hook. Never hold the hook lock across it.
                         drop(guard);
@@ -553,6 +616,17 @@ mod imp {
             }
         }
         CallNextHookEx(HHOOK::default(), code, wparam, lparam)
+    }
+
+    /// `report` ends a hold in progress. Leave it out when something else stops the recording.
+    pub(crate) fn release_all_keys(report: bool) {
+        if let Ok(mut guard) = slot().lock() {
+            if let Some(active) = guard.as_mut() {
+                if let Some(ev) = active.machine.release_all().filter(|_| report) {
+                    let _ = active.tx.send(ev);
+                }
+            }
+        }
     }
 
     struct Inner {
@@ -729,6 +803,9 @@ mod imp {
         }
     }
 }
+
+#[cfg(windows)]
+pub(crate) use imp::release_all_keys;
 
 pub struct HotkeyManager {
     #[cfg(windows)]
@@ -962,6 +1039,62 @@ mod tests {
         sm.handle(key(vk::LSHIFT, true, 52));
         let ctrl = sm.handle(key(vk::SPACE, true, 54));
         assert!(ctrl.suppress && !sm.mask_alt_menu(&ctrl));
+    }
+
+    #[test]
+    fn missed_key_ups_neither_kill_the_shortcut_nor_arm_a_plain_space() {
+        let up = |_: u32| false;
+        let press = |sm: &mut HotkeyStateMachine, code, down, t, is_down: &dyn Fn(u32) -> bool| {
+            let input = key(code, down, t);
+            let resynced = sm.resync(&input, is_down);
+            (resynced, sm.handle(input))
+        };
+        // Win+L: the lock screen gets the Win key-up.
+        let mut sm = HotkeyStateMachine::new(HotkeyPreset::OptionSpace, true);
+        press(&mut sm, vk::LWIN, true, 100, &up);
+        press(&mut sm, 0x4C, true, 150, &up);
+        press(&mut sm, vk::LMENU, true, 60_000, &up);
+        let held = |code| code == vk::LMENU;
+        assert_eq!(press(&mut sm, vk::SPACE, true, 60_100, &held).1.event, Some(HotkeyEvent::TogglePressed));
+
+        // Ctrl+Alt+Del, then Ctrl+C, then a plain Space.
+        let mut sm = HotkeyStateMachine::new(HotkeyPreset::OptionSpace, true);
+        press(&mut sm, vk::LCONTROL, true, 100, &up);
+        press(&mut sm, vk::LMENU, true, 150, &up);
+        for (code, down, t) in [(vk::LCONTROL, true, 60_000), (0x43, true, 60_100), (0x43, false, 60_150), (vk::LCONTROL, false, 60_200)] {
+            press(&mut sm, code, down, t, &up);
+        }
+        let space = press(&mut sm, vk::SPACE, true, 60_500, &up).1;
+        assert_eq!((space.event, space.suppress), (None, false));
+
+        // Keys that are really held are left alone, even after a long pause.
+        let mut sm = HotkeyStateMachine::new(HotkeyPreset::OptionSpace, true);
+        press(&mut sm, vk::LMENU, true, 100, &up);
+        assert_eq!(press(&mut sm, vk::SPACE, true, 9_000, &held).1.event, Some(HotkeyEvent::TogglePressed));
+
+        // A UAC prompt during hold-to-talk ends the hold once.
+        let mut sm = HotkeyStateMachine::new(HotkeyPreset::RightOptionHold, true);
+        press(&mut sm, vk::RMENU, true, 100, &up);
+        assert_eq!(sm.release_all(), Some(HotkeyEvent::HoldEnded));
+        assert_eq!(sm.release_all(), None);
+        assert_eq!(press(&mut sm, vk::RMENU, true, 5_000, &up).1.event, Some(HotkeyEvent::HoldStarted));
+        assert_eq!(press(&mut sm, 0x41, true, 9_000, &up).0, Some(HotkeyEvent::HoldEnded));
+    }
+
+    #[test]
+    fn releasing_a_held_alt_does_not_open_the_menu() {
+        let mut sm = HotkeyStateMachine::new(HotkeyPreset::RightOptionHold, true);
+        let down = key(vk::RMENU, true, 100);
+        let decision = sm.handle(down);
+        assert!(!release_opens_menu(&down, &decision), "a mask before the key-down has no effect");
+        let up = key(vk::RMENU, false, 900);
+        let decision = sm.handle(up);
+        assert!(release_opens_menu(&up, &decision));
+        let mut sm = HotkeyStateMachine::new(HotkeyPreset::OptionSpace, true);
+        sm.handle(key(vk::LMENU, true, 100));
+        let up = key(vk::LMENU, false, 200);
+        let decision = sm.handle(up);
+        assert!(!release_opens_menu(&up, &decision), "an ordinary Alt press still opens the menu");
     }
 
     #[test]

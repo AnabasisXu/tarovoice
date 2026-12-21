@@ -198,6 +198,7 @@ struct AssociationsView: View {
                                         .labelsHidden()
                                         .toggleStyle(.switch)
                                         .controlSize(.mini)
+                                        .accessibilityLabel(uiText("启用「\(rule.trigger)」"))
 
                                         Button {
                                             viewModel.deleteAssociation(id: rule.id)
@@ -205,8 +206,12 @@ struct AssociationsView: View {
                                             Image(systemName: "trash")
                                                 .font(.qingYu(.caption))
                                                 .foregroundStyle(QingYuTheme.inkTertiary)
+                                                .frame(width: 22, height: 22)
+                                                .contentShape(Rectangle())
                                         }
                                         .buttonStyle(.plain)
+                                        .help(uiText("删除"))
+                                        .accessibilityLabel(uiText("删除「\(rule.trigger)」"))
                                     }
                                     .frame(width: 90, alignment: .trailing)
                                 }

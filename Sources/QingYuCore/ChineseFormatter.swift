@@ -65,7 +65,7 @@ public enum ChineseFormatter {
             .replacingOccurrences(of: "一直", with: "")
             .replacingOccurrences(of: "一定", with: "")
         let pattern = "[+−-]?[¥$€£]?\\d+(?:[.,:]\\d+)*%?|[零一二三四五六七八九十百千万亿两半]+"
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
+        guard let regex = cachedRegex(pattern) else { return [] }
         let range = NSRange(cleaned.startIndex..<cleaned.endIndex, in: cleaned)
         return regex.matches(in: cleaned, range: range).compactMap { m in
             Range(m.range, in: cleaned).map { String(cleaned[$0]) }
@@ -76,7 +76,7 @@ public enum ChineseFormatter {
     /// modifies, drops, or adds numbers or negation words.
     public static func numberOrNegationRisk(from original: String, to replacement: String) -> String? {
         func negations(in text: String) -> [String] {
-            let regex = try! NSRegularExpression(pattern: negationTokens.joined(separator: "|"))
+            let regex = cachedRegex(negationTokens.joined(separator: "|"))!
             return regex.matches(in: text, range: NSRange(text.startIndex..., in: text))
                 .compactMap { Range($0.range, in: text).map { String(text[$0]) } }
         }
@@ -593,8 +593,8 @@ public enum ChineseFormatter {
         guard text.contains("百分之") || text.contains("端口") || text.contains("版本") else { return [] }
         let integer = "[零〇一二两三四五六七八九十百千万]{1,10}"
         let fraction = "[零〇一二三四五六七八九]{1,8}"
-        let pattern = "(?:百分之(\(integer))|端口(\(integer))|(\(integer))点(\(fraction))版本)(?![零〇一二两三四五六七八九十百千万亿点])"
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
+        let pattern = "(?:百分之(\(integer))|端口(\(integer))|(?<![零〇一二两三四五六七八九十百千万亿点])(\(integer))点(\(fraction))版本)(?![零〇一二两三四五六七八九十百千万亿点])"
+        guard let regex = cachedRegex(pattern) else { return [] }
         let parser = NumberFormatter()
         parser.locale = Locale(identifier: "zh_CN")
         parser.numberStyle = .spellOut
@@ -673,7 +673,20 @@ public enum ChineseFormatter {
     ].joined(separator: "|"), options: [.caseInsensitive])
 
     private static func protectedRanges(_ text: String) -> [NSRange] {
-        protectedPattern.matches(in: text, range: NSRange(text.startIndex..., in: text)).map(\.range)
+        let ns = text as NSString
+        var out: [NSRange] = [], from = 0
+        while from < ns.length, let m = protectedPattern.firstMatch(in: text, range: NSRange(location: from, length: ns.length - from))?.range {
+            var kept = m
+            // "前端/后端", "1/3的人": a slash right after a word is "or", not the start of a path.
+            if ns.character(at: m.location) == 47, m.location > 0, let prev = Unicode.Scalar(ns.character(at: m.location - 1)),
+               CharacterSet.alphanumerics.contains(prev) {
+                let tail = ns.substring(with: m).dropFirst().prefix(while: \.isASCII).utf16.count
+                if tail == 0 { from = m.location + 1; continue }
+                if prev.isASCII { kept.length = 1 + tail }
+            }
+            out.append(kept); from = kept.location + max(kept.length, 1)
+        }
+        return out
     }
 
     private static func maskProtectedSpans(_ text: String) -> ProtectedMask {
@@ -783,8 +796,8 @@ public enum ChineseFormatter {
 
     static func collectAliasEdits(in text: String, entries: [LexiconEntry], restoring: Bool = false) -> [TextEditItem] {
         var pairs: [(alias: String, entry: LexiconEntry)] = []
-        let lower = text.lowercased()
-        let initials = Set(lower.unicodeScalars)
+        let lower = FastText(text.lowercased())
+        let initials = Set(text.lowercased().unicodeScalars)
         var generated: [(String, LexiconEntry)] = []
         for entry in entries where entry.enabled {
             let learned = entry.historyAliases ?? []
@@ -821,7 +834,8 @@ public enum ChineseFormatter {
         }
 
         let people = Set(entries.filter { $0.category == .peopleBrand }.map(\.term))
-        var blocked = protectedRanges(text) + nameRanges(in: text, people: people)
+        var blocked = protectedRanges(text)
+        let names = nameRanges(in: text, people: people)
         let contexts = phraseBoundaries.matches(in: text, range: NSRange(text.startIndex..., in: text)).map(\.range)
         var results: [TextEditItem] = []
         var seenPairs = Set<String>()
@@ -829,8 +843,10 @@ public enum ChineseFormatter {
         for (alias, entry) in pairs {
             let key = "\(alias.lowercased())->\(entry.term)"
             guard seenPairs.insert(key).inserted, let regex = makeAliasRegex(alias) else { continue }
-            let matches = availableRanges(regex, in: text, excluding: blocked).filter { match in
+            let taught = entry.historyAliases?.contains(alias) == true   // the owner corrected this exact word before
+            let matches = availableRanges(regex, in: text, excluding: taught ? blocked : blocked + names).filter { match in
                 guard let r = Range(match, in: text) else { return false }
+                if !taught && isPlainEnglish(alias, after: text[..<r.lowerBound]) { return false }
                 if entry.historyAliases?.isEmpty == false || restoring {
                     if contexts.contains(where: { context in
                         let overlap = NSIntersectionRange(context, match).length
@@ -858,6 +874,18 @@ public enum ChineseFormatter {
             results[results.count - 1].aliasRanges = matches
         }
         return results
+    }
+
+    /// “the cursor” and “to type less” are plain English, not the products.
+    private static let plainEnglish: [String: Set<String>] = [
+        "cursor": ["the", "a", "your", "my", "this", "that", "mouse", "text", "blinking"],
+        "type less": ["to", "can", "will", "could", "should", "must", "you", "we", "they", "and", "or", "not", "just"]
+    ]
+
+    private static func isPlainEnglish(_ alias: String, after text: Substring) -> Bool {
+        guard let words = plainEnglish[alias.lowercased()] else { return false }
+        let word = text.reversed().drop { $0 == " " }.prefix { $0.isASCII && $0.isLetter }
+        return words.contains(String(word.reversed()).lowercased())
     }
 
     static func makeAliasRegex(_ alias: String) -> NSRegularExpression? {
@@ -912,15 +940,15 @@ public enum ChineseFormatter {
 
         let specs: [(pattern: String, risk: EditRisk, label: String)] = [
             ("^(?:嗯+|啊+|呃+|额+|哦+)[，,、\\s]+", .low, uiText("去除句首语气词")),
-            ("^(?:那个|这个嘛|就是说|怎么说呢|然后就是|其实吧|反正就是)[，,、\\s]+", .medium, uiText("去除句首口水词")),
+            ("^(?:那个|这个嘛|就是说|怎么说呢|然后就是|其实吧|反正就是)[，,][，,、\\s]*", .medium, uiText("去除句首口水词")),
             ("([。！？!?；;\\n]\\s*)(?:嗯+|啊+|呃+|额+)[，,、\\s]+", .low, uiText("去除句首语气词")),
             ("([，,]\\s*)(?:嗯+|啊+|呃+|额+|那个|就是说|怎么说呢)[，,]+", .medium, uiText("去除句中独立口水词"))
         ]
 
-        for _ in 0..<2 {
+        for _ in 0..<200 {
             var changed = false
             for spec in specs {
-                guard let regex = try? NSRegularExpression(pattern: spec.pattern) else { continue }
+                guard let regex = cachedRegex(spec.pattern) else { continue }
                 let range = NSRange(working.startIndex..<working.endIndex, in: working)
                 let blocked = protectedRanges(working)
                 guard let match = regex.matches(in: working, range: range).first(where: { m in
@@ -935,6 +963,11 @@ public enum ChineseFormatter {
                 let removed = String(fullStr.dropFirst(keepPrefix.count)).trimmingCharacters(in: .whitespaces)
                 guard !removed.isEmpty else { continue }
                 guard !containsNegation(removed) else { continue }
+                if removed.hasPrefix("那个"), !keepPrefix.isEmpty || fullStr.contains("、") {
+                    let before = working[..<fullRange.lowerBound], after = working[fullRange.upperBound...]
+                    if ["这个", "那个", "哪个", "这些", "那些"].contains(where: before.hasSuffix)
+                        || ["也", "都", "还", "和", "跟", "或", "不要"].contains(where: after.hasPrefix) { continue }
+                }
                 found.append(TextEditItem(
                     id: "",
                     kind: .fillerRemoval,
@@ -972,7 +1005,7 @@ public enum ChineseFormatter {
 
         // Pattern A: Clause-level repair ("把原型跑通。不对，是先用 Qwen3-ASR 测一下延迟")
         let pattern = "(?:^|(?<=[。！？!?；;\\n]))([^。！？!?；;\\n]{4,60}?)[，,。；;\\s]+(?:不对|哦不对|说错了|重说|不是)[，,、\\s]*(?:是|应该是|应该|改成|换成|我是说)\\s*([^。！？!?；;\\n]{4,})"
-        if let regex = try? NSRegularExpression(pattern: pattern) {
+        if let regex = cachedRegex(pattern) {
             let nsRange = NSRange(text.startIndex..<text.endIndex, in: text)
             for match in regex.matches(in: text, range: nsRange) {
                 guard match.numberOfRanges >= 3,
@@ -1006,9 +1039,9 @@ public enum ChineseFormatter {
         }
 
         // Pattern B: Short time/number pivot ("明天两点开会，不对，是三点" -> "明天三点开会")
-        if results.isEmpty {
+        if results.isEmpty, text.contains("点"), ["不对", "说错了", "不是"].contains(where: text.contains) {
             let timePattern = "([^。！？!?；;\\n]*?)([0-9一二两三四五六七八九十]+点(?:半|[0-9一二三四五六七八九十分]*)?)([^，,。！？!?；;\\n]{0,8}?)[，,。；;\\s]*(?:不对|哦不对|说错了|不是)[，,、\\s]*(?:是|改成|应该是)\\s*([0-9一二两三四五六七八九十]+点(?:半|[0-9一二三四五六七八九十分]*)?)"
-            if let regex = try? NSRegularExpression(pattern: timePattern) {
+            if let regex = cachedRegex(timePattern) {
                 let nsRange = NSRange(text.startIndex..<text.endIndex, in: text)
                 if let match = regex.firstMatch(in: text, range: nsRange),
                    match.numberOfRanges >= 5,
@@ -1071,14 +1104,14 @@ public enum ChineseFormatter {
         var result = mask.masked
         if !codingMode {
             let rules: [(String, String)] = [
-                ("(?<=[\\p{Han}]),\\s*", "，"),
+                ("(?<=[\\p{Han}]),[^\\S\\r\\n]*", "，"),
                 ("(?<=[\\p{Han}])\\?", "？"),
                 ("(?<=[\\p{Han}])!", "！"),
                 ("(?<=[\\p{Han}]);", "；"),
                 ("(?<=[\\p{Han}]):(?!//)", "：")
             ]
             for (pattern, template) in rules {
-                if let regex = try? NSRegularExpression(pattern: pattern) {
+                if let regex = cachedRegex(pattern) {
                     let range = NSRange(result.startIndex..<result.endIndex, in: result)
                     result = regex.stringByReplacingMatches(in: result, range: range, withTemplate: template)
                 }
@@ -1096,7 +1129,7 @@ public enum ChineseFormatter {
             ("([，。！？；：、]) +(?=[\\p{Han}])", "$1")
         ]
         for (pattern, template) in cleanup {
-            if let regex = try? NSRegularExpression(pattern: pattern) {
+            if let regex = cachedRegex(pattern) {
                 let range = NSRange(result.startIndex..<result.endIndex, in: result)
                 result = regex.stringByReplacingMatches(in: result, range: range, withTemplate: template)
             }
@@ -1142,7 +1175,7 @@ public enum ChineseFormatter {
 
     private static func cleanupWhitespace(_ text: String) -> String {
         text
-            .replacingOccurrences(of: "[ \\t]{2,}", with: " ", options: .regularExpression)
+            .replacingOccurrences(of: "(?<=\\S)[ \\t]{2,}", with: " ", options: .regularExpression) // not the indentation
             .replacingOccurrences(of: "\\n{3,}", with: "\n\n", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -1205,7 +1238,7 @@ public enum ChineseFormatter {
         ]
         let rules = style == .minimal ? (spacedRules + minimalExtra) : spacedRules
         for (pattern, template) in rules {
-            if let regex = try? NSRegularExpression(pattern: pattern) {
+            if let regex = cachedRegex(pattern) {
                 let range = NSRange(out.startIndex..<out.endIndex, in: out)
                 out = regex.stringByReplacingMatches(in: out, range: range, withTemplate: template)
             }
@@ -1231,10 +1264,12 @@ public enum ChineseFormatter {
 
     // MARK: - 5. Auto Enumeration / Bulleting
 
+    private static let closingRemark = "(?<=[。！？!?])\\s*以上(?:就是|是|这些|几点)"
+
     public static func formatEnumeration(_ text: String) -> String? {
         let blocked = protectedRanges(text)
         let ordinalGroups: [[String]] = [
-            ["第一", "第二", "第三", "第四", "第五"],
+            ["第一", "第二", "第三", "第四", "第五", "第六", "第七", "第八", "第九", "第十"],
             ["首先", "其次", "最后"]
         ]
 
@@ -1244,7 +1279,7 @@ public enum ChineseFormatter {
             for marker in markers {
                 let escaped = NSRegularExpression.escapedPattern(for: marker)
                 let pattern = "(?:^|(?<=[。！？!?；;，,：:\\s]))\(escaped)[，,、：:\\s]+"
-                if let regex = try? NSRegularExpression(pattern: pattern) {
+                if let regex = cachedRegex(pattern) {
                     let nsRange = NSRange(searchStart..<text.endIndex, in: text)
                     if let match = regex.matches(in: text, options: [.withoutAnchoringBounds, .withTransparentBounds], range: nsRange)
                         .first(where: { m in !blocked.contains { NSIntersectionRange($0, m.range).length > 0 } }),
@@ -1258,6 +1293,9 @@ public enum ChineseFormatter {
             }
 
             if found.count >= 2 {
+                // A second list, a skipped number or “再次” would land inside the wrong item.
+                let all = cachedRegex("(?:^|(?<=[。！？!?；;，,：:\\s]))(?:第[一二三四五六七八九十]+|首先|其次|再次|最后)[，,、：:\\s]+")!
+                guard availableRanges(all, in: text, excluding: blocked).count == found.count else { return nil }
                 var lines: [String] = []
                 let lead = String(text[..<found[0].range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
                 if !lead.isEmpty { lines.append(lead) }
@@ -1266,7 +1304,12 @@ public enum ChineseFormatter {
                     let end = (i + 1 < found.count) ? found[i + 1].range.lowerBound : text.endIndex
                     let body = String(text[start..<end]).trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !body.isEmpty else { return nil }
-                    lines.append("\(i + 1). \(body)")
+                    if i == found.count - 1, let closing = body.range(of: closingRemark, options: .regularExpression) {
+                        lines.append("\(i + 1). \(body[..<closing.lowerBound])")
+                        lines.append(String(body[closing.lowerBound...]).trimmingCharacters(in: .whitespacesAndNewlines))
+                    } else {
+                        lines.append("\(i + 1). \(body)")
+                    }
                 }
                 if lines.count >= 2 {
                     return lines.joined(separator: "\n")
@@ -1336,6 +1379,7 @@ public enum ChineseFormatter {
             entry.term.count <= 4
         }
         guard !cjkEntries.isEmpty else { return [] }
+        let knownTerms = Set(cjkEntries.map(\.term))
 
         let peopleTerms = Set(entries.filter { $0.category == .peopleBrand }.map(\.term))
         let nameRanges = likelyPersonNameRanges(in: chars, peopleTerms: peopleTerms)
@@ -1387,10 +1431,9 @@ public enum ChineseFormatter {
                 let slice = String(chars[span])
                 guard PinyinHelper.isPureCJK(slice) else { continue }
                 guard !protectedCommonWords.contains(slice) else { continue }
+                guard !seenOriginals.contains(slice), !knownTerms.contains(slice) else { continue }
                 guard !containsNegation(slice) else { continue }
                 guard extractNumberSignatures(slice).isEmpty else { continue }
-                guard !seenOriginals.contains(slice) else { continue }
-                if cjkEntries.contains(where: { $0.term == slice }) { continue }
 
                 let analysis = PinyinHelper.analyze(slice)
                 guard analysis.syllables.count == length else { continue }
@@ -1639,5 +1682,26 @@ public enum ChineseFormatter {
             || (scalar.value >= 0x41 && scalar.value <= 0x5A)
             || (scalar.value >= 0x61 && scalar.value <= 0x7A)
             || scalar.value == 0x5F
+    }
+}
+
+// NSCache is safe to use from any thread, but is not marked Sendable.
+nonisolated(unsafe) private let regexCache = NSCache<NSString, NSRegularExpression>()
+
+/// Compiling a pattern costs far more than running it on a sentence.
+func cachedRegex(_ pattern: String) -> NSRegularExpression? {
+    if let hit = regexCache.object(forKey: pattern as NSString) { return hit }
+    guard let made = try? NSRegularExpression(pattern: pattern) else { return nil }
+    regexCache.setObject(made, forKey: pattern as NSString)
+    return made
+}
+
+/// Exact UTF-8 search. String.contains compares grapheme by grapheme and is about 50 times slower.
+struct FastText {
+    let bytes: [UInt8]
+    init(_ s: String) { bytes = Array(s.utf8) }
+    func contains(_ needle: String) -> Bool {
+        var n = needle
+        return n.withUTF8 { p in p.isEmpty || bytes.withUnsafeBytes { h in memmem(h.baseAddress!, h.count, p.baseAddress!, p.count) != nil } }
     }
 }

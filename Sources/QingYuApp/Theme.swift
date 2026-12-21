@@ -198,6 +198,8 @@ enum QingYuTheme {
     static var warningBorder: Color { dynamic((0xEED09D, 0x604B25)) }
 
     static var danger: Color { dynamic((0xB8302C, 0xFF8A85)) }
+    /// Fill of the stop button under a white symbol. `danger` is too light for that in dark mode.
+    static let recordingFill = Color(red: 0.71, green: 0.15, blue: 0.14)
     static var dangerSoft: Color { dynamic((0xFDECEC, 0x341919)) }
     static var dangerBorder: Color { dynamic((0xF0B9B7, 0x6B302F)) }
 

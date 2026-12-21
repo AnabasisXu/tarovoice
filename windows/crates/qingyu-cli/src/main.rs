@@ -21,6 +21,7 @@ enum Command {
     Transcribe { path: String },
     Search { query: String },
     Conflicts,
+    StopLocalService,
     Predict { text: String },
 }
 
@@ -170,6 +171,7 @@ where
             query: positionals.get(1).cloned().unwrap_or_default(),
         },
         "conflicts" => Command::Conflicts,
+        "stop-local-service" => Command::StopLocalService,
         "predict" => Command::Predict {
             text: positionals.get(1).cloned().unwrap_or_default(),
         },
@@ -197,6 +199,7 @@ fn usage_text() -> &'static str {
   qingyu-cli search \"<词条或拼音>\"
   qingyu-cli conflicts [--json]
   qingyu-cli predict \"<上文>\"
+  qingyu-cli stop-local-service   停止清语的本机识别常驻服务
 可选参数:
   --data-dir <目录>   指定独立词库与配置目录
   --local-engine qwen|sensevoice|xasr  仅对本次 health 或 transcribe 生效
@@ -344,6 +347,15 @@ async fn main() -> ExitCode {
         Command::Version => {
             println!("qingyu-cli {VERSION}");
             return ExitCode::SUCCESS;
+        }
+        Command::StopLocalService => {
+            return match qingyu_platform::LocalServiceController::stop() {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(err) => {
+                    eprintln!("{err}");
+                    ExitCode::FAILURE
+                }
+            };
         }
         Command::Providers => {
             if parsed.json {
@@ -530,7 +542,7 @@ async fn main() -> ExitCode {
             }
             ExitCode::SUCCESS
         }
-        Command::Help | Command::Version | Command::Providers => ExitCode::SUCCESS,
+        Command::Help | Command::Version | Command::StopLocalService | Command::Providers => ExitCode::SUCCESS,
     }
 }
 
@@ -548,6 +560,7 @@ mod tests {
         let x = parse_args(["health", "--local-engine", "xasr", "--json"]).unwrap();
         assert_eq!(x.local_engine, Some(LocalQwenASRClient::XASR_ADDRESS));
         assert!(parse_args(["transcribe", "a.wav", "--local-engine", "other"]).is_err());
+        assert_eq!(parse_args(["stop-local-service"]).unwrap().command, Command::StopLocalService);
         let p = parse_args(["providers", "--json"]).unwrap();
         assert_eq!(p.command, Command::Providers);
         assert!(p.json);

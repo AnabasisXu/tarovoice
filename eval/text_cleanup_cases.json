@@ -1,0 +1,120 @@
+{
+ "note": "Rule-based cleanup with the default settings and dictionary. Checked by the Swift and the Rust tests.",
+ "cases": [
+  {
+   "input": "嗯，那个，明天开会。",
+   "scene": "general",
+   "expected": "明天开会。"
+  },
+  {
+   "input": "那个 APP 又崩溃了。",
+   "scene": "general",
+   "expected": "那个 APP 又崩溃了。"
+  },
+  {
+   "input": "那个 3 号会议室有人吗？",
+   "scene": "general",
+   "expected": "那个 3 号会议室有人吗？"
+  },
+  {
+   "input": "然后就是 Python 的版本问题。",
+   "scene": "general",
+   "expected": "然后就是 Python 的版本问题。"
+  },
+  {
+   "input": "我要这个，那个，还有那个。",
+   "scene": "general",
+   "expected": "我要这个，那个，还有那个。"
+  },
+  {
+   "input": "选这个，那个，不要。",
+   "scene": "general",
+   "expected": "选这个，那个，不要。"
+  },
+  {
+   "input": "那个、这个，都行。",
+   "scene": "general",
+   "expected": "那个、这个，都行。"
+  },
+  {
+   "input": "我觉得，嗯，这个方案，呃，可以试试，嗯，但是，嗯，预算不够。",
+   "scene": "general",
+   "expected": "我觉得，这个方案，可以试试，但是，预算不够。"
+  },
+  {
+   "input": "前端/后端都要改,明天提交到 git hub。",
+   "scene": "general",
+   "expected": "前端/后端都要改，明天提交到 GitHub。"
+  },
+  {
+   "input": "1/3的人没来,其他人都到了。",
+   "scene": "general",
+   "expected": "1/3的人没来，其他人都到了。"
+  },
+  {
+   "input": "文件在/tmp/git hub/a.txt",
+   "scene": "general",
+   "expected": "文件在/tmp/git hub/a.txt"
+  },
+  {
+   "input": "Move the cursor to the left.",
+   "scene": "general",
+   "expected": "Move the cursor to the left."
+  },
+  {
+   "input": "You can type less and do more.",
+   "scene": "general",
+   "expected": "You can type less and do more."
+  },
+  {
+   "input": "I love type less.",
+   "scene": "general",
+   "expected": "I love Typeless."
+  },
+  {
+   "input": "第一，买菜。第二，做饭。",
+   "scene": "general",
+   "expected": "1. 买菜。\n2. 做饭。"
+  },
+  {
+   "input": "第一，价格低。第二，质量好。以上就是我的意见，大家看看。",
+   "scene": "general",
+   "expected": "1. 价格低。\n2. 质量好。\n以上就是我的意见，大家看看。"
+  },
+  {
+   "input": "产品方面，第一，改登录，第二，改支付。运营方面，第一，发公告，第二，拉新，第三，做活动。",
+   "scene": "general",
+   "expected": "产品方面，第一，改登录，第二，改支付。运营方面，第一，发公告，第二，拉新，第三，做活动。"
+  },
+  {
+   "input": "首先，定需求。其次，排时间。再次，写代码。最后，上线。",
+   "scene": "general",
+   "expected": "首先，定需求。其次，排时间。再次，写代码。最后，上线。"
+  },
+  {
+   "input": "首先，定需求。其次，排时间。最后，上线。",
+   "scene": "general",
+   "expected": "1. 定需求。\n2. 排时间。\n3. 上线。"
+  },
+  {
+   "input": "第一，甲方。第二，乙方。第三，丙方。第四，丁方。第五，戊方。第六，己方。第七，庚方。",
+   "scene": "general",
+   "expected": "1. 甲方。\n2. 乙方。\n3. 丙方。\n4. 丁方。\n5. 戊方。\n6. 己方。\n7. 庚方。"
+  },
+  {
+   "input": "你好,\n我是小王。",
+   "scene": "general",
+   "expected": "你好，\n我是小王。"
+  },
+  {
+   "input": "def foo():\n    return 1",
+   "scene": "coding",
+   "expected": "def foo():\n    return 1"
+  },
+  {
+   "input": "升级到三点二点一版本。",
+   "scene": "general",
+   "expected": "升级到三点二点一版本。"
+  }
+ ]
+}

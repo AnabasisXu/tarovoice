@@ -199,7 +199,7 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                     let iw = ui.available_width();
                     ui.spacing_mut().item_spacing.y = 12.0;
                     let title = ui_text("浮窗样式预览");
-                    let note = ui_text("静态预览，随上方字号、配色与深浅外观实时更新");
+                    let note = ui_text("预览会随上方设置变化");
                     let note_w = text_width(ui, &note, theme.font(TypeScale::Note));
                     let note_rt = RichText::new(note)
                         .font(theme.font(TypeScale::Note))

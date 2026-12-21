@@ -237,6 +237,8 @@ pub fn apply_windows_terminology(text: &str, resolved: InterfaceLanguage) -> Str
         ("菜单栏", "系统托盘"),
         ("Menu bar", "System tray"),
         ("menu bar", "system tray"),
+        ("System Settings", "Settings"),
+        ("システム設定", "設定"),
         ("メニューバー", "システムトレイ"),
         // Wording about the system itself
         ("follow macOS", "follow Windows"),

@@ -4,6 +4,8 @@ pub enum TrayEvent {
     OpenMainWindow,
     ToggleDictation,
     ToggleLauncher,
+    /// The PC is going to sleep, or the session was locked or disconnected.
+    SessionPaused,
     Quit,
 }
 
@@ -40,6 +42,9 @@ mod imp {
         BITMAPV5HEADER, BI_BITFIELDS, DIB_RGB_COLORS, HBITMAP,
     };
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::System::RemoteDesktop::{
+        WTSRegisterSessionNotification, WTSUnRegisterSessionNotification, NOTIFY_FOR_THIS_SESSION,
+    };
     use windows::Win32::System::Threading::{CreateMutexW, GetCurrentProcessId, ReleaseMutex};
     use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
     use windows::Win32::UI::Shell::{
@@ -57,7 +62,8 @@ mod imp {
         TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, WINEVENT_OUTOFCONTEXT,
         WINEVENT_SKIPOWNPROCESS, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_DESTROY, WM_LBUTTONUP,
         WM_NCCREATE, WM_NULL, WM_RBUTTONUP, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-        WS_OVERLAPPED,
+        WS_OVERLAPPED, EVENT_SYSTEM_DESKTOPSWITCH, KillTimer, PBT_APMSUSPEND, SetTimer, WM_POWERBROADCAST,
+        WM_TIMER, WM_WTSSESSION_CHANGE, WTS_CONSOLE_DISCONNECT, WTS_REMOTE_DISCONNECT, WTS_SESSION_LOCK,
     };
 
     use super::TrayEvent;
@@ -66,6 +72,7 @@ mod imp {
     const WM_TRAY_ICON: u32 = WM_APP + 1;
     const WM_UPDATE_TOOLTIP: u32 = WM_APP + 2;
     const TRAY_ICON_ID: u32 = 1;
+    const ADD_ICON_TIMER: usize = 1;
 
     const CMD_OPEN: usize = 1001;
     const CMD_DICTATE: usize = 1002;
@@ -107,6 +114,19 @@ mod imp {
         if id_object == OBJID_WINDOW.0 && id_child == 0 && is_trackable_external_hwnd(hwnd) {
             LAST_EXTERNAL_HWND.store(hwnd.0 as isize, Ordering::SeqCst);
         }
+    }
+
+    /// UAC prompts and Ctrl+Alt+Del take the keyboard to another desktop, together with its key-ups.
+    unsafe extern "system" fn desktop_switch_proc(
+        _hook: HWINEVENTHOOK,
+        _event: u32,
+        _hwnd: HWND,
+        _id_object: i32,
+        _id_child: i32,
+        _event_thread: u32,
+        _event_time: u32,
+    ) {
+        crate::hotkey::release_all_keys(true);
     }
 
     /// Snapshots the external window for a tray interaction. Must run before we call
@@ -273,15 +293,33 @@ mod imp {
 
         let state_ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut TrayWindowState;
         if let Some(state) = state_ptr.as_ref() {
-            if msg == state.taskbar_created && state.taskbar_created != 0 {
+            if (msg == state.taskbar_created && state.taskbar_created != 0)
+                || (msg == WM_TIMER && wparam.0 == ADD_ICON_TIMER)
+            {
                 let tip = state
                     .shared
                     .lock()
                     .map(|g| g.tooltip.clone())
                     .unwrap_or_default();
                 let nid = build_nid(hwnd, state.hicon, &tip);
-                let _ = Shell_NotifyIconW(NIM_ADD, &nid);
+                // Explorer may still be starting at sign-in, so keep trying until the icon is there.
+                if Shell_NotifyIconW(NIM_ADD, &nid).as_bool() {
+                    let _ = KillTimer(hwnd, ADD_ICON_TIMER);
+                } else {
+                    SetTimer(hwnd, ADD_ICON_TIMER, 2_000, None);
+                }
                 return LRESULT(0);
+            }
+            if msg == WM_WTSSESSION_CHANGE {
+                crate::hotkey::release_all_keys(false);
+                let reason = wparam.0 as u32;
+                if matches!(reason, WTS_SESSION_LOCK | WTS_CONSOLE_DISCONNECT | WTS_REMOTE_DISCONNECT) {
+                    let _ = state.tx.send(TrayEvent::SessionPaused);
+                }
+                return LRESULT(0);
+            }
+            if msg == WM_POWERBROADCAST && wparam.0 as u32 == PBT_APMSUSPEND {
+                let _ = state.tx.send(TrayEvent::SessionPaused);
             }
             if msg == WM_UPDATE_TOOLTIP {
                 let tip = state
@@ -342,6 +380,7 @@ mod imp {
                 let _ = Shell_NotifyIconW(NIM_DELETE, &nid);
                 let _ = state;
             }
+            let _ = WTSUnRegisterSessionNotification(hwnd);
             let _ = DestroyWindow(hwnd);
             return LRESULT(0);
         }
@@ -509,7 +548,10 @@ mod imp {
                             .map(|g| g.tooltip.clone())
                             .unwrap_or_default();
                         let nid = build_nid(hwnd, hicon, &tip);
-                        let _ = Shell_NotifyIconW(NIM_ADD, &nid);
+                        if !Shell_NotifyIconW(NIM_ADD, &nid).as_bool() {
+                            SetTimer(hwnd, ADD_ICON_TIMER, 2_000, None);
+                        }
+                        let _ = WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION);
                         let _ = ready_tx.send(Ok(hwnd.0 as usize));
 
                         let fg_hook = SetWinEventHook(
@@ -520,6 +562,15 @@ mod imp {
                             0,
                             0,
                             WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
+                        );
+                        let desktop_hook = SetWinEventHook(
+                            EVENT_SYSTEM_DESKTOPSWITCH,
+                            EVENT_SYSTEM_DESKTOPSWITCH,
+                            None,
+                            Some(desktop_switch_proc),
+                            0,
+                            0,
+                            WINEVENT_OUTOFCONTEXT,
                         );
                         let initial_fg = GetForegroundWindow();
                         if is_trackable_external_hwnd(initial_fg) {
@@ -539,8 +590,10 @@ mod imp {
                             DispatchMessageW(&msg);
                         }
 
-                        if !fg_hook.is_invalid() {
-                            let _ = UnhookWinEvent(fg_hook);
+                        for hook in [fg_hook, desktop_hook] {
+                            if !hook.is_invalid() {
+                                let _ = UnhookWinEvent(hook);
+                            }
                         }
 
                         let _ = Shell_NotifyIconW(NIM_DELETE, &nid);

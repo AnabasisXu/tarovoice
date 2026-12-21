@@ -5,32 +5,40 @@ import QingYuCore
 struct QingYuCLI {
     @MainActor
     static func main() async {
-        let args = Array(CommandLine.arguments.dropFirst())
-        if args.isEmpty || args.contains("--help") || args.contains("-h") {
+        let options: CLIOptions
+        do {
+            options = try CLIOptions(Array(CommandLine.arguments.dropFirst()))
+        } catch {
+            fputs("\(error.localizedDescription)\n", stderr)
+            exit(2)
+        }
+        guard !options.help, let cmd = options.positionals.first else {
             printUsage()
             return
         }
+        guard CLIOptions.commands.contains(cmd) else {
+            fputs("未知命令: \(cmd)\n", stderr)
+            printUsage()
+            exit(2)
+        }
+        // Commands and flags may come in any order. `args[1]` is the text or path.
+        let args = options.positionals
+        if ["format", "transcribe"].contains(cmd), args.count < 2 {
+            fputs(cmd == "format" ? "缺少文本参数\n" : "缺少音频路径参数\n", stderr)
+            exit(2)
+        }
 
-        let dataDir: URL? = value(after: "--data-dir", in: args).map { URL(fileURLWithPath: $0, isDirectory: true) }
-        let store = LexiconStore(dataDirectory: dataDir)
-        if ["health", "transcribe"].contains(args[0]), args.contains("--local-engine") {
-            let choices = ["qwen": LocalQwenASRClient.sharedAddress,
-                           "sensevoice": LocalQwenASRClient.senseVoiceAddress,
-                           "xasr": LocalQwenASRClient.xasrAddress]
-            guard let name = value(after: "--local-engine", in: args),
-                  let address = choices[name.lowercased()] else {
-                fputs("请指定 --local-engine qwen|sensevoice|xasr\n", stderr)
-                exit(2)
-            }
+        let store = LexiconStore(dataDirectory: options.dataDir)
+        if let problem = store.lastPersistenceError { fputs("\(problem)\n", stderr) }
+        if let address = options.localEngine, ["health", "transcribe"].contains(cmd) {
             store.settings.asrMode = .localQwenHTTP
             store.settings.localQwenURL = address
         }
         let pipeline = DictationPipeline(store: store)
-        pipeline.localAgentEnabled = args.contains("--local-agent")
-        let scene = value(after: "--scene", in: args).flatMap(SceneMode.init(rawValue:)) ?? .general
-        let jsonOut = args.contains("--json")
+        pipeline.localAgentEnabled = options.localAgent
+        let scene = options.scene
+        let jsonOut = options.json
 
-        let cmd = args[0]
         switch cmd {
         case "health":
             let health = await pipeline.makeASRClient(metadataOnly: true).checkHealth()
@@ -49,18 +57,10 @@ struct QingYuCLI {
             if !health.isHealthy { exit(1) }
 
         case "format":
-            guard args.count >= 2 else {
-                fputs("缺少文本参数\n", stderr)
-                exit(2)
-            }
             let session = await pipeline.buildSession(rawText: args[1], sceneOverride: scene)
             jsonOut ? printSessionJSON(session) : printSession(session)
 
         case "transcribe":
-            guard args.count >= 2 else {
-                fputs("缺少音频路径参数\n", stderr)
-                exit(2)
-            }
             let url = URL(fileURLWithPath: args[1]).standardizedFileURL
             do {
                 let session = try await pipeline.processAudioFile(
@@ -138,15 +138,8 @@ struct QingYuCLI {
             }
 
         default:
-            fputs("未知命令: \(cmd)\n", stderr)
-            printUsage()
-            exit(2)
+            break
         }
-    }
-
-    private static func value(after flag: String, in args: [String]) -> String? {
-        guard let idx = args.firstIndex(of: flag), idx + 1 < args.count else { return nil }
-        return args[idx + 1]
     }
 
     private static func printJSON(_ obj: [String: Any]) {

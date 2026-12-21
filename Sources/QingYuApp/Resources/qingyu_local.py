@@ -114,8 +114,12 @@ class Worker:
                 self.session = None
                 gc.collect()
                 mlx = sys.modules.get("mlx.core")
-                if hasattr(mlx, "clear_cache"):
-                    mlx.clear_cache()
+                # Best effort. An error here would escape reconcile().result() and end the server.
+                try:
+                    if hasattr(mlx, "clear_cache"):
+                        mlx.clear_cache()
+                except (RuntimeError, OSError):
+                    pass
             return
         self.free_checks += 1
         if self.free_checks < 2 or self.session is not None or time.monotonic() < self.retry_after:

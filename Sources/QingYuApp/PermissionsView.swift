@@ -39,7 +39,7 @@ struct PermissionsView: View {
                             status: viewModel.accessibilityTrusted ? uiText("已授权") : uiText("未授权"),
                             granted: viewModel.accessibilityTrusted,
                             reason: uiText("在其他应用中自动粘贴文字。未授权时只复制到剪贴板，仍可使用试写区。"),
-                            primaryTitle: uiText("打开系统授权"),
+                            primaryTitle: uiText("打开系统设置"),
                             primaryAction: {
                                 viewModel.requestAccessibilityPermission()
                             }
@@ -76,6 +76,7 @@ struct PermissionsView: View {
                                         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(active ? QingYuTheme.accentBorder : QingYuTheme.border, lineWidth: 1))
                                     }
                                     .buttonStyle(.plain)
+                                    .accessibilityAddTraits(active ? .isSelected : [])
                                 }
                             }
 
@@ -120,8 +121,8 @@ struct PermissionsView: View {
                             VStack(alignment: .leading, spacing: 8) {
                                 Label(uiText("本机数据"), systemImage: "folder.badge.gearshape")
                                     .font(.qingYu(.section, weight: .semibold))
-                                Text(uiText("词库、联想、设置和历史记录保存在\n\(viewModel.displayedDataDirectory)"))
-                                    .font(.qingYu(.note, design: .monospaced))
+                                Text(dataLocation)
+                                    .font(.qingYu(.note))
                                     .foregroundStyle(QingYuTheme.inkSecondary)
                                     .textSelection(.enabled)
                                 Text(uiText("清语通过全局快捷键工作，无需在系统设置中添加输入法。"))
@@ -142,6 +143,13 @@ struct PermissionsView: View {
             }
         }
         .onAppear { viewModel.refreshPermissions() }
+    }
+
+    private var dataLocation: AttributedString {
+        let path = viewModel.displayedDataDirectory
+        var text = AttributedString(uiText("词库、联想、设置和历史记录保存在\n\(path)"))
+        if let range = text.range(of: path) { text[range].font = .qingYu(.note, design: .monospaced) }
+        return text
     }
 
     private var privateAppsCard: some View {
@@ -206,9 +214,11 @@ struct PermissionsView: View {
         panel.allowedContentTypes = [.application]
         panel.directoryURL = URL(fileURLWithPath: "/Applications", isDirectory: true)
         guard panel.runModal() == .OK, let url = panel.url,
-              let bundleID = Bundle(url: url)?.bundleIdentifier,
-              !viewModel.settings.privateAppBundleIDs.contains(where: { $0.caseInsensitiveCompare(bundleID) == .orderedSame })
-        else { return }
+              let bundleID = Bundle(url: url)?.bundleIdentifier else { return }
+        guard !viewModel.pipeline.isPrivateApp(bundleID: bundleID) else {
+            viewModel.showBanner(uiText("已在列表中"))
+            return
+        }
         viewModel.settings.privateAppBundleIDs.append(bundleID)
         viewModel.persistSettings()
     }

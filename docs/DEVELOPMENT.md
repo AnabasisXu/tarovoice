@@ -30,13 +30,13 @@ cd tarovoice
 # 2. 启动应用（数据独立存于 ./data，不污染其他目录）
 ./scripts/run.sh
 
-# 3.（可选）打包成可直接拖拽安装的 DMG（dist/QingYu-v0.8.8-arm64.dmg）
-./scripts/build-dmg.sh 0.8.8
+# 3.（可选）打包成可直接拖拽安装的 DMG（dist/QingYu-v0.9.0-arm64.dmg）
+./scripts/build-dmg.sh 0.9.0
 
 # 4.（可选，维护者发布）使用本机 Apple Developer ID 签名并公证
 # SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" \
 # NOTARY_PROFILE="your-notarytool-profile" \
-#   ./scripts/build-dmg.sh 0.8.8
+#   ./scripts/build-dmg.sh 0.9.0
 ```
 
 ---
@@ -73,12 +73,12 @@ macOS 可从[发布页](https://github.com/cloveric/tarovoice/releases/latest)�
 
 | 检查项 | 命令 | 结果 |
 | :--- | :--- | :--- |
-| 核心库单元测试（含云端协议 Mock 与 173 条 AI 润色质量基线） | `swift test` (`QingYuCoreTests`) | **76 / 76 通过** |
-| 应用状态、直接上屏与密钥不落盘测试 | `swift test` (`QingYuAppTests`) | **73 / 73 通过** |
+| 核心库单元测试（含云端协议 Mock 与 173 条 AI 润色质量基线） | `swift test` (`QingYuCoreTests`) | **89 / 89 通过** |
+| 应用状态、直接上屏与密钥不落盘测试 | `swift test` (`QingYuAppTests`) | **92 / 92 通过** |
 | Swift 6 严格并发模式编译 | `swift build -Xswiftc -swift-version -Xswiftc 6` | **通过** |
-| Windows 版 Rust 工作区单元测试（在 Mac 上运行，含 173 条共用 AI 润色质量基线） | `cargo test --workspace --locked` | **143 / 143 通过** |
+| Windows 版 Rust 工作区单元测试（在 Mac 上运行，含 173 条共用 AI 润色质量基线） | `cargo test --workspace --locked` | **164 / 164 通过** |
 | Windows x64 持续集成测试（Rust 工作区） | `cargo test --workspace --locked` | [测试与正式包冒烟验证通过](https://github.com/cloveric/tarovoice/actions/runs/50697151089) |
-| Python 评测脚本与常驻服务单元测试 | `python3 -B -m unittest discover -s eval -p 'test*.py'` | **16 / 16 通过** |
+| Python 评测脚本、常驻服务与手机桥接单元测试 | `python3 -B -m unittest discover -s eval -p 'test*.py'` | **25 / 25 通过** |
 | Release 打包、签名与 DMG 校验 | `build-app.sh release` + `codesign` + `build-dmg.sh` | **通过（本地构建与磁盘镜像校验，正式包见 GitHub Releases）** |
 
 ### 2. 本机 Qwen3-ASR 0.6B 合成语音基线（⚠️ 非真实人声）
@@ -116,8 +116,8 @@ tarovoice/
 │   ├── QingYuApp/                # 原生 SwiftUI + AppKit 应用（向导/浮窗/设置/词库/钥匙串/图标）
 │   └── QingYuCLI/                # 命令行调试与评测工具
 ├── Tests/
-│   ├── QingYuCoreTests/          # 40 项核心、回归与离线云端 Mock 测试
-│   └── QingYuAppTests/           # 23 项状态、浮标、直接上屏与隐私落盘测试
+│   ├── QingYuCoreTests/          # 核心、回归与离线云端 Mock 测试
+│   └── QingYuAppTests/           # 状态、浮标、直接上屏与隐私落盘测试
 ├── scripts/
 │   ├── build-app.sh              # 编译并打包 dist/QingYu.app + AppIcon.icns
 │   ├── build-dmg.sh              # 制作可拖拽安装的 DMG 镜像

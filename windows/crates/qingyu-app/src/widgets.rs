@@ -970,13 +970,15 @@ pub fn segmented_control<T: Copy + PartialEq>(
     let gap = 2.0;
     // Grow segment width if a localized label (e.g. EN/JA) exceeds the requested minimum width.
     let font_bold = theme.font_bold(TypeScale::Action);
-    let max_label_w = items
-        .iter()
-        .map(|(_, l)| ui.painter().layout_no_wrap(l.clone(), font_bold.clone(), theme.ink).size().x)
-        .fold(0.0_f32, f32::max);
-    let min_needed = (max_label_w + 18.0) * n as f32 + pad * 2.0 + gap * (n - 1) as f32;
+    let label_ws: Vec<f32> = items.iter().map(|(_, l)| text_width(ui, l, font_bold.clone())).collect();
+    let max_label_w = label_ws.iter().copied().fold(0.0_f32, f32::max);
+    let gaps = pad * 2.0 + gap * (n - 1) as f32;
+    let min_needed = (max_label_w + 18.0) * n as f32 + gaps;
     let effective_width = total_width.max(min_needed).min(ui.available_width().max(total_width));
-    let seg_w = ((effective_width - pad * 2.0 - gap * (n - 1) as f32) / n as f32).max(28.0);
+    // Equal segments while every label fits, otherwise each gets what its own label needs.
+    let spare = (effective_width - gaps - label_ws.iter().sum::<f32>()) / n as f32;
+    let equal = min_needed <= effective_width;
+    let seg_w = |label_w: f32| if equal { (effective_width - gaps) / n as f32 } else { label_w + spare }.max(28.0);
     let seg_h = (height - pad * 2.0).max(20.0);
 
     let (outer, _) = ui.allocate_exact_size(vec2(effective_width, height), Sense::hover());
@@ -988,9 +990,10 @@ pub fn segmented_control<T: Copy + PartialEq>(
         p.rect_stroke(outer, CornerRadius::same(10), Stroke::new(1.0_f32, theme.border), StrokeKind::Inside);
     }
 
-    for (i, (val, label)) in items.iter().enumerate() {
-        let x = outer.left() + pad + i as f32 * (seg_w + gap);
-        let seg_rect = Rect::from_min_size(pos2(x, outer.top() + pad), vec2(seg_w, seg_h));
+    let mut x = outer.left() + pad;
+    for ((val, label), label_w) in items.iter().zip(label_ws) {
+        let seg_rect = Rect::from_min_size(pos2(x, outer.top() + pad), vec2(seg_w(label_w), seg_h));
+        x = seg_rect.right() + gap;
         let resp = ui
             .allocate_rect(seg_rect, Sense::click())
             .on_hover_cursor(CursorIcon::PointingHand);
@@ -1009,7 +1012,8 @@ pub fn segmented_control<T: Copy + PartialEq>(
             }
             let fg = if selected { theme.ink } else { theme.ink_secondary };
             let font = if selected { theme.font_bold(TypeScale::Action) } else { theme.font(TypeScale::Action) };
-            p.text(seg_rect.center(), Align2::CENTER_CENTER, label, font, fg);
+            let galley = elided_galley(p, label, font, fg, seg_rect.width() - 4.0);
+            p.galley(seg_rect.center() - galley.size() * 0.5, galley, fg);
         }
     }
     changed
@@ -1372,13 +1376,14 @@ pub fn styled_text_edit(
     width: f32,
     id_override: Option<Id>,
 ) -> Response {
-    let frame = Frame::new()
+    let mut frame = Frame::new()
         .fill(theme.surface)
         .stroke(Stroke::new(1.0_f32, theme.border))
         .corner_radius(CornerRadius::same(8))
-        .inner_margin(Margin::symmetric(10, 6));
-    let mut inner_resp: Option<Response> = None;
-    frame.show(ui, |ui| {
+        .inner_margin(Margin::symmetric(10, 6))
+        .begin(ui);
+    let resp = {
+        let ui = &mut frame.content_ui;
         ui.set_width((width - 22.0).max(40.0)); // padding + border
         let mut te = TextEdit::singleline(value)
             .frame(false)
@@ -1388,15 +1393,53 @@ pub fn styled_text_edit(
             .hint_text(
                 RichText::new(placeholder)
                     .font(theme.font(TypeScale::Action))
-                    .color(with_alpha(theme.ink_tertiary, 0.72)),
+                    .color(theme.ink_tertiary),
             )
             .desired_width(f32::INFINITY);
         if let Some(id) = id_override {
             te = te.id(id);
         }
-        inner_resp = Some(ui.add(te));
-    });
-    inner_resp.expect("text edit rendered")
+        ui.add(te)
+    };
+    if resp.has_focus() {
+        frame.frame.stroke.color = theme.accent;
+    }
+    frame.end(ui);
+    resp
+}
+
+/// A text field that hands over its text when it is left or Enter is pressed, not on every key.
+pub fn committed_text_edit(
+    ui: &mut Ui,
+    theme: &Theme,
+    id: Id,
+    current: &str,
+    placeholder: &str,
+    width: f32,
+) -> Option<String> {
+    let mut draft = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_else(|| current.to_owned());
+    let resp = styled_text_edit(ui, theme, &mut draft, placeholder, false, width, Some(id));
+    if resp.has_focus() {
+        ui.data_mut(|d| d.insert_temp(id, draft));
+        return None;
+    }
+    ui.data_mut(|d| d.remove_temp::<String>(id));
+    (resp.lost_focus() && draft != current).then_some(draft)
+}
+
+/// Outlines the control that Tab has reached. Text fields show their focus themselves.
+pub fn keyboard_focus_ring(ctx: &egui::Context, theme: &Theme) {
+    let Some(resp) = ctx.memory(|m| m.focused()).and_then(|id| ctx.read_response(id)) else {
+        return;
+    };
+    if TextEdit::load_state(ctx, resp.id).is_none() && resp.interact_rect.is_positive() {
+        ctx.layer_painter(resp.layer_id).rect_stroke(
+            resp.interact_rect.expand(2.0),
+            CornerRadius::same(8),
+            Stroke::new(1.5_f32, theme.accent),
+            StrokeKind::Outside,
+        );
+    }
 }
 
 pub fn styled_multiline_edit(
@@ -1410,33 +1453,39 @@ pub fn styled_multiline_edit(
     font_scale: TypeScale,
     mono: bool,
 ) -> Response {
-    let mut out_resp: Option<Response> = None;
-    Frame::new()
+    let mut frame = Frame::new()
         .fill(bg)
         .stroke(Stroke::new(1.0_f32, theme.border))
         .corner_radius(CornerRadius::same(9))
         .inner_margin(Margin::same(10))
-        .show(ui, |ui| {
-            let inner_h = (height - 20.0).max(40.0);
-            ui.set_min_height(inner_h);
-            ui.set_width(ui.available_width());
-            ScrollArea::vertical()
-                .id_salt(id_salt)
-                .max_height(inner_h)
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    let font = if mono { theme.font_mono(font_scale) } else { theme.font(font_scale) };
-                    let te = TextEdit::multiline(value)
-                        .frame(false)
-                        .font(font.clone())
-                        .text_color(theme.ink)
-                        .hint_text(RichText::new(placeholder).font(font).color(with_alpha(theme.ink_tertiary, 0.72)))
-                        .desired_width(f32::INFINITY)
-                        .min_size(vec2(ui.available_width(), inner_h - 4.0));
-                    out_resp = Some(ui.add(te));
-                });
-        });
-    out_resp.expect("multiline edit rendered")
+        .begin(ui);
+    let resp = {
+        let ui = &mut frame.content_ui;
+        let inner_h = (height - 20.0).max(40.0);
+        ui.set_min_height(inner_h);
+        ui.set_width(ui.available_width());
+        ScrollArea::vertical()
+            .id_salt(id_salt)
+            .max_height(inner_h)
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                let font = if mono { theme.font_mono(font_scale) } else { theme.font(font_scale) };
+                let te = TextEdit::multiline(value)
+                    .frame(false)
+                    .font(font.clone())
+                    .text_color(theme.ink)
+                    .hint_text(RichText::new(placeholder).font(font).color(theme.ink_tertiary))
+                    .desired_width(f32::INFINITY)
+                    .min_size(vec2(ui.available_width(), inner_h - 4.0));
+                ui.add(te)
+            })
+            .inner
+    };
+    if resp.has_focus() {
+        frame.frame.stroke.color = theme.accent;
+    }
+    frame.end(ui);
+    resp
 }
 
 /// Compact globe dropdown for switching `InterfaceLanguage`.
@@ -1823,6 +1872,12 @@ pub fn is_loopback_host(host: &str) -> bool {
         host.to_ascii_lowercase().as_str(),
         "127.0.0.1" | "localhost" | "::1" | "[::1]"
     )
+}
+
+/// `text`, shortened with an ellipsis when it is wider than `max_width`.
+pub fn fit_text(ui: &Ui, text: &str, font: egui::FontId, max_width: f32) -> String {
+    let galley = elided_galley(ui.painter(), text, font, Color32::PLACEHOLDER, max_width);
+    galley.rows.iter().flat_map(|row| row.glyphs.iter().map(|g| g.chr)).collect()
 }
 
 pub fn elided_galley(

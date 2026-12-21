@@ -482,7 +482,7 @@ impl LocalQwenASRClient {
                                     health.is_sense_voice = model.to_ascii_lowercase().contains("sensevoice");
                                     return health;
                                 }
-                                let detail = cap.detail.unwrap_or_else(|| format!("{address} 暂未就绪"));
+                                let detail = cap.detail.unwrap_or_else(|| ui_text_fmt("{0} 暂未就绪。", &[&address]));
                                 let state = match cap.state.as_deref() {
                                     Some("offline") => LocalServiceState::Offline,
                                     Some("loading" | "starting") => LocalServiceState::Loading,
@@ -766,13 +766,6 @@ impl LocalQwenASRClient {
         if !meta.is_file() {
             return Err(ASRError::MissingAudioFile(audio_file.display().to_string()));
         }
-        if meta.len() as usize > MAX_AUDIO_BYTES {
-            let actual_mb = ((meta.len() as usize) / (1024 * 1024)).max(1);
-            return Err(ASRError::AudioTooLarge(
-                actual_mb,
-                MAX_AUDIO_BYTES / (1024 * 1024),
-            ));
-        }
         let path_str = standardized_local_path(audio_file);
 
         let shared = self.validated_base_url()?;
@@ -791,6 +784,12 @@ impl LocalQwenASRClient {
 
         let timeout_secs = CloudASRSupport::effective_timeout(self.timeout_seconds, meta.len());
         if self.should_use_multipart_upload(&target) {
+            if meta.len() as usize > MAX_AUDIO_BYTES {
+                return Err(ASRError::AudioTooLarge(
+                    meta.len() as usize / (1024 * 1024),
+                    MAX_AUDIO_BYTES / (1024 * 1024),
+                ));
+            }
             return self
                 .post_multipart_wav(audio_file, &target, timeout_secs, sense_voice)
                 .await;
@@ -863,10 +862,13 @@ impl LocalQwenASRClient {
         };
         let latency = start.elapsed().as_millis() as i64;
         let status = resp.status().as_u16();
-        let bytes = resp
-            .bytes()
-            .await
-            .map_err(|e| ASRError::ServiceUnavailable(e.to_string()))?;
+        let bytes = resp.bytes().await.map_err(|e| {
+            if e.is_timeout() {
+                ASRError::Timeout(timeout_secs)
+            } else {
+                ASRError::ServiceUnavailable(e.to_string())
+            }
+        })?;
 
         if let Ok(parsed) = serde_json::from_slice::<MobileTranscribeReply>(&bytes) {
             if status == 200 && parsed.ok != Some(false) {
@@ -879,7 +881,7 @@ impl LocalQwenASRClient {
                     .as_deref()
                     .map(str::trim)
                     .filter(|s| !s.is_empty())
-                    .map(|m| format!("电脑 · {m}"))
+                    .map(|m| ui_text_fmt("电脑 · {0}", &[m]))
                     .unwrap_or_else(|| {
                         if sense_voice {
                             "SenseVoice".to_owned()
@@ -950,14 +952,36 @@ impl LocalQwenASRClient {
         let status = resp.status().as_u16();
         let xasr = Self::is_xasr_address(base.as_str())
             || resp.headers().get("X-ASR-Model").is_some_and(|v| v == "X-ASR");
+        let content_type = resp
+            .headers()
+            .get("Content-Type")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.split(';').next())
+            .unwrap_or_default()
+            .trim()
+            .to_ascii_lowercase();
         let sense_voice = sense_voice || resp.headers().get("X-ASR-Model").is_some_and(|v| v == "SenseVoice");
-        let bytes = resp
-            .bytes()
-            .await
-            .map_err(|e| ASRError::ServiceUnavailable(e.to_string()))?;
-        let body = String::from_utf8_lossy(&bytes).trim().to_string();
+        let bytes = resp.bytes().await.map_err(|e| {
+            if e.is_timeout() {
+                ASRError::Timeout(timeout_secs)
+            } else {
+                ASRError::ServiceUnavailable(e.to_string())
+            }
+        })?;
+        let mut body = String::from_utf8_lossy(&bytes).trim().to_string();
 
         if status == 200 {
+            // The protocol is plain text. Never type another service's JSON or web page as speech.
+            match content_type.as_str() {
+                "text/html" => return Err(ASRError::InvalidResponse),
+                "application/json" => {
+                    body = serde_json::from_slice::<serde_json::Value>(&bytes)
+                        .ok()
+                        .and_then(|reply| Some(reply.get("text")?.as_str()?.trim().to_string()))
+                        .ok_or(ASRError::InvalidResponse)?;
+                }
+                _ => {}
+            }
             if body.is_empty() {
                 return Err(ASRError::EmptyTranscript);
             }

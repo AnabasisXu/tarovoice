@@ -69,7 +69,7 @@ enum CloudASRSupport {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await session.data(for: request, delegate: NoRedirectDelegate())
+            (data, response) = try await session.data(for: request, within: timeoutSeconds)
         } catch let err as URLError {
             if err.code == .timedOut { throw ASRError.timeout(timeoutSeconds) }
             throw ASRError.serviceUnavailable(sanitizeErrorText(err.localizedDescription, secrets: secrets))
@@ -354,6 +354,7 @@ public final class VolcengineDoubaoASRClient: ASRTranscribing {
         let (data, http, latency) = try await CloudASRSupport.perform(req, session: session, timeoutSeconds: timeoutSeconds, secrets: secrets)
         guard let statusCode = http.value(forHTTPHeaderField: "X-Api-Status-Code"),
               !statusCode.isEmpty else { throw ASRError.invalidResponse }
+        if statusCode == "20000003" { throw ASRError.emptyTranscript } // Documented as silent audio.
         if statusCode != "20000000" {
             let apiMsg = http.value(forHTTPHeaderField: "X-Api-Message") ?? (String(data: data, encoding: .utf8) ?? "")
             let numeric = Int(statusCode) ?? http.statusCode

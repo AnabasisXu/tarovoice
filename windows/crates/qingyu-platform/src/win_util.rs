@@ -289,6 +289,15 @@ pub(crate) fn is_pid_alive(pid: u32) -> bool {
     unsafe { GetExitCodeProcess(handle.0, &mut code) }.is_ok() && code == STILL_ACTIVE.0 as u32
 }
 
+/// FILETIME units, comparable with a file's last write time.
+pub(crate) fn process_creation_time(process: HANDLE) -> Option<u64> {
+    use windows::Win32::Foundation::FILETIME;
+    let mut times = [FILETIME::default(); 4];
+    let [created, exited, kernel, user] = &mut times;
+    unsafe { windows::Win32::System::Threading::GetProcessTimes(process, created, exited, kernel, user) }.ok()?;
+    Some((u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime))
+}
+
 pub(crate) fn process_exe_basename_if_alive(pid: u32) -> Option<String> {
     if pid == 0 {
         return None;

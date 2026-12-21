@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use chrono::Utc;
@@ -76,6 +77,8 @@ pub struct LexiconStore {
     pub settings: AppSettings,
     pub ui_preferences: UiPreferences,
     pub last_persistence_error: Option<String>,
+    /// Grows with every reported problem, so that a repeated one is noticed too.
+    pub persistence_failures: u64,
     pub unreadable_files: HashSet<String>,
 }
 
@@ -102,6 +105,7 @@ impl LexiconStore {
             settings: AppSettings::default(),
             ui_preferences: UiPreferences::default(),
             last_persistence_error: None,
+            persistence_failures: 0,
             unreadable_files: HashSet::new(),
         };
         store.load_all(seed_if_empty);
@@ -113,21 +117,21 @@ impl LexiconStore {
     }
 
     pub fn load_all(&mut self, seed_if_empty: bool) {
-        if let Some(loaded) = self.read_json::<Vec<LexiconEntry>>(ENTRIES_FILE) {
+        if let Some(loaded) = self.read_rows::<LexiconEntry>(ENTRIES_FILE) {
             self.entries = loaded;
         } else if seed_if_empty && !self.unreadable_files.contains(ENTRIES_FILE) {
             self.entries = Self::default_entries();
             self.save_entries();
         }
 
-        if let Some(loaded) = self.read_json::<Vec<AssociationRule>>(ASSOCIATIONS_FILE) {
+        if let Some(loaded) = self.read_rows::<AssociationRule>(ASSOCIATIONS_FILE) {
             self.associations = loaded;
         } else if seed_if_empty && !self.unreadable_files.contains(ASSOCIATIONS_FILE) {
             self.associations = Self::default_associations();
             self.save_associations();
         }
 
-        if let Some(loaded) = self.read_json::<Vec<HistoryRecord>>(HISTORY_FILE) {
+        if let Some(loaded) = self.read_rows::<HistoryRecord>(HISTORY_FILE) {
             self.history = loaded;
         } else {
             self.history = Vec::new();
@@ -224,6 +228,9 @@ impl LexiconStore {
         }
         let ignore = ignoring_id.unwrap_or(candidate.id);
         let mut conflicts = Vec::new();
+        // “GitHub, github” is one alias, and an alias that only repeats the term is none.
+        let mut seen = HashSet::from([term.to_lowercase()]);
+        let aliases: Vec<&String> = candidate.aliases.iter().filter(|a| seen.insert(a.to_lowercase())).collect();
 
         for other in self.entries.iter().filter(|e| e.id != ignore) {
             if other.term.eq_ignore_ascii_case(term) || other.term.to_lowercase() == term.to_lowercase() {
@@ -234,11 +241,7 @@ impl LexiconStore {
                     vec![other.id],
                 ));
             }
-            if other
-                .aliases
-                .iter()
-                .any(|a| eq_ignore_case(a, term))
-            {
+            if !eq_ignore_case(&other.term, term) && other.aliases.iter().any(|a| eq_ignore_case(a, term)) {
                 conflicts.push(LexiconConflict::new(
                     ConflictSeverity::Warning,
                     LexiconConflictKind::AliasMatchesExistingTerm,
@@ -249,7 +252,7 @@ impl LexiconStore {
                     vec![other.id],
                 ));
             }
-            for alias in &candidate.aliases {
+            for &alias in &aliases {
                 if eq_ignore_case(&other.term, alias) {
                     conflicts.push(LexiconConflict::new(
                         ConflictSeverity::Warning,
@@ -291,7 +294,7 @@ impl LexiconStore {
             }
         }
 
-        for alias in &candidate.aliases {
+        for alias in aliases {
             if let Some(risk) = ChineseFormatter::number_or_negation_risk(alias, term) {
                 conflicts.push(LexiconConflict::new(
                     ConflictSeverity::Warning,
@@ -356,7 +359,7 @@ impl LexiconStore {
                     .iter()
                     .map(|e| e.term.as_str())
                     .collect::<Vec<_>>()
-                    .join("、");
+                    .join(&ui_text("、"));
                 let msg = ui_text_fmt("别名「{0}」同时指向：{1}", &[sample, &names]);
                 if seen.insert(msg.clone()) {
                     out.push(LexiconConflict::new(
@@ -376,7 +379,7 @@ impl LexiconStore {
                             .iter()
                             .map(|e| e.term.as_str())
                             .collect::<Vec<_>>()
-                            .join("、");
+                            .join(&ui_text("、"));
                         let msg = ui_text_fmt("「{0}」既是标准词，又是「{1}」的别名", &[&t.term, &names]);
                         if seen.insert(msg.clone()) {
                             let mut ids = vec![t.id];
@@ -393,7 +396,8 @@ impl LexiconStore {
             }
         }
 
-        out.sort_by(|a, b| b.severity.cmp(&a.severity));
+        // The maps above have no order of their own.
+        out.sort_by(|a, b| b.severity.cmp(&a.severity).then_with(|| a.message.cmp(&b.message)));
         out
     }
 
@@ -513,7 +517,7 @@ impl LexiconStore {
 
             if !reasons.is_empty() {
                 row.status = ImportRowStatus::Conflict;
-                row.detail = reasons.join("；");
+                row.detail = reasons.join(&ui_text("；"));
             } else if let Some(known) = terms.get(&key) {
                 let additions: Vec<&str> = row
                     .aliases
@@ -526,7 +530,7 @@ impl LexiconStore {
                     row.detail = ui_text("词条已存在，无新增别名");
                 } else {
                     row.status = ImportRowStatus::Merge;
-                    let joined = additions.join("、");
+                    let joined = additions.join(&ui_text("、"));
                     row.detail = ui_text_fmt("合并别名「{0}」", &[&joined]);
                 }
             } else {
@@ -679,20 +683,6 @@ impl LexiconStore {
                 }
                 row.term = parts[1].to_string();
                 row.aliases = vec![parts[0].to_string()];
-            } else if let Some((left, right)) = trimmed.split_once('=') {
-                let term = left.trim();
-                let aliases_raw = right.trim();
-                if term.is_empty() || aliases_raw.contains('=') {
-                    rows.push(make_invalid(n, line, ui_text("请使用「标准词=别名1,别名2」格式")));
-                    continue;
-                }
-                row.term = term.to_string();
-                row.aliases = aliases_raw
-                    .split([',', '，'])
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_string)
-                    .collect();
             }
             rows.push(classify_row(row));
         }
@@ -997,12 +987,13 @@ impl LexiconStore {
         Some(n)
     }
 
-    pub fn append_history(&mut self, record: HistoryRecord) {
+    /// False when the record exists only in memory. `last_persistence_error` may be about another file.
+    pub fn append_history(&mut self, record: HistoryRecord) -> bool {
         self.history.insert(0, record);
         if self.history.len() > HISTORY_CAP {
             self.history.truncate(HISTORY_CAP);
         }
-        self.save_history();
+        self.save_history()
     }
 
     pub fn update_history(
@@ -1192,8 +1183,46 @@ impl LexiconStore {
 
     // MARK: - Persistence Helpers
 
+    /// One bad row must not hide all the others and block every later save.
+    /// The untouched original is set aside before the readable rows replace it.
+    fn read_rows<T: DeserializeOwned>(&mut self, filename: &str) -> Option<Vec<T>> {
+        if let Some(all) = self.read_json(filename) {
+            return Some(all);
+        }
+        let original = fs::read(self.data_directory.join(filename)).ok()?;
+        let rows: Vec<serde_json::Value> = serde_json::from_slice(&original).ok()?;
+        let total = rows.len();
+        let good: Vec<T> = rows
+            .into_iter()
+            .filter_map(|row| serde_json::from_value(row).ok())
+            .collect();
+        if good.is_empty() {
+            return None;
+        }
+        let stem = filename.trim_end_matches(".json");
+        let backup = (1..)
+            .map(|n| format!("{stem}.backup-{n}.json"))
+            .find(|name| {
+                let path = self.data_directory.join(name);
+                !path.exists() || fs::read(&path).is_ok_and(|old| old == original)
+            })?;
+        fs::write(self.data_directory.join(&backup), &original).ok()?;
+        self.unreadable_files.remove(filename);
+        let skipped = (total - good.len()).to_string();
+        self.persistence_failed(ui_text_fmt(
+            "{0} 有 {1} 条无法读取，已跳过。原文件备份为 {2}",
+            &[filename, &skipped, &backup],
+        ));
+        Some(good)
+    }
+
     fn read_json<T: DeserializeOwned>(&mut self, filename: &str) -> Option<T> {
         let path = self.data_directory.join(filename);
+        // `replace_file_atomically` may have been cut off between its two renames.
+        let previous = append_ext(&path, ".bak");
+        if !path.exists() && previous.exists() {
+            let _ = fs::rename(&previous, &path);
+        }
         let bytes = match fs::read(&path) {
             Ok(b) => b,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -1202,8 +1231,7 @@ impl LexiconStore {
             }
             Err(_) => {
                 self.unreadable_files.insert(filename.to_string());
-                self.last_persistence_error =
-                    Some(ui_text_fmt("无法读取 {0}，已保留原文件", &[filename]));
+                self.persistence_failed(ui_text_fmt("无法读取 {0}，已保留原文件", &[filename]));
                 return None;
             }
         };
@@ -1214,17 +1242,20 @@ impl LexiconStore {
             }
             Err(_) => {
                 self.unreadable_files.insert(filename.to_string());
-                self.last_persistence_error =
-                    Some(ui_text_fmt("无法读取 {0}，已保留原文件", &[filename]));
+                self.persistence_failed(ui_text_fmt("无法读取 {0}，已保留原文件", &[filename]));
                 None
             }
         }
     }
 
+    fn persistence_failed(&mut self, message: String) {
+        self.last_persistence_error = Some(message);
+        self.persistence_failures += 1;
+    }
+
     fn write_json<T: Serialize>(&mut self, value: &T, filename: &str) -> bool {
         if self.unreadable_files.contains(filename) {
-            self.last_persistence_error =
-                Some(ui_text_fmt("{0} 未能读取，已停止覆盖", &[filename]));
+            self.persistence_failed(ui_text_fmt("{0} 未能读取，已停止覆盖", &[filename]));
             return false;
         }
         let path = self.data_directory.join(filename);
@@ -1232,8 +1263,7 @@ impl LexiconStore {
             Ok(b) => b,
             Err(e) => {
                 let err = e.to_string();
-                self.last_persistence_error =
-                    Some(ui_text_fmt("保存 {0} 失败，{1}", &[filename, &err]));
+                self.persistence_failed(ui_text_fmt("保存 {0} 失败，{1}", &[filename, &err]));
                 return false;
             }
         };
@@ -1241,12 +1271,15 @@ impl LexiconStore {
             let _ = fs::create_dir_all(parent);
         }
         let tmp = append_ext(&path, &format!(".{}.tmp", Uuid::new_v4().simple()));
-        if let Err(e) = fs::write(&tmp, &bytes).and_then(|()| replace_file_atomically(&tmp, &path))
-        {
+        // Without the flush, a power cut can leave a renamed but empty file.
+        let written = fs::File::create(&tmp).and_then(|mut file| {
+            file.write_all(&bytes)?;
+            file.sync_all()
+        });
+        if let Err(e) = written.and_then(|()| replace_file_atomically(&tmp, &path)) {
             let _ = fs::remove_file(&tmp);
             let err = e.to_string();
-            self.last_persistence_error =
-                Some(ui_text_fmt("保存 {0} 失败，{1}", &[filename, &err]));
+            self.persistence_failed(ui_text_fmt("保存 {0} 失败，{1}", &[filename, &err]));
             return false;
         }
         if self.unreadable_files.is_empty() {

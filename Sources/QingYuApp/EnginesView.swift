@@ -236,7 +236,7 @@ struct EnginesView: View {
                     if mode == .volcengineDoubao && cfg.volcAuthMode == .appKeyPair {
                         secretRow(
                             label: "App ID",
-                            placeholder: hasSecondary ? uiText("已保存（输入新值可覆盖）") : uiText("粘贴火山引擎 App ID"),
+                            placeholder: hasSecondary ? uiText("已保存，输入可替换") : uiText("粘贴火山引擎 App ID"),
                             isSaved: hasSecondary,
                             draft: $secondaryDraft,
                             onSave: {
@@ -252,7 +252,7 @@ struct EnginesView: View {
                     }
                     secretRow(
                         label: (mode == .volcengineDoubao && cfg.volcAuthMode == .appKeyPair) ? "Access Token" : "API Key",
-                        placeholder: hasPrimary ? uiText("已保存（输入新密钥可覆盖）") : uiText("粘贴 \(mode.shortTitle) 的 API Key"),
+                        placeholder: hasPrimary ? uiText("已保存，输入可替换") : keyPlaceholder(for: mode, auth: cfg.volcAuthMode),
                         isSaved: hasPrimary,
                         draft: $primaryDraft,
                         onSave: {
@@ -413,7 +413,7 @@ struct EnginesView: View {
 
             HStack(spacing: 12) {
                 if active {
-                    statusLabel(uiText("当前使用"), ok: true)
+                    statusLabel(uiText("当前使用"), ok: ready)
                 } else {
                     primaryButton(uiText("切换到\(mode.shortTitle)"), enabled: ready) {
                         viewModel.selectASRProvider(mode)
@@ -502,7 +502,7 @@ struct EnginesView: View {
                     SettingRowDivider()
                     SettingRow(uiText("模型"), cfg.model.isEmpty ? preset.localizedShortTitle : "\(preset.localizedShortTitle) · \(cfg.model)") {
                         HStack(spacing: 12) {
-                            statusLabel(configured ? uiText("已就绪") : uiText("待配置"), ok: configured)
+                            polishStatus(configured: configured)
                             plainButton(picking ? uiText("收起") : uiText("更换")) {
                                 viewModel.enginesUI.modelPickerOpen.toggle()
                                 viewModel.enginesUI.viewedPresetID = nil
@@ -914,10 +914,21 @@ struct EnginesView: View {
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(QingYuTheme.accentButtonBg))
     }
 
-    private func statusLabel(_ text: String, ok: Bool) -> some View {
-        Label(text, systemImage: ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+    /// Filled-in fields prove nothing. Only a successful test makes the model ready.
+    private func polishStatus(configured: Bool) -> some View {
+        guard configured else { return statusLabel(uiText("待配置"), ok: false) }
+        return switch viewModel.rewriteTestOutcome?.ok {
+        case true?: statusLabel(uiText("已就绪"), ok: true)
+        case false?: statusLabel(uiText("测试失败"), ok: false)
+        case nil: statusLabel(uiText("已填写，未测试"), ok: nil)
+        }
+    }
+
+    /// `nil` means not known yet.
+    private func statusLabel(_ text: String, ok: Bool?) -> some View {
+        Label(text, systemImage: ok.map { $0 ? "checkmark.circle.fill" : "exclamationmark.triangle.fill" } ?? "circle.dashed")
             .font(.qingYu(.action, weight: .medium))
-            .foregroundStyle(ok ? QingYuTheme.success : QingYuTheme.warning)
+            .foregroundStyle(ok.map { $0 ? QingYuTheme.success : QingYuTheme.warning } ?? QingYuTheme.inkSecondary)
             .lineLimit(1)
             .fixedSize()
     }
@@ -1055,7 +1066,8 @@ struct EnginesView: View {
 
             // Credentials for online / non-loopback custom
             if !isLocal {
-                if let asrMode = preset.reusableASR {
+                let canReuse = viewModel.settings.canReuseSpeechKey(for: preset.id, config: cfg)
+                if canReuse, let asrMode = preset.reusableASR {
                     let asrHasKey = viewModel.pipeline.resolveCredentials(for: asrMode, metadataOnly: true).hasPrimary
                     Toggle(
                         asrHasKey
@@ -1069,7 +1081,7 @@ struct EnginesView: View {
                     .font(.qingYu(.action, weight: .medium))
                 }
 
-                if !(cfg.reuseASRKey && preset.reusableASR != nil) {
+                if !(cfg.reuseASRKey && canReuse) {
                     if cfg.credentialMode == .environment {
                         labeledField(uiText("API Key 环境变量名"), text: Binding(
                             get: { cfg.apiKeyEnvVar },
@@ -1078,7 +1090,7 @@ struct EnginesView: View {
                     } else {
                         secretRow(
                             label: "API Key",
-                            placeholder: hasOwnKey ? uiText("已保存（输入新密钥可覆盖）") : uiText("粘贴 \(preset.localizedShortTitle) API Key"),
+                            placeholder: hasOwnKey ? uiText("已保存，输入可替换") : uiText("粘贴 \(preset.localizedShortTitle) API Key"),
                             isSaved: hasOwnKey,
                             draft: $llmKeyDraft,
                             onSave: {
@@ -1243,5 +1255,14 @@ struct EnginesView: View {
             TextField("", text: text).textFieldStyle(.roundedBorder)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Hint in an empty key field, the same on the engines page and in the setup guide.
+func keyPlaceholder(for mode: ASREngineMode, auth: VolcengineAuthMode) -> String {
+    switch mode {
+    case .volcengineDoubao where auth == .appKeyPair: uiText("粘贴 Access Token")
+    case .openAICompatibleCloud: uiText("粘贴 API Key")
+    default: uiText("粘贴 \(mode.shortTitle) API Key")
     }
 }

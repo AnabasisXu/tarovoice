@@ -114,14 +114,14 @@ impl CloudASRSupport {
 
     /// `reqwest`'s timeout covers the entire request (upload + inference), unlike macOS
     /// `URLSession`'s idle timeout. Keep clips up to ~30 s (at 16 kHz mono PCM16, 32 KB/s) at the
-    /// exact configured timeout and add 0.5 s per extra second of audio, capped at 300 s.
+    /// exact configured timeout and add 0.5 s per extra second of audio, capped at 600 s.
     pub(crate) fn effective_timeout(base_seconds: f64, audio_bytes: u64) -> f64 {
         let est_secs = audio_bytes as f64 / 32_000.0;
         let extra = (est_secs - 30.0).max(0.0) * 0.5;
-        (base_seconds + extra).min(300.0).max(base_seconds)
+        (base_seconds + extra).min(600.0).max(base_seconds)
     }
 
-    fn shared_client(no_proxy: bool) -> Result<&'static reqwest::Client, ASRError> {
+    pub(crate) fn shared_client(no_proxy: bool) -> Result<&'static reqwest::Client, ASRError> {
         static WITH_PROXY: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
         static NO_PROXY: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
         let slot = if no_proxy { &NO_PROXY } else { &WITH_PROXY };
@@ -173,7 +173,13 @@ impl CloudASRSupport {
         let bytes = resp
             .bytes()
             .await
-            .map_err(|e| ASRError::ServiceUnavailable(redact_secrets(&e.to_string(), secrets)))?
+            .map_err(|e| {
+                if e.is_timeout() {
+                    ASRError::Timeout(timeout_seconds)
+                } else {
+                    ASRError::ServiceUnavailable(redact_secrets(&e.to_string(), secrets))
+                }
+            })?
             .to_vec();
         if !(200..=299).contains(&status) {
             let raw = String::from_utf8_lossy(&bytes);
@@ -690,6 +696,9 @@ impl VolcengineDoubaoASRClient {
         let status_code = CloudASRSupport::header_str(&headers, "x-api-status-code")
             .filter(|s| !s.is_empty())
             .ok_or(ASRError::InvalidResponse)?;
+        if status_code == "20000003" {
+            return Err(ASRError::EmptyTranscript); // Documented as silent audio
+        }
         if status_code != "20000000" {
             let fallback_body = String::from_utf8_lossy(&data);
             let api_msg = CloudASRSupport::header_str(&headers, "x-api-message")

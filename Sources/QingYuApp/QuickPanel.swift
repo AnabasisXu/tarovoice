@@ -66,9 +66,9 @@ struct FloatingLauncher: View {
             Button { viewModel.toggleRecording(inSandbox: false) } label: {
                 Image(systemName: recording ? "stop.fill" : "mic.fill")
                     .font(.qingYu(.editor, weight: .semibold))
-                    .foregroundStyle(QingYuTheme.accentButtonFg)
+                    .foregroundStyle(recording ? .white : QingYuTheme.accentButtonFg)
                     .frame(width: 43, height: 43)
-                    .background(recording ? QingYuTheme.danger : QingYuTheme.accentButtonBg, in: Circle())
+                    .background(recording ? QingYuTheme.recordingFill : QingYuTheme.accentButtonBg, in: Circle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(action)
@@ -171,7 +171,7 @@ struct QuickPanel: View {
                 .padding(.horizontal, 16)
                 .frame(minHeight: 56)
                 .foregroundStyle(recording ? .white : QingYuTheme.accentButtonFg)
-                .background(recording ? QingYuTheme.danger : QingYuTheme.accentButtonBg,
+                .background(recording ? QingYuTheme.recordingFill : QingYuTheme.accentButtonBg,
                             in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
             .buttonStyle(.plain)

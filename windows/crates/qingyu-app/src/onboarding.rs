@@ -12,6 +12,7 @@ use crate::icons::{draw_icon, icon_for_provider, paint_icon, Icon};
 use crate::local_setup::render_local_setup;
 use crate::state::AppState;
 use crate::theme::{Theme, TypeScale};
+use crate::views::engines::key_placeholder;
 use crate::widgets::{
     option_cards,
     checkbox_row, hairline_divider, language_menu_ui, logo_mark, modal_card, pill_tag,
@@ -71,11 +72,12 @@ pub fn render_onboarding_modal(ctx: &egui::Context, theme: &Theme, state: &mut A
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.allocate_ui_with_layout(vec2(steps_w, 28.0), Layout::left_to_right(Align::Center), |ui| {
                             ui.spacing_mut().item_spacing.x = 10.0;
-                            step_pill(ui, theme, 0, &s0, &mut state.onboarding_step);
+                            let engine_ready = state.is_provider_quick_ready(state.settings.asr_mode);
+                            step_pill(ui, theme, 0, &s0, engine_ready, &mut state.onboarding_step);
                             step_connector(ui, theme);
-                            step_pill(ui, theme, 1, &s1, &mut state.onboarding_step);
+                            step_pill(ui, theme, 1, &s1, true, &mut state.onboarding_step);
                             step_connector(ui, theme);
-                            step_pill(ui, theme, 2, &s2, &mut state.onboarding_step);
+                            step_pill(ui, theme, 2, &s2, true, &mut state.onboarding_step);
                         });
                     });
                 });
@@ -153,7 +155,9 @@ pub fn render_onboarding_modal(ctx: &egui::Context, theme: &Theme, state: &mut A
                         if styled_button(ui, theme, &next_lbl, None, Some(Icon::ArrowRight), next_style, true)
                             .clicked()
                         {
-                            if state.onboarding_step < 2 {
+                            if !save_key_drafts(state) {
+                                state.onboarding_step = 0;
+                            } else if state.onboarding_step < 2 {
                                 state.onboarding_step += 1;
                             } else {
                                 state.complete_onboarding();
@@ -174,6 +178,26 @@ pub fn render_onboarding_modal(ctx: &egui::Context, theme: &Theme, state: &mut A
     });
 }
 
+/// Saves the key and App ID typed on the first step. `false` when one could not be saved.
+fn save_key_drafts(state: &mut AppState) -> bool {
+    let mode = state.settings.asr_mode;
+    let app_id = state.onboarding_app_id_draft.clone();
+    if !app_id.trim().is_empty() {
+        if !state.save_secret(&app_id, mode, SecretSlot::Secondary) {
+            return false;
+        }
+        state.onboarding_app_id_draft.clear();
+    }
+    let key = state.onboarding_key_draft.clone();
+    if !key.trim().is_empty() {
+        if !state.save_secret(&key, mode, SecretSlot::Primary) {
+            return false;
+        }
+        state.onboarding_key_draft.clear();
+    }
+    true
+}
+
 fn step_connector(ui: &mut Ui, theme: &Theme) {
     let (r, _) = ui.allocate_exact_size(vec2(18.0, 2.0), Sense::hover());
     ui.painter().line_segment(
@@ -182,9 +206,9 @@ fn step_connector(ui: &mut Ui, theme: &Theme) {
     );
 }
 
-fn step_pill(ui: &mut Ui, theme: &Theme, index: usize, title: &str, current_step: &mut usize) {
+fn step_pill(ui: &mut Ui, theme: &Theme, index: usize, title: &str, ready: bool, current_step: &mut usize) {
     let current = *current_step == index;
-    let done = *current_step > index;
+    let done = *current_step > index && ready;
     let resp = ui
         .horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 7.0;
@@ -480,27 +504,12 @@ fn render_inline_cloud_setup(
                     let ph = if has_key {
                         ui_text("已保存（可留空继续）")
                     } else {
-                        ui_text_fmt(
-                            "粘贴 {0} API Key（{1}）",
-                            &[&mode.short_title(), &cfg.credential_mode.title()],
-                        )
+                        key_placeholder(mode, cfg.volc_auth_mode)
                     };
                     styled_text_edit(ui, theme, &mut state.onboarding_key_draft, &ph, true, (iw - 76.0).max(120.0), None);
-                    let can_save = !state.onboarding_key_draft.trim().is_empty();
+                    let can_save = !state.onboarding_key_draft.trim().is_empty() || !state.onboarding_app_id_draft.trim().is_empty();
                     if primary_button_enabled(ui, theme, &ui_text("保存"), None, can_save).clicked() {
-                        let key = state.onboarding_key_draft.clone();
-                        let app_id = state.onboarding_app_id_draft.clone();
-                        if mode == ASREngineMode::VolcengineDoubao
-                            && cfg.volc_auth_mode == VolcengineAuthMode::AppKeyPair
-                            && !app_id.trim().is_empty()
-                        {
-                            if state.save_secret(&app_id, mode, SecretSlot::Secondary) {
-                                state.onboarding_app_id_draft.clear();
-                            }
-                        }
-                        if state.save_secret(&key, mode, SecretSlot::Primary) {
-                            state.onboarding_key_draft.clear();
-                        }
+                        save_key_drafts(state);
                     }
                 });
             }
@@ -611,8 +620,8 @@ fn render_step_hotkey(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
         theme,
         w,
         Icon::TextCursor,
-        &ui_text("辅助功能（自动上屏）"),
-        &ui_text("Windows 下无需额外开启辅助功能，即可通过标准粘贴把文字插入目标窗口光标处；管理员窗口受系统 UIPI 保护时会自动复制到剪贴板。"),
+        &ui_text("自动上屏"),
+        &ui_text("无需额外权限，文字会粘贴到光标处；管理员权限窗口只复制到剪贴板。"),
         true,
         &ui_text("已就绪"),
     );

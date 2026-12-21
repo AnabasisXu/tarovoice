@@ -43,18 +43,28 @@ class WindowsWorkerTests(unittest.TestCase):
             self.assertEqual(pid.read_text(), "1234")
             with patch.object(worker, "__file__", str(root / "qingyu_local_win.py")), \
                     patch.dict(os.environ, LOCALAPPDATA=folder), \
-                    patch.object(worker, "ThreadingHTTPServer", side_effect=OSError("occupied")):
+                    patch.object(worker, "Server", side_effect=OSError("occupied")):
                 with self.assertRaises(OSError):
                     worker.serve("model")
             self.assertEqual(pid.read_text(), "1234")
             with patch.object(worker, "__file__", str(root / "qingyu_local_win.py")), \
                     patch.dict(os.environ, LOCALAPPDATA=folder), \
-                    patch.object(worker, "ThreadingHTTPServer"), \
+                    patch.object(worker, "Server"), \
                     patch.object(worker.threading, "Thread"), \
                     patch.object(worker, "shared_status", side_effect=KeyboardInterrupt):
                 worker.serve("model")
             self.assertEqual(pid.read_text(), str(os.getpid()))
             self.assertFalse(list(root.glob("*.tmp")))
+
+    def test_port_is_exclusive_on_windows(self):
+        server = worker.Server.__new__(worker.Server)
+        server.socket = Mock()
+        with patch.object(worker.os, "name", "nt"), \
+                patch.object(worker.socket, "SO_EXCLUSIVEADDRUSE", -5, create=True), \
+                patch.object(worker.ThreadingHTTPServer, "server_bind") as bind:
+            server.server_bind()
+        server.socket.setsockopt.assert_called_once_with(worker.socket.SOL_SOCKET, -5, 1)
+        bind.assert_called_once_with()
 
     def test_locked_pid_file_preserves_old_file_and_cleans_up(self):
         with tempfile.TemporaryDirectory() as folder:

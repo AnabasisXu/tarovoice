@@ -11,7 +11,7 @@ use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use uuid::Uuid;
 
 use qingyu_core::{
-    check_latest_release, download_and_verify_asset, env_update_api_base, is_valid_model_dir,
+    check_latest_release, download_and_verify_asset, env_update_api_base, has_query_or_userinfo, is_valid_model_dir,
     set_interface_language, should_auto_check, ui_text,
     ui_text_fmt, ASREngineMode, ASRError, AppPalette, AppSettings, AppearanceMode, AssociationItem,
     AssociationRule, CandidateItem, CandidateSession, CandidateStyle, ChineseFormatter,
@@ -252,6 +252,23 @@ impl AudioDestination {
     }
 }
 
+/// Speech that was recorded but not recognized. Kept until the user retries or deletes it.
+#[derive(Clone, Debug)]
+pub struct RecoveredAudio {
+    pub path: PathBuf,
+    duration_ms: i64,
+    sandbox: bool,
+    /// Where the user agreed to send it. Unknown for recordings from an earlier run.
+    destination: Option<AudioDestination>,
+    focus: Option<FocusSnapshot>,
+}
+
+/// An earlier dictation still being recognized after the user started the next one.
+struct FinishingDictation {
+    task: tokio::task::JoinHandle<()>,
+    audio: RecoveredAudio,
+}
+
 #[derive(Clone, Debug)]
 pub struct LastInjection {
     pub inserted_into_sandbox: bool,
@@ -277,7 +294,15 @@ pub struct DemoSample {
     pub raw_text: &'static str,
 }
 
-#[derive(Clone, Debug)]
+/// Undo label of a dictionary change learned from a history revision. Kept as the key, so that the
+/// history page still recognizes it after the interface language changed.
+pub const HISTORY_UNDO: &str = "历史纠错";
+
+pub fn undo_label_text(label: &str) -> String {
+    if label == HISTORY_UNDO { ui_text("历史纠错") } else { label.to_owned() }
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct LexiconEditorModal {
     pub editing_id: Option<Uuid>,
     pub frequency: i64,
@@ -671,7 +696,12 @@ pub struct AppState {
     pub preserved_audio_delete_on_success: bool,
     pub preserved_audio_destination: Option<AudioDestination>,
     pub in_flight_owned_audio: std::collections::HashSet<PathBuf>,
-    pub recovered_audio_files: Vec<PathBuf>,
+    pub recovered_audio_files: Vec<RecoveredAudio>,
+    finishing: HashMap<Uuid, FinishingDictation>,
+    /// Text from a private app that was never inserted: (app, text). Memory only, never on disk.
+    pub unconfirmed_private_text: Option<(String, String)>,
+    interruption_notice: Option<String>,
+    seen_persistence_failures: u64,
     theme_preview_cache: Option<(InterfaceLanguage, CandidateSession)>,
     pub active_transcription_audio: Option<(PathBuf, i64, bool, AudioDestination)>,
     pub last_saved_draft: Option<PendingDraft>,
@@ -917,6 +947,10 @@ impl AppState {
             preserved_audio_destination: None,
             in_flight_owned_audio: std::collections::HashSet::new(),
             recovered_audio_files: Vec::new(),
+            finishing: HashMap::new(),
+            unconfirmed_private_text: None,
+            interruption_notice: None,
+            seen_persistence_failures: 0,
             theme_preview_cache: None,
             active_transcription_audio: None,
             last_saved_draft: None,
@@ -982,7 +1016,7 @@ impl AppState {
             local_service_message: None,
             local_prompt_copied_at: None,
             health_request_id: Uuid::new_v4(),
-            last_health_poll: Instant::now() - Duration::from_secs(60),
+            last_health_poll: Instant::now().checked_sub(Duration::from_secs(60)).unwrap_or_else(Instant::now),
             hud_recheck_for: None,
             resident_recovery_attempted: false,
             checking_updates: false,
@@ -1008,7 +1042,16 @@ impl AppState {
             state.seed_preview_showcase();
         } else {
             AudioRecorder::sweep_stale_temp_files();
-            state.recovered_audio_files = AudioRecorder::list_recovered_files();
+            state.recovered_audio_files = AudioRecorder::list_recovered_files()
+                .into_iter()
+                .map(|path| RecoveredAudio {
+                    duration_ms: AudioRecorder::duration_ms(&path),
+                    path,
+                    sandbox: true,
+                    destination: None,
+                    focus: None,
+                })
+                .collect();
             state.recover_pending_draft();
             state.refresh_permissions();
             state.refresh_all_llm_secret_presence();
@@ -1577,6 +1620,10 @@ impl AppState {
             }
         }
         self.sync_cancel_key();
+        if self.recorder.is_interrupted() {
+            self.interrupt_recording(ui_text("麦克风已断开或录音中断，只识别了中断前的内容。"));
+        }
+        self.report_persistence_failure();
 
         let now = Instant::now();
 
@@ -1671,6 +1718,20 @@ impl AppState {
         }
     }
 
+    /// Every failed save goes through here, so no screen can claim "saved" while the disk refused.
+    fn report_persistence_failure(&mut self) {
+        let failed = match self.store.try_lock() {
+            Ok(store) if store.persistence_failures != self.seen_persistence_failures => {
+                self.seen_persistence_failures = store.persistence_failures;
+                store.last_persistence_error.clone()
+            }
+            _ => None,
+        };
+        if let Some(message) = failed {
+            self.show_banner(message, false);
+        }
+    }
+
     fn drain_messages(&mut self, ctx: &egui::Context) {
         while let Ok(msg) = self.rx.try_recv() {
             match msg {
@@ -1706,6 +1767,10 @@ impl AppState {
                 } => {
                     if delete_on_success {
                         self.in_flight_owned_audio.remove(&audio_path);
+                    }
+                    if let Some(earlier) = self.finishing.remove(&request_id) {
+                        self.finish_in_background(earlier.audio, result);
+                        continue;
                     }
                     if request_id != self.active_request_id {
                         if delete_on_success
@@ -2356,6 +2421,9 @@ impl AppState {
                             self.tray_popover_open = true;
                         }
                     }
+                    TrayEvent::SessionPaused => {
+                        self.interrupt_recording(ui_text("电脑睡眠或锁屏，录音已自动停止。请核对后上屏。"));
+                    }
                     TrayEvent::OpenMainWindow => {
                         self.close_tray_popover();
                         self.main_window_visible = true;
@@ -2415,8 +2483,6 @@ impl AppState {
     fn begin_recording(&mut self, in_sandbox: bool, preferred_hwnd: Option<usize>) {
         self.end_xasr_preview();
         self.draft_interrupted = false;
-        self.preserve_pending_direct_polish();
-        self.clear_preserved_audio();
         let focus = if in_sandbox {
             None
         } else {
@@ -2426,6 +2492,7 @@ impl AppState {
         // Password-field check BEFORE starting recording!
         if let Some(ref snap) = focus {
             if snap.is_password {
+                self.set_aside_unfinished();
                 self.hud_mode = HUDMode::Error(HUDErrorInfo {
                     kind: HUDErrorKind::Generic,
                     title: ui_text("已暂停录音"),
@@ -2467,6 +2534,7 @@ impl AppState {
 
         self.mic_permission = AudioRecorder::check_permission();
         if matches!(self.mic_permission, MicPermissionStatus::Denied | MicPermissionStatus::Restricted) {
+            self.set_aside_unfinished();
             self.hud_mode = HUDMode::Error(HUDErrorInfo {
                 kind: HUDErrorKind::NoMicrophone,
                 title: ui_text("需要麦克风权限"),
@@ -2484,7 +2552,10 @@ impl AppState {
             return;
         }
 
-        if let Err(err) = self.recorder.start() {
+        let bundle_id = focus.as_ref().map(|f| f.target.bundle_id.clone()).unwrap_or_default();
+        let is_private_target = !in_sandbox && focus.is_some() && self.settings.is_private_app(&bundle_id);
+        if let Err(err) = self.recorder.start(is_private_target) {
+            self.set_aside_unfinished();
             self.hud_mode = HUDMode::Error(HUDErrorInfo {
                 kind: HUDErrorKind::NoMicrophone,
                 title: ui_text("无法启动录音"),
@@ -2502,11 +2573,15 @@ impl AppState {
             return;
         }
 
-        let is_private_target = !in_sandbox
-            && focus
-                .as_ref()
-                .is_some_and(|f| self.settings.is_private_app(&f.target.bundle_id));
         self.recorder.set_preserve_on_panic(!in_sandbox && !is_private_target);
+        if self.system_hooks_enabled && !is_private_target {
+            let pipeline = Arc::clone(&self.pipeline);
+            self.runtime.spawn(async move { pipeline.preconnect(&bundle_id).await });
+        }
+        self.preserve_pending_direct_polish();
+        self.set_aside_unfinished();
+        self.detach_transcription();
+        self.interruption_notice = None;
         if destination.mode == ASREngineMode::LocalQwenHTTP && self.uses_xasr() {
             if let Some(path) = self.recorder.current_path() {
                 let client = LocalQwenASRClient::new(&self.settings.local_qwen_url, 3.0, false);
@@ -2558,6 +2633,135 @@ impl AppState {
         }
     }
 
+    /// The microphone must not stay open unattended. Keep what was said, and let the user confirm it.
+    fn interrupt_recording(&mut self, notice: String) {
+        if !self.recorder.is_recording() {
+            return;
+        }
+        self.recording_commit_style = Some(CommitStyle::CandidateBar);
+        self.show_banner(notice.clone(), false);
+        self.interruption_notice = Some(notice);
+        self.stop_recording_and_transcribe();
+    }
+
+    /// Moves what the HUD still holds to a safe place before something else takes it over.
+    fn set_aside_unfinished(&mut self) {
+        if std::mem::take(&mut self.preserved_audio_delete_on_success) {
+            if let Some(path) = self.preserved_audio_path.take() {
+                let audio = RecoveredAudio {
+                    path,
+                    duration_ms: self.preserved_audio_duration_ms,
+                    sandbox: self.preserved_audio_sandbox,
+                    destination: self.preserved_audio_destination.take(),
+                    focus: self.locked_focus.clone(),
+                };
+                self.keep_unrecognized(audio);
+            }
+        }
+        self.preserved_audio_path = None;
+        self.preserved_audio_destination = None;
+
+        let (session, text) = match &self.hud_mode {
+            HUDMode::Candidates { session, committed_once: false, .. } => (session, &session.edited_text),
+            HUDMode::FocusMismatch(prompt) => (&prompt.session, &prompt.text),
+            _ => return,
+        };
+        // Text typed into the sandbox is still there; only speech can be lost.
+        let typed = self.recording_in_sandbox && session.target.is_none() && session.audio_duration_ms == 0;
+        if typed || text.trim().is_empty() {
+            return;
+        }
+        let (session, text) = (session.clone(), text.clone());
+        self.save_uninserted(&session, &text, ui_text("上一段文字尚未上屏，已保存到历史记录"));
+    }
+
+    fn save_uninserted(&mut self, session: &CandidateSession, text: &str, notice: String) {
+        if session.is_private_app {
+            self.unconfirmed_private_text = Some((session.active_app_name.clone(), text.to_owned()));
+            return;
+        }
+        // Not `last_history_record_id`: undo and "restore original" must keep pointing at the last insertion.
+        let record = Self::history_record(session, &session.raw_text, text, session.primary_style);
+        if let Ok(mut store) = self.store.lock() {
+            store.record_usage(text);
+            store.append_history(record);
+        }
+        self.sync_from_store();
+        self.show_banner(notice, false);
+    }
+
+    fn keep_unrecognized(&mut self, mut audio: RecoveredAudio) {
+        if let Some(kept) = AudioRecorder::preserve_recording(&audio.path) {
+            audio.path = kept;
+        }
+        if audio.path.is_file() {
+            self.recovered_audio_files.push(audio);
+        }
+    }
+
+    /// Lets the previous dictation finish on its own. It must never type over the next one.
+    fn detach_transcription(&mut self) {
+        let Some((path, duration_ms, sandbox, destination)) = self.active_transcription_audio.take() else {
+            return;
+        };
+        let Some(task) = self.active_task.take() else {
+            return;
+        };
+        let audio = RecoveredAudio {
+            path,
+            duration_ms,
+            sandbox,
+            destination: Some(destination),
+            focus: self.locked_focus.clone(),
+        };
+        self.finishing.insert(self.active_request_id, FinishingDictation { task, audio });
+    }
+
+    fn finish_in_background(&mut self, audio: RecoveredAudio, result: Result<(CandidateSession, bool), ASRError>) {
+        match result {
+            Ok((session, _)) => {
+                AudioRecorder::cleanup_file(&audio.path);
+                let text = session.edited_text.clone();
+                if !text.trim().is_empty() {
+                    self.save_uninserted(&session, &text, ui_text("上一段听写已保存到历史记录"));
+                }
+            }
+            Err(ASRError::EmptyTranscript) => AudioRecorder::cleanup_file(&audio.path),
+            Err(_) => {
+                self.keep_unrecognized(audio);
+                self.show_banner(ui_text("上一段录音识别失败，录音已保留"), false);
+            }
+        }
+    }
+
+    pub fn retry_recovered_audio(&mut self) {
+        if self.is_dictation_active() || self.recovered_audio_files.is_empty() {
+            return;
+        }
+        let audio = &self.recovered_audio_files[0];
+        let destination = audio.destination.clone().unwrap_or_else(|| AudioDestination {
+            mode: ASREngineMode::LocalQwenHTTP,
+            endpoint: String::new(),
+            location: EngineLocation::Local,
+        });
+        let bundle_id = audio.focus.as_ref().map(|f| f.target.bundle_id.as_str());
+        if !destination.permits(&AudioDestination::resolve(&self.settings, bundle_id)) {
+            self.show_banner(ui_text("这段录音不会发送给当前的在线服务，请先切换到本机引擎再重试。"), false);
+            return;
+        }
+        let audio = self.recovered_audio_files.remove(0);
+        self.locked_focus = audio.focus;
+        self.recording_in_sandbox = audio.sandbox;
+        self.recording_commit_style = Some(CommitStyle::CandidateBar);
+        self.preserved_audio_duration_ms = audio.duration_ms;
+        self.preserved_audio_destination = Some(destination.clone());
+        self.preserved_audio_sandbox = audio.sandbox;
+        if audio.sandbox {
+            self.selected_tab = AppTab::Sandbox;
+        }
+        self.start_transcription(audio.path, audio.duration_ms, audio.sandbox, destination, true);
+    }
+
     pub fn stop_recording_and_transcribe(&mut self) {
         if let Some(live) = &mut self.xasr_preview { live.freeze(); }
         if !self.recorder.is_recording() {
@@ -2605,7 +2809,8 @@ impl AppState {
 
     pub fn transcribe_local_audio_file(&mut self, path: PathBuf) {
         if self.recorder.is_recording() { return; }
-        self.clear_preserved_audio();
+        self.set_aside_unfinished();
+        self.detach_transcription();
         let dest = AudioDestination::resolve(&self.settings, None);
         self.locked_focus = None;
         self.recording_in_sandbox = true;
@@ -2776,9 +2981,11 @@ impl AppState {
         if trimmed.is_empty() || self.recorder.is_recording() {
             return;
         }
+        self.preserve_pending_direct_polish();
+        self.set_aside_unfinished();
+        self.detach_transcription();
         let req_id = Uuid::new_v4();
         self.active_request_id = req_id;
-        self.preserve_pending_direct_polish();
         self.abort_active_task();
         self.abort_polish_task();
         self.recording_in_sandbox = true;
@@ -2865,6 +3072,9 @@ impl AppState {
                 active_drawer: None,
                 committed_once: false,
             };
+            if let Some(notice) = self.interruption_notice.take() {
+                self.candidate_warning = Some((notice, Instant::now()));
+            }
             self.sync_pending_draft();
             if !in_sandbox {
                 self.is_floating_panel_visible = true;
@@ -3203,12 +3413,12 @@ impl AppState {
         note: String,
     ) {
         self.last_injection = None;
+        self.record_commit_history(session, &raw_text, &text, style);
         if !self.copy_text(&text) {
             self.show_clipboard_failure(session.engine_location, text);
             self.sync_pending_draft();
             return;
         }
-        self.record_commit_history(session, &raw_text, &text, style);
         self.hud_mode = HUDMode::Committed(CommittedToast {
             text,
             raw_text,
@@ -3343,6 +3553,8 @@ impl AppState {
             }
             InjectionOutcome::ClipboardChanged => {
                 self.last_injection = None;
+                // The text is only on this card, so History is the way back to it.
+                self.record_commit_history(&session, &raw_text, &text, style);
                 self.hud_mode = HUDMode::Error(HUDErrorInfo {
                     kind: HUDErrorKind::InjectionFailed,
                     title: ui_text("未能自动粘贴"),
@@ -3377,12 +3589,12 @@ impl AppState {
             }
             InjectionOutcome::NoPermission(msg) | InjectionOutcome::Failed(msg) => {
                 self.last_injection = None;
+                self.record_commit_history(&session, &raw_text, &text, style);
                 // `msg` tells the user the text is on the clipboard, so make sure that is true.
                 if !self.copy_text(&text) {
                     self.show_clipboard_failure(session.engine_location, text);
                     return;
                 }
-                self.record_commit_history(&session, &raw_text, &text, style);
                 self.hud_mode = HUDMode::Error(HUDErrorInfo {
                     kind: HUDErrorKind::InjectionFailed,
                     title: ui_text("未能自动粘贴"),
@@ -3874,21 +4086,10 @@ impl AppState {
         );
     }
 
-    fn record_commit_history(
-        &mut self,
-        session: &CandidateSession,
-        raw_text: &str,
-        final_text: &str,
-        style: CandidateStyle,
-    ) {
-        if session.is_private_app || final_text.trim().is_empty() {
-            self.last_history_record_id = None;
-            return;
-        }
-        let rec_id = Uuid::new_v4();
-        let rec = HistoryRecord {
+    fn history_record(session: &CandidateSession, raw_text: &str, final_text: &str, style: CandidateStyle) -> HistoryRecord {
+        HistoryRecord {
             revised_text: None,
-            id: rec_id,
+            id: Uuid::new_v4(),
             timestamp: Utc::now(),
             active_app_name: session.active_app_name.clone(),
             scene: session.scene,
@@ -3900,7 +4101,22 @@ impl AppState {
             asr_latency_ms: session.asr_latency_ms,
             applied_replacements: session.applied_replacements.clone(),
             applied_edits: session.edits.iter().filter(|e| e.applied).cloned().collect(),
-        };
+        }
+    }
+
+    fn record_commit_history(
+        &mut self,
+        session: &CandidateSession,
+        raw_text: &str,
+        final_text: &str,
+        style: CandidateStyle,
+    ) {
+        if session.is_private_app || final_text.trim().is_empty() {
+            self.last_history_record_id = None;
+            return;
+        }
+        let rec = Self::history_record(session, raw_text, final_text, style);
+        let rec_id = rec.id;
         if let Ok(mut guard) = self.store.lock() {
             guard.record_usage(final_text);
             guard.append_history(rec);
@@ -3928,14 +4144,20 @@ impl AppState {
     pub fn copy_history_item(&mut self, id: Uuid, text: &str) {
         if self.copy_text(text) {
             self.copied_history_id = Some((id, Instant::now()));
+        } else {
+            self.show_banner(ui_text("剪贴板写入失败，请重试"), false);
         }
     }
 
     // MARK: - Lexicon & Associations & History CRUD
 
     fn push_undo_entries(&mut self, label: impl Into<String>) {
+        self.push_undo(|store| store.snapshot_entries(label));
+    }
+
+    fn push_undo(&mut self, snapshot: impl FnOnce(&LexiconStore) -> StoreSnapshot) {
         if let Ok(guard) = self.store.lock() {
-            let snap = guard.snapshot_entries(label);
+            let snap = snapshot(&guard);
             self.lexicon_undo_stack.push(snap);
             if self.lexicon_undo_stack.len() > MAX_UNDO_STEPS {
                 self.lexicon_undo_stack.remove(0);
@@ -3954,11 +4176,14 @@ impl AppState {
         let Some(snap) = self.lexicon_undo_stack.pop() else {
             return;
         };
+        let label = undo_label_text(match &snap {
+            StoreSnapshot::Entries { label, .. } | StoreSnapshot::Associations { label, .. } => label,
+        });
         if let Ok(mut guard) = self.store.lock() {
             guard.restore_snapshot(snap);
         }
         self.sync_from_store();
-        self.show_banner(ui_text("已撤销上一步词库操作"), false);
+        self.show_banner(ui_text_fmt("已撤销：{0}", &[&label]), false);
     }
 
     pub fn save_entry(&mut self, entry: LexiconEntry) {
@@ -4037,10 +4262,15 @@ impl AppState {
     }
 
     pub fn delete_association(&mut self, id: Uuid) {
+        let Some(trigger) = self.associations.iter().find(|r| r.id == id).map(|r| r.trigger.clone()) else {
+            return;
+        };
+        self.push_undo(|store| store.snapshot_associations(ui_text_fmt("删除联想「{0}」", &[&trigger])));
         if let Ok(mut guard) = self.store.lock() {
             guard.delete_association(id);
         }
         self.sync_from_store();
+        self.show_banner(ui_text_fmt("已删除联想「{0}」（可撤销）", &[&trigger]), true);
     }
 
     pub fn toggle_association_enabled(&mut self, id: Uuid) {
@@ -4060,7 +4290,7 @@ impl AppState {
 
     pub fn revise_history(&mut self, id: Uuid, text: &str, selected: &[qingyu_core::history::Correction]) {
         let result = self.store.lock().ok().and_then(|mut store| {
-            let old = store.snapshot_entries(ui_text("历史纠错"));
+            let old = store.snapshot_entries(HISTORY_UNDO);
             store.revise_history(id, text, selected).map(|n| (n, old, store.last_persistence_error.clone()))
         });
         let Some((n, old, error)) = result else {
@@ -4156,11 +4386,11 @@ impl AppState {
         let prev_cred = cfg.credential_mode;
         let prev_auth = cfg.volc_auth_mode;
         mutate(&mut cfg);
-        let stale_origin = self.settings.set_cloud_config(mode, cfg.clone());
-        if let Some(_origin) = stale_origin {
-            let _ = self.secret_store.delete(mode, false);
-            let _ = self.pipeline.session_store().delete(mode, false);
+        if has_query_or_userinfo(&cfg.endpoint) {
+            self.show_banner(ui_text("接口地址不能包含查询参数、账号或密钥，请使用单独的密钥输入框"), false);
+            return;
         }
+        self.settings.set_cloud_config(mode, cfg.clone());
         if cfg.endpoint != prev_endpoint || cfg.credential_mode != prev_cred || cfg.volc_auth_mode != prev_auth {
             self.clear_engine_drafts();
         }
@@ -4260,6 +4490,7 @@ impl AppState {
     }
 
     fn record_polish_failure(&mut self, err: &RewriteError) {
+        self.rewrite_test_outcome = None;
         self.last_polish_failed = true;
         let short = err.short_label();
         self.last_polish_status = Some(ui_text_fmt("上次{0}", &[&short]));
@@ -4333,6 +4564,7 @@ impl AppState {
         };
         match res {
             Ok(()) => {
+                self.forget_rewrite_test(preset_id);
                 if cfg.credential_mode == CredentialStorageMode::Keychain {
                     self.llm_secret_presence_cache
                         .insert(cfg.account(preset_id), true);
@@ -4350,7 +4582,17 @@ impl AppState {
         }
     }
 
+    /// A test only vouches for the key it was made with.
+    fn forget_rewrite_test(&mut self, preset_id: &str) {
+        if self.settings.rewrite_preset_id == preset_id {
+            self.rewrite_test_outcome = None;
+            self.last_polish_status = None;
+            self.last_polish_failed = false;
+        }
+    }
+
     pub fn clear_llm_secret(&mut self, preset_id: &str) {
+        self.forget_rewrite_test(preset_id);
         let cfg = self.settings.rewrite_config(Some(preset_id));
         match cfg.credential_mode {
             CredentialStorageMode::Keychain => {
@@ -4450,7 +4692,7 @@ impl AppState {
         if EngineEndpoint::loopback(&url) {
             return true;
         }
-        if cfg.reuse_asr_key {
+        if cfg.reuse_asr_key && self.settings.can_reuse_speech_key(Some(id), Some(cfg)) {
             if let Some(asr_mode) = preset.reusable_asr() {
                 return self.has_configured_secret(asr_mode, SecretSlot::Primary);
             }
@@ -4478,7 +4720,7 @@ impl AppState {
         }
         let title = self.settings.active_rewrite_preset().localized_short_title();
         if self.is_rewrite_configured_cached(None, None) {
-            ui_text_fmt("{0} · 就绪", &[&title])
+            title
         } else {
             ui_text("待配置")
         }
@@ -4749,6 +4991,11 @@ impl AppState {
             return false;
         }
         let cfg = self.settings.cloud_config(mode);
+        if !self.settings.credential_matches_endpoint(mode, &cfg) {
+            // The slot still holds the key of the old address: forget that link before replacing the key.
+            self.settings.clear_custom_credential_endpoint(cfg.credential_mode);
+            self.persist_settings();
+        }
         let res = match cfg.credential_mode {
             CredentialStorageMode::Keychain => {
                 if !self.persistent_secrets_available {
@@ -5145,15 +5392,30 @@ impl AppState {
     }
 
     pub fn delete_recovered_audio_files(&mut self) {
-        let paths = std::mem::take(&mut self.recovered_audio_files);
+        let paths: Vec<PathBuf> = self.recovered_audio_files.drain(..).map(|a| a.path).collect();
         let removed = AudioRecorder::delete_recovered_files(&paths);
         if removed > 0 {
-            self.show_banner(ui_text("已删除恢复的录音文件"), false);
+            self.show_banner(ui_text("已删除未识别的录音"), false);
         }
     }
 
+    /// Hides the notice. The files stay for 7 days, except private ones, which nothing else would show.
     pub fn dismiss_recovered_audio_notice(&mut self) {
-        self.recovered_audio_files.clear();
+        for audio in self.recovered_audio_files.drain(..) {
+            if AudioRecorder::is_private_recording(&audio.path) {
+                AudioRecorder::cleanup_file(&audio.path);
+            }
+        }
+    }
+
+    pub fn copy_unconfirmed_private_text(&mut self) {
+        let Some((_, text)) = self.unconfirmed_private_text.clone() else { return };
+        if self.copy_text(&text) {
+            self.unconfirmed_private_text = None;
+            self.show_banner(ui_text("已复制到剪贴板"), false);
+        } else {
+            self.show_banner(ui_text("剪贴板写入失败，请重试"), false);
+        }
     }
 
     pub fn open_data_folder(&mut self) {
@@ -5178,8 +5440,8 @@ impl AppState {
         self.open_external_url(&url);
     }
 
-    pub fn is_dictation_busy(&self) -> bool {
-        self.recorder.is_recording() || self.preserved_audio_path.is_some() || self.history_draft.is_some()
+    fn is_dictation_active(&self) -> bool {
+        self.recorder.is_recording()
             || matches!(
                 self.hud_mode,
                 HUDMode::Recording { .. }
@@ -5187,6 +5449,16 @@ impl AppState {
                     | HUDMode::Candidates { .. }
                     | HUDMode::FocusMismatch(_)
             )
+    }
+
+    /// Restarting now would interrupt or lose something. Other recordings survive a restart.
+    pub fn is_dictation_busy(&self) -> bool {
+        self.is_dictation_active()
+            || self.preserved_audio_path.is_some()
+            || self.history_draft.is_some()
+            || !self.finishing.is_empty()
+            || self.unconfirmed_private_text.is_some()
+            || self.recovered_audio_files.iter().any(|a| AudioRecorder::is_private_recording(&a.path))
     }
 
     pub fn restore_cached_release(&mut self) {
@@ -5428,8 +5700,12 @@ impl AppState {
     pub fn shutdown(&mut self) {
         self.end_xasr_preview();
         self.preserve_pending_direct_polish();
+        self.set_aside_unfinished();
         self.abort_active_task();
         self.abort_polish_task();
+        for (_, earlier) in self.finishing.drain() {
+            earlier.task.abort();
+        }
         if let Some(h) = self.rewrite_test_task.take() {
             h.abort();
         }
@@ -5442,18 +5718,21 @@ impl AppState {
         if !self.launching_updater {
             self.cleanup_update_work_dir();
         }
-        if self.recorder.is_recording() {
-            self.recorder.cancel();
+        // Quitting is not a decision to throw speech away: offer it again on the next start.
+        if let Ok(Some(audio)) = self.recorder.stop() {
+            self.in_flight_owned_audio.insert(audio.path);
         }
-        self.clear_preserved_audio();
         if self.preview.is_none() {
             if let Ok(guard) = self.store.lock() {
                 guard.clear_pending_draft();
             }
             self.last_saved_draft = None;
         }
-        for path in self.in_flight_owned_audio.drain() {
-            AudioRecorder::cleanup_file(&path);
+        let recovered = self.recovered_audio_files.drain(..).map(|a| a.path);
+        for path in self.in_flight_owned_audio.drain().chain(recovered) {
+            if AudioRecorder::preserve_recording(&path).is_none() {
+                AudioRecorder::cleanup_file(&path);
+            }
         }
         if let Some(ref mgr) = self.hotkey_manager {
             mgr.stop();
@@ -5701,6 +5980,156 @@ mod tests {
         state.clear_preserved_audio();
         assert!(!path.exists());
         assert!(!state.is_dictation_busy());
+    }
+
+    /// The state left behind once `stop_recording_and_transcribe` has handed the audio over.
+    fn transcribing(state: &mut AppState, name: &str) -> (Uuid, PathBuf) {
+        let path = AudioRecorder::audio_temp_dir().join(format!("{name}{}.wav", Uuid::new_v4()));
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, vec![1u8; 44 + 32_000]).unwrap();
+        let id = Uuid::new_v4();
+        state.recording_in_sandbox = false;
+        state.active_request_id = id;
+        state.active_transcription_audio = Some((path.clone(), 1000, false, state.current_audio_destination(true)));
+        state.in_flight_owned_audio.insert(path.clone());
+        state.active_task = Some(state.runtime.spawn(std::future::pending()));
+        state.hud_mode = HUDMode::Transcribing {
+            engine_label: "test".into(), location: EngineLocation::Local, is_polishing: false,
+        };
+        (id, path)
+    }
+
+    /// What `begin_recording` does with the previous dictation, without opening a microphone.
+    fn press_hotkey_again(state: &mut AppState) {
+        state.preserve_pending_direct_polish();
+        state.set_aside_unfinished();
+        state.detach_transcription();
+        state.active_request_id = Uuid::new_v4();
+        state.abort_active_task();
+        state.hud_mode = HUDMode::Hidden;
+    }
+
+    fn finish(state: &mut AppState, id: Uuid, path: &Path, result: Result<(CandidateSession, bool), ASRError>) {
+        state.tx.send(AppMsg::Transcribed {
+            request_id: id, audio_path: path.to_owned(), in_sandbox: false, result, delete_on_success: true,
+        }).unwrap();
+        state.drain_messages(&egui::Context::default());
+    }
+
+    #[test]
+    fn next_dictation_never_loses_the_one_still_transcribing() {
+        let mut state = preview_state();
+        state.history.clear();
+        state.store.lock().unwrap().history.clear();
+        let (first, audio) = transcribing(&mut state, "rec-");
+        press_hotkey_again(&mut state);
+        assert!(state.is_dictation_busy(), "an update must wait for the earlier dictation");
+        let session = state.build_showcase_session("上一段话", SceneMode::General, "Demo", 1);
+        let expected = session.edited_text.clone();
+        let injected = state.last_injection.is_some();
+        finish(&mut state, first, &audio, Ok((session, false)));
+        assert_eq!(state.history.first().map(|h| h.final_text.clone()), Some(expected));
+        assert_eq!(state.last_injection.is_some(), injected, "undo must keep its own target");
+        assert!(matches!(state.hud_mode, HUDMode::Hidden), "the new dictation keeps the HUD");
+        assert!(!audio.exists() && !state.is_dictation_busy());
+
+        // A failure keeps the audio, and a later retry uses the same service only.
+        let (second, audio) = transcribing(&mut state, "rec-");
+        press_hotkey_again(&mut state);
+        finish(&mut state, second, &audio, Err(ASRError::Timeout(1.0)));
+        assert_eq!(state.recovered_audio_files.len(), 1);
+        let kept = state.recovered_audio_files[0].path.clone();
+        assert!(kept.is_file() && !audio.exists());
+        state.settings.asr_mode = ASREngineMode::OpenAI;
+        state.recovered_audio_files[0].destination = None;
+        state.retry_recovered_audio();
+        assert_eq!(state.recovered_audio_files.len(), 1, "audio of unknown origin never goes online");
+        state.delete_recovered_audio_files();
+        assert!(!kept.exists());
+    }
+
+    #[test]
+    fn private_dictation_is_kept_in_memory_only() {
+        let mut state = preview_state();
+        let before = state.history.len();
+        let (id, audio) = transcribing(&mut state, "private-");
+        press_hotkey_again(&mut state);
+        let mut session = state.build_showcase_session("私密内容", SceneMode::General, "Demo", 1);
+        session.is_private_app = true;
+        let text = session.edited_text.clone();
+        finish(&mut state, id, &audio, Ok((session, false)));
+        assert_eq!(state.history.len(), before);
+        assert_eq!(state.unconfirmed_private_text.as_ref().map(|t| t.1.clone()), Some(text));
+        assert!(state.is_dictation_busy(), "restarting would lose it");
+
+        let (id, audio) = transcribing(&mut state, "private-");
+        press_hotkey_again(&mut state);
+        finish(&mut state, id, &audio, Err(ASRError::Timeout(1.0)));
+        assert!(audio.is_file() && state.recovered_audio_files.len() == 1);
+        state.shutdown();
+        assert!(!audio.exists(), "private audio does not outlive the app");
+    }
+
+    #[test]
+    fn unconfirmed_text_and_failed_audio_survive_the_next_dictation_and_quitting() {
+        let mut state = preview_state();
+        let mut session = state.build_showcase_session("还没上屏的话", SceneMode::General, "Demo", 1);
+        session.audio_duration_ms = 900;
+        session.edited_text = "手动改过的话".into();
+        state.history.clear();
+        state.store.lock().unwrap().history.clear();
+        let before = state.history.len();
+        state.recording_in_sandbox = false;
+        state.hud_mode = HUDMode::Candidates { session: session.clone(), active_drawer: None, committed_once: false };
+        press_hotkey_again(&mut state);
+        assert_eq!(state.history.len(), before + 1);
+        assert_eq!(state.history[0].final_text, "手动改过的话");
+
+        // Typed sandbox text is still in its box, so it does not fill up History.
+        session.audio_duration_ms = 0;
+        session.target = None;
+        state.recording_in_sandbox = true;
+        state.hud_mode = HUDMode::Candidates { session, active_drawer: None, committed_once: false };
+        press_hotkey_again(&mut state);
+        assert_eq!(state.history.len(), before + 1);
+
+        let (id, audio) = transcribing(&mut state, "rec-");
+        finish(&mut state, id, &audio, Err(ASRError::Timeout(1.0)));
+        assert_eq!(state.preserved_audio_path.as_ref(), Some(&audio));
+        press_hotkey_again(&mut state);
+        assert!(state.preserved_audio_path.is_none() && state.recovered_audio_files.len() == 1);
+        let failed = state.recovered_audio_files[0].path.clone();
+        let (_, running) = transcribing(&mut state, "rec-");
+        state.shutdown();
+        let running_kept = AudioRecorder::preserve_recording(&running.with_file_name(
+            running.file_name().unwrap().to_str().unwrap().replace("rec-", "recovered-"))).unwrap();
+        assert!(failed.is_file() && running_kept.is_file(), "quitting keeps speech for the next start");
+        std::fs::remove_file(failed).unwrap();
+        std::fs::remove_file(running_kept).unwrap();
+    }
+
+    #[test]
+    fn interrupted_recording_asks_before_inserting_and_failed_saves_are_reported() {
+        let mut state = preview_state();
+        state.settings.commit_style = CommitStyle::DirectWithUndo;
+        state.recording_commit_style = Some(CommitStyle::CandidateBar);
+        state.interruption_notice = Some("断开".into());
+        let session = state.build_showcase_session("说到一半", SceneMode::General, "Demo", 1);
+        state.handle_transcription_session(session, false, false, false);
+        assert!(matches!(state.hud_mode, HUDMode::Candidates { .. }));
+        assert_eq!(state.candidate_warning.as_ref().map(|w| w.0.as_str()), Some("断开"));
+
+        {
+            let mut store = state.store.lock().unwrap();
+            store.last_persistence_error = Some("磁盘已满".into());
+            store.persistence_failures += 1;
+        }
+        state.show_banner("已保存", false);
+        state.report_persistence_failure();
+        assert_eq!(state.status_banner.as_ref().map(|b| b.0.as_str()), Some("磁盘已满"));
+        state.show_banner("别的提示", false);
+        state.report_persistence_failure();
+        assert_eq!(state.status_banner.as_ref().map(|b| b.0.as_str()), Some("别的提示"), "reported once");
     }
 
     #[test]

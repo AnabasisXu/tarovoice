@@ -205,10 +205,11 @@ private enum UpdateInstallError: Error {
     case checksumMismatch
     case mountFailed
     case missingAppInDMG
+    case untrustedSignature
     case fileTooLarge
 }
 
-private final class UpdateDownloadDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+final class UpdateDownloadDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
     private let lock = NSLock()
     private let destURL: URL
     private let allowLoopbackHTTP: Bool
@@ -312,7 +313,7 @@ private final class UpdateDownloadDelegate: NSObject, URLSessionDownloadDelegate
     }
 }
 
-private enum MacUpdater {
+enum MacUpdater {
     static func ephemeralSession(allowLoopbackHTTP: Bool, delegate: URLSessionDelegate? = nil) -> URLSession {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 30
@@ -410,27 +411,64 @@ private enum MacUpdater {
         guard bundle.executableArchitectures?.contains(NSNumber(value: cpu)) == true else {
             throw UpdateInstallError.missingAppInDMG
         }
+        guard hasTrustedSignature(app) else { throw UpdateInstallError.untrustedSignature }
         return app
     }
 
-    static func launchUpdaterScript(
-        mountPoint: URL,
-        sourceApp: URL,
-        targetApp: URL,
-        workDir: URL
-    ) throws {
-        let scriptURL = workDir.appendingPathComponent("apply-update.sh")
-        let script = """
+    /// The checksum file comes from the same release as the image, so it cannot prove who built it.
+    /// Requires the new version to be signed by the publisher of the running one.
+    static func hasTrustedSignature(_ app: URL) -> Bool {
+        var running: SecCode?
+        var file: SecStaticCode?
+        var info: CFDictionary?
+        guard SecCodeCopySelf([], &running) == errSecSuccess, let running,
+              SecCodeCopyStaticCode(running, [], &file) == errSecSuccess, let file,
+              SecCodeCopySigningInformation(file, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess
+        else { return false }
+        // Builds from source are signed ad hoc and have no publisher to compare with.
+        guard let team = (info as? [String: Any])?[kSecCodeInfoTeamIdentifier as String] as? String else { return true }
+        return isSigned(app, byTeam: team)
+    }
+
+    static func isSigned(_ app: URL, byTeam team: String) -> Bool {
+        let rule = "anchor apple generic and identifier \"com.tarobird.qingyu\" and certificate leaf[subject.OU] = \"\(team)\""
+            + " and certificate leaf[field.1.2.840.113635.100.6.1.13] exists" // Developer ID Application
+        var code: SecStaticCode?
+        var requirement: SecRequirement?
+        guard SecStaticCodeCreateWithPath(app as CFURL, [], &code) == errSecSuccess, let code,
+              SecRequirementCreateWithString(rule as CFString, [], &requirement) == errSecSuccess, let requirement
+        else { return false }
+        let flags = SecCSFlags(rawValue: kSecCSCheckAllArchitectures | kSecCSCheckNestedCode | kSecCSStrictValidate)
+        return SecStaticCodeCheckValidity(code, flags, requirement) == errSecSuccess
+    }
+
+    static let updaterScript = """
         #!/bin/sh
-        PID="$1"; MOUNT="$2"; SRC="$3"; DST="$4"; WORK="$5"
+        PID="$1"; MOUNT="$2"; SRC="$3"; DST="$4"; WORK="$5"; SETTLE="${6:-5}"
         WAIT_OK=0
         FAILED=1
+        running() {
+          /bin/ps -axo pid=,command= | APP="$DST/Contents/MacOS/" /usr/bin/awk \
+            'index($0, ENVIRON["APP"]) && !index($0, "--local-asr-agent") { print $1; exit }'
+        }
+        # open only reports that the launch was accepted. Wait until the app is up and stays up.
+        starts() {
+          /usr/bin/open -n "$DST" >/dev/null 2>&1 || return 1
+          n=0
+          while [ -z "$(running)" ]; do
+            n=$((n + 1))
+            [ "$n" -ge 150 ] && return 1
+            /bin/sleep 0.2
+          done
+          /bin/sleep "$SETTLE"
+          [ -n "$(running)" ]
+        }
         cleanup() {
           [ -n "$MOUNT" ] && /usr/bin/hdiutil detach "$MOUNT" -quiet >/dev/null 2>&1 || true
           [ -n "$WORK" ] && /bin/rm -rf "$WORK" >/dev/null 2>&1 || true
           if [ "$WAIT_OK" -eq 1 ] && [ -e "$DST" ]; then
             if [ "$FAILED" -eq 0 ]; then
-              if /usr/bin/open -n "$DST" >/dev/null 2>&1; then
+              if starts; then
                 /bin/rm -rf "$BACKUP"
               elif [ -e "$BACKUP" ] && /bin/mv "$DST" "$STAGE"; then
                 if /bin/mv "$BACKUP" "$DST"; then
@@ -473,7 +511,15 @@ private enum MacUpdater {
         fi
         FAILED=0
         """
-        try Data(script.utf8).write(to: scriptURL, options: .atomic)
+
+    static func launchUpdaterScript(
+        mountPoint: URL,
+        sourceApp: URL,
+        targetApp: URL,
+        workDir: URL
+    ) throws {
+        let scriptURL = workDir.appendingPathComponent("apply-update.sh")
+        try Data(updaterScript.utf8).write(to: scriptURL, options: .atomic)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: scriptURL.path)
 
         let process = Process()
@@ -529,7 +575,8 @@ extension AppViewModel {
     private static let cachedReleaseKey = "cachedReleaseNotice"
 
     var isDictationBusy: Bool {
-        if hasPendingDictation || editingHistory { return true }
+        // Other unfinished recordings survive a restart and are offered again.
+        if hasActiveDictation || hasPrivateLeftovers || editingHistory { return true }
         switch hudMode {
         case .recording, .transcribing, .candidates, .focusMismatch:
             return true
@@ -707,7 +754,8 @@ extension AppViewModel {
                 self.readyUpdateTargetApp = targetApp
                 self.updateDownloadTask = nil
                 handedOff = true
-                if self.isDictationBusy {
+                // With the sheet closed the user has moved on, perhaps to an unsaved draft. Let them choose when.
+                if self.isDictationBusy || !self.showUpdateSheet {
                     self.updateDownloadState = .readyToInstall
                     return
                 }
@@ -733,7 +781,9 @@ extension AppViewModel {
     func applyReadyUpdate() {
         if isDictationBusy {
             showUpdateSheet = false
-            showBanner(uiText("请先完成当前听写或编辑，再重启安装"))
+            showBanner(hasPrivateLeftovers && !hasActiveDictation && !editingHistory
+                ? uiText("请先在历史记录页处理未完成的内容，再重启安装")
+                : uiText("请先完成当前听写或编辑，再重启安装"))
             return
         }
         guard updateDownloadState.isReady,
@@ -861,6 +911,8 @@ extension AppViewModel {
             return uiText("发布包缺少 SHA-256 校验文件，请前往 GitHub 页面手动下载。")
         case UpdateInstallError.checksumMismatch:
             return uiText("安装包 SHA-256 校验失败，请重试或前往 GitHub 页面下载。")
+        case UpdateInstallError.untrustedSignature:
+            return uiText("安装包的开发者签名与当前版本不一致，已停止安装。请前往 GitHub 页面核对。")
         case UpdateInstallError.mountFailed, UpdateInstallError.missingAppInDMG:
             return uiText("无法挂载或读取更新镜像，请前往 GitHub 页面手动下载。")
         default:

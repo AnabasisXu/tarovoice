@@ -4,9 +4,11 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use chrono::Utc;
+use url::Url;
 use uuid::Uuid;
 
 use crate::asr::{ASRClient, ASRClientFactory};
+use crate::cloud_asr::CloudASRSupport;
 use crate::focus_guard::FocusTarget;
 use crate::formatter::ChineseFormatter;
 use crate::i18n::{ui_text, ui_text_fmt};
@@ -22,6 +24,13 @@ use crate::rewrite_presets::{
 };
 use crate::scene::AppSceneDetector;
 use crate::store::LexiconStore;
+
+/// Scheme, host and port of an online service. None for this computer.
+pub(crate) fn online_origin(endpoint: &str) -> Option<Url> {
+    let mut parts = endpoint.trim().splitn(4, '/');
+    let origin = format!("{}/{}/{}/", parts.next()?, parts.next()?, parts.next()?);
+    EngineEndpoint::parse_allowed(&origin).filter(|url| !EngineEndpoint::loopback(url))
+}
 
 pub const MAX_AUTO_POLISH_CHARS: usize = 1500;
 pub const MIN_CHARS_FOR_DURATION_TRIGGER: usize = 12;
@@ -303,7 +312,7 @@ impl DictationPipeline {
         config_override: Option<&RewriteProviderConfig>,
         metadata_only: bool,
     ) -> ResolvedLLMCredentials {
-        let (id, cfg) = {
+        let (id, cfg, can_reuse) = {
             let guard = self.store.lock().expect("store lock");
             let id = preset_id
                 .unwrap_or(&guard.settings.rewrite_preset_id)
@@ -311,7 +320,8 @@ impl DictationPipeline {
             let cfg = config_override
                 .cloned()
                 .unwrap_or_else(|| guard.settings.rewrite_config(Some(&id)));
-            (id, cfg)
+            let can_reuse = guard.settings.can_reuse_speech_key(Some(&id), Some(&cfg));
+            (id, cfg, can_reuse)
         };
         let preset = RewritePresetCatalog::shared().preset(&id);
         if {
@@ -329,7 +339,7 @@ impl DictationPipeline {
             };
         }
         if cfg.reuse_asr_key {
-            if let Some(asr_mode) = preset.reusable_asr() {
+            if let Some(asr_mode) = preset.reusable_asr().filter(|_| can_reuse) {
                 let asr_creds = self.resolve_credentials(asr_mode, None, metadata_only);
                 return ResolvedLLMCredentials {
                     api_key: if metadata_only { None } else { asr_creds.primary },
@@ -448,6 +458,46 @@ impl DictationPipeline {
         }
         self.resolve_llm_credentials(Some(&id), Some(&cfg), true)
             .has_key
+    }
+
+    /// The online services this dictation may use: only those the user has authorised and configured.
+    pub(crate) fn online_endpoints(&self, bundle_id: &str) -> (Option<String>, Option<String>) {
+        let settings = self.store.lock().expect("store lock").settings.clone();
+        if settings.is_private_app(bundle_id) {
+            return (None, None);
+        }
+        let mode = settings.asr_mode;
+        let cfg = settings.cloud_config(mode);
+        let speech = mode.is_cloud()
+            && settings.is_upload_consented(mode)
+            && mode.accepts_endpoint(&cfg.endpoint)
+            && self.resolve_credentials(mode, Some(&cfg), true).has_primary;
+        let polish = (settings.ai_polish_enabled
+            || settings.rewrite_mode == RewriteEngineMode::OpenAICompatibleLLM)
+            && self.is_rewrite_configured(None, None);
+        (
+            speech.then_some(cfg.endpoint),
+            polish.then(|| settings.effective_rewrite_endpoint(None, None)),
+        )
+    }
+
+    /// Call when recording starts. Opens the connections while the user is still speaking, so that
+    /// the upload does not wait for DNS and TLS. The requests carry no audio, text, key or cookie,
+    /// and a failure only means the usual connection setup later.
+    pub async fn preconnect(&self, bundle_id: &str) {
+        let (speech, polish) = self.online_endpoints(bundle_id);
+        let open = |endpoint: Option<String>, speech: bool| async move {
+            let Some(origin) = endpoint.as_deref().and_then(online_origin) else { return };
+            let client = if speech {
+                CloudASRSupport::shared_client(false).ok()
+            } else {
+                crate::rewrite::shared_http_client(&origin).ok()
+            };
+            if let Some(client) = client {
+                let _ = client.head(origin).timeout(Duration::from_secs(5)).send().await;
+            }
+        };
+        tokio::join!(open(speech, true), open(polish, false));
     }
 
     pub fn make_openai_rewriter(

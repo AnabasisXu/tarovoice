@@ -1370,16 +1370,16 @@ fn render_drawer_content(
 fn edit_summary(edit: &TextEditItem) -> String {
     match edit.kind {
         EditKind::PunctuationAndSpacing | EditKind::Enumeration | EditKind::TonePolish => {
-            format!("{}：{}", edit.kind.label(), edit.reason)
+            ui_text_fmt("{0}：{1}", &[&edit.kind.label(), &edit.reason])
         }
         EditKind::FillerRemoval => edit.reason.clone(),
         EditKind::AliasCorrection | EditKind::TermRestoration | EditKind::Homophone | EditKind::SpokenNumber => {
-            format!("{} → {}（{}）", edit.original, edit.replacement, edit.kind.label())
+            ui_text_fmt("{0} → {1}（{2}）", &[&edit.original, &edit.replacement, &edit.kind.label()])
         }
         EditKind::SelfCorrection | EditKind::LlmRewrite => {
             let orig = truncate_chars(&edit.original, 26);
             let rep = truncate_chars(&edit.replacement, 26);
-            format!("{}：{} → {}", edit.reason, orig, rep)
+            ui_text_fmt("{0}：{1}", &[&edit.reason, &format!("{orig} → {rep}")])
         }
     }
 }

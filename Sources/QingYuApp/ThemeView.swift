@@ -74,6 +74,7 @@ struct ThemeView: View {
                                         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(active ? QingYuTheme.accentBorder : QingYuTheme.border, lineWidth: 1))
                                     }
                                     .buttonStyle(.plain)
+                                    .accessibilityAddTraits(active ? .isSelected : [])
                                 }
                             }
                         }
@@ -137,7 +138,7 @@ struct ThemeView: View {
                                     .font(.qingYu(.section, weight: .semibold))
                                     .foregroundStyle(QingYuTheme.ink)
                                 Spacer()
-                                Text(uiText("静态预览，随上方字号、配色与深浅外观实时更新"))
+                                Text(uiText("预览会随上方设置变化"))
                                     .font(.qingYu(.note))
                                     .foregroundStyle(QingYuTheme.inkTertiary)
                             }
@@ -234,6 +235,7 @@ struct ThemeView: View {
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(active ? QingYuTheme.accentBorder : QingYuTheme.border, lineWidth: 1))
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(active ? .isSelected : [])
     }
 
     private func refreshPreviewCache() {

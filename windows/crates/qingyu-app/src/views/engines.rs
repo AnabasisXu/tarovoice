@@ -1,5 +1,5 @@
 use egui::{
-    vec2, Align, CornerRadius, CursorIcon, Frame, Layout, Margin, Rect, RichText,
+    vec2, Align, CornerRadius, CursorIcon, Frame, Id, Layout, Margin, Rect, RichText,
     ScrollArea, Sense, Stroke, StrokeKind, Ui,
 };
 use qingyu_core::{
@@ -14,11 +14,11 @@ use crate::local_setup::render_local_setup;
 use crate::state::{AppState, EnginesPage};
 use crate::theme::{with_alpha, Theme, TypeScale};
 use crate::widgets::{
-    centered_row, checkbox_row, disclosure_header, elided_galley, extract_host, hairline_divider,
+    centered_row, checkbox_row, committed_text_edit, disclosure_header, elided_galley, extract_host, hairline_divider,
     is_loopback_host, page_title_bar, picker, picker_width, pill_tag, primary_button_enabled,
     sample_box, secondary_button, section_card, segmented_control, segmented_width, setting_row,
     setting_segments, setting_switch, split_row, status_label, status_label_width, styled_button,
-    styled_text_edit, text_width, ButtonStyle, PAGE_MARGIN,
+    styled_text_edit, text_width, wrapped_height, ButtonStyle, PAGE_MARGIN,
 };
 
 /// Where the names in the list start, past the icon of the group title.
@@ -378,6 +378,32 @@ fn switch_button(ui: &mut Ui, theme: &Theme, name: &str, enabled: bool, blocked_
     clicked
 }
 
+/// Segments behind their label, or below it when both do not fit on one line.
+fn labeled_segments<T: Copy + PartialEq>(
+    ui: &mut Ui,
+    theme: &Theme,
+    label: &str,
+    value: &mut T,
+    items: &[(T, String)],
+    width: f32,
+) -> bool {
+    let label_w = text_width(ui, label, theme.font(TypeScale::Action)) + 10.0;
+    let control_w = segmented_width(ui, theme, items, 90.0);
+    let text = RichText::new(label).font(theme.font(TypeScale::Action)).color(theme.ink_secondary);
+    let mut changed = false;
+    if label_w + control_w <= width {
+        centered_row(ui, width, 34.0, |ui| {
+            ui.spacing_mut().item_spacing.x = 10.0;
+            ui.label(text);
+            changed = segmented_control(ui, theme, value, items, control_w, 34.0);
+        });
+    } else {
+        ui.label(text);
+        changed = segmented_control(ui, theme, value, items, control_w.min(width), 34.0);
+    }
+    changed
+}
+
 /// Where the API key is kept. Returns the newly picked mode.
 fn credential_storage_row(
     ui: &mut Ui,
@@ -385,24 +411,10 @@ fn credential_storage_row(
     current: CredentialStorageMode,
     width: f32,
 ) -> Option<CredentialStorageMode> {
-    let label = ui_text("密钥存放方式");
     let items: Vec<(CredentialStorageMode, String)> =
         CredentialStorageMode::ALL.into_iter().map(|m| (m, m.title())).collect();
-    let label_w = text_width(ui, &label, theme.font(TypeScale::Action)) + 10.0;
-    let control_w = segmented_width(ui, theme, &items, 90.0);
     let mut value = current;
-    let mut changed = false;
-    let text = RichText::new(&label).font(theme.font(TypeScale::Action)).color(theme.ink_secondary);
-    if label_w + control_w <= width {
-        centered_row(ui, width, 34.0, |ui| {
-            ui.spacing_mut().item_spacing.x = 10.0;
-            ui.label(text);
-            changed = segmented_control(ui, theme, &mut value, &items, control_w, 34.0);
-        });
-    } else {
-        ui.label(text);
-        changed = segmented_control(ui, theme, &mut value, &items, control_w.min(width), 34.0);
-    }
+    let changed = labeled_segments(ui, theme, &ui_text("密钥存放方式"), &mut value, &items, width);
     ui.add(
         egui::Label::new(
             RichText::new(value.subtitle()).font(theme.font(TypeScale::Caption)).color(theme.ink_tertiary),
@@ -473,23 +485,13 @@ fn render_cloud_config_panel(
 
         // Volcengine auth mode toggle
         if mode == ASREngineMode::VolcengineDoubao {
-            centered_row(ui, iw, 36.0, |ui| {
-                ui.spacing_mut().item_spacing.x = 10.0;
-                ui.label(
-                    RichText::new(ui_text("火山鉴权方式"))
-                        .font(theme.font(TypeScale::Action))
-                        .color(theme.ink_secondary),
-                );
-                let mut auth = cfg.volc_auth_mode;
-                let opts: Vec<(VolcengineAuthMode, String)> = VolcengineAuthMode::ALL
-                    .iter()
-                    .map(|&a| (a, a.title()))
-                    .collect();
-                if segmented_control(ui, theme, &mut auth, &opts, 344.0_f32.min(iw - 110.0), 34.0) {
-                    state.update_cloud_config(mode, |c| c.volc_auth_mode = auth);
-                    state.refresh_engine_health();
-                }
-            });
+            let mut auth = cfg.volc_auth_mode;
+            let opts: Vec<(VolcengineAuthMode, String)> =
+                VolcengineAuthMode::ALL.iter().map(|&a| (a, a.title())).collect();
+            if labeled_segments(ui, theme, &ui_text("火山鉴权方式"), &mut auth, &opts, iw) {
+                state.update_cloud_config(mode, |c| c.volc_auth_mode = auth);
+                state.refresh_engine_health();
+            }
         }
 
         // Secret input
@@ -501,16 +503,14 @@ fn render_cloud_config_panel(
                 let fw = if needs_pair { (iw - 12.0) * 0.5 } else { iw };
                 ui.vertical(|ui| {
                     ui.label(RichText::new(ui_text("API Key 环境变量名")).font(theme.font(TypeScale::Note)).color(theme.ink_secondary));
-                    let mut v = cfg.api_key_env_var.clone();
-                    if styled_text_edit(ui, theme, &mut v, "API_KEY", false, fw, None).changed() {
+                    if let Some(v) = committed_text_edit(ui, theme, Id::new((mode, "key_env")), &cfg.api_key_env_var, "API_KEY", fw) {
                         state.update_cloud_config(mode, |c| c.api_key_env_var = v);
                     }
                 });
                 if needs_pair {
                     ui.vertical(|ui| {
                         ui.label(RichText::new(ui_text("App ID 环境变量名")).font(theme.font(TypeScale::Note)).color(theme.ink_secondary));
-                        let mut v = cfg.secondary_key_env_var.clone();
-                        if styled_text_edit(ui, theme, &mut v, "APP_ID", false, fw, None).changed() {
+                        if let Some(v) = committed_text_edit(ui, theme, Id::new((mode, "app_env")), &cfg.secondary_key_env_var, "APP_ID", fw) {
                             state.update_cloud_config(mode, |c| c.secondary_key_env_var = v);
                         }
                     });
@@ -532,7 +532,7 @@ fn render_cloud_config_panel(
         } else {
             if mode == ASREngineMode::VolcengineDoubao && cfg.volc_auth_mode == VolcengineAuthMode::AppKeyPair {
                 let ph = if has_secondary {
-                    ui_text("已保存（输入新值可覆盖）")
+                    ui_text("已保存，输入可替换")
                 } else {
                     ui_text("粘贴火山引擎 App ID")
                 };
@@ -569,9 +569,9 @@ fn render_cloud_config_panel(
                 "API Key"
             };
             let ph = if has_primary {
-                ui_text("已保存（输入新密钥可覆盖）")
+                ui_text("已保存，输入可替换")
             } else {
-                ui_text_fmt("粘贴 {0} 的 API Key", &[&mode.short_title()])
+                key_placeholder(mode, cfg.volc_auth_mode)
             };
             let mut do_save = false;
             let mut do_clear = false;
@@ -643,8 +643,7 @@ fn render_cloud_config_panel(
                         .font(theme.font(TypeScale::Note))
                         .color(theme.ink_secondary),
                 );
-                let mut ep = cfg.endpoint.clone();
-                if styled_text_edit(ui, theme, &mut ep, "https://...", false, iw, None).changed() {
+                if let Some(ep) = committed_text_edit(ui, theme, Id::new((mode, "endpoint")), &cfg.endpoint, "https://...", iw) {
                     state.update_cloud_config(mode, |c| c.endpoint = ep);
                 }
                 ui.label(
@@ -673,29 +672,29 @@ fn render_cloud_config_panel(
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 12.0;
                 ui.vertical(|ui| {
+                    ui.set_max_width(half_w);
                     if mode == ASREngineMode::VolcengineDoubao {
                         ui.label(RichText::new(ui_text("Resource ID（如 volc.bigasr.auc_turbo）")).font(theme.font(TypeScale::Note)).color(theme.ink_secondary));
-                        let mut rid = cfg.resource_id.clone();
-                        if styled_text_edit(ui, theme, &mut rid, "volc.bigasr.auc_turbo", false, half_w, None).changed() {
+                        if let Some(rid) = committed_text_edit(ui, theme, Id::new((mode, "resource")), &cfg.resource_id, "volc.bigasr.auc_turbo", half_w) {
                             state.update_cloud_config(mode, |c| c.resource_id = rid);
                         }
                     } else {
                         ui.label(RichText::new(ui_text("模型名")).font(theme.font(TypeScale::Note)).color(theme.ink_secondary));
-                        let mut m = cfg.model.clone();
-                        if styled_text_edit(ui, theme, &mut m, "", false, half_w, None).changed() {
+                        if let Some(m) = committed_text_edit(ui, theme, Id::new((mode, "model")), &cfg.model, "", half_w) {
                             state.update_cloud_config(mode, |c| c.model = m);
                         }
                     }
                 });
                 ui.vertical(|ui| {
+                    ui.set_max_width(half_w);
                     let language_label = if matches!(mode, ASREngineMode::GoogleCloudSTT | ASREngineMode::Deepgram) {
                         "识别语言（如 zh / cmn-Hans-CN / multi）"
                     } else {
                         "识别语言（留空自动）"
                     };
                     ui.label(RichText::new(ui_text(language_label)).font(theme.font(TypeScale::Note)).color(theme.ink_secondary));
-                    let mut lang = cfg.language.clone();
-                    if styled_text_edit(ui, theme, &mut lang, &mode.default_config().language, false, half_w, None).changed() {
+                    let hint = mode.default_config().language;
+                    if let Some(lang) = committed_text_edit(ui, theme, Id::new((mode, "language")), &cfg.language, &hint, half_w) {
                         state.update_cloud_config(mode, |c| c.language = lang);
                     }
                 });
@@ -735,32 +734,40 @@ fn render_cloud_config_panel(
                 }
             }
 
-            ui.horizontal(|ui| {
-                let show_itn = (mode == ASREngineMode::AliyunQwen && !AliyunQwenASRClient::uses_native_api(&cfg.model))
-                    || mode == ASREngineMode::VolcengineDoubao
-                    || mode == ASREngineMode::Deepgram;
-                if show_itn {
-                    let mut itn = cfg.enable_itn;
-                    let lbl = ui_text(if mode == ASREngineMode::Deepgram {
-                        "启用智能格式与标点（smart_format）"
-                    } else {
-                        "启用云端数字与标点规整（ITN）"
-                    });
-                    if checkbox_row(ui, theme, &mut itn, &lbl, false).changed() {
-                        state.update_cloud_config(mode, |c| c.enable_itn = itn);
-                    }
-                }
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if secondary_button(ui, theme, &ui_text("恢复默认参数"), None).clicked() {
-                        state.reset_cloud_config(mode);
-                    }
-                });
+            let show_itn = (mode == ASREngineMode::AliyunQwen && !AliyunQwenASRClient::uses_native_api(&cfg.model))
+                || mode == ASREngineMode::VolcengineDoubao
+                || mode == ASREngineMode::Deepgram;
+            let itn_label = ui_text(if mode == ASREngineMode::Deepgram {
+                "启用智能格式与标点（smart_format）"
+            } else {
+                "启用云端数字与标点规整（ITN）"
             });
+            let reset_label = ui_text("恢复默认参数");
+            let reset_w = text_width(ui, &reset_label, theme.font(TypeScale::Action)) + 2.0 * ButtonStyle::secondary(theme).pad_x;
+            let mut itn = cfg.enable_itn;
+            let mut reset = false;
+            split_row(
+                ui,
+                vec2(reset_w, theme.control_height()),
+                |ui, w| if show_itn { wrapped_height(ui, &itn_label, theme.font(TypeScale::Action), w - 26.0) } else { 0.0 },
+                |ui| {
+                    if show_itn {
+                        checkbox_row(ui, theme, &mut itn, &itn_label, false);
+                    }
+                },
+                |ui| reset = secondary_button(ui, theme, &reset_label, None).clicked(),
+            );
+            if itn != cfg.enable_itn {
+                state.update_cloud_config(mode, |c| c.enable_itn = itn);
+            }
+            if reset {
+                state.reset_cloud_config(mode);
+            }
         });
     }
 
     if state.settings.asr_mode == mode {
-        status_label(ui, theme, &ui_text("当前使用"), true);
+        status_label(ui, theme, &ui_text("当前使用"), state.is_provider_quick_ready(mode));
     } else {
         let ready = state.is_provider_quick_ready(mode);
         let note = ui_text_fmt(
@@ -813,6 +820,15 @@ fn secret_input_row(
     });
 }
 
+/// What to paste into the key field of a service.
+pub fn key_placeholder(mode: ASREngineMode, auth: VolcengineAuthMode) -> String {
+    match mode {
+        ASREngineMode::VolcengineDoubao if auth == VolcengineAuthMode::AppKeyPair => ui_text("粘贴 Access Token"),
+        ASREngineMode::OpenAICompatibleCloud => ui_text("粘贴 API Key"),
+        _ => ui_text_fmt("粘贴 {0} API Key", &[&mode.short_title()]),
+    }
+}
+
 fn quick_chip(ui: &mut Ui, theme: &Theme, title: &str) -> bool {
     let mut st = ButtonStyle::secondary(theme);
     st.radius = 255;
@@ -842,8 +858,13 @@ fn render_polish_page(ui: &mut Ui, theme: &Theme, state: &mut AppState, w: f32) 
         let name = preset.localized_short_title();
         let model = state.settings.rewrite_config(Some(&preset.id)).model;
         let summary = if model.trim().is_empty() { name } else { format!("{name} · {model}") };
-        let ready = state.is_rewrite_configured_cached(None, None);
-        let status = ui_text(if ready { "已就绪" } else { "待配置" });
+        let tested = state.rewrite_test_outcome.as_ref().map(|outcome| outcome.ok);
+        let (status, ready) = match tested {
+            _ if !state.is_rewrite_configured_cached(None, None) => (ui_text("待配置"), Some(false)),
+            Some(true) => (ui_text("已就绪"), tested),
+            Some(false) => (ui_text("测试失败"), tested),
+            None => (ui_text("已填写，未测试"), None),
+        };
         let open = state.engines_ui.model_picker_open;
         let button = ui_text(if open { "收起" } else { "更换" });
         let button_w = text_width(ui, &button, theme.font(TypeScale::Action)) + 2.0 * ButtonStyle::secondary(theme).pad_x;
@@ -852,7 +873,12 @@ fn render_polish_page(ui: &mut Ui, theme: &Theme, state: &mut AppState, w: f32) 
         setting_row(ui, theme, &ui_text("模型"), &summary, size, |ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
             toggled = secondary_button(ui, theme, &button, None).clicked();
-            status_label(ui, theme, &status, ready);
+            match ready {
+                Some(ok) => status_label(ui, theme, &status, ok),
+                None => {
+                    ui.label(RichText::new(&status).font(theme.font(TypeScale::Action)).color(theme.ink_secondary));
+                }
+            }
         });
         if toggled {
             state.engines_ui.model_picker_open = !open;
@@ -1108,7 +1134,8 @@ fn render_rewrite_config_panel(
         .unwrap_or_else(|| preset.is_local && cfg.endpoint.trim().is_empty());
     let has_own_key = state.has_configured_llm_secret(&pid);
     let active = state.settings.rewrite_preset_id == pid;
-    let reuses_key = cfg.reuse_asr_key && preset.reusable_asr().is_some();
+    let can_reuse_key = state.settings.can_reuse_speech_key(Some(&pid), Some(cfg));
+    let reuses_key = cfg.reuse_asr_key && can_reuse_key;
 
     ui.vertical(|ui| {
         let iw = outer_w.max(200.0);
@@ -1220,7 +1247,7 @@ fn render_rewrite_config_panel(
 
             // Online credentials
             if !is_local {
-                if let Some(asr_mode) = preset.reusable_asr() {
+                if let Some(asr_mode) = preset.reusable_asr().filter(|_| can_reuse_key) {
                     let asr_has = state
                         .pipeline
                         .resolve_credentials(asr_mode, None, true)
@@ -1250,7 +1277,7 @@ fn render_rewrite_config_panel(
                         }
                     } else {
                         let placeholder = if has_own_key {
-                            ui_text("已保存（输入新密钥可覆盖）")
+                            ui_text("已保存，输入可替换")
                         } else {
                             ui_text_fmt("粘贴 {0} API Key", &[&preset.localized_short_title()])
                         };

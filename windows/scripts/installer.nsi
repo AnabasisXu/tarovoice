@@ -3,7 +3,7 @@ Unicode True
 !include "MUI2.nsh"
 
 !ifndef APP_VERSION
-  !define APP_VERSION "0.8.8"
+  !define APP_VERSION "0.9.0"
 !endif
 
 Name "清语 · QingYu ${APP_VERSION}"
@@ -50,6 +50,7 @@ Function .onInit
       MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "检测到清语输入法正在运行。请先从系统托盘退出清语，再点击「重试」继续安装。" IDRETRY CheckRunningInstall
       Abort
   NotRunningInstall:
+  ReadRegStr $R9 HKCU "Software\QingYuIME" "InstallDir"
 FunctionEnd
 
 Function un.onInit
@@ -67,7 +68,14 @@ FunctionEnd
 Section "QingYu (必需)" SecMain
   SectionIn RO
   SetOutPath "$INSTDIR"
+  ClearErrors
   File /r "${STAGE_DIR}\*.*"
+  ; Silent mode skips files it cannot replace. Report that instead of a half-finished update.
+  IfErrors 0 FilesCopied
+    IfSilent 0 FilesCopied
+      SetErrorLevel 3
+      Abort
+  FilesCopied:
 
   CreateDirectory "$SMPROGRAMS\QingYu"
   CreateShortcut "$SMPROGRAMS\QingYu\清语 · QingYu.lnk" "$INSTDIR\QingYu.exe" "" "$INSTDIR\qingyu.ico" 0
@@ -86,10 +94,20 @@ Section "QingYu (必需)" SecMain
 SectionEnd
 
 Section "创建桌面快捷方式" SecDesktop
+  ; A silent update must not bring back a shortcut the user deleted.
+  IfSilent 0 CreateDesktopShortcut
+    StrCmp $R9 "" CreateDesktopShortcut
+    IfFileExists "$DESKTOP\清语 · QingYu.lnk" CreateDesktopShortcut SkipDesktopShortcut
+  CreateDesktopShortcut:
   CreateShortcut "$DESKTOP\清语 · QingYu.lnk" "$INSTDIR\QingYu.exe" "" "$INSTDIR\qingyu.ico" 0
+  SkipDesktopShortcut:
 SectionEnd
 
 Section "Uninstall"
+  ; Otherwise the speech service keeps its model in memory until sign-out.
+  nsExec::Exec '"$INSTDIR\qingyu-cli.exe" stop-local-service'
+  Pop $0
+
   ; Remove autostart entry if registered by user.
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "QingYuLocalASR"
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "QingYuIME"

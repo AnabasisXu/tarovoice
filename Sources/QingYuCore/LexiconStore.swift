@@ -8,6 +8,8 @@ public final class LexiconStore {
     public var settings: AppSettings = AppSettings()
 
     public private(set) var lastPersistenceError: String?
+    /// Counts failed saves, so a caller can tell whether its own change reached the disk.
+    public private(set) var persistenceFailures = 0
     private var unreadable = Set<URL>()
     private let encoder: JSONEncoder
     private let decoder: JSONDecoder
@@ -42,21 +44,21 @@ public final class LexiconStore {
     private var settingsURL: URL { dataDirectory.appendingPathComponent("settings.json") }
 
     public func loadAll(seedIfEmpty: Bool = true) {
-        if let loaded: [LexiconEntry] = readJSON(entriesURL) {
+        if let loaded: [LexiconEntry] = readRows(entriesURL) {
             entries = loaded
         } else if seedIfEmpty && !unreadable.contains(entriesURL) {
             entries = Self.defaultEntries()
             saveEntries()
         }
 
-        if let loaded: [AssociationRule] = readJSON(associationsURL) {
+        if let loaded: [AssociationRule] = readRows(associationsURL) {
             associations = loaded
         } else if seedIfEmpty && !unreadable.contains(associationsURL) {
             associations = Self.defaultAssociations()
             saveAssociations()
         }
 
-        if let loaded: [HistoryRecord] = readJSON(historyURL) {
+        if let loaded: [HistoryRecord] = readRows(historyURL) {
             history = loaded
         } else {
             history = []
@@ -71,8 +73,8 @@ public final class LexiconStore {
 
     public func saveEntries() { writeJSON(entries, to: entriesURL) }
     public func saveAssociations() { writeJSON(associations, to: associationsURL) }
-    public func saveHistory() { writeJSON(history, to: historyURL) }
-    public func saveSettings() { writeJSON(settings, to: settingsURL) }
+    @discardableResult public func saveHistory() -> Bool { writeJSON(history, to: historyURL) }
+    @discardableResult public func saveSettings() -> Bool { writeJSON(settings, to: settingsURL) }
 
     public func resetDefaults() {
         entries = Self.defaultEntries()
@@ -98,9 +100,13 @@ public final class LexiconStore {
         guard !term.isEmpty else { return [] }
         let ignore = ignoringID ?? candidate.id
         var conflicts: [LexiconConflict] = []
+        // “GitHub, github” is one alias, and an alias that only repeats the term is none.
+        var seen: Set = [term.lowercased()]
+        let aliases = candidate.aliases.filter { seen.insert($0.lowercased()).inserted }
 
         for other in entries where other.id != ignore {
-            if other.term.caseInsensitiveCompare(term) == .orderedSame {
+            let sameTerm = other.term.caseInsensitiveCompare(term) == .orderedSame
+            if sameTerm {
                 conflicts.append(LexiconConflict(
                     severity: .error,
                     kind: .duplicateTerm,
@@ -108,7 +114,7 @@ public final class LexiconStore {
                     entryIDs: [other.id]
                 ))
             }
-            if other.aliases.contains(where: { $0.caseInsensitiveCompare(term) == .orderedSame }) {
+            if !sameTerm && other.aliases.contains(where: { $0.caseInsensitiveCompare(term) == .orderedSame }) {
                 conflicts.append(LexiconConflict(
                     severity: .warning,
                     kind: .aliasMatchesExistingTerm,
@@ -116,7 +122,7 @@ public final class LexiconStore {
                     entryIDs: [other.id]
                 ))
             }
-            for alias in candidate.aliases {
+            for alias in aliases {
                 if other.term.caseInsensitiveCompare(alias) == .orderedSame {
                     conflicts.append(LexiconConflict(
                         severity: .warning,
@@ -145,7 +151,7 @@ public final class LexiconStore {
             }
         }
 
-        for alias in candidate.aliases {
+        for alias in aliases {
             if let risk = ChineseFormatter.numberOrNegationRisk(from: alias, to: term) {
                 conflicts.append(LexiconConflict(
                     severity: .warning,
@@ -187,7 +193,7 @@ public final class LexiconStore {
         for (aliasLower, owners) in aliasOwners {
             if owners.count > 1 {
                 let sampleAlias = owners[0].aliases.first { $0.lowercased() == aliasLower } ?? aliasLower
-                let names = owners.map(\.term).joined(separator: "、")
+                let names = owners.map(\.term).joined(separator: uiText("、"))
                 let msg = uiText("别名「\(sampleAlias)」同时指向：\(names)")
                 if seen.insert(msg).inserted {
                     out.append(LexiconConflict(severity: .warning, kind: .duplicateAlias, message: msg, entryIDs: owners.map(\.id)))
@@ -197,7 +203,7 @@ public final class LexiconStore {
                 for t in termList {
                     let otherOwners = owners.filter { $0.id != t.id }
                     if !otherOwners.isEmpty {
-                        let names = otherOwners.map(\.term).joined(separator: "、")
+                        let names = otherOwners.map(\.term).joined(separator: uiText("、"))
                         let msg = uiText("「\(t.term)」既是标准词，又是「\(names)」的别名")
                         if seen.insert(msg).inserted {
                             out.append(LexiconConflict(severity: .warning, kind: .aliasMatchesExistingTerm, message: msg, entryIDs: [t.id] + otherOwners.map(\.id)))
@@ -207,7 +213,8 @@ public final class LexiconStore {
             }
         }
 
-        return out.sorted { $0.severity > $1.severity }
+        // The dictionaries above have no order of their own.
+        return out.sorted { $0.severity != $1.severity ? $0.severity > $1.severity : $0.message < $1.message }
     }
 
     public func conflictEntryIDs() -> Set<UUID> {
@@ -288,7 +295,7 @@ public final class LexiconStore {
             } else if let known = terms[key] {
                 let additions = row.aliases.filter { !known.contains($0.lowercased()) }
                 row.status = additions.isEmpty ? .duplicate : .merge
-                row.detail = additions.isEmpty ? uiText("词条已存在，无新增别名") : uiText("合并别名「\(additions.joined(separator: "、"))」")
+                row.detail = additions.isEmpty ? uiText("词条已存在，无新增别名") : uiText("合并别名「\(additions.joined(separator: uiText("、")))」")
             } else {
                 row.status = .add
                 row.detail = uiText("新增词条（\(row.category.title)）及 \(row.aliases.count) 个别名")
@@ -575,12 +582,14 @@ public final class LexiconStore {
         return count
     }
 
-    public func appendHistory(_ record: HistoryRecord) {
+    /// False when the record exists only in memory. `lastPersistenceError` may be about another file.
+    @discardableResult
+    public func appendHistory(_ record: HistoryRecord) -> Bool {
         history.insert(record, at: 0)
         if history.count > 300 {
             history = Array(history.prefix(300))
         }
-        saveHistory()
+        return saveHistory()
     }
 
     public func updateHistory(id: UUID, finalText: String, selectedStyle: CandidateStyle) {
@@ -679,6 +688,31 @@ public final class LexiconStore {
         return result.added + result.merged
     }
 
+    private struct Row<T: Decodable>: Decodable {
+        let value: T?
+        init(from decoder: Decoder) throws { value = try? T(from: decoder) }
+    }
+
+    /// One bad row must not hide all the others and block every later save.
+    /// The untouched original is set aside before the readable rows replace it.
+    private func readRows<T: Decodable>(_ url: URL) -> [T]? {
+        if let all: [T] = readJSON(url) { return all }
+        guard unreadable.contains(url), let data = try? Data(contentsOf: url),
+              let rows = try? decoder.decode([Row<T>].self, from: data) else { return nil }
+        let good = rows.compactMap(\.value)
+        guard !good.isEmpty else { return nil }
+        let name = url.deletingPathExtension().lastPathComponent
+        var backup = url, n = 0
+        repeat {
+            n += 1
+            backup = url.deletingLastPathComponent().appendingPathComponent("\(name).backup-\(n).json")
+        } while FileManager.default.fileExists(atPath: backup.path) && (try? Data(contentsOf: backup)) != data
+        guard (try? data.write(to: backup, options: .atomic)) != nil else { return nil }
+        unreadable.remove(url)
+        lastPersistenceError = uiText("\(url.lastPathComponent) 有 \(rows.count - good.count) 条无法读取，已跳过。原文件备份为 \(backup.lastPathComponent)")
+        return good
+    }
+
     private func readJSON<T: Decodable>(_ url: URL) -> T? {
         do {
             let decoded = try decoder.decode(T.self, from: Data(contentsOf: url))
@@ -697,6 +731,7 @@ public final class LexiconStore {
     @discardableResult
     private func writeJSON<T: Encodable>(_ value: T, to url: URL) -> Bool {
         guard !unreadable.contains(url) else {
+            persistenceFailures += 1
             lastPersistenceError = uiText("\(url.lastPathComponent) 未能读取，已停止覆盖")
             return false
         }
@@ -705,6 +740,7 @@ public final class LexiconStore {
             if unreadable.isEmpty { lastPersistenceError = nil }
             return true
         } catch {
+            persistenceFailures += 1
             lastPersistenceError = uiText("保存 \(url.lastPathComponent) 失败，\(error.localizedDescription)")
             return false
         }

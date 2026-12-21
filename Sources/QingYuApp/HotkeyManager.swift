@@ -27,6 +27,23 @@ struct RightControlTaps {
     }
 }
 
+/// Finds a key-up that never arrived, for example because secure input or the lock screen took it.
+/// Only trusts the polled state after it has reported the key as down during this press.
+struct ReleaseWatch {
+    private var seenDown = false
+    private var up = 0
+
+    mutating func missedRelease(isDown: Bool) -> Bool {
+        if isDown {
+            seenDown = true
+            up = 0
+            return false
+        }
+        up += 1
+        return seenDown && up >= 3
+    }
+}
+
 extension CustomHotkey {
     static func capture(_ event: NSEvent) -> CustomHotkey? {
         guard let key = macKeys[event.keyCode] else { return nil }
@@ -73,6 +90,8 @@ final class HotkeyManager {
     var onToggle: (() -> Void)?
     var onHoldStart: (() -> Void)?
     var onHoldEnd: (() -> Void)?
+    /// The key turned out to be part of an ordinary combination such as ⌥←.
+    var onHoldCancel: (() -> Void)?
 
     nonisolated(unsafe) private var hotKeyRef: EventHotKeyRef?
     nonisolated(unsafe) private var eventHandlerRef: EventHandlerRef?
@@ -87,6 +106,10 @@ final class HotkeyManager {
     private var allowedHeldModifiers: UInt8 = 0
     private var holdMode = false
     private var modifierCode = UInt16(kVK_RightOption)
+    private var heldCode: UInt16?
+    private var heldSince: TimeInterval = 0
+    private var releaseTimer: Timer?
+    private var releaseWatch = ReleaseWatch()
     private var cleanTap = false
     private var controlTaps = RightControlTaps()
 
@@ -109,6 +132,7 @@ final class HotkeyManager {
                 if let l = localM { NSEvent.removeMonitor(l) }
             }
         }
+        // The release timer holds no strong reference and invalidates itself.
         let handles = Handles(ref: ref, handler: handler, globalM: globalM, localM: localM)
         if Thread.isMainThread {
             handles.release()
@@ -124,9 +148,11 @@ final class HotkeyManager {
             guard custom.isValid, let code = custom.macCode else { return false }
             if custom.isModifier {
                 modifierCode = code
+                heldCode = code
                 installModifierMonitors(doubleTap: false)
                 return localFlagsMonitor != nil && globalFlagsMonitor != nil
             }
+            heldCode = code
             registerCarbonHotKey(keyCode: UInt32(code), modifiers: custom.carbonModifiers)
             return hotKeyRef != nil
         }
@@ -137,6 +163,7 @@ final class HotkeyManager {
         case .controlShiftSpace:
             registerCarbonHotKey(keyCode: UInt32(kVK_Space), modifiers: UInt32(controlKey | shiftKey))
         case .rightOptionHold, .rightControlDoubleTap:
+            heldCode = modifierCode
             installModifierMonitors(doubleTap: preset == .rightControlDoubleTap)
             return localFlagsMonitor != nil && globalFlagsMonitor != nil
         }
@@ -166,6 +193,7 @@ final class HotkeyManager {
 
     func unregisterAll() {
         registeredID = 0
+        heldCode = nil
         allowedHeldModifiers = 0
         if let ref = hotKeyRef {
             UnregisterEventHotKey(ref)
@@ -234,7 +262,8 @@ final class HotkeyManager {
 
     private func installModifierMonitors(doubleTap: Bool) {
         let mask: NSEvent.EventTypeMask = doubleTap || !holdMode
-            ? [.flagsChanged, .keyDown, .keyUp, .leftMouseDown, .rightMouseDown, .otherMouseDown] : .flagsChanged
+            ? [.flagsChanged, .keyDown, .keyUp, .leftMouseDown, .rightMouseDown, .otherMouseDown]
+            : [.flagsChanged, .keyDown]
         globalFlagsMonitor = NSEvent.addGlobalMonitorForEvents(matching: mask) { [weak self] event in
             self?.handleModifier(event, doubleTap: doubleTap)
         }
@@ -259,10 +288,16 @@ final class HotkeyManager {
         }
         guard event.type == .flagsChanged, event.keyCode == modifierCode else {
             cleanTap = false
+            let pressed = event.type == .keyDown || event.type == .flagsChanged && CustomHotkey.modifierIsDown(event)
+            if holdMode, keyHeld, !cancelledHold, pressed, event.timestamp - heldSince < 0.5 {
+                cancelledHold = true
+                onHoldCancel?()
+            }
             return
         }
         let down = CustomHotkey.modifierIsDown(event)
         if holdMode {
+            if down, !keyHeld { heldSince = event.timestamp }
             handlePress(down, hold: true)
         } else if down {
             let flags = CustomHotkey.capture(event)?.modifiers ?? 0
@@ -277,6 +312,7 @@ final class HotkeyManager {
         guard down != keyHeld else { return }
         holdMode = hold
         keyHeld = down
+        watchForRelease()
         if !down && cancelledHold {
             cancelledHold = false
             return
@@ -286,5 +322,27 @@ final class HotkeyManager {
         } else if down {
             onToggle?()
         }
+    }
+
+    private func watchForRelease() {
+        releaseTimer?.invalidate()
+        releaseTimer = nil
+        guard keyHeld, holdMode, let code = heldCode else { return }
+        releaseWatch = ReleaseWatch()
+        let timer = Timer(timeInterval: 0.2, repeats: true) { [weak self] timer in
+            guard let self else { return timer.invalidate() }
+            MainActor.assumeIsolated {
+                guard self.keyHeld else {
+                    self.releaseTimer?.invalidate()
+                    self.releaseTimer = nil
+                    return
+                }
+                let key = CGKeyCode(code)
+                let down = CGEventSource.keyState(.combinedSessionState, key: key) || CGEventSource.keyState(.hidSystemState, key: key)
+                if self.releaseWatch.missedRelease(isDown: down) { self.handlePress(false, hold: true) }
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        releaseTimer = timer
     }
 }
