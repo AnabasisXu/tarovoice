@@ -45,7 +45,7 @@ PY
 
     "$app" --render-previews "$dir" --language "$lang"
     cp "$dir/home/hero-banner.png" "$out/assets/hero-banner$suffix.png"
-    for name in panels-light panels-dark edit; do
+    for name in panels-light panels-dark edit engines-xasr; do
         cp "$dir/$name.png" "$out/assets/$name$suffix.png"
     done
     for name in sandbox-light lexicon-light engines-light hud-light hud-dark; do

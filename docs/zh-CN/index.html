@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>清语 · Mac 与 Windows 多语言语音输入法 | TaroVoice</title>
-  <meta name="description" content="Mac 与 Windows 多语言语音输入法。用千问、SenseVoice 或 X-ASR 在本机离线识别，也可自备密钥使用在线服务，内置毫秒级本地排版与可选低延迟 AI 后端润色。">
+  <meta name="description" content="清语是 Mac 和 Windows 上的本地语音输入法。用 X-ASR 实时预览中英文，或用 SenseVoice 和千问听写日语。修订历史记录即可教会清语常用写法。">
   <meta property="og:title" content="清语 · QingYu | TaroVoice">
-  <meta property="og:description" content="Mac 与 Windows 多语言语音输入法。用千问、SenseVoice 或 X-ASR 在本机离线识别，也可自备密钥使用在线服务，内置毫秒级本地排版与可选低延迟 AI 后端润色。">
+  <meta property="og:description" content="清语是 Mac 和 Windows 上的本地语音输入法。用 X-ASR 实时预览中英文，或用 SenseVoice 和千问听写日语。修订历史记录即可教会清语常用写法。">
   <meta property="og:image" content="https://raw.githubusercontent.com/cloveric/tarovoice/main/docs/assets/hero-banner.png">
   <meta property="og:type" content="website">
   <link rel="alternate" hreflang="en" href="../index.html">
@@ -30,9 +30,9 @@
     <div>
       <p class="eyebrow">macOS 14+ &nbsp; / &nbsp; Windows 10/11</p>
       <h1>开口说话。<br><em>落笔成文。</em></h1>
-      <p>Mac 按 <kbd>⌥</kbd> <kbd>空格</kbd>，Windows 按 <kbd>Alt</kbd> <kbd>空格</kbd> 开始听写，再按一次结束。清语把识别结果写进当前输入框，内置毫秒级本机排版，也可按需开启低延迟 AI 后端润色（3 档整理程度 + 6 种可选语气风格）。</p>
-      <div class="actions"><a class="button" href="https://github.com/cloveric/tarovoice/releases/download/v0.8.5/QingYu-v0.8.5-arm64.dmg">下载 Mac 版 <span>↓</span></a><a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.5/QingYu-v0.8.5-win-x64-setup.exe">Windows x64 ↓</a><a href="#install">安装指南 →</a></div>
-      <small>v0.8.5 &nbsp; · &nbsp; Mac 5.1 MB（已公证） &nbsp; · &nbsp; Windows 5.8 MB EXE（暂未签名）<br>支持中、英、日三种界面语言 · Mac 原生 SwiftUI，Windows 纯 Rust + egui。</small>
+      <p>Mac 按 <kbd>⌥</kbd> <kbd>空格</kbd>，Windows 按 <kbd>Alt</kbd> <kbd>空格</kbd> 开始听写，再按一次结束。选用 X-ASR 可以边说边在输入框看草稿。说完后，清语用你的词库纠正拼写，把定稿写到光标处。</p>
+      <div class="actions"><a class="button" href="https://github.com/cloveric/tarovoice/releases/download/v0.8.6/QingYu-v0.8.6-arm64.dmg">下载 Mac 版 <span>↓</span></a><a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.6/QingYu-v0.8.6-win-x64-setup.exe">Windows x64 ↓</a><a href="#install">安装指南 →</a></div>
+      <small>v0.8.6 &nbsp; · &nbsp; Mac 5.2 MB（已公证） &nbsp; · &nbsp; Windows 5.8 MB EXE（暂未签名）<br>支持中、英、日三种界面语言 · Mac 原生 SwiftUI，Windows 纯 Rust + egui。</small>
     </div>
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="../assets/panels-dark.png">
@@ -80,16 +80,16 @@
     <div>
       <p class="eyebrow">本机优先</p>
       <h2>自己选，语音交给谁。</h2>
-      <p>已有 TaroBird 千问服务可直接复用，也可选择轻量的 SenseVoice，或用 X-ASR 边录边识别中英文（暂不支持日语）。在线服务可接入阿里千问、豆包、Gemini、OpenAI、Groq 等在线语音识别。还可按需开启轻量 AI 后端润色（DeepSeek / 千问 / Gemini Flash-Lite / 本机 Ollama 等 11 个预设），支持整段改口与聊天空格断句。</p>
+      <p>中英混说、想实时看草稿，选 X-ASR。日语听写可用轻量的 SenseVoice，也可复用 TaroBird 的千问服务。在线识别可用自己的密钥连接，AI 润色也可以在本机完成。</p>
       <div class="actions"><a href="https://github.com/cloveric/tarovoice/blob/main/docs/LOCAL_ASR.md">本机部署 ↗</a><a href="https://github.com/cloveric/tarovoice/blob/main/docs/PROVIDERS.md">在线配置 ↗</a></div>
     </div>
-    <a href="../assets/engines-light.png"><img loading="lazy" src="../assets/engines-light.png" width="2440" height="1616" alt="本机与在线识别引擎选择页"></a>
+    <a href="../assets/engines-xasr.png"><img loading="lazy" src="../assets/engines-xasr.png" width="2440" height="1616" alt="本机识别设置中选中 X-ASR · 流式后出现「在输入框实时预览」开关"></a>
   </section>
   <section id="install">
     <p class="eyebrow">第一次使用</p>
     <h2>三步，试说第一句。</h2>
     <ol>
-      <li><h3><a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.5/QingYu-v0.8.5-arm64.dmg">下载清语 ↓</a></h3>Mac 打开 DMG 拖进「应用程序」；Windows 运行 <a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.5/QingYu-v0.8.5-win-x64-setup.exe">安装程序</a>（或解压便携版 ZIP）。升级前请先退出旧版。</li>
+      <li><h3><a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.6/QingYu-v0.8.6-arm64.dmg">下载清语 ↓</a></h3>Mac 打开 DMG 拖进「应用程序」；Windows 运行 <a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.6/QingYu-v0.8.6-win-x64-setup.exe">安装程序</a>（或解压便携版 ZIP）。升级前请先退出旧版。</li>
       <li><h3>选好识别引擎</h3>安装包不含模型或密钥。欢迎页可选本机千问、SenseVoice 或 X-ASR，复制提示词请 AI 助手配置，也可选在线引擎。</li>
       <li><h3>按快捷键说话</h3>允许使用麦克风。Mac 自动上屏还需辅助功能权限。Mac 按 ⌥ + 空格，Windows 按 Alt + 空格，再按一次结束。</li>
     </ol>
@@ -97,7 +97,7 @@
   </section>
   <section id="status">
     <h2>开源，也方便你亲自验证。</h2>
-    <p>Mac 端为 SwiftUI + AppKit 原生实现（无第三方 Swift 包依赖），Windows 端为纯 Rust + egui 实现。v0.8.5 通过 145 项 Swift 测试、16 项 Python 测试与 Windows Rust 测试套件（含 173 条共用 AI 润色质量用例）。自动化测试通过离线模拟验证云端协议。合成音评测结果仅供回归对比。</p>
+    <p>Mac 端为 SwiftUI + AppKit 原生实现（无第三方 Swift 包依赖），Windows 端为纯 Rust + egui 实现。v0.8.6 通过 149 项 Swift 测试、16 项 Python 测试与 Windows Rust 测试套件（含 173 条共用 AI 润色质量用例）。自动化测试通过离线模拟验证云端协议。合成音评测结果仅供回归对比。</p>
     <div class="actions"><a href="https://github.com/cloveric/tarovoice/blob/main/docs/DEVELOPMENT.md">构建与测试 ↗</a><a href="https://github.com/cloveric/tarovoice/blob/main/SECURITY.md">隐私与安全 ↗</a></div>
   </section>
 </main>

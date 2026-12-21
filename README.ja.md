@@ -6,19 +6,21 @@
 
 # 清語 · Mac と Windows のための音声入力
 
-ショートカットを押して話すと、カーソルの位置に文章が入ります。清語はオープンソースで、音声認識をパソコンの中だけで行えます。聞き間違えた名前は一度直せば、次から正しく書きます。
+返信もメモも、ショートカットを押して話すだけ。**清語**がカーソルの位置に文章を入力します。よく使う人名や用語を覚えさせて、音声認識から文章の整形までパソコンの中で完結できます。
 
-<a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.5/QingYu-v0.8.5-arm64.dmg"><img src="docs/assets/badges/download-ja.svg" width="244" height="56" alt="Mac 版 · Apple シリコン" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.5/QingYu-v0.8.5-win-x64-setup.exe"><img src="docs/assets/badges/download-win-ja.svg" width="244" height="56" alt="Windows x64 版" /></a>
+**v0.8.6 の新機能** · X-ASR で[中国語と英語を話しながらプレビュー](#最近の更新)。日本語の音声入力には SenseVoice または Qwen3-ASR をお使いください。
 
-[Windows ポータブル版](https://github.com/cloveric/tarovoice/releases/download/v0.8.5/QingYu-v0.8.5-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.8.5/QingYu-CLI-v0.8.5-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.8.5/SHA256SUMS.txt) &nbsp; · &nbsp; [リリースノート](https://github.com/cloveric/tarovoice/releases/tag/v0.8.5)
+<a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.6/QingYu-v0.8.6-arm64.dmg"><img src="docs/assets/badges/download-ja.svg" width="244" height="56" alt="Mac 版 · Apple シリコン" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.6/QingYu-v0.8.6-win-x64-setup.exe"><img src="docs/assets/badges/download-win-ja.svg" width="244" height="56" alt="Windows x64 版" /></a>
+
+[Windows ポータブル版](https://github.com/cloveric/tarovoice/releases/download/v0.8.6/QingYu-v0.8.6-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.8.6/QingYu-CLI-v0.8.6-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.8.6/SHA256SUMS.txt) &nbsp; · &nbsp; [リリースノート](https://github.com/cloveric/tarovoice/releases/tag/v0.8.6)
 
 Mac 版は署名・公証済みです。Windows 版は未署名です。
 
 <p>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.5"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.8.5" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.6"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.8.6" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14+" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/windows.svg" height="22" alt="Windows 10 / 11" /></a>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.5"><img src="docs/assets/badges/verified-ja.svg" height="22" alt="Apple 公証済み" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.6"><img src="docs/assets/badges/verified-ja.svg" height="22" alt="Apple 公証済み" /></a>
   <a href="LICENSE"><img src="docs/assets/badges/license.svg" height="22" alt="Apache 2.0" /></a>
 </p>
 
@@ -26,23 +28,15 @@ Mac 版は署名・公証済みです。Windows 版は未署名です。
 
 </div>
 
-<p align="center">
-  <a href="#ai-整形"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-language-dark-ja.webp"><img src="docs/assets/home/card-language-ja.webp" width="49%" alt="話した言語のまま、文字に。日本語、英語、中国語が混ざっていても、AI 整形後も元の言語のままです。"></picture></a>
-  <a href="#表記を覚えさせる"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-learn-dark-ja.webp"><img src="docs/assets/home/card-learn-ja.webp" width="49%" alt="一度直せば、次から正しく。HY を AGY に直して覚える語を選びます。WHY の中の文字は変わりません。"></picture></a>
-  <a href="#ai-整形"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-polish-dark-ja.webp"><img src="docs/assets/home/card-polish-ja.webp" width="49%" alt="話し言葉を、送れる文章に。整え方は 3 段階、トーンは 6 種類。ローカルモデルでも自分の API キーでも使えます。"></picture></a>
-  <a href="#エンジンを選ぶ"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-local-dark-ja.webp"><img src="docs/assets/home/card-local-ja.webp" width="49%" alt="パソコンの中だけで文字起こし。SenseVoice は CPU で動き、Qwen3-ASR や 8 種類の API も選べます。"></picture></a>
-  <a href="#ショートカットと入力"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-shortcut-dark-ja.webp"><img src="docs/assets/home/card-shortcut-ja.webp" width="49%" alt="キーは自分で決める。押して話すか、押して開始・もう一度で終了。Esc でキャンセルできます。"></picture></a>
-  <a href="#そのほかの機能"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-theme-dark-ja.webp"><img src="docs/assets/home/card-theme-ja.webp" width="49%" alt="4 つの配色、ライトもダークも。文字を大きくすることもでき、Mac でも Windows でも同じです。"></picture></a>
-</p>
-
 ## 最近の更新
 
-- **v0.8.5** · [X-ASR](docs/LOCAL_ASR.md#x-asr) で中国語と英語のストリーミング認識に対応しました。モデルとサービスは別途設定が必要です。日本語の音声入力には引き続き SenseVoice または Qwen3-ASR をお使いください。
-- **v0.8.4** · Mac では元のアプリが最前面に戻ってから貼り付けます。Windows ではタスクトレイやフローティングボタンから音声入力を開始した直後に別のウィンドウが手前に出ても、元の入力先を保持します。
-- **v0.8.3** · 録音中、文字起こし中、文章調整中に Esc でキャンセルできます。キーは変更できます。Windows ではローカル Qwen を一度だけ起動するか、ログイン時に常駐させるかを選べ、常駐中に止まると復旧を試みます。辞書の編集画面が灰色のまま入力できなくなる問題も修正しました。
-- **v0.8.2** · AI 整形が話した言語を保つようになりました。好きなキーをショートカットに登録でき、右 Ctrl の 2 回押しも使えます。Windows では端末やリモートデスクトップ用の貼り付けキーを選べます。Mac 用コマンドラインツールを単体でダウンロードできます。
-- **v0.8.1** · SenseVoice をローカルで動かし、Qwen3-ASR と併用できます。AI アシスタントに渡す設定手順をコピーできます。Windows のフォーカス確認カードはキーボードで操作できます。
-- **v0.8.0** · 履歴を修正し、覚えさせる語を選べます。後から取り消すこともできます。辞書と予測入力のページを見やすく整理しました。
+**話している途中で下書きを確認。** <kbd>Esc</kbd> を押すと、元の文章を変えずにやり直せます。話し終えると、辞書の表記と必要に応じて AI 整形を反映し、確定した文章を一度だけ入力します。
+
+「認識と文章整形 → ローカル認識」で「**X-ASR · ストリーム**」を選び、「**入力欄でリアルタイムプレビュー**」をオンにします。初期設定はオフです。カーソル位置を取得できないときは録音バーに表示します。
+
+<p align="center"><a href="docs/assets/engines-xasr-ja.png"><img src="docs/assets/engines-xasr-ja.png" width="736" alt="X-ASR を選ぶと表示される「入力欄でリアルタイムプレビュー」のスイッチ"></a></p>
+
+[X-ASR の設定方法](docs/LOCAL_ASR.md#x-asr) · 導入済みの場合は[スクリプトを更新](scripts/xasr-worker.cjs)してサービスを再起動してください。モデルの再ダウンロードは不要です。
 
 [すべての変更履歴](CHANGELOG.md)（中国語）
 
@@ -58,12 +52,23 @@ Mac 版は署名・公証済みです。Windows 版は未署名です。
 | --- | --- |
 | Git Hub の A P I ドキュメントを送ってください。 | **GitHub** の **API** ドキュメントを送ってください。 |
 
+<p align="center">
+  <a href="#ai-整形"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-language-dark-ja.webp"><img src="docs/assets/home/card-language-ja.webp" width="49%" alt="話した言語のまま、文字に。日本語、英語、中国語が混ざっていても、AI 整形後も元の言語のままです。"></picture></a>
+  <a href="#表記を覚えさせる"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-learn-dark-ja.webp"><img src="docs/assets/home/card-learn-ja.webp" width="49%" alt="一度直せば、次から正しく。HY を AGY に直して覚える語を選びます。WHY の中の文字は変わりません。"></picture></a>
+  <a href="#ai-整形"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-polish-dark-ja.webp"><img src="docs/assets/home/card-polish-ja.webp" width="49%" alt="話し言葉を、送れる文章に。整え方は 3 段階、トーンは 6 種類。ローカルモデルでも自分の API キーでも使えます。"></picture></a>
+  <a href="#エンジンを選ぶ"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-local-dark-ja.webp"><img src="docs/assets/home/card-local-ja.webp" width="49%" alt="パソコンの中だけで文字起こし。SenseVoice は CPU で動き、Qwen3-ASR や 8 種類の API も選べます。"></picture></a>
+  <a href="#ショートカットと入力"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-shortcut-dark-ja.webp"><img src="docs/assets/home/card-shortcut-ja.webp" width="49%" alt="キーは自分で決める。押して話すか、押して開始・もう一度で終了。Esc でキャンセルできます。"></picture></a>
+  <a href="#そのほかの機能"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-theme-dark-ja.webp"><img src="docs/assets/home/card-theme-ja.webp" width="49%" alt="4 つの配色、ライトもダークも。文字を大きくすることもでき、Mac でも Windows でも同じです。"></picture></a>
+</p>
+
 ## エンジンを選ぶ
+
+日本語の音声入力には SenseVoice または Qwen3-ASR をお選びください。中国語と英語の入力中に下書きを確認するには X-ASR が使えます。ローカル認識にはモデルとサービスの設定が必要です。
 
 | 目的 | おすすめ | 接続方法 |
 | --- | --- | --- |
 | CPU で素早く入力 | [SenseVoice](docs/LOCAL_ASR.md#sensevoice) | 専用ポートは `18413`。Qwen と併用できます。 |
-| 中国語と英語のストリーミング認識 | [X-ASR](docs/LOCAL_ASR.md#x-asr) | 専用ポートは `18414`。日本語の音声認識には対応していません。 |
+| 中国語と英語のストリーミング認識 | [X-ASR](docs/LOCAL_ASR.md#x-asr) | 入力欄でプレビューできます。標準ポートは `18414`。日本語の音声認識には対応していません。 |
 | TaroBird の設定を活用 | [Qwen3-ASR](docs/LOCAL_ASR.md) | 最初に `8412` を確認します。清語専用の Qwen 常駐サービスは `18412` を使用します。 |
 | API キーを利用 | [8 種類の接続先](docs/PROVIDERS.md) | Alibaba Qwen、Doubao、Gemini、Google STT、OpenAI、Groq、Deepgram、互換 API。利用料がかかる場合があります。 |
 
@@ -79,7 +84,7 @@ Mac 版は署名・公証済みです。Windows 版は未署名です。
 
 ## AI 整形
 
-ローカルのルールだけでも文章を整えられます。素早く入力できる SenseVoice に **AI 整形** を組み合わせると、誤字や句読点を整えやすくなります。その分、少し待ち時間が増えます。v0.8.2 で初めて有効にすると、対象の発話を毎回整形します。設定済みの文字数や録音時間の条件は維持されます。
+ローカルのルールだけでも文章を整えられます。素早く入力できる SenseVoice に **AI 整形** を組み合わせると、誤字や句読点を整えやすくなります。その分、少し待ち時間が増えます。初めて有効にすると、対象の発話を毎回整形します。設定済みの文字数や録音時間の条件は維持されます。
 
 - **端末内で処理** · Ollama、LM Studio、llama.cpp、MLX。
 - **自分のキーで利用** · DeepSeek、Qwen、Doubao、Gemini、OpenAI、Groq、互換サービス。
