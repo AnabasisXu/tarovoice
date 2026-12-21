@@ -607,4 +607,41 @@ extension SettingsInteractionTests {
             XCTAssertEqual(page.vm.history.first?.displayText, revision)
         }
     }
+
+    @MainActor private func model() throws -> (AppViewModel, URL) {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("qingyu-test-\(UUID().uuidString)")
+        addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
+        return (AppViewModel(dataDirectory: dir, enableSystemHooks: false, secretStore: InMemorySecretStore()), dir)
+    }
+
+    @MainActor func testDeletedPredictionCanBeRestored() throws {
+        let (vm, _) = try model()
+        let rules = vm.associations.map(\.id)
+        let rule = try XCTUnwrap(vm.associations.first)
+        vm.deleteAssociation(id: rule.id)
+        XCTAssertFalse(vm.associations.contains { $0.id == rule.id })
+        vm.undoLexiconAction()
+        XCTAssertEqual(Set(vm.associations.map(\.id)), Set(rules))
+    }
+
+    @MainActor func testFailedSaveIsNotReportedAsDone() throws {
+        let (vm, dir) = try model()
+        vm.clearHistory()
+        XCTAssertEqual(vm.statusBanner, uiText("已清空历史记录"))
+        // A folder in the place of the file makes the save fail.
+        let file = dir.appendingPathComponent("history.json")
+        try? FileManager.default.removeItem(at: file)
+        try FileManager.default.createDirectory(at: file.appendingPathComponent("x"), withIntermediateDirectories: true)
+        vm.clearHistory()
+        XCTAssertNotEqual(vm.statusBanner, uiText("已清空历史记录"))
+    }
+
+    @MainActor func testPolishIsOnlyReadyAfterATest() throws {
+        let (vm, _) = try model()
+        vm.selectRewritePreset("deepseek")
+        let id = vm.settings.rewritePresetID
+        vm.rewriteTestOutcome = RewriteTestOutcome(ok: true, latencyMs: 1, sampleInput: "")
+        XCTAssertTrue(vm.saveLLMSecret("sk-new", for: id))
+        XCTAssertNil(vm.rewriteTestOutcome, "the test was made with another key")
+    }
 }

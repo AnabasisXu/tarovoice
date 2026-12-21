@@ -148,6 +148,11 @@ public enum LexiconCategory: String, CaseIterable, Codable, Identifiable, Sendab
         case .custom: return "star"
         }
     }
+
+    /// A category added by a newer version must not make the entry unreadable.
+    public init(from decoder: Decoder) throws {
+        self = Self(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .custom
+    }
 }
 
 public struct LexiconEntry: Codable, Identifiable, Equatable, Sendable {
@@ -772,7 +777,7 @@ public struct HistoryRecord: Codable, Identifiable, Equatable, Sendable {
         id = try c.decode(UUID.self, forKey: .id)
         timestamp = try c.decode(Date.self, forKey: .timestamp)
         activeAppName = try c.decode(String.self, forKey: .activeAppName)
-        scene = try c.decode(SceneMode.self, forKey: .scene)
+        scene = (try? c.decode(SceneMode.self, forKey: .scene)) ?? .general
         rawText = try c.decode(String.self, forKey: .rawText)
         revisedText = try c.decodeIfPresent(String.self, forKey: .revisedText)
         finalText = try c.decode(String.self, forKey: .finalText)
@@ -1299,7 +1304,16 @@ public struct AppSettings: Codable, Equatable, Sendable {
         "com.apple.Terminal",
         "com.googlecode.iterm2",
         "com.mitchellh.ghostty"
+    ] + Self.addedPasswordManagers + [
+        "dev.warp.Warp-Stable",
+        "net.kovidgoyal.kitty",
+        "org.alacritty",
+        "com.github.wez.wezterm",
+        "com.termius.mac"
     ]
+    private static let addedPasswordManagers = ["com.bitwarden.desktop", "org.keepassxc.keepassxc"]
+    /// Records which additions a saved list has already received, so removed entries stay removed.
+    public var privateAppDefaultsVersion = 1
 
     public var commitStyle: CommitStyle = .directWithUndo
     public var defaultScene: SceneMode = .auto
@@ -1406,6 +1420,17 @@ public struct AppSettings: Codable, Equatable, Sendable {
             return cfg
         }
         return preset.defaultConfig
+    }
+
+    /// The speech key may only go to a host that already receives it.
+    public func canReuseSpeechKey(for presetID: String, config: RewriteProviderConfig? = nil) -> Bool {
+        let preset = RewritePresetCatalog.shared.preset(id: presetID)
+        guard let mode = preset.reusableASR else { return false }
+        func host(_ address: String) -> String? {
+            URL(string: address.trimmingCharacters(in: .whitespacesAndNewlines))?.host?.lowercased()
+        }
+        guard let target = host(effectiveRewriteEndpoint(for: presetID, config: config)) else { return false }
+        return target == host(preset.endpoint) || target == host(cloudConfig(for: mode).endpoint)
     }
 
     public func effectiveRewriteEndpoint(for presetID: String? = nil, config: RewriteProviderConfig? = nil) -> String {
@@ -1543,6 +1568,11 @@ public struct AppSettings: Codable, Equatable, Sendable {
         rewriteDirectTimeoutSeconds = max(0.5, min(10.0, decodedTimeout))
         rewriteStrictGuard = (try? c.decodeIfPresent(Bool.self, forKey: .rewriteStrictGuard)) ?? d.rewriteStrictGuard
         privateAppBundleIDs = (try? c.decodeIfPresent([String].self, forKey: .privateAppBundleIDs)) ?? d.privateAppBundleIDs
+        if ((try? c.decodeIfPresent(Int.self, forKey: .privateAppDefaultsVersion)) ?? 0) < 1 {
+            // Password managers only. Existing users may rely on online polish in their terminal.
+            let known = Set(privateAppBundleIDs.map { $0.lowercased() })
+            privateAppBundleIDs += Self.addedPasswordManagers.filter { !known.contains($0.lowercased()) }
+        }
         commitStyle = (try? c.decodeIfPresent(CommitStyle.self, forKey: .commitStyle)) ?? d.commitStyle
         defaultScene = (try? c.decodeIfPresent(SceneMode.self, forKey: .defaultScene)) ?? d.defaultScene
         autoSpaceCJK = (try? c.decodeIfPresent(Bool.self, forKey: .autoSpaceCJK)) ?? d.autoSpaceCJK

@@ -89,6 +89,7 @@ struct OnboardingView: View {
                 }
 
                 Button {
+                    guard saveKeyDrafts() else { step = 0; return }
                     if step < 2 { step += 1 } else { viewModel.completeOnboarding() }
                 } label: {
                     HStack(spacing: 9) {
@@ -118,6 +119,21 @@ struct OnboardingView: View {
         }
     }
 
+    private var hasKeyDrafts: Bool {
+        !(keyDraft + appIDDraft).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// Saves the key and App ID typed on the first step. `false` when one could not be saved.
+    private func saveKeyDrafts() -> Bool {
+        func save(_ draft: Binding<String>, _ slot: SecretSlot) -> Bool {
+            guard !draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return true }
+            guard viewModel.saveSecret(draft.wrappedValue, for: activeMode, slot: slot) else { return false }
+            draft.wrappedValue = ""
+            return true
+        }
+        return save($appIDDraft, .secondary) && save($keyDraft, .primary)
+    }
+
     private var stepLine: some View {
         Rectangle().fill(QingYuTheme.borderStrong).frame(width: 20, height: 1)
     }
@@ -128,7 +144,8 @@ struct OnboardingView: View {
             HStack(spacing: 7) {
                 ZStack {
                     Circle().fill(current ? QingYuTheme.accentButtonBg : QingYuTheme.surfaceSubtle)
-                    if step > index {
+                    // Passing the first step does not set up an engine.
+                    if step > index, index > 0 || viewModel.isProviderQuickReady(activeMode) {
                         Image(systemName: "checkmark").foregroundStyle(QingYuTheme.success)
                     } else {
                         Text(String(index + 1))
@@ -167,11 +184,13 @@ struct OnboardingView: View {
                     }
                     .font(.qingYu(.body, weight: .medium))
                     .foregroundStyle(QingYuTheme.inkSecondary)
-                    .padding(.horizontal, 14)
-                    .frame(height: 44)
-                    .background(QingYuTheme.surface, in: RoundedRectangle(cornerRadius: 12))
                 }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden)
+                // The menu style drops the background and the padding of its label.
+                .padding(.horizontal, 14)
+                .frame(height: 44)
+                .background(QingYuTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(QingYuTheme.border))
             }
             .frame(width: 288)
             .foregroundStyle(QingYuTheme.ink)
@@ -271,25 +290,17 @@ struct OnboardingView: View {
                         .textFieldStyle(.roundedBorder)
                 }
                 HStack(spacing: 8) {
-                    SecureField(hasKey ? uiText("已保存（可留空继续）") : uiText("粘贴 \(mode.shortTitle) API Key（\(cfg.credentialMode.title)）"), text: $keyDraft)
+                    SecureField(hasKey ? uiText("已保存（可留空继续）") : keyPlaceholder(for: mode, auth: cfg.volcAuthMode), text: $keyDraft)
                         .textFieldStyle(.roundedBorder)
-                    Button(uiText("保存")) {
-                        if mode == .volcengineDoubao && cfg.volcAuthMode == .appKeyPair && !appIDDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            guard viewModel.saveSecret(appIDDraft, for: mode, slot: .secondary) else { return }
-                            appIDDraft = ""
-                        }
-                        if viewModel.saveSecret(keyDraft, for: mode, slot: .primary) {
-                            keyDraft = ""
-                        }
-                    }
+                    Button(uiText("保存")) { _ = saveKeyDrafts() }
                     .font(.qingYu(.action, weight: .semibold))
                     .foregroundStyle(QingYuTheme.accentButtonFg)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 5.5)
                     .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(QingYuTheme.accentButtonBg))
                     .buttonStyle(.plain)
-                    .disabled(keyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    .opacity(keyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.55 : 1)
+                    .disabled(!hasKeyDrafts)
+                    .opacity(hasKeyDrafts ? 1 : 0.55)
                 }
             }
             Toggle(uiText("允许向「\(viewModel.uploadRecipient(for: mode))」上传音频（密码/终端等隐私应用仍强制本机）"), isOn: Binding(
@@ -339,6 +350,7 @@ struct OnboardingView: View {
                             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(active ? QingYuTheme.accentBorder : QingYuTheme.border, lineWidth: active ? 1.5 : 1))
                         }
                         .buttonStyle(.plain)
+                        .accessibilityAddTraits(active ? .isSelected : [])
                     }
                 }
                 CustomShortcutRow(viewModel: viewModel)

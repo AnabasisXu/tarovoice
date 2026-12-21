@@ -571,6 +571,10 @@ struct CompactCandidateHUD: View {
         }
     }
 
+    private var polishLabel: String {
+        session.isPolishing ? uiText("取消润色") : session.cachedLLMPolish != nil ? uiText("重新润色") : uiText("深度整理")
+    }
+
     private func candidateFooter(inlineDrawers: [HUDDrawer], overflowDrawers: [HUDDrawer], alternativeCount: Int) -> some View {
         HStack(spacing: 6) {
             ForEach(inlineDrawers, id: \.self) { drawer in
@@ -612,11 +616,15 @@ struct CompactCandidateHUD: View {
 
             if !session.isPrivateApp, let onManualPolish {
                 Button(action: onManualPolish) {
-                    HStack(spacing: 3.5) {
-                        Image(systemName: session.isPolishing ? "xmark" : "sparkles")
-                            .font(.qingYu(.caption, weight: .semibold))
-                        Text(session.isPolishing ? uiText("取消润色") : (session.cachedLLMPolish != nil ? uiText("重新润色") : uiText("深度整理")))
-                            .font(.qingYu(.caption, weight: .medium))
+                    let icon = Image(systemName: session.isPolishing ? "xmark" : "sparkles")
+                        .font(.qingYu(.caption, weight: .semibold))
+                    // The label is dropped rather than cut off when the footer is full.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 3.5) {
+                            icon
+                            Text(polishLabel).font(.qingYu(.caption, weight: .medium)).fixedSize()
+                        }
+                        icon
                     }
                     .foregroundStyle(session.isPolishing ? QingYuTheme.warning : QingYuTheme.accent)
                     .padding(.horizontal, 8)
@@ -625,6 +633,7 @@ struct CompactCandidateHUD: View {
                 }
                 .buttonStyle(.plain)
                 .help(uiText("使用 AI 后端润色当前听写（不限字数）"))
+                .accessibilityLabel(polishLabel)
             }
 
             Button(action: onCopy) {
@@ -835,7 +844,7 @@ struct CompactCandidateHUD: View {
                                 Text(item.style.title)
                                     .font(.qingYu(.caption, weight: .semibold))
                                     .foregroundStyle(item.isHighRisk ? QingYuTheme.warning : QingYuTheme.accent)
-                                if let note = item.note {
+                                if let note = item.note, note != item.style.title {
                                     Text(note)
                                         .font(.qingYu(.caption))
                                         .foregroundStyle(QingYuTheme.inkTertiary)
@@ -888,15 +897,16 @@ struct CompactCandidateHUD: View {
     private func editSummary(_ edit: TextEditItem) -> String {
         switch edit.kind {
         case .punctuationAndSpacing, .enumeration, .tonePolish:
-            return "\(edit.kind.label)：\(edit.reason)"
+            return uiText("\(edit.kind.label)：\(edit.reason)")
         case .fillerRemoval:
             return edit.reason
         case .aliasCorrection, .termRestoration, .homophone, .spokenNumber:
-            return "\(edit.original) → \(edit.replacement)（\(edit.kind.label)）"
+            return uiText("\(edit.original) → \(edit.replacement)（\(edit.kind.label)）")
         case .selfCorrection, .llmRewrite:
             let shortOrig = edit.original.count > 26 ? String(edit.original.prefix(26)) + "…" : edit.original
             let shortRep = edit.replacement.count > 26 ? String(edit.replacement.prefix(26)) + "…" : edit.replacement
-            return "\(edit.reason)：\(shortOrig) → \(shortRep)"
+            let change = "\(shortOrig) → \(shortRep)"
+            return uiText("\(edit.reason)：\(change)")
         }
     }
 }

@@ -68,7 +68,7 @@ final class TextInjector {
                           selection: selection, secure: secure)
     }
 
-    private struct SavedPasteboardItem {
+    struct SavedPasteboardItem {
         let dataByType: [NSPasteboard.PasteboardType: Data]
     }
 
@@ -188,6 +188,16 @@ final class TextInjector {
         return pb.setString(text, forType: .string)
     }
 
+    static func replaceContents(of pb: NSPasteboard, with text: String, temporary: Bool) -> Int {
+        let count = temporary ? pb.prepareForNewContents(with: .currentHostOnly) : pb.clearContents()
+        let item = NSPasteboardItem()
+        item.setString(text, forType: .string)
+        // Convention shared by clipboard managers, http://nspasteboard.org
+        if temporary { item.setData(Data(), forType: .init("org.nspasteboard.TransientType")) }
+        pb.writeObjects([item])
+        return count
+    }
+
     // Remote clients may fetch the local clipboard after the shortcut has been posted.
     static func restoreDelay(for bundleID: String) -> TimeInterval {
         switch bundleID.lowercased() {
@@ -221,8 +231,9 @@ final class TextInjector {
                   now.length == before.length else { return .interrupted }
         }
         pendingRestore = nil
-        let injectedChangeCount = pb.clearContents()
-        guard pb.setString(text, forType: .string), pb.changeCount == injectedChangeCount else {
+        // Text that is about to be replaced again must not reach clipboard managers or other devices.
+        let injectedChangeCount = Self.replaceContents(of: pb, with: text, temporary: savedItems != nil)
+        guard pb.string(forType: .string) == text, pb.changeCount == injectedChangeCount else {
             if let savedItems, pb.changeCount == injectedChangeCount {
                 restorePasteboard(pb, items: savedItems)
             }
@@ -289,11 +300,14 @@ final class TextInjector {
         return true
     }
 
-    private func snapshotPasteboard(_ pb: NSPasteboard) -> [SavedPasteboardItem] {
+    func snapshotPasteboard(_ pb: NSPasteboard) -> [SavedPasteboardItem] {
         guard let items = pb.pasteboardItems else { return [] }
+        // Other apps may render each format on demand. Types are listed richest first, so
+        // what has been read when time runs out is still worth restoring.
+        let deadline = ContinuousClock.now + .seconds(1)
         return items.compactMap { item in
             var map: [NSPasteboard.PasteboardType: Data] = [:]
-            for type in item.types {
+            for type in item.types where map.isEmpty || ContinuousClock.now < deadline {
                 if let data = item.data(forType: type) {
                     map[type] = data
                 }

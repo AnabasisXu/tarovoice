@@ -56,7 +56,7 @@ struct MainWindowView: View {
                         Text(banner)
                             .font(.qingYu(.action, weight: .medium))
                             .foregroundStyle(QingYuTheme.ink)
-                        if viewModel.selectedSection == .lexicon, viewModel.latestLexiconUndo != nil {
+                        if [.lexicon, .associations].contains(viewModel.selectedSection), viewModel.latestLexiconUndo != nil {
                             Button(uiText("撤销")) {
                                 viewModel.undoLexiconAction()
                             }
@@ -92,7 +92,7 @@ struct MainWindowView: View {
             viewModel.applyAppearance()
         }
         .sheet(isPresented: $viewModel.showOnboarding) {
-            OnboardingView(viewModel: viewModel)
+            OnboardingView(viewModel: viewModel).tint(QingYuTheme.accent)
         }
     }
 

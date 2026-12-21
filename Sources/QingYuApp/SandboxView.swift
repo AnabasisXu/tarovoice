@@ -89,7 +89,7 @@ struct SandboxView: View {
                     .font(.qingYu(.section, weight: .semibold))
                     .foregroundStyle(recording ? Color.white : QingYuTheme.accentButtonFg)
                     .frame(minWidth: 142, minHeight: 48)
-                    .background(recording ? Color(red: 0.71, green: 0.15, blue: 0.14) : QingYuTheme.accentButtonBg,
+                    .background(recording ? QingYuTheme.recordingFill : QingYuTheme.accentButtonBg,
                                 in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
             .buttonStyle(.plain)

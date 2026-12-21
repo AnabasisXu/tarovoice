@@ -32,6 +32,19 @@ public enum EngineEndpoint {
         return url.scheme?.lowercased() == "https"
     }
 
+    /// Opens the connection while the user is still speaking, so that the upload does not wait for DNS and TLS.
+    /// The request carries no audio, text, key or cookie. A failure only means the usual connection setup later.
+    static func preconnect(_ endpoint: String, session: URLSession) async {
+        let parts = endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+            .split(separator: "/", maxSplits: 3, omittingEmptySubsequences: false)
+        guard parts.count >= 3, let origin = URL(string: parts.prefix(3).joined(separator: "/") + "/"),
+              allowed(origin), !loopback(origin) else { return }
+        var req = URLRequest(url: origin, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 5)
+        req.httpMethod = "HEAD"
+        req.httpShouldHandleCookies = false
+        _ = try? await session.data(for: req, delegate: NoRedirectDelegate())
+    }
+
     /// True for RFC1918 LAN IPs (10/8, 172.16/12, 192.168/16), Tailscale CGNAT (100.64/10),
     /// and mDNS `.local` hostnames — used on mobile to reach a home Mac/Windows local ASR server.
     public static func privateLAN(_ url: URL) -> Bool {
@@ -537,7 +550,7 @@ public final class LocalQwenASRClient: ASRTranscribing {
                 let text = parsed.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                 guard !text.isEmpty else { throw ASRError.emptyTranscript }
                 let model = parsed.model?.trimmingCharacters(in: .whitespacesAndNewlines)
-                let engineLabel = (model?.isEmpty == false) ? "电脑 · \(model!)" : label
+                let engineLabel = (model?.isEmpty == false) ? uiText("电脑 · \(model!)") : label
                 return ASRResult(text: text, latencyMs: latency, engineLabel: engineLabel, location: .local)
             }
             let errText = parsed.error ?? ""
@@ -572,7 +585,7 @@ public final class LocalQwenASRClient: ASRTranscribing {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await session.data(for: req, delegate: NoRedirectDelegate())
+            (data, response) = try await session.data(for: req, within: timeoutSeconds)
         } catch let err as URLError {
             if err.code == .timedOut {
                 throw ASRError.timeout(timeoutSeconds)
@@ -588,8 +601,17 @@ public final class LocalQwenASRClient: ASRTranscribing {
             throw ASRError.invalidResponse
         }
 
-        let body = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        var body = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if http.statusCode == 200 {
+            // The protocol is plain text. Never type another service's JSON or web page as speech.
+            switch http.mimeType?.lowercased() {
+            case "text/html": throw ASRError.invalidResponse
+            case "application/json":
+                guard let reply = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let text = reply["text"] as? String else { throw ASRError.invalidResponse }
+                body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            default: break
+            }
             guard !body.isEmpty else { throw ASRError.emptyTranscript }
             let model = http.value(forHTTPHeaderField: "X-ASR-Model")
             let name = (model == "SenseVoice" || model == "X-ASR") ? model : nil
@@ -748,5 +770,22 @@ public final class OpenAICompatibleASRClient: ASRTranscribing {
             return ASRResult(text: clean, latencyMs: latency, engineLabel: displayName, location: isLoopback ? .local : .cloud)
         }
         throw ASRError.invalidResponse
+    }
+}
+
+extension URLSession {
+    /// `URLRequest.timeoutInterval` only measures silence. This also ends a reply that trickles in forever.
+    func data(for request: URLRequest, within seconds: Double) async throws -> (Data, URLResponse) {
+        try await withThrowingTaskGroup(of: (Data, URLResponse).self) { group in
+            group.addTask { try await self.data(for: request, delegate: NoRedirectDelegate()) }
+            group.addTask {
+                // Leave the ordinary timeout to URLSession when nothing arrives at all.
+                try await Task.sleep(for: .seconds(seconds + 1))
+                throw URLError(.timedOut)
+            }
+            defer { group.cancelAll() }
+            guard let first = try await group.next() else { throw URLError(.timedOut) }
+            return first
+        }
     }
 }

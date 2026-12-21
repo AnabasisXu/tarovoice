@@ -32,7 +32,8 @@ extension ChineseFormatter {
             || (a.han + a.kana == 0 && a.letters >= 2 && b.letters == 0 && b.han + b.kana > 0)
         let lostJapanese = a.kana >= 3 && b.kana == 0 && (b.han >= 2 || b.words >= 1)
         let lostChinese = a.han >= 2 && a.kana == 0
-            && (b.kana >= 3 || (b.words >= a.words + 2 && b.han * 2 < a.han))
+            && (b.kana >= 3 || (b.words >= a.words + 2 && b.han * 2 < a.han)
+                || (a.letters == 0 && b.han == 0 && b.letters >= 2)) // “好的” became “OK”
         guard lostEnglish || lostJapanese || lostChinese else { return nil }
         return requestsTranslation(instruction) ? nil : uiText("润色改变了原语种，已保留为候选")
     }
@@ -128,8 +129,8 @@ extension ChineseFormatter {
         if terms.count >= maxTerms { return (prepared, terms) }
 
         // 2. Direct substring hits in raw or prepared text.
-        let lowerRaw = trimmed.lowercased()
-        let lowerPrep = prepared.lowercased()
+        let lowerRaw = FastText(trimmed.lowercased())
+        let lowerPrep = FastText(prepared.lowercased())
         for entry in entries where terms.count < maxTerms {
             let term = entry.term.trimmingCharacters(in: .whitespacesAndNewlines)
             guard term.count >= 2 else { continue }
@@ -142,10 +143,10 @@ extension ChineseFormatter {
 
         // 3. Exact or fuzzy pinyin hits (for Chinese proper nouns).
         let textSyllables = PinyinHelper.analyze(prepared).syllables
-        let joinedText = " " + textSyllables.joined(separator: " ") + " "
-        let fuzzyJoined = settings.enableFuzzyPinyin
+        let joinedText = FastText(" " + textSyllables.joined(separator: " ") + " ")
+        let fuzzyJoined = FastText(settings.enableFuzzyPinyin
             ? " " + textSyllables.map(PinyinHelper.fuzzyNormalize).joined(separator: " ") + " "
-            : ""
+            : "")
         for entry in entries where terms.count < maxTerms {
             let term = entry.term.trimmingCharacters(in: .whitespacesAndNewlines)
             guard term.count >= 2 else { continue }
@@ -400,7 +401,7 @@ extension ChineseFormatter {
     private static let leadingPrefixTrimPattern = #"^(?:我们|大家|麻烦|帮我|请先|请|先|把|再|也|都|就|直接|还是|那|然后)+"#
 
     private static func splitClausesWithBreaks(_ text: String) -> [ClausePart] {
-        guard let regex = try? NSRegularExpression(pattern: clauseSplitPattern) else {
+        guard let regex = cachedRegex(clauseSplitPattern) else {
             let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
             return t.isEmpty ? [] : [ClausePart(text: t, precededBySentenceBreak: false)]
         }
@@ -463,7 +464,7 @@ extension ChineseFormatter {
     }
 
     private static func firstMatchLength(_ pattern: String, in text: String) -> Int? {
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
+        guard let regex = cachedRegex(pattern) else { return nil }
         let ns = text as NSString
         guard let m = regex.firstMatch(in: text, range: NSRange(location: 0, length: ns.length)),
               m.range.location == 0 else { return nil }
@@ -1020,7 +1021,7 @@ extension ChineseFormatter {
             with: " "
         )
         let pattern = #"千万别|不可以|不需要|不可行|切勿|请勿|切莫|不要|不许|不准|不得|避免|杜绝|尚未|从未|没有|不能|不可|无法|禁止|不用|不必|无需|无须|并非|不是|不会|别|勿|莫|没|未|无|不|非"#
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
+        guard let regex = cachedRegex(pattern) else { return [] }
         let ns = s as NSString
         var cats: Set<String> = []
         for match in regex.matches(in: s, range: NSRange(location: 0, length: ns.length)) {
@@ -1086,7 +1087,7 @@ extension ChineseFormatter {
 
         // Extract clock times into `clocks` and strip them BEFORE decimals/other numbers.
         let extractClock: (String, (NSTextCheckingResult, NSString) -> Void) -> Void = { pattern, handle in
-            guard let regex = try? NSRegularExpression(pattern: pattern) else { return }
+            guard let regex = cachedRegex(pattern) else { return }
             let ns = s as NSString
             let matches = regex.matches(in: s, range: NSRange(location: 0, length: ns.length))
             guard !matches.isEmpty else { return }
@@ -1164,7 +1165,7 @@ extension ChineseFormatter {
 
         var result: Set<String> = []
         let tokenPattern = #"(?<![A-Za-z0-9])(-?\d+(?:\.\d+){2,})|((?:(?<![A-Za-z0-9])-)?\d+(?:\.\d+)?)\s*([十百千万亿]?)(%?)|(?:一半|半个|半天|半小时|半年|半月|半分钟|(?<![一-龥])半)|([零〇一二两三四五六七八九十百千万亿]+)(%?)"#
-        guard let regex = try? NSRegularExpression(pattern: tokenPattern) else { return (clocks, result) }
+        guard let regex = cachedRegex(tokenPattern) else { return (clocks, result) }
         let ns = s as NSString
         for match in regex.matches(in: s, range: NSRange(location: 0, length: ns.length)) {
             if match.range(at: 1).location != NSNotFound {
@@ -1326,13 +1327,13 @@ extension ChineseFormatter {
     }
 
     private static func replacingRegex(_ pattern: String, in text: String, with template: String) -> String {
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return text }
+        guard let regex = cachedRegex(pattern) else { return text }
         let range = NSRange(location: 0, length: (text as NSString).length)
         return regex.stringByReplacingMatches(in: text, range: range, withTemplate: template)
     }
 
     private static func replaceMatches(of pattern: String, in text: String, transform: (String) -> String) -> String {
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return text }
+        guard let regex = cachedRegex(pattern) else { return text }
         let ns = text as NSString
         let matches = regex.matches(in: text, range: NSRange(location: 0, length: ns.length))
         guard !matches.isEmpty else { return text }

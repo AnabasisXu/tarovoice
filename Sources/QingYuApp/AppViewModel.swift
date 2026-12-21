@@ -133,6 +133,7 @@ struct LexiconUndoItem: Identifiable {
     let label: String
     let previousEntries: [LexiconEntry]
     var previousAssociations: [AssociationRule]? = nil
+    var learnedFromHistory = false
 }
 
 struct DemoSample: Identifiable {
@@ -301,13 +302,18 @@ final class AppViewModel: ObservableObject {
         let destination: AudioDestination
         let focus: TextInjector.InputFocus?
     }
-    private var finishing: [URL: Task<Void, Never>] = [:]
+    private var finishing: [URL: (task: Task<Void, Never>, clip: PendingRecording)] = [:]
     @Published private(set) var pendingRecordings: [PendingRecording] = []
+    /// Text from a private app that a newer dictation replaced. Kept in memory only, never in history.
+    @Published private(set) var unconfirmedResult: CandidateSession?
+    private var interruptionNotice: String?
     var editingHistory = false
-    var hasPendingDictation: Bool {
-        recorder.isRecording || startTask != nil || pasteTask != nil || preservedAudioURL != nil ||
-            !finishing.isEmpty || !pendingRecordings.isEmpty
+    var hasPendingDictation: Bool { hasActiveDictation || !pendingRecordings.isEmpty || unconfirmedResult != nil }
+    var hasActiveDictation: Bool {
+        recorder.isRecording || startTask != nil || pasteTask != nil || preservedAudioURL != nil || !finishing.isEmpty
     }
+    /// Content from private apps is not kept on disk, so a restart would lose it.
+    var hasPrivateLeftovers: Bool { unconfirmedResult != nil || pendingRecordings.contains(where: isPrivate) }
     private var preservedAudioURL: URL?
     private var preservedAudioDurationMs: Int = 0
     private var preservedAudioSandbox: Bool = true
@@ -372,6 +378,9 @@ final class AppViewModel: ObservableObject {
         recorder.objectWillChange
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &cancellables)
+        recorder.onInterrupted = { [weak self] in
+            self?.interruptRecording(uiText("麦克风已断开或录音中断，只识别了中断前的内容。"))
+        }
 
         if let problem = store.lastPersistenceError { showBanner(problem) }
         if enableSystemHooks {
@@ -383,6 +392,20 @@ final class AppViewModel: ObservableObject {
             if !settings.hasCompletedOnboarding {
                 showOnboarding = true
             }
+            if NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "").count < 2 {
+                recoverRecordings()
+            }
+            let unattended = [
+                NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification),
+                NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.sessionDidResignActiveNotification)
+            ]
+            Publishers.MergeMany(unattended)
+                .sink { [weak self] _ in self?.interruptRecording(uiText("电脑睡眠或锁屏，录音已自动停止。请核对后上屏。")) }
+                .store(in: &cancellables)
+            DistributedNotificationCenter.default().publisher(for: Notification.Name("com.apple.screenIsLocked"))
+                .receive(on: RunLoop.main)
+                .sink { [weak self] _ in self?.interruptRecording(uiText("电脑睡眠或锁屏，录音已自动停止。请核对后上屏。")) }
+                .store(in: &cancellables)
             NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)
                 .sink { [weak self] _ in self?.shutDown() }
                 .store(in: &cancellables)
@@ -422,14 +445,28 @@ final class AppViewModel: ObservableObject {
         }
     }
 
-    func shutDown() {
-        for (file, task) in finishing {
-            task.cancel()
-            try? FileManager.default.removeItem(at: file)
+    func shutDown(keepsUnfinishedAudio: Bool? = nil) {
+        let keepsAudio = keepsUnfinishedAudio ?? systemHooksEnabled
+        // Speech that has no text yet stays on disk and is offered again at the next launch.
+        // Recordings from private apps are never kept.
+        if let rec = recorder.stop() {
+            preservedAudioURL = rec.url
+            preservedAudioDurationMs = rec.durationMs
         }
+        var unfinished = pendingRecordings + finishing.values.map(\.clip)
+        if let url = preservedAudioURL {
+            unfinished.append(PendingRecording(url: url, durationMs: preservedAudioDurationMs, sandbox: true, target: capturedTarget,
+                                               destination: AudioDestination(settings: settings, location: .local), focus: nil))
+            preservedAudioURL = nil
+        }
+        for item in finishing.values { item.task.cancel() }
         finishing.removeAll()
-        for clip in pendingRecordings { try? FileManager.default.removeItem(at: clip.url) }
+        for clip in unfinished where !keepsAudio || clip.durationMs < 250 || isPrivate(clip) {
+            try? FileManager.default.removeItem(at: clip.url)
+        }
         pendingRecordings.removeAll()
+        preserveUnconfirmedResultIfAny()
+        unconfirmedResult = nil
         reopenMainWindow = nil
         launcher = .closed
         preservePendingDirectPolishIfAny()
@@ -674,6 +711,7 @@ final class AppViewModel: ObservableObject {
         do {
             try secretStore.saveLLM(trimmed, presetID: cfg.account(presetID), storage: cfg.credentialMode)
             llmSecretPresenceCache[LLMSecretCacheKey(presetID: cfg.account(presetID), storage: cfg.credentialMode)] = true
+            forgetRewriteTest(of: presetID)
             let whereText = cfg.credentialMode == .keychain ? uiText("macOS 钥匙串") : uiText("本次会话内存")
             showBanner(uiText("已将「\(preset.localizedShortTitle)」润色密钥存入\(whereText)"))
             return true
@@ -689,10 +727,19 @@ final class AppViewModel: ObservableObject {
         do {
             try secretStore.deleteLLM(presetID: cfg.account(presetID), storage: cfg.credentialMode)
             llmSecretPresenceCache[LLMSecretCacheKey(presetID: cfg.account(presetID), storage: cfg.credentialMode)] = false
+            forgetRewriteTest(of: presetID)
             showBanner(uiText("已清除「\(preset.localizedShortTitle)」润色密钥"))
         } catch {
             showBanner(error.localizedDescription)
         }
+    }
+
+    /// A test only vouches for the key it was made with.
+    private func forgetRewriteTest(of presetID: String) {
+        guard settings.rewritePresetID == presetID else { return }
+        rewriteTestOutcome = nil
+        lastPolishStatus = nil
+        lastPolishFailed = false
     }
 
     func selectRewritePreset(_ presetID: String) {
@@ -746,7 +793,7 @@ final class AppViewModel: ObservableObject {
             return false
         }
         if EngineEndpoint.loopback(url) { return true }
-        if cfg.reuseASRKey, let asrMode = preset.reusableASR {
+        if cfg.reuseASRKey, let asrMode = preset.reusableASR, settings.canReuseSpeechKey(for: id, config: cfg) {
             return hasConfiguredSecret(for: asrMode, slot: .primary)
         }
         switch cfg.credentialMode {
@@ -766,7 +813,7 @@ final class AppViewModel: ObservableObject {
         if let status = lastPolishStatus, !status.isEmpty { return status }
         let preset = settings.activeRewritePreset
         return isRewriteConfiguredCached()
-            ? uiText("\(preset.localizedShortTitle) · 就绪")
+            ? preset.localizedShortTitle
             : uiText("待配置")
     }
 
@@ -909,14 +956,12 @@ final class AppViewModel: ObservableObject {
             if mode == .openAICompatibleCloud && !settings.credentialMatchesEndpoint(for: mode, config: cfg) {
                 // Invalidate the old association on disk before replacing the shared custom slot.
                 settings.customCredentialEndpoints.removeValue(forKey: cfg.credentialMode.rawValue)
-                persistSettings()
-                guard store.lastPersistenceError == nil else { return false }
+                guard persistSettings() else { return false }
             }
             try secretStore.save(trimmed, mode: mode, slot: slot, storage: cfg.credentialMode)
             if mode == .openAICompatibleCloud {
                 settings.customCredentialEndpoints[cfg.credentialMode.rawValue] = cfg.endpoint
-                persistSettings()
-                guard store.lastPersistenceError == nil else { return false }
+                guard persistSettings() else { return false }
             }
             secretPresenceCache[SecretCacheKey(mode: mode, slot: slot, storage: cfg.credentialMode)] = true
             let whereText = cfg.credentialMode == .keychain ? uiText("macOS 钥匙串") : uiText("本次会话内存")
@@ -976,16 +1021,19 @@ final class AppViewModel: ObservableObject {
         }
     }
 
-    func persistSettings() { saveSettings(shortcutAlreadyRegistered: false) }
+    /// False when the settings did not reach the disk.
+    @discardableResult
+    func persistSettings() -> Bool { saveSettings(shortcutAlreadyRegistered: false) }
 
-    private func saveSettings(shortcutAlreadyRegistered: Bool) {
+    @discardableResult
+    private func saveSettings(shortcutAlreadyRegistered: Bool) -> Bool {
         let changedURLs = [(settings.localQwenURL, store.settings.localQwenURL),
                            (settings.remoteLLMEndpoint, store.settings.remoteLLMEndpoint)]
         if changedURLs.contains(where: { new, old in new != old && new.contains(where: { "?#@".contains($0) }) }) {
             settings.localQwenURL = store.settings.localQwenURL
             settings.remoteLLMEndpoint = store.settings.remoteLLMEndpoint
             showBanner(uiText("请勿在接口地址中填写查询参数、账号或密钥"))
-            return
+            return false
         }
         let managedRewriteChange = settings.rewritePresetID != store.settings.rewritePresetID
             || settings.rewriteProviderConfigs != store.settings.rewriteProviderConfigs
@@ -1014,13 +1062,14 @@ final class AppViewModel: ObservableObject {
             engineHealth = .unknown
         }
         store.settings = settings
-        store.saveSettings()
+        let saved = store.saveSettings()
         if let problem = store.lastPersistenceError { showBanner(problem) }
         if systemHooksEnabled && !shortcutAlreadyRegistered && !capturingHotkey && (hotkeyChanged || hotkeyRegistrationFailed) {
             hotkeyRegistrationFailed = !hotkeyManager.configure(preset: settings.hotkeyPreset, custom: settings.activeHotkey)
         }
         syncCancellationHotkey()
         updateSandboxLiveAssociations()
+        return saved
     }
 
     func beginHotkeyCapture(forCancellation: Bool = false) {
@@ -1309,6 +1358,81 @@ final class AppViewModel: ObservableObject {
         showBanner(uiText("已保留上一段规则版到历史与剪贴板"))
     }
 
+    /// Recognition deletes its audio on success, so an unconfirmed result exists only in the HUD.
+    /// Starting something new must not throw it away. Closing it explicitly still does.
+    private func preserveUnconfirmedResultIfAny() {
+        var session: CandidateSession
+        let style: CandidateStyle
+        switch hudMode {
+        case .candidates(let current):
+            (session, style) = (current, current.primaryStyle)
+        case .focusMismatch(let prompt):
+            (session, style) = (prompt.session, prompt.style)
+            session.editedText = prompt.text
+        default: return
+        }
+        // Typed samples are still in the sandbox input, and an imported file is still on disk.
+        guard session.audioDurationMs > 0,
+              !session.editedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        if session.isPrivateApp || pipeline.isPrivateApp(bundleID: session.activeBundleID) {
+            session.isPolishing = false
+            unconfirmedResult = session
+            showBanner(uiText("上一段文字尚未上屏，可在历史记录页取回"))
+        } else {
+            let lastID = lastHistoryRecordID
+            recordHistory(text: session.editedText, session: session, style: style)
+            lastHistoryRecordID = lastID
+            showBanner(uiText("上一段听写已保存到历史记录"))
+        }
+    }
+
+    func restoreUnconfirmedResult() {
+        guard let session = unconfirmedResult, canReplaceHUD else { return }
+        unconfirmedResult = nil
+        detachPreviousRecording()
+        dismissHUD()
+        activeRecordingTargetSandbox = session.target == nil
+        capturedTarget = session.target
+        setHUDMode(.candidates(session), openPanel: true)
+    }
+
+    func discardUnconfirmedResult() { unconfirmedResult = nil }
+
+    private var canReplaceHUD: Bool {
+        guard !recorder.isRecording, startTask == nil, pasteTask == nil else { return false }
+        switch hudMode {
+        case .hidden, .committed, .error: return true
+        default: return false
+        }
+    }
+
+    private func isPrivate(_ clip: PendingRecording) -> Bool {
+        clip.target.map { pipeline.isPrivateApp(bundleID: $0.bundleID) } == true
+    }
+
+    /// Offers speech from an earlier run again. Its app and service are unknown, so it never
+    /// goes online and is never pasted without confirmation.
+    func recoverRecordings(in folder: URL = AudioRecorder.folder) {
+        let local = AudioDestination(settings: settings, location: .local)
+        let found = AudioRecorder.leftovers(in: folder)
+        pendingRecordings += found.map {
+            PendingRecording(url: $0.url, durationMs: $0.durationMs, sandbox: true, target: nil, destination: local, focus: nil)
+        }
+        if !found.isEmpty { showBanner(uiText("上次有 \(found.count) 段录音未完成识别，可在历史记录页处理")) }
+    }
+
+    /// The microphone must not stay open unattended. Keep what was said, and let the user confirm it.
+    func interruptRecording(_ notice: String) {
+        guard recorder.isRecording else {
+            if startTask != nil { dismissHUD() }
+            return
+        }
+        hotkeyManager.cancelHeldPress()
+        recordingCommitStyle = .candidateBar
+        interruptionNotice = notice
+        stopRecordingAndTranscribe()
+    }
+
     private func endXASRPreview() {
         previewTask?.cancel()
         previewTask = nil
@@ -1409,22 +1533,48 @@ final class AppViewModel: ObservableObject {
     // over the next utterance or change the current paste/undo target.
     private func detachPreviousRecording() {
         guard let url = preservedAudioURL, let destination = recordingDestination else { return }
+        let clip = PendingRecording(url: url, durationMs: preservedAudioDurationMs,
+            sandbox: preservedAudioSandbox, target: capturedTarget, destination: destination, focus: recordingFocus)
         if case .transcribing(_, _, false) = hudMode, let task = transcriptionTask {
-            finishing[url] = task
+            finishing[url] = (task, clip)
             transcriptionTask = nil
+        } else if case .error(let info) = hudMode, info.kind == .emptyTranscript, Self.isDisposableSilence(clip.durationMs) {
+            try? FileManager.default.removeItem(at: url)
         } else {
-            pendingRecordings.append(PendingRecording(url: url, durationMs: preservedAudioDurationMs,
-                sandbox: preservedAudioSandbox, target: capturedTarget, destination: destination, focus: recordingFocus))
+            pendingRecordings.append(clip)
         }
         preservedAudioURL = nil
     }
 
-    func retryPendingRecording() {
-        guard !pendingRecordings.isEmpty, !recorder.isRecording, startTask == nil, pasteTask == nil else { return }
-        switch hudMode {
-        case .hidden, .committed, .error: break
-        default: return
+    /// A short clip without speech has nothing to recover. Longer ones may be an engine fault.
+    static func isDisposableSilence(_ durationMs: Int) -> Bool { durationMs < 10_000 }
+
+    func discardPendingRecordings() {
+        for clip in pendingRecordings { try? FileManager.default.removeItem(at: clip.url) }
+        pendingRecordings.removeAll()
+    }
+
+    /// Copies the audio out, so speech survives even when no engine can recognize it.
+    func exportPendingRecordings(to folder: URL) {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd HH.mm.ss"
+        var saved = 0
+        for clip in pendingRecordings {
+            let date = (try? clip.url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? Date()
+            let name = "QingYu \(formatter.string(from: date))"
+            var target = folder.appendingPathComponent(name + ".wav")
+            var n = 2
+            while FileManager.default.fileExists(atPath: target.path) {
+                target = folder.appendingPathComponent("\(name) \(n).wav")
+                n += 1
+            }
+            if (try? FileManager.default.copyItem(at: clip.url, to: target)) != nil { saved += 1 }
         }
+        showBanner(saved == pendingRecordings.count ? uiText("已导出 \(saved) 段录音") : uiText("部分录音导出失败，原录音仍保留"))
+    }
+
+    func retryPendingRecording() {
+        guard !pendingRecordings.isEmpty, canReplaceHUD else { return }
         let clip = pendingRecordings.removeFirst()
         detachPreviousRecording()
         dismissHUD()
@@ -1436,6 +1586,8 @@ final class AppViewModel: ObservableObject {
         preservedAudioURL = clip.url
         preservedAudioDurationMs = clip.durationMs
         preservedAudioSandbox = clip.sandbox
+        // The history page has no result area of its own.
+        if clip.sandbox { isFloatingPanelVisible = true }
         runTranscription(url: clip.url, durationMs: clip.durationMs, inSandbox: clip.sandbox,
                          target: clip.target, deleteOnSuccess: true)
     }
@@ -1443,8 +1595,10 @@ final class AppViewModel: ObservableObject {
     func startRecording(inSandbox: Bool) {
         guard !recorder.isRecording, startTask == nil else { return }
         preservePendingDirectPolishIfAny()
+        preserveUnconfirmedResultIfAny()
         detachPreviousRecording()
         dismissHUD()
+        interruptionNotice = nil
 
         let selfBundle = Bundle.main.bundleIdentifier ?? ""
         let selfPID = ProcessInfo.processInfo.processIdentifier
@@ -1484,16 +1638,18 @@ final class AppViewModel: ObservableObject {
         recordingDestination = AudioDestination(settings: store.settings, location: loc)
         recordingCommitStyle = settings.commitStyle
         sandboxInputAtCapture = activeRecordingTargetSandbox ? sandboxRawInput : nil
+        let isPrivate = pipeline.isPrivateApp(bundleID: bundleID)
         startTask = Task {
             defer { if !Task.isCancelled { startTask = nil } }
             do {
-                try await recorder.start()
+                try await recorder.start(isPrivate: isPrivate)
                 guard !Task.isCancelled else { return }
                 if let streamClient, let file = recorder.currentURL {
                     beginXASRStream(streamClient, file: file)
                 }
                 refreshPermissions()
                 setHUDMode(.recording(appName: appName, scene: scene, location: loc), openPanel: true)
+                if systemHooksEnabled { pipeline.preconnect(for: bundleID) }
                 if settings.aiPolishEnabled && !pipeline.isPrivateApp(bundleID: bundleID) {
                     let preset = settings.activeRewritePreset
                     let cfg = settings.rewriteConfig(for: preset.id)
@@ -1553,9 +1709,24 @@ final class AppViewModel: ObservableObject {
                 preservedText: nil
             )
             setHUDMode(.error(info), openPanel: !targetSandbox || isFloatingPanelVisible)
+            toastDismissTask = Task {
+                try? await Task.sleep(for: .seconds(3))
+                if !Task.isCancelled, hudMode == .error(info) { dismissHUD() }
+            }
             return
         }
 
+        transcribeRecording(rec, target: target, inSandbox: targetSandbox)
+    }
+
+    /// Everything after the microphone closes.
+    func transcribeRecording(_ rec: (url: URL, durationMs: Int), target: FocusTarget?, inSandbox targetSandbox: Bool) {
+        capturedTarget = target
+        if recordingDestination == nil {
+            let bundleID = target?.bundleID ?? "local.qingyu.sandbox"
+            recordingDestination = AudioDestination(settings: store.settings,
+                location: pipeline.makeASRClient(for: bundleID, metadataOnly: true).engineLocation)
+        }
         // Preserve audio until transcription succeeds so transient server failures never lose speech.
         preservedAudioURL = rec.url
         preservedAudioDurationMs = rec.durationMs
@@ -1583,6 +1754,7 @@ final class AppViewModel: ObservableObject {
         guard !recorder.isRecording, startTask == nil else { return }
         let keepOpen = isFloatingPanelVisible
         preservePendingDirectPolishIfAny()
+        preserveUnconfirmedResultIfAny()
         detachPreviousRecording()
         dismissHUD()
         isFloatingPanelVisible = keepOpen
@@ -1646,9 +1818,9 @@ final class AppViewModel: ObservableObject {
                         showBanner(uiText("上一段录音可在历史页重试"))
                     } else {
                         let lastID = lastHistoryRecordID
-                        recordHistory(text: ruleSession.editedText, session: ruleSession, style: ruleSession.primaryStyle)
+                        let saved = recordHistory(text: ruleSession.editedText, session: ruleSession, style: ruleSession.primaryStyle)
                         lastHistoryRecordID = lastID
-                        if store.lastPersistenceError != nil {
+                        if !saved {
                             pendingRecordings.append(previous)
                             showBanner(uiText("上一段录音可在历史页重试"))
                         } else {
@@ -1672,12 +1844,23 @@ final class AppViewModel: ObservableObject {
                 } else {
                     handleSessionReady(ruleSession, inSandbox: inSandbox, openPanel: openPanel)
                 }
+                if let notice = interruptionNotice, case .candidates = hudMode {
+                    interruptionNotice = nil
+                    bannerDismissTask?.cancel()
+                    statusBanner = nil
+                    candidateWarning = notice // Stays until the text is handled. Nobody may be watching.
+                    refreshFloatingPanelSizeIfVisible()
+                }
                 if !deleteOnSuccess {
                     showBanner(uiText("已完成识别（\(ruleSession.asrLatencyMs) ms）"))
                 }
             } catch {
                 guard !Task.isCancelled else { return }
                 if finishing.removeValue(forKey: url) != nil {
+                    if case .emptyTranscript? = error as? ASRError, Self.isDisposableSilence(durationMs) {
+                        try? FileManager.default.removeItem(at: url)
+                        return
+                    }
                     pendingRecordings.append(previous)
                     showBanner(uiText("上一段录音可在历史页重试"))
                     return
@@ -1786,6 +1969,7 @@ final class AppViewModel: ObservableObject {
         guard !trimmed.isEmpty, !recorder.isRecording, startTask == nil else { return }
         let open = showPanel || isFloatingPanelVisible
         preservePendingDirectPolishIfAny()
+        preserveUnconfirmedResultIfAny()
         detachPreviousRecording()
         dismissHUD()
         activeRecordingTargetSandbox = true
@@ -2019,6 +2203,7 @@ final class AppViewModel: ObservableObject {
     }
 
     private func recordPolishFailure(_ error: Error) {
+        rewriteTestOutcome = nil
         lastPolishFailed = true
         if let re = error as? RewriteError {
             lastPolishStatus = uiText("上次\(re.shortLabel)")
@@ -2546,6 +2731,7 @@ final class AppViewModel: ObservableObject {
     }
 
     private func activateAndPaste(text: String, session: CandidateSession, style: CandidateStyle, target: FocusTarget) {
+        cancelPolishTasks() // A late rewrite would change the session and silently abort this paste.
         let expectedMode = hudMode
         var destinationSession = session
         destinationSession.isPrivateApp = session.isPrivateApp || pipeline.isPrivateApp(bundleID: target.bundleID)
@@ -2630,10 +2816,11 @@ final class AppViewModel: ObservableObject {
         setHUDMode(.error(info), openPanel: true)
     }
 
-    private func recordHistory(text: String, session: CandidateSession, style: CandidateStyle) {
+    @discardableResult
+    private func recordHistory(text: String, session: CandidateSession, style: CandidateStyle) -> Bool {
         guard !session.isPrivateApp, !pipeline.isPrivateApp(bundleID: session.activeBundleID) else {
             lastHistoryRecordID = nil
-            return
+            return false
         }
         store.recordUsage(in: text)
         let record = HistoryRecord(
@@ -2649,8 +2836,9 @@ final class AppViewModel: ObservableObject {
             appliedEdits: session.appliedEdits
         )
         lastHistoryRecordID = record.id
-        store.appendHistory(record)
+        let saved = store.appendHistory(record)
         syncFromStore()
+        return saved
     }
 
     private func presentCommittedToast(
@@ -2879,54 +3067,61 @@ final class AppViewModel: ObservableObject {
 
     // MARK: - Lexicon & Association Mutations (with Undo Stack)
 
-    private func pushLexiconUndo(_ label: String, previous: [LexiconEntry]? = nil, includeAssociations: Bool = false) {
+    private func pushLexiconUndo(_ label: String, previous: [LexiconEntry]? = nil, includeAssociations: Bool = false,
+                                 learnedFromHistory: Bool = false) {
         lexiconUndoStack.append(LexiconUndoItem(label: label, previousEntries: previous ?? store.entries,
-                                               previousAssociations: includeAssociations ? store.associations : nil))
+                                               previousAssociations: includeAssociations ? store.associations : nil,
+                                               learnedFromHistory: learnedFromHistory))
         if lexiconUndoStack.count > 20 {
             lexiconUndoStack.removeFirst()
         }
     }
 
-    func undoLexiconAction() {
-        guard let item = lexiconUndoStack.popLast() else { return }
-        store.replaceEntries(item.previousEntries)
-        if let rules = item.previousAssociations { store.replaceAssociations(rules) }
+    /// Changes the store and says what happened. A save that failed is never reported as done.
+    private func changeStore(_ success: String? = nil, _ change: () -> Void) {
+        let failures = store.persistenceFailures
+        change()
         syncFromStore()
         updateSandboxLiveAssociations()
-        showBanner(uiText("已撤销：\(item.label)"))
+        if store.persistenceFailures != failures, let problem = store.lastPersistenceError {
+            showBanner(problem)
+        } else if let success {
+            showBanner(success)
+        }
+    }
+
+    func undoLexiconAction() {
+        guard let item = lexiconUndoStack.popLast() else { return }
+        changeStore(uiText("已撤销：\(item.label)")) {
+            store.replaceEntries(item.previousEntries)
+            if let rules = item.previousAssociations { store.replaceAssociations(rules) }
+        }
     }
 
     func saveEntry(_ entry: LexiconEntry) {
         let existed = store.entries.contains { $0.id == entry.id }
         pushLexiconUndo(existed ? uiText("编辑「\(entry.term)」") : uiText("新增「\(entry.term)」"))
-        store.upsertEntry(entry)
-        syncFromStore()
-        updateSandboxLiveAssociations()
-        showBanner(existed ? uiText("已更新词条「\(entry.term)」") : uiText("已添加词条「\(entry.term)」"))
+        changeStore(existed ? uiText("已更新词条「\(entry.term)」") : uiText("已添加词条「\(entry.term)」")) {
+            store.upsertEntry(entry)
+        }
     }
 
     func deleteEntry(id: UUID) {
         guard let target = store.entries.first(where: { $0.id == id }) else { return }
         pushLexiconUndo(uiText("删除「\(target.term)」"))
-        store.deleteEntry(id: id)
-        syncFromStore()
-        updateSandboxLiveAssociations()
-        showBanner(uiText("已删除词条「\(target.term)」（可点击撤销）"))
+        changeStore(uiText("已删除词条「\(target.term)」（可点击撤销）")) { store.deleteEntry(id: id) }
     }
 
     func toggleEntryEnabled(id: UUID) {
         guard let target = store.entries.first(where: { $0.id == id }) else { return }
         pushLexiconUndo(target.enabled ? uiText("停用「\(target.term)」") : uiText("启用「\(target.term)」"))
-        store.toggleEntryEnabled(id: id)
-        syncFromStore()
-        updateSandboxLiveAssociations()
+        changeStore { store.toggleEntryEnabled(id: id) }
     }
 
     func toggleEntryPinned(id: UUID) {
         guard let target = store.entries.first(where: { $0.id == id }) else { return }
         pushLexiconUndo(target.pinned ? uiText("取消置顶「\(target.term)」") : uiText("置顶「\(target.term)」"))
-        store.toggleEntryPinned(id: id)
-        syncFromStore()
+        changeStore { store.toggleEntryPinned(id: id) }
     }
 
     func applyImportPreview(_ preview: ImportPreviewResult, skipConflicts: Bool, mergeExisting: Bool) {
@@ -2943,29 +3138,22 @@ final class AppViewModel: ObservableObject {
     }
 
     func saveAssociation(_ rule: AssociationRule) {
-        store.upsertAssociation(rule)
-        syncFromStore()
-        updateSandboxLiveAssociations()
+        changeStore { store.upsertAssociation(rule) }
     }
 
     func deleteAssociation(id: UUID) {
-        store.deleteAssociation(id: id)
-        syncFromStore()
-        updateSandboxLiveAssociations()
+        guard let trigger = store.associations.first(where: { $0.id == id })?.trigger else { return }
+        pushLexiconUndo(uiText("删除联想「\(trigger)」"), includeAssociations: true)
+        changeStore(uiText("已删除联想「\(trigger)」（可撤销）")) { store.deleteAssociation(id: id) }
     }
 
     func toggleAssociationEnabled(id: UUID) {
-        store.toggleAssociationEnabled(id: id)
-        syncFromStore()
-        updateSandboxLiveAssociations()
+        changeStore { store.toggleAssociationEnabled(id: id) }
     }
 
     func resetDefaultLexicon() {
         pushLexiconUndo(uiText("恢复默认词库"), includeAssociations: true)
-        store.resetDefaults()
-        syncFromStore()
-        updateSandboxLiveAssociations()
-        showBanner(uiText("已恢复默认内置词库与联想规则（可撤销）"))
+        changeStore(uiText("已恢复默认内置词库与联想规则（可撤销）")) { store.resetDefaults() }
     }
 
     @discardableResult
@@ -2982,7 +3170,7 @@ final class AppViewModel: ObservableObject {
             showBanner(store.lastPersistenceError ?? uiText("未能保存修订"))
             return false
         }
-        if count > 0 { pushLexiconUndo(uiText("历史纠错"), previous: previous) }
+        if count > 0 { pushLexiconUndo(uiText("历史纠错"), previous: previous, learnedFromHistory: true) }
         syncFromStore()
         updateSandboxLiveAssociations()
         let result = count < selected.count ? uiText("修订已保存，重复或冲突项未学习")
@@ -2992,9 +3180,7 @@ final class AppViewModel: ObservableObject {
     }
 
     func clearHistory() {
-        store.clearHistory()
-        syncFromStore()
-        showBanner(uiText("已清空历史记录"))
+        changeStore(uiText("已清空历史记录")) { store.clearHistory() }
     }
 
     private func showCandidateWarning(_ message: String) {
@@ -3066,6 +3252,7 @@ final class AppViewModel: ObservableObject {
         hotkeyManager.onHoldEnd = { [weak self] in
             self?.stopRecordingAndTranscribe()
         }
+        hotkeyManager.onHoldCancel = { [weak self] in self?.dismissHUD() }
         hotkeyRegistrationFailed = !hotkeyManager.configure(preset: settings.hotkeyPreset, custom: settings.activeHotkey)
     }
 

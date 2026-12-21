@@ -6,6 +6,7 @@ struct HistoryView: View {
     @State private var editing: HistoryRecord?
     @State private var query = ""
     @State private var confirmsClear = false
+    @State private var confirmsDiscard = false
 
     private var filtered: [HistoryRecord] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -24,13 +25,41 @@ struct HistoryView: View {
         return f
     }()
 
+    private func unfinishedRow<Actions: View>(_ symbol: String, _ title: String, _ detail: String,
+                                              @ViewBuilder actions: @escaping () -> Actions) -> some View {
+        SectionCard(padding: 14) {
+            HStack(spacing: 12) {
+                Image(systemName: symbol)
+                    .foregroundStyle(QingYuTheme.accent)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title)
+                        .font(.qingYu(.body, weight: .semibold))
+                        .foregroundStyle(QingYuTheme.ink)
+                    Text(detail)
+                        .font(.qingYu(.action))
+                        .foregroundStyle(QingYuTheme.inkSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 12)
+                HStack(spacing: 8) { actions() }.fixedSize()
+            }
+        }
+    }
+
+    private func exportRecordings() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = uiText("导出")
+        if panel.runModal() == .OK, let folder = panel.url { viewModel.exportPendingRecordings(to: folder) }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             PageTitleBar(uiText("历史记录")) {
-                if !viewModel.pendingRecordings.isEmpty {
-                    Button(uiText("重试上一段")) { viewModel.retryPendingRecording() }
-                }
-                if viewModel.latestLexiconUndo?.label == uiText("历史纠错") {
+                if viewModel.latestLexiconUndo?.learnedFromHistory == true {
                     Button(uiText("撤销学习")) { viewModel.undoLexiconAction() }.buttonStyle(.plain)
                 }
                 if !viewModel.history.isEmpty {
@@ -57,11 +86,43 @@ struct HistoryView: View {
             VStack(alignment: .leading, spacing: 16) {
                 PageSubtitle(uiText("仅保存在本机独立目录中，方便回查、复制，以及为续写联想提供个人习惯参考。"))
 
+                if let session = viewModel.unconfirmedResult {
+                    unfinishedRow("text.badge.checkmark",
+                                  uiText("「\(session.activeAppName)」有一段文字尚未上屏"),
+                                  uiText("隐私应用的内容只暂存在内存中，不写入历史，退出后即清除。")) {
+                        Button(uiText("取回")) { viewModel.restoreUnconfirmedResult() }
+                        Button(uiText("丢弃"), role: .destructive) { viewModel.discardUnconfirmedResult() }
+                    }
+                }
+                if !viewModel.pendingRecordings.isEmpty {
+                    unfinishedRow("waveform.badge.exclamationmark",
+                                  uiText("\(viewModel.pendingRecordings.count) 段录音尚未完成识别"),
+                                  uiText("重试从最早的一段开始，识别后先核对再上屏。也可以导出 WAV 文件另行处理。")) {
+                        Button(uiText("重试")) { viewModel.retryPendingRecording() }
+                        Button(uiText("导出…")) { exportRecordings() }
+                        Button(uiText("删除"), role: .destructive) { confirmsDiscard = true }
+                            .alert(uiText("删除 \(viewModel.pendingRecordings.count) 段未识别的录音？"), isPresented: $confirmsDiscard) {
+                                Button(uiText("删除"), role: .destructive) { viewModel.discardPendingRecordings() }
+                                Button(uiText("取消"), role: .cancel) {}
+                            } message: {
+                                Text(uiText("删除后无法恢复。"))
+                            }
+                    }
+                }
+
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass").foregroundStyle(QingYuTheme.inkTertiary)
                     TextField(uiText("搜索历史转写内容或目标应用…"), text: $query)
                         .textFieldStyle(.plain)
                         .font(.qingYu(.body))
+                    if !query.isEmpty {
+                        Button { query = "" } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(QingYuTheme.inkTertiary)
+                        }
+                        .buttonStyle(.plain)
+                        .help(uiText("清除"))
+                        .accessibilityLabel(uiText("清除搜索词"))
+                    }
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
@@ -75,7 +136,9 @@ struct HistoryView: View {
                             Text(viewModel.history.isEmpty ? uiText("还没有上屏记录") : uiText("没有匹配的历史记录"))
                                 .font(.qingYu(.section, weight: .medium))
                                 .foregroundStyle(QingYuTheme.inkSecondary)
-                            Text(uiText("在「试写与浮窗」中确认一次候选上屏后，这里会保留原文与润色结果对比。"))
+                            Text(viewModel.history.isEmpty
+                                ? uiText("在「试写与浮窗」中确认一次候选上屏后，这里会保留原文与润色结果对比。")
+                                : uiText("换个词试试，或清除搜索。"))
                                 .font(.qingYu(.action))
                                 .foregroundStyle(QingYuTheme.inkTertiary)
                         }
@@ -91,29 +154,36 @@ struct HistoryView: View {
                                     VStack(alignment: .leading, spacing: 8) {
                                         HStack(spacing: 8) {
                                             PillTag(text: rec.activeAppName, foreground: QingYuTheme.accent, background: QingYuTheme.accentSoft, icon: rec.scene.symbolName)
-                                            PillTag(text: rec.selectedStyle.title)
+                                                .lineLimit(1)
+                                            PillTag(text: rec.selectedStyle.title).fixedSize()
                                             Text(rec.asrEngineLabel)
                                                 .font(.qingYu(.caption))
                                                 .foregroundStyle(QingYuTheme.inkTertiary)
+                                                .lineLimit(1)
+                                                .help(rec.asrEngineLabel)
                                             if rec.asrLatencyMs > 0 {
                                                 Text("· \(rec.asrLatencyMs) ms")
                                                     .font(.qingYu(.caption))
                                                     .monospacedDigit()
                                                     .foregroundStyle(QingYuTheme.inkTertiary)
+                                                    .fixedSize()
                                             }
                                             Spacer()
                                             Text(Self.formatter.string(from: rec.timestamp))
                                                 .font(.qingYu(.caption))
                                                 .monospacedDigit()
                                                 .foregroundStyle(QingYuTheme.inkTertiary)
+                                                .fixedSize()
                                             Button(uiText("修订")) { editing = rec }
                                                 .font(.qingYu(.note, weight: .medium))
                                                 .foregroundStyle(QingYuTheme.accent)
                                                 .buttonStyle(.plain)
+                                                .fixedSize()
                                             Button(uiText("复制")) { viewModel.copyText(rec.displayText) }
                                                 .font(.qingYu(.note, weight: .medium))
                                                 .foregroundStyle(QingYuTheme.accent)
                                                 .buttonStyle(.plain)
+                                                .fixedSize()
                                         }
 
                                         Text(rec.displayText)

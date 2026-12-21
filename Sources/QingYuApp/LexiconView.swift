@@ -114,7 +114,7 @@ struct LexiconView: View {
                             Text(uiText("检测到 \(allConflicts.count) 处词条重复或别名冲突"))
                                 .font(.qingYu(.action, weight: .semibold))
                                 .foregroundStyle(QingYuTheme.ink)
-                            Text(allConflicts.prefix(2).map(\.message).joined(separator: "；"))
+                            Text(allConflicts.prefix(2).map(\.message).joined(separator: uiText("；")))
                                 .font(.qingYu(.note))
                                 .foregroundStyle(QingYuTheme.inkSecondary)
                                 .lineLimit(2)
@@ -253,7 +253,8 @@ struct LexiconView: View {
                             Text(uiText("指向或选中一行，可置顶、编辑、删除 · ↑↓ 选择 · 回车编辑 · ⌘N 新建 · ⌘Z 撤销"))
                                 .font(.qingYu(.caption))
                                 .foregroundStyle(QingYuTheme.inkTertiary)
-                                .lineLimit(1)
+                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
                             Spacer()
                             Text(uiText("共显示 \(filteredEntries.count) 条"))
                                 .font(.qingYu(.caption))
@@ -270,6 +271,8 @@ struct LexiconView: View {
             .pageMargins()
         }
         .onAppear { listFocused = true }
+        // The button that turns the filter off goes away with the last conflict.
+        .onChange(of: conflicts.isEmpty) { _, none in if none { showConflictsOnly = false } }
         .sheet(isPresented: $isAddingNew) {
             LexiconEditorSheet(entry: nil, store: viewModel.store) { saved in
                 viewModel.saveEntry(saved)
@@ -349,7 +352,7 @@ struct LexiconView: View {
                     aliasCell(entry)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .opacity(entry.enabled ? 1 : 0.55)
+                .opacity(entry.enabled ? 1 : 0.75)
 
                 Text("\(entry.frequency)")
                     .font(.qingYu(.note))
@@ -629,12 +632,13 @@ private struct LexiconEditorSheet: View {
                         .foregroundStyle(QingYuTheme.danger)
                 }
                 Spacer()
-                Button(uiText("取消")) { dismiss() }
+                Button(uiText("取消")) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(hasBlockingDuplicate ? uiText("合并到已有词条") : uiText("保存")) {
                     onSave(draftEntry)
                     dismiss()
                 }
                 .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.defaultAction)
                 .disabled(draftEntry.term.isEmpty)
             }
         }
@@ -769,7 +773,7 @@ struct LexiconImportSheet: View {
 
             HStack {
                 Spacer()
-                Button(uiText("取消")) { dismiss() }
+                Button(uiText("取消")) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(uiText("确认导入 \(effectiveImportCount) 项")) {
                     onApply(preview, skipConflicts, mergeExisting)
                     dismiss()
