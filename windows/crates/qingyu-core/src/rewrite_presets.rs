@@ -320,6 +320,7 @@ pub enum RewriteToneStyle {
     #[default]
     None,
     Warm,
+    Counseling,
     Poetic,
     Cold,
     Strict,
@@ -328,9 +329,10 @@ pub enum RewriteToneStyle {
 }
 
 impl RewriteToneStyle {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::None,
         Self::Warm,
+        Self::Counseling,
         Self::Poetic,
         Self::Cold,
         Self::Strict,
@@ -342,6 +344,7 @@ impl RewriteToneStyle {
         match self {
             Self::None => ui_text("默认（无风格）"),
             Self::Warm => ui_text("温暖亲和"),
+            Self::Counseling => ui_text("心理咨询"),
             Self::Poetic => ui_text("诗情画意"),
             Self::Cold => ui_text("高冷克制"),
             Self::Strict => ui_text("严谨专业"),
@@ -359,7 +362,7 @@ impl RewriteToneStyle {
 
     pub fn sample_preview(self) -> Option<String> {
         match self {
-            Self::None => None,
+            Self::None | Self::Counseling => None, // Counseling uses a full before/after example.
             Self::Warm => Some(ui_text("「今晚早点睡」 → 「忙了一天辛苦啦，今晚早点歇息，好好睡一觉。」")),
             Self::Poetic => Some(ui_text("「今晚早点睡」 → 「今夜清辉正好，愿你卸下疲惫，早些安眠。」")),
             Self::Cold => Some(ui_text("「今晚早点睡」 → 「早点休息。」")),
@@ -373,6 +376,7 @@ impl RewriteToneStyle {
         match self {
             Self::None => None,
             Self::Warm => Some("语气风格：温暖亲和——必须明显改写为温和体贴、真诚带人情味的口吻（可自然加入轻柔关怀语），同时严格保留核心事实、数字、时间与否定含义。"),
+            Self::Counseling => Some("语气风格：心理咨询——以人本关怀和情绪聚焦（EFT）为基调，真诚、接纳、不评判。用自然的口语贴近原话已有的感受与需要，尊重说话人的节奏，保留人称、犹豫和界限。只润色原话，不代答，不揣测、诊断或擅加建议。"),
             Self::Poetic => Some("语气风格：诗情画意——必须明显改写为雅致凝练、富有画面感与古典/现代诗意的表达，同时严格保留核心事实、数字、时间与否定含义（如用「勿/莫/别」保留否定）。"),
             Self::Cold => Some("语气风格：高冷克制——必须明显压缩客套与寒暄，改写为简短利落、冷静克制、直奔重点的口吻，同时保留核心事实、数字、时间与否定含义。"),
             Self::Strict => Some("语气风格：严谨专业——必须明显改写为正式严谨、得体规范、条理清晰的职场/商务书面表达，同时严格保留核心事实、数字、时间与否定含义。"),
@@ -387,6 +391,10 @@ impl RewriteToneStyle {
             Self::Warm => Some((
                 "明天下午三点开会，记得带资料，别迟到了。",
                 "明天下午三点开会哦，记得带上资料，路上注意时间别迟到啦。",
+            )),
+            Self::Counseling => Some((
+                "我其实挺想跟你亲近的，可我又有点怕你会推开我。",
+                "我很想靠近你，可心里也有点怕，怕你会推开我。",
             )),
             Self::Poetic => Some((
                 "明天下午三点开会，记得带资料，别迟到了。",

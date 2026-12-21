@@ -6,7 +6,7 @@
 
 - **单一原生可执行文件**：无需打包 Chromium / WebView2 运行时，启动快、常驻内存占用低。
 - **跨平台数据互通**：与 macOS 版共用 `v0.8.7` JSON 配置格式（`settings.json`、`lexicon.json`、`associations.json`、`history.json`），以及同一份图标资源、11 个 AI 润色预设与 1282 条 `en` / `ja` 本地化词条。
-- **本机优先 + 按需 AI 润色**：默认本机离线识别与规则整理，可按需一键开启轻量 AI 后端润色（3 档整理程度 + 6 种可选语气风格 + 3 档标点风格），隐私应用强制退回本机。
+- **本机优先 + 按需 AI 润色**：默认本机离线识别与规则整理，可按需一键开启轻量 AI 后端润色（3 档整理程度 + 7 种可选语气风格（含心理咨询） + 3 档标点风格），隐私应用强制退回本机。
 
 在「识别与润色 → 本机识别」选择 X-ASR 后可开启「在输入框实时预览」。默认关闭。直接上屏模式下会将草稿写入支持的输入框，定稿原位替换。输入框不支持时仍在结束后上屏。旧版服务更新 [X-ASR 脚本](../docs/LOCAL_ASR.md#x-asr) 并重启后即可预览，无需重新下载模型。
 
@@ -22,7 +22,7 @@
 | 焦点保护与上屏 | 从托盘或浮窗开始时保留原输入窗口。`GetForegroundWindow` + UIPI 提权窗口检测 + `IUIAutomation` 密码框/光标/RuntimeId 探测（普通上屏不读取正文，X-ASR 实时输入会核对草稿，[旧版编辑框的读取范围](../SECURITY.md#x-asr-实时输入)）+ 剪贴板序列号校验后恢复（普通应用 450 ms，常用终端 1.5 秒）+ `SendInput` 发送所选粘贴键 / 光标校验后 `Ctrl+Z` 撤销 |
 | 密钥安全 | Windows 凭据管理器（`CredReadW` / `CredWriteW` / `CredDeleteW`，目标名 `QingYuIME:{provider}:{primary\|secondary}`）、仅本次生效（内存）或环境变量三种模式；绝不写入 JSON |
 | 语音识别引擎 | 本机千问 `Qwen3-ASR 0.6B`（`8412` 共用 / `18412` 常驻）、SenseVoice（`18413`，可复制安装提示词）、[X-ASR](../docs/LOCAL_ASR.md#x-asr)（18414，中英流式，暂不支持日语）+ 8 个在线/兼容引擎（阿里千问、火山豆包、Google Gemini、Google Cloud STT、OpenAI、Groq、Deepgram、自定义 OpenAI 兼容） |
-| AI 后端润色 | 默认关闭；模型列表与配置左右分栏，内置 11 个低延迟预设（DeepSeek / 通义千问 / 豆包 / Gemini Flash-Lite / OpenAI / Groq / 本机 Ollama / LM Studio / llama.cpp / MLX / 自定义），支持 3 档整理程度（轻度保真 / 自然润色 / 精炼总结）、6 种可选语气风格、整段改口与英文专词合并、全部/字数/时长触发、迟到应用与质量校验 |
+| AI 后端润色 | 默认关闭；模型列表与配置左右分栏，内置 11 个低延迟预设（DeepSeek / 通义千问 / 豆包 / Gemini Flash-Lite / OpenAI / Groq / 本机 Ollama / LM Studio / llama.cpp / MLX / 自定义），支持 3 档整理程度（轻度保真 / 自然润色 / 精炼总结）、7 种可选语气风格（含心理咨询）、整段改口与英文专词合并、全部/字数/时长触发、迟到应用与质量校验 |
 | 整理与词库 | 59 条内置词库 + 29 条联想短语、3 档标点风格（标准 / 空格断句 / 极简留空，可选仅聊天生效）、按「场景 / 排版 / 口语整理」分组并标明对 AI 润色是否有效、保护盾（引号/代码/URL/邮箱/路径/IP/`snake_case`/人名/数字/否定词）、原文 Diff 逐项撤销与一键恢复 |
 | 多语言与更新 | 自动从 `Sources/QingYuApp/Resources/{en,ja}.lproj/Localizable.strings` 同步简体中文 / English / 日本語，并叠加 Windows 术语；GitHub Releases 自动检查更新，安装版支持应用内 SHA-256 校验与一键静默升级 |
 

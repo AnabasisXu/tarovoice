@@ -226,9 +226,9 @@ struct ReadmePolishCard: View {
     var body: some View {
         let tone = RewriteToneStyle.warm
         ReadmeCard(title: readmeText("口语变成能发的字", "From spoken to ready to send", "話し言葉を、送れる文章に"),
-                   note: readmeText("三档整理程度，六种语气，也能写自己的要求。\n本机模型和自己的 API Key 都能用。",
-                                    "Three levels, six tones and your own instructions.\nUse a local model or your own API key.",
-                                    "整え方は 3 段階、トーンは 6 種類。指示も追加できます。\nローカルモデルでも、自分の API キーでも。"), shift: 0.75) {
+                   note: readmeText("三档整理程度，七种语气，也能写自己的要求。\n本机模型和自己的 API Key 都能用。",
+                                    "Three levels, seven tones and your own instructions.\nUse a local model or your own API key.",
+                                    "整え方は 3 段階、トーンは 7 種類。指示も追加できます。\nローカルモデルでも、自分の API キーでも。"), shift: 0.75) {
             VStack(alignment: .leading, spacing: 14) {
                 SegmentedPicker(RewriteIntensity.allCases, selection: .natural, minWidth: 100, title: { $0.title }) { _ in }
                 line(uiText("原话"), uiText("嗯，明天下午两点，不对，三点开评审会，我觉得那个文档还得再改一下，然后我晚点发群里。"))

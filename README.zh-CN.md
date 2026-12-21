@@ -55,7 +55,7 @@ Mac 版已签名并公证，适用于 macOS 14 及以上。Windows 版暂未签�
 <p align="center">
   <a href="#ai-润色"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-language-dark.webp"><img src="docs/assets/home/card-language.webp" width="49%" alt="说哪种语言，就写哪种语言。中英日可以混着说，开了 AI 润色也还是原来的语言。"></picture></a>
   <a href="#教清语记住写法"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-learn-dark.webp"><img src="docs/assets/home/card-learn.webp" width="49%" alt="改过一次，它就记住。把 HY 改回 AGY，勾选要记的词，WHY 里的字母不会跟着变。"></picture></a>
-  <a href="#ai-润色"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-polish-dark.webp"><img src="docs/assets/home/card-polish.webp" width="49%" alt="口语变成能发的字。三档整理程度，六种语气，本机模型和自己的 API Key 都能用。"></picture></a>
+  <a href="#ai-润色"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-polish-dark.webp"><img src="docs/assets/home/card-polish.webp" width="49%" alt="口语变成能发的字。三档整理程度，七种语气，本机模型和自己的 API Key 都能用。"></picture></a>
   <a href="#选择识别引擎"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-local-dark.webp"><img src="docs/assets/home/card-local.webp" width="49%" alt="识别可以全在本机。SenseVoice 用 CPU 就能跑，也可以换千问，另有八种在线接口。"></picture></a>
   <a href="#快捷键与上屏"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-shortcut-dark.webp"><img src="docs/assets/home/card-shortcut.webp" width="49%" alt="快捷键自己录。按住说话，或按一下开始、再按一下结束。说到一半想重来，按 Esc 取消。"></picture></a>
   <a href="#其他常用功能"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-theme-dark.webp"><img src="docs/assets/home/card-theme.webp" width="49%" alt="四套配色，深浅都有，可以换成大字，Mac 和 Windows 一样。"></picture></a>

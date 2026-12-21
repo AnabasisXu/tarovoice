@@ -890,12 +890,17 @@ fn render_effect_card(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
         let tones: Vec<(RewriteToneStyle, String, bool)> =
             RewriteToneStyle::ALL.into_iter().map(|t| (t, t.title(), t == tone)).collect();
         let picker_w = picker_width(ui, theme, &tones, 110.0);
+        let note = if tone == RewriteToneStyle::Counseling {
+            ui_text("温和地表达感受和需要，尊重对方的节奏")
+        } else {
+            ui_text("只改口吻，不改事实和数字")
+        };
         let mut picked = None;
         setting_row(
             ui,
             theme,
             &ui_text("语气风格"),
-            &ui_text("只改口吻，不改事实和数字"),
+            &note,
             vec2(picker_w, 30.0),
             |ui| picked = picker(ui, theme, "engines_rewrite_tone_style", picker_w, &tone.title(), &tones),
         );
@@ -905,17 +910,21 @@ fn render_effect_card(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
         }
 
         // Fixed examples, so the preview never calls a model.
-        let after = ui_text(match tier {
-            RewriteIntensity::Light => "明天下午三点开评审会，我觉得文档还得再改一下，然后我晚点发群里。",
-            RewriteIntensity::Natural => "明天下午三点开评审会。文档还需要再改一下，我晚点发到群里。",
-            RewriteIntensity::Concise => "明天下午三点评审会；文档改完后发群。",
+        let before = if tone == RewriteToneStyle::Counseling {
+            ui_text("嗯，你说你挺委屈的，就是想让我听你把话说完。")
+        } else {
+            ui_text("嗯，明天下午两点，不对，三点开评审会，我觉得那个文档还得再改一下，然后我晚点发群里。")
+        };
+        let after = ui_text(match (tone, tier) {
+            (RewriteToneStyle::Counseling, RewriteIntensity::Light) => "你说你挺委屈的，就是想让我听你把话说完。",
+            (RewriteToneStyle::Counseling, RewriteIntensity::Natural) => "听起来，你心里挺委屈的，只是希望我能听你把话说完。",
+            (RewriteToneStyle::Counseling, RewriteIntensity::Concise) => "你很委屈，只想让我听你说完。",
+            (_, RewriteIntensity::Light) => "明天下午三点开评审会，我觉得文档还得再改一下，然后我晚点发群里。",
+            (_, RewriteIntensity::Natural) => "明天下午三点开评审会。文档还需要再改一下，我晚点发到群里。",
+            (_, RewriteIntensity::Concise) => "明天下午三点评审会；文档改完后发群。",
         });
         let mut rows = vec![
-            (
-                ui_text("原话"),
-                ui_text("嗯，明天下午两点，不对，三点开评审会，我觉得那个文档还得再改一下，然后我晚点发群里。"),
-                false,
-            ),
+            (ui_text("原话"), before, false),
             (tier.title(), after, true),
         ];
         if let Some(sample) = tone.sample_preview() {

@@ -1074,6 +1074,12 @@
 "去掉绕弯和重复，顺成利落书面语，有层次时自动分段。" = "Tightens rambling and repetition into crisp prose with automatic paragraphs.";
 "可选，例如：偏要点列表、保留英文原词（用于中文整理，不用于整段翻译）" = "Optional, e.g. bullet points, keep English terms (for Chinese polish, not full translation)";
 "默认（无风格）" = "Default (Neutral)";
+"心理咨询" = "Counseling";
+"温和地表达感受和需要，尊重对方的节奏" = "Express feelings and needs with care, at the other person’s pace";
+"嗯，你说你挺委屈的，就是想让我听你把话说完。" = "Um, you said you felt hurt and you just wanted me to hear you out.";
+"你说你挺委屈的，就是想让我听你把话说完。" = "You said you felt hurt and just wanted me to hear you out.";
+"听起来，你心里挺委屈的，只是希望我能听你把话说完。" = "It sounds like you felt hurt. You just wanted me to listen until you were done.";
+"你很委屈，只想让我听你说完。" = "You felt hurt and just wanted me to listen.";
 "温暖亲和" = "Warm & Friendly";
 "诗情画意" = "Poetic";
 "高冷克制" = "Cool & Concise";

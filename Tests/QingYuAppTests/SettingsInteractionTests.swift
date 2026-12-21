@@ -317,6 +317,36 @@ final class SettingsInteractionTests: XCTestCase {
     }
 
     @MainActor
+    func testCounselingPreviewTracksIntensityAndPersists() async throws {
+        try await withPage(.engines, prepare: {
+            $0.settings.aiPolishEnabled = true
+            $0.settings.rewriteToneStyle = .counseling
+            $0.enginesUI.page = .polish
+            $0.enginesUI.modelPickerOpen = false
+        }) { page in
+            let raw = uiText("嗯，你说你挺委屈的，就是想让我听你把话说完。")
+            let examples: [(RewriteIntensity, String)] = [
+                (.light, uiText("你说你挺委屈的，就是想让我听你把话说完。")),
+                (.concise, uiText("你很委屈，只想让我听你说完。")),
+                (.natural, uiText("听起来，你心里挺委屈的，只是希望我能听你把话说完。"))
+            ]
+            for (tier, expected) in examples {
+                try await page.click(tier.title)
+                XCTAssertTrue(page.showsText(raw))
+                XCTAssertTrue(page.showsText(expected))
+                let stored = saved(page)
+                XCTAssertEqual(stored.rewriteToneStyle, .counseling)
+                XCTAssertEqual(stored.rewriteIntensity, tier)
+            }
+            page.vm.settings.rewriteToneStyle = .warm
+            page.vm.persistSettings()
+            try await page.settle()
+            XCTAssertFalse(page.showsText(raw))
+            XCTAssertEqual(saved(page).rewriteToneStyle, .warm)
+        }
+    }
+
+    @MainActor
     func testPolishPageSeparatesSwitchingFromBrowsing() async throws {
         let secrets = InMemorySecretStore()
         try secrets.saveLLM("test-key", presetID: "googleGemini", storage: .keychain)

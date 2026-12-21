@@ -541,6 +541,7 @@ impl PreviewRunner {
             "engines_polish",
             "engines_polish_off",
             "engines_polish_more",
+            "engines_counseling",
             "engines_model",
             "lexicon",
             "onboarding",
@@ -1336,7 +1337,7 @@ impl AppState {
                     Some(qingyu_core::LocalServiceState::Shared),
                 );
             }
-            "engines_polish" | "engines_polish_off" | "engines_polish_more" | "engines_model" => {
+            "engines_polish" | "engines_polish_off" | "engines_polish_more" | "engines_counseling" | "engines_model" => {
                 self.selected_tab = AppTab::Engines;
                 self.settings.asr_mode = ASREngineMode::LocalQwenHTTP;
                 self.settings.ai_polish_enabled = screen != "engines_polish_off";
@@ -1351,10 +1352,16 @@ impl AppState {
                     Some(qingyu_core::LocalServiceState::Shared),
                 );
                 let more = screen == "engines_polish_more";
+                let counseling = screen == "engines_counseling";
+                self.settings.rewrite_tone_style = if counseling {
+                    qingyu_core::RewriteToneStyle::Counseling
+                } else {
+                    qingyu_core::RewriteToneStyle::None
+                };
                 self.engines_ui = EnginesUiState {
                     page: EnginesPage::Polish,
                     viewed_preset: (screen == "engines_model").then(|| "googleGemini".to_string()),
-                    model_picker_open: !more,
+                    model_picker_open: !more && !counseling,
                     more_open: more,
                     ..Default::default()
                 };

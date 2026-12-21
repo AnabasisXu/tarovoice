@@ -333,6 +333,55 @@ final class AIPolishTests: XCTestCase {
         private var items: [String] = []
         func append(_ body: String) { lock.withLock { items.append(body) } }
         var count: Int { lock.withLock { items.count } }
+        var first: String? { lock.withLock { items.first } }
+    }
+
+    func testCounselingTonePreservesPromptStructureAndSettings() throws {
+        let tone = RewriteToneStyle.counseling
+        let guidance = try XCTUnwrap(tone.promptGuidance)
+        let example = try XCTUnwrap(tone.fewShotExample)
+        var settings = AppSettings()
+        XCTAssertEqual(settings.rewriteToneStyle, .none)
+        settings.rewriteToneStyle = tone
+        let encoded = try JSONEncoder().encode(settings)
+        XCTAssertEqual(try JSONDecoder().decode(AppSettings.self, from: encoded).rewriteToneStyle, tone)
+        XCTAssertEqual(tone.rawValue, "counseling")
+        XCTAssertTrue(guidance.contains("人本") && guidance.contains("EFT"))
+        for tier in RewriteIntensity.allCases {
+            func messages(_ style: RewriteToneStyle) -> [[String: String]] {
+                RewritePromptBuilder.buildMessages(preparedText: "我还没准备好。", scene: .chat,
+                    matchedTerms: [], intensity: tier, toneStyle: style, customInstruction: "保留第一人称")
+            }
+            let prompt = messages(tone)
+            XCTAssertEqual(prompt.count, messages(.warm).count)
+            XCTAssertTrue(prompt[0]["content"]?.hasPrefix(RewritePromptBuilder.systemPrompt(for: tier)) == true)
+            XCTAssertTrue(prompt[0]["content"]?.contains(guidance) == true)
+            XCTAssertEqual(prompt[prompt.count - 2]["content"], example.output)
+            XCTAssertTrue(prompt.last?["content"]?.contains("保留第一人称") == true)
+            XCTAssertFalse(messages(.warm).description.contains("EFT"))
+            XCTAssertNil(ChineseFormatter.llmRewriteQualityNote(from: example.input, to: example.output,
+                                                                 intensity: tier, toneStyle: tone))
+        }
+    }
+
+    func testCounselingRequestUsesOneLocalCall() async throws {
+        let bodies = RecordedBodies()
+        let server = try LocalMockServer { body, fd in
+            bodies.append(body)
+            let msg = #"{"choices":[{"finish_reason":"stop","message":{"content":"我想先缓一缓，明天再聊。"}}]}"#
+            LocalMockServer.write(fd, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: \(msg.utf8.count)\r\nConnection: close\r\n\r\n\(msg)")
+        }
+        defer { server.stop() }
+        let preset = RewritePresetCatalog.shared.customPreset
+        var config = preset.defaultConfig
+        config.endpoint = server.url + "/v1/chat/completions"
+        config.model = "local-test"
+        let provider = OpenAICompatibleRewriter(preset: preset, config: config, apiKey: nil, toneStyle: .counseling)
+        let output = try await provider.rewrite(preparedText: "我想，嗯，先缓一缓，明天再聊。",
+                                                scene: .chat, matchedTerms: [], activeBundleID: "test")
+        XCTAssertEqual(output?.text, "我想先缓一缓，明天再聊。")
+        XCTAssertEqual(bodies.count, 1)
+        XCTAssertTrue(bodies.first?.contains("EFT") == true)
     }
 
     func testProgressive400RetryAndWallClockTimeout() async throws {

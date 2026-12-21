@@ -275,6 +275,7 @@ public enum RewriteIntensity: String, Codable, CaseIterable, Identifiable, Senda
 public enum RewriteToneStyle: String, Codable, CaseIterable, Identifiable, Sendable {
     case none
     case warm
+    case counseling
     case poetic
     case cold
     case strict
@@ -287,6 +288,7 @@ public enum RewriteToneStyle: String, Codable, CaseIterable, Identifiable, Senda
         switch self {
         case .none: return uiText("默认（无风格）")
         case .warm: return uiText("温暖亲和")
+        case .counseling: return uiText("心理咨询")
         case .poetic: return uiText("诗情画意")
         case .cold: return uiText("高冷克制")
         case .strict: return uiText("严谨专业")
@@ -304,7 +306,7 @@ public enum RewriteToneStyle: String, Codable, CaseIterable, Identifiable, Senda
 
     public var samplePreview: String? {
         switch self {
-        case .none:
+        case .none, .counseling: // Counseling has a full before/after example for each intensity.
             return nil
         case .warm:
             return uiText("「今晚早点睡」 → 「忙了一天辛苦啦，今晚早点歇息，好好睡一觉。」")
@@ -327,6 +329,8 @@ public enum RewriteToneStyle: String, Codable, CaseIterable, Identifiable, Senda
             return nil
         case .warm:
             return "语气风格：温暖亲和——必须明显改写为温和体贴、真诚带人情味的口吻（可自然加入轻柔关怀语），同时严格保留核心事实、数字、时间与否定含义。"
+        case .counseling:
+            return "语气风格：心理咨询——以人本关怀和情绪聚焦（EFT）为基调，真诚、接纳、不评判。用自然的口语贴近原话已有的感受与需要，尊重说话人的节奏，保留人称、犹豫和界限。只润色原话，不代答，不揣测、诊断或擅加建议。"
         case .poetic:
             return "语气风格：诗情画意——必须明显改写为雅致凝练、富有画面感与古典/现代诗意的表达，同时严格保留核心事实、数字、时间与否定含义（如用「勿/莫/别」保留否定）。"
         case .cold:
@@ -346,6 +350,8 @@ public enum RewriteToneStyle: String, Codable, CaseIterable, Identifiable, Senda
             return nil
         case .warm:
             return ("明天下午三点开会，记得带资料，别迟到了。", "明天下午三点开会哦，记得带上资料，路上注意时间别迟到啦。")
+        case .counseling:
+            return ("我其实挺想跟你亲近的，可我又有点怕你会推开我。", "我很想靠近你，可心里也有点怕，怕你会推开我。")
         case .poetic:
             return ("明天下午三点开会，记得带资料，别迟到了。", "明日午后三时共议要事，请携卷宗同行，切莫迟到。")
         case .cold:

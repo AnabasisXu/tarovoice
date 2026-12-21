@@ -198,8 +198,10 @@ async fn unused_loopback_url() -> String {
 
 #[test]
 fn test_i18n_counts_and_lookups() {
-    assert_eq!(translation_count(InterfaceLanguage::En), 1282);
-    assert_eq!(translation_count(InterfaceLanguage::Ja), 1282);
+    assert_eq!(translation_count(InterfaceLanguage::En), 1288);
+    assert_eq!(translation_count(InterfaceLanguage::Ja), 1288);
+    assert_eq!(ui_text_for("心理咨询", InterfaceLanguage::En, false), "Counseling");
+    assert_eq!(ui_text_for("心理咨询", InterfaceLanguage::Ja, false), "カウンセリング");
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::ZhHans, false), "AI 润色");
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::En, false), "AI polish");
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::Ja, false), "AI 整形");
@@ -2068,6 +2070,53 @@ fn ai_polish_presets_migration_and_eval_cases() {
     let rejected = ChineseFormatter::format(raw, SceneMode::General, &strict_def, &[], Some(bad));
     assert_ne!(rejected.primary_style, CandidateStyle::AiPolished);
     assert!(rejected.candidates.iter().any(|c| c.style == CandidateStyle::AiPolished && c.text == bad));
+}
+
+#[tokio::test]
+async fn counseling_tone_round_trips_and_uses_one_request() {
+    let tone = RewriteToneStyle::Counseling;
+    let mut settings = AppSettings::default();
+    assert_eq!(settings.rewrite_tone_style, RewriteToneStyle::None);
+    settings.rewrite_tone_style = tone;
+    let data = serde_json::to_value(&settings).unwrap();
+    assert_eq!(data["rewriteToneStyle"], "counseling");
+    assert_eq!(serde_json::from_value::<AppSettings>(data).unwrap().rewrite_tone_style, tone);
+    let guidance = tone.prompt_guidance().unwrap();
+    let (input, output) = tone.few_shot_example().unwrap();
+    assert!(guidance.contains("人本") && guidance.contains("EFT"));
+    for tier in RewriteIntensity::ALL {
+        let messages = |style| {
+            build_rewrite_messages_full("我还没准备好。", SceneMode::Chat, &[], tier, style, "保留第一人称")
+        };
+        let prompt = messages(tone);
+        let rows = prompt.as_array().unwrap();
+        let warm = messages(RewriteToneStyle::Warm);
+        assert_eq!(rows.len(), warm.as_array().unwrap().len());
+        assert!(rows[0]["content"].as_str().unwrap().contains(guidance));
+        assert_eq!(rows[rows.len() - 2]["content"], output);
+        assert!(rows.last().unwrap()["content"].as_str().unwrap().contains("保留第一人称"));
+        assert!(!warm.to_string().contains("EFT"));
+        assert!(ChineseFormatter::llm_rewrite_quality_note_with_options(input, output, tier, tone).is_none());
+    }
+    let (url, calls) = spawn_mock_server(|_| {
+        MockResponse::json(200, json!({"choices": [
+            {"finish_reason": "stop", "message": {"content": "我想先缓一缓，明天再聊。"}}
+        ]}))
+    }).await;
+    let preset = RewritePresetCatalog::shared().custom_preset().clone();
+    let mut cfg = preset.default_config();
+    cfg.endpoint = format!("{url}/v1/chat/completions");
+    cfg.model = "local-test".into();
+    let mut provider = OpenAICompatibleLLMRewriteProvider::from_resolved(
+        preset, cfg, None, false, vec![], std::time::Duration::from_secs(5),
+    );
+    provider.tone_style = tone;
+    let output = provider.rewrite("我想，嗯，先缓一缓，明天再聊。", SceneMode::Chat, &[], "test.exe")
+        .await.unwrap().unwrap();
+    assert_eq!(output.text, "我想先缓一缓，明天再聊。");
+    let requests = calls.lock().unwrap();
+    assert_eq!(requests.len(), 1);
+    assert!(String::from_utf8_lossy(&requests[0].body).contains("EFT"));
 }
 
 #[tokio::test]
