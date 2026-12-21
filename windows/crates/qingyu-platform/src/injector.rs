@@ -122,7 +122,7 @@ mod imp {
         COINIT_APARTMENTTHREADED,
     };
     use windows::Win32::System::DataExchange::{
-        CloseClipboard, EmptyClipboard, EnumClipboardFormats, GetClipboardData, GetClipboardFormatNameW,
+        CloseClipboard, CountClipboardFormats, EmptyClipboard, EnumClipboardFormats, GetClipboardData, GetClipboardFormatNameW,
         GetClipboardSequenceNumber, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
     };
     use windows::Win32::System::Memory::{
@@ -481,13 +481,16 @@ mod imp {
         Some(from_wide_slice(&units))
     }
 
-    /// None when nothing on the clipboard can be put back.
+    /// None when nothing on the clipboard can be put back. Empty when there was nothing on it.
     fn save_clipboard() -> Option<SavedClipboard> {
         let _guard = ClipboardGuard::open().ok()?;
         let started = Instant::now();
         let mut saved = Vec::new();
         let mut room = MAX_SAVED_BYTES;
         let mut format = 0;
+        if unsafe { CountClipboardFormats() } == 0 {
+            return Some(Arc::new(saved));
+        }
         loop {
             format = unsafe { EnumClipboardFormats(format) };
             // Some programs only produce the data when asked, which can take long.
@@ -525,7 +528,9 @@ mod imp {
                     let _ = set_open_clipboard(*format, bytes);
                 }
                 // It is in the clipboard history already, if it was allowed there.
-                keep_out_of_clipboard_history(false);
+                if !previous.is_empty() {
+                    keep_out_of_clipboard_history(false);
+                }
             }
         }
     }
