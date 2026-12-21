@@ -414,17 +414,18 @@ fn credential_storage_row(
 
 fn render_local_config_panel(ui: &mut Ui, theme: &Theme, state: &mut AppState, iw: f32) {
     let mode = ASREngineMode::LocalQwenHTTP;
-    panel_title(ui, theme, &ui_text("本机识别"), None);
     if state.settings.asr_mode == mode {
+        panel_title(ui, theme, &ui_text("本机模型"), None);
         render_local_setup(ui, theme, state, true, true);
     } else {
+        panel_title(ui, theme, &ui_text("本机识别"), None);
         paragraph(ui, theme, &ui_text("语音在这台 Mac 上识别，免费，音频不出电脑。"));
         if primary_button_enabled(ui, theme, &ui_text("切换到本机识别"), None, true).clicked() {
             state.select_asr_provider(mode);
         }
+        disclosure_header(ui, theme, &mut state.engine_show_local_advanced, &ui_text("服务地址"));
     }
 
-    disclosure_header(ui, theme, &mut state.engine_show_local_advanced, &ui_text("服务地址"));
     if state.engine_show_local_advanced {
         let mut url = state.settings.local_qwen_url.clone();
         ui.label(

@@ -1301,3 +1301,10 @@
 "正在检测 X-ASR" = "Checking X-ASR";
 "中英混说 · 边说边识别，暂不支持日语。" = "Streams Chinese and English, including mixed speech. Japanese is not supported.";
 "请按 {0} 配置本机 X-ASR 中英流式识别，先复用，默认 18414，冲突先告知，按需常驻，合成音验收。" = "Use {0} to set up local X-ASR for streaming Chinese and English. Reuse existing services, try port 18414, flag conflicts, offer login startup and verify with synthetic speech.";
+"轻量快速" = "Fast and light";
+"中英流式" = "ZH/EN streaming";
+"多语言" = "Multilingual";
+"共享服务" = "Shared service";
+"服务与安装" = "Service & setup";
+"使用已有服务" = "Using existing service";
+"本机模型" = "On-device model";

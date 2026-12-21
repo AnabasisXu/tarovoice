@@ -539,6 +539,9 @@ impl PreviewRunner {
         let screens = vec![
             "sandbox",
             "engines",
+            "engines_sensevoice",
+            "engines_xasr",
+            "engines_service",
             "engines_polish",
             "engines_polish_off",
             "engines_polish_more",
@@ -1324,6 +1327,8 @@ impl AppState {
         self.lexicon_import = None;
         self.show_update_dialog = false;
         self.launcher = LauncherState::Closed;
+        self.engine_show_local_advanced = false;
+        self.settings.local_qwen_url = LocalQwenASRClient::SHARED_ADDRESS.to_owned();
         match screen {
             "sandbox" => {
                 self.selected_tab = AppTab::Sandbox;
@@ -1366,6 +1371,27 @@ impl AppState {
                     more_open: more,
                     ..Default::default()
                 };
+            }
+            "engines_sensevoice" | "engines_service" | "engines_xasr" => {
+                self.selected_tab = AppTab::Engines;
+                self.engines_ui = EnginesUiState::default();
+                self.settings.asr_mode = ASREngineMode::LocalQwenHTTP;
+                let streaming = screen == "engines_xasr";
+                self.settings.local_qwen_url = if streaming {
+                    LocalQwenASRClient::XASR_ADDRESS
+                } else {
+                    LocalQwenASRClient::SENSE_VOICE_ADDRESS
+                }.to_owned();
+                self.settings.ai_polish_enabled = true;
+                self.engine_show_local_advanced = screen == "engines_service";
+                self.engine_health = EngineHealth::new(
+                    true, EngineLocation::Local, ui_text("本机已就绪"),
+                    if streaming { "X-ASR-zh-en-480ms-int8 · 127.0.0.1:18414" } else { "SenseVoiceSmall-int8 · 127.0.0.1:18413" },
+                    Some(2), Some(qingyu_core::LocalServiceState::Shared),
+                );
+                self.engine_health.is_sense_voice = !streaming;
+                self.engine_health.is_xasr = streaming;
+                self.engine_health.supports_xasr_preview = streaming;
             }
             "engines" => {
                 self.selected_tab = AppTab::Engines;

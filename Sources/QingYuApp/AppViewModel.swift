@@ -155,6 +155,7 @@ struct EnginesUIState: Equatable {
     /// `nil` means the service in use.
     var viewedASR: ASREngineMode?
     var viewedPresetID: String?
+    var localServiceOpen = false
     var modelPickerOpen = true
     var moreOpen = false
 }
