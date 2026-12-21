@@ -6,6 +6,13 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build-and-test:
     runs-on: macos-15
@@ -22,8 +29,14 @@ jobs:
       - name: Verify Swift 6 strict language mode build
         run: swift build -Xswiftc -swift-version -Xswiftc 6
 
-      - name: Run Python eval harness unit tests
+      - name: Check that every file names the same version
+        run: python3 scripts/check-version.py
+
+      - name: Run Python eval harness, resident worker and phone bridge tests
         run: python3 -B -m unittest discover -s eval -p 'test*.py'
+
+      - name: Run the X-ASR worker protocol test (mock recognizer)
+        run: node eval/test_xasr.cjs
 
       - name: Build release app bundle & verify signature
         run: |

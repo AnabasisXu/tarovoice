@@ -6,6 +6,8 @@ on:
     paths:
       - "windows/**"
       - "eval/smoke_release.py"
+      - "eval/test_windows_worker.py"
+      - "shared/**"
       - "Sources/QingYuApp/Resources/**"
       - "docs/assets/app-icon-macos.png"
       - ".github/workflows/windows-ci.yml"
@@ -13,6 +15,8 @@ on:
     paths:
       - "windows/**"
       - "eval/smoke_release.py"
+      - "eval/test_windows_worker.py"
+      - "shared/**"
       - "Sources/QingYuApp/Resources/**"
       - "docs/assets/app-icon-macos.png"
       - ".github/workflows/windows-ci.yml"
@@ -49,7 +53,7 @@ jobs:
             ~/.cargo/registry/cache/
             ~/.cargo/git/db/
             windows/target/
-          key: ${{ runner.os }}-cargo-${{ hashFiles('windows/**/Cargo.toml') }}
+          key: ${{ runner.os }}-cargo-${{ hashFiles('windows/Cargo.lock') }}
           restore-keys: |
             ${{ runner.os }}-cargo-
 
@@ -80,9 +84,9 @@ jobs:
 
       - name: Test, build & package Windows release
         run: |
-          ./windows/scripts/build-windows.ps1 -Version "0.8.8"
-          if (-not (Test-Path "windows/dist/QingYu-v0.8.8-win-x64-setup.exe")) {
-            throw "Expected NSIS installer windows/dist/QingYu-v0.8.8-win-x64-setup.exe was not generated."
+          ./windows/scripts/build-windows.ps1 -Version "0.9.0"
+          if (-not (Test-Path "windows/dist/QingYu-v0.9.0-win-x64-setup.exe")) {
+            throw "Expected NSIS installer windows/dist/QingYu-v0.9.0-win-x64-setup.exe was not generated."
           }
 
       - name: Upload Windows artifacts

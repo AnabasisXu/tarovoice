@@ -95,7 +95,7 @@ Mac 和 Windows 都可以连接已有的 SenseVoice 服务。共享端口 `8412`
 
 1. **先检测。** 检查本机 `18413` 和共享的 `8412`（GET `/health`）。服务就绪且模型名包含 SenseVoice 时直接复用。若复用的是 `8412`，请在清语选「Qwen3-ASR」对应的共享地址（8412），看到「共享服务 · 8412」及 SenseVoice 模型名即可。千问占用 `8412` 或 `18412` 不影响 SenseVoice。服务正在加载时等它就绪。
 2. **配置端口。** 没有可复用的服务时，按下一节补齐缺少的文件，启动 `127.0.0.1:18413`。若该端口已被其他程序使用，先说明情况，保留原进程，另选空闲回环端口。告诉用户在本机识别设置中填入完整基础地址并重新检测。无需云端密钥。
-3. **按需常驻。** 保存可重复使用的启动脚本，记录运行时、服务脚本、模型目录的绝对路径和端口。用户需要登录后自动启动时，Mac 可用当前用户的 LaunchAgent，Windows 可用当前用户的登录任务。复用现成服务时沿用它原有的启动方式。手动运行和登录启动二选一，避免同一服务启动两次。清语内的千问常驻开关不管理 SenseVoice。
+3. **按需常驻。** 保存可重复使用的启动脚本，记录运行时、服务脚本、模型目录的绝对路径和端口。用户需要登录后自动启动时，Mac 可用当前用户的 LaunchAgent，并把 `ProcessType` 设为 `Interactive`（[原因](#mac-登录启动项的优先级)），Windows 可用当前用户的登录任务。复用现成服务时沿用它原有的启动方式。手动运行和登录启动二选一，避免同一服务启动两次。清语内的千问常驻开关不管理 SenseVoice。
 4. **验收。** 在实际端口确认 `/health` 返回 `ok=true` 及 SenseVoice 模型名，再用一条本机合成的 16 kHz 单声道 PCM16 WAV 测试 `POST /transcribe`。Mac 可用上文的验收命令并把 `BASE` 改为实际地址。Windows 可用系统语音合成和下方示例。核对识别文本与清语的「SenseVoice 已就绪」状态。若配置了常驻，验证由登录任务启动后也能识别。最后告知实际端口、模型位置、启动方式和停用方法。
 
 Windows PowerShell 示例，使用系统现有语音合成一句话。可按本机语音包语言调整句子。
@@ -121,9 +121,22 @@ try {
 }
 ~~~
 
+### Mac 登录启动项的优先级
+
+自己写 LaunchAgent 启动识别服务时，加上下面两行。
+
+~~~xml
+<key>ProcessType</key>
+<string>Interactive</string>
+~~~
+
+不写或写成 `Background`、`Adaptive` 时，macOS 会限制后台进程的处理器和磁盘使用，识别会明显变慢。在一台 Apple Silicon Mac 上用千问识别 3 秒和 14 秒的录音，`Background` 分别用了 1.5 秒和 3.3 秒，`Interactive` 为 0.5 秒和 1.7 秒，识别文字相同。
+
+改完后先用 `launchctl bootout gui/$(id -u)/服务名` 停止旧任务，再用 `launchctl bootstrap gui/$(id -u) 启动项路径` 重新加载。清语自带的千问常驻已经这样设置。更新应用后请关闭再开启一次常驻，或重新登录 Mac，让正在运行的旧进程换成新设置。
+
 ### 在本机启动可选服务
 
-仓库附带 [SenseVoice 示例服务](../scripts/sensevoice-worker.cjs)，使用 CPU 双线程，支持清语录制的 16 kHz 单声道 PCM16 WAV。应用本身无需 Node.js。运行这个示例需要 Node.js 和当前环境可加载的 `sherpa-onnx-node`（实测 1.13.8）。模型与运行环境需另备。
+仓库附带 [SenseVoice 示例服务](../scripts/sensevoice-worker.cjs)，按 CPU 核数自动使用 2 至 6 个线程，支持清语录制的 16 kHz 单声道 PCM16 WAV。应用本身无需 Node.js。运行这个示例需要 Node.js 和当前环境可加载的 `sherpa-onnx-node`（实测 1.13.8）。模型与运行环境需另备。
 
 1. 从 [SenseVoiceSmall ONNX 模型目录](https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/tree/2365baeacb507f821a0c8120fcee3d484dba7a07) 取 `model.int8.onnx` 和 `tokens.txt`，放在仓库的 `data/models/sensevoice-int8/`。两个文件合计约 228 MiB。
 2. 在仓库根目录运行 `node scripts/sensevoice-worker.cjs`。如已下载到别处，可用 `node scripts/sensevoice-worker.cjs "模型目录" 18413`。看到 `SenseVoice ready` 后保持终端运行。端口已被占用时，先确认是否已有兼容服务。
@@ -150,7 +163,7 @@ X-ASR 480 ms INT8 支持中文、英文和中英混说，**暂不支持日语**�
 
 1. **先复用。** 检测 `http://127.0.0.1:18414/health`。兼容服务返回 `{"ok":true,"service":"qingyu-xasr-v1","model":"X-ASR-zh-en-480ms-int8"}`。支持实时预览的版本还会返回 `"preview":"ndjson-v1"`。如果用户需要预览且缺少这个字段，先确认服务由谁管理，更新相应脚本后再验收。若端口被其他程序占用，先告知用户，保留原服务。可以另选空闲端口，在本机识别设置中填入对应的回环地址。已有兼容 X-ASR 服务在共享端口 `8412` 时，也可直接选共享地址。
 2. **准备模型。** 复用已有 [X-ASR 480 ms 中英标点 INT8 模型](https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-x-asr-480ms-streaming-zipformer-transducer-zh-en-punct-int8-2026-06-05.tar.bz2)。需要下载时，压缩包 SHA-256 为 `fa5f63d618e5a01526e275a358bb7772e403f84808a4769fba52cffd8160bf74`。解压后选择直接包含 `encoder.int8.onnx`、`decoder.onnx`、`joiner.int8.onnx`、`tokens.txt` 的目录。
-3. **启动服务。** [本机服务脚本](../scripts/xasr-worker.cjs) 需要 Node.js 和可加载 `OnlineRecognizer` 的 `sherpa-onnx-node`（实测 1.13.8）。模型和运行时单独准备。在仓库根目录执行 `node scripts/xasr-worker.cjs "模型目录" 18414`。服务只监听本机，手动启动时保持终端运行，按 Ctrl+C 停止。需要登录后常驻时，可用当前用户的 macOS LaunchAgent 或 Windows 登录任务启动同一个脚本，使用绝对路径并保留运行时所需的模块搜索路径。先停止手动启动的副本。清语自带的千问常驻开关不管理 X-ASR。
+3. **启动服务。** [本机服务脚本](../scripts/xasr-worker.cjs) 需要 Node.js 和可加载 `OnlineRecognizer` 的 `sherpa-onnx-node`（实测 1.13.8）。模型和运行时单独准备。在仓库根目录执行 `node scripts/xasr-worker.cjs "模型目录" 18414`。服务只监听本机，手动启动时保持终端运行，按 Ctrl+C 停止。需要登录后常驻时，可用当前用户的 macOS LaunchAgent（[设置优先级](#mac-登录启动项的优先级)）或 Windows 登录任务启动同一个脚本，使用绝对路径并保留运行时所需的模块搜索路径。先停止手动启动的副本。清语自带的千问常驻开关不管理 X-ASR。
 4. **验收。** 点「重新检测」，确认显示 X-ASR。已连接时可展开「服务与安装」核对实际端口。用中英文合成 WAV 听写，核对句尾、取消后重录以及重复提交。若配置了常驻，重新启动该任务再验收一次，告诉用户服务位置和停用方式。
 
 Mac 和 Windows 的 CLI 可临时指定本机预设，Windows 上使用 `qingyu-cli.exe`。参数 `--local-engine qwen|sensevoice|xasr` 仅影响本次 `health` 或 `transcribe`，不更改桌面端配置。X-ASR 预设对应 18414。
