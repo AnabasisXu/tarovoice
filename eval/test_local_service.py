@@ -3,6 +3,7 @@ import importlib.util
 import json
 from pathlib import Path
 import socket
+import sys
 import types
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -35,6 +36,19 @@ def exchange(worker, path, payload=None, **headers):
 
 
 class ResidentTests(unittest.TestCase):
+    def test_release_error_does_not_end_service_or_prevent_reloading(self):
+        mlx = Mock()
+        mlx.clear_cache.side_effect = RuntimeError("fixture GPU failure")
+        worker = local.Worker("model", load=Mock())
+        with patch.dict(sys.modules, {"mlx.core": mlx}):
+            for shared in ("absent", "absent", "ready"):
+                worker.reconcile(shared)
+            mlx.clear_cache.assert_called_once()
+            self.assertEqual((worker.state, worker.session), ("standby", None))
+            worker.reconcile("absent")
+            worker.reconcile("absent")
+        self.assertEqual((worker.state, worker.load.call_count), ("ready", 2))
+
     def test_tarobird_plain_health_identified_by_status_in_both_start_orders(self):
         connection = Mock()
         reply = connection.return_value.getresponse.return_value

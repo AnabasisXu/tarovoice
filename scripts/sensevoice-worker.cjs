@@ -2,6 +2,7 @@
 // node scripts/sensevoice-worker.cjs [model-directory] [port]
 'use strict';
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
 let sherpa;
@@ -18,11 +19,14 @@ const model = path.join(dir, 'model.int8.onnx');
 const tokens = path.join(dir, 'tokens.txt');
 for (const file of [model, tokens]) fs.accessSync(file, fs.constants.R_OK);
 
+// Only the speed depends on this. Half the logical CPUs, so slower efficiency cores don't hold up the rest.
+const numThreads = Math.max(2, Math.min(6, Math.floor(os.cpus().length / 2)));
+
 const recognizer = new sherpa.OfflineRecognizer({
   featConfig: {sampleRate: 16000, featureDim: 80},
   modelConfig: {
     senseVoice: {model, language: 'auto', useInverseTextNormalization: 1},
-    tokens, numThreads: 2, provider: 'cpu', debug: 0,
+    tokens, numThreads, provider: 'cpu', debug: 0,
   },
 });
 

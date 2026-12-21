@@ -3,6 +3,7 @@ import gc
 import http.client
 import json
 import os
+import socket
 import sys
 import threading
 import time
@@ -242,6 +243,17 @@ class Handler(BaseHTTPRequestHandler):
         self.send_result(200 if text else 422, text or "empty transcript")
 
 
+class Server(ThreadingHTTPServer):
+    """Windows lets a second process share a port bound with SO_REUSEADDR, which is the default here.
+    Two workers would each load the model, and "stop" would only end one of them."""
+    allow_reuse_address = os.name != "nt"
+
+    def server_bind(self):
+        if os.name == "nt":
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
 def publish_worker_pid(script, local_app_data):
     """Logon starts Python directly. Only the managed copy owns agent.pid."""
     if not local_app_data:
@@ -265,7 +277,7 @@ def publish_worker_pid(script, local_app_data):
 
 
 def serve(path):
-    with ThreadingHTTPServer(RESIDENT, Handler) as server, ThreadPoolExecutor(max_workers=1) as executor:
+    with Server(RESIDENT, Handler) as server, ThreadPoolExecutor(max_workers=1) as executor:
         publish_worker_pid(__file__, os.environ.get("LOCALAPPDATA"))
         server.worker = Worker(path, starting=tarobird_starting)
         server.executor = executor
