@@ -225,7 +225,6 @@ fn render_left_input(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
             });
         });
 
-        let origin = ui.cursor().min;
         styled_multiline_edit(
             ui,
             theme,
@@ -238,14 +237,6 @@ fn render_left_input(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
             false,
         );
 
-        if let HUDMode::Recording { preview, .. } = &state.hud_mode {
-            if state.recording_in_sandbox && !preview.is_empty() {
-                let rect = egui::Rect::from_min_size(origin + vec2(8.0, editor_h - 38.0),
-                    vec2(ui.available_width() - 16.0, 30.0));
-                ui.painter().rect_filled(rect, 4.0, theme.surface);
-                crate::hud::paint_preview(ui, theme, rect.shrink(4.0), preview);
-            }
-        }
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             let mut pstyle = ButtonStyle::primary(theme);

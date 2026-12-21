@@ -149,7 +149,7 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
                     .font(theme.font(TypeScale::Action)).color(theme.ink)).sense(Sense::click()));
                 let switch = compact_switch(ui, theme, "xasr_preview", &mut enabled);
                 if label.clicked() { enabled = !enabled; }
-                label.union(switch).on_hover_text(ui_text("结束时才写入定稿。无法定位光标时，在录音浮窗预览。"));
+                label.union(switch).on_hover_text(ui_text("听写时直接写入当前输入框。说完后定稿。不支持时仍在结束后上屏。"));
             });
             if enabled != state.settings.xasr_inline_preview {
                 state.settings.xasr_inline_preview = enabled;

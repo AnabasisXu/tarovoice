@@ -127,7 +127,7 @@ struct LocalSetupView: View {
                 .accessibilityLabel(uiText("在输入框实时预览"))
                 .font(.qingYu(.action, weight: .medium))
                 .fixedSize()
-                .help(uiText("结束时才写入定稿。无法定位光标时，在录音浮窗预览。"))
+                .help(uiText("听写时直接写入当前输入框。说完后定稿。不支持时仍在结束后上屏。"))
                 if viewModel.settings.xasrInlinePreview && health.isHealthy && !health.supportsXASRPreview {
                     Link(uiText("请更新本机 X-ASR 服务以启用预览"), destination: LocalSetup.xasrGuideURL)
                         .font(.qingYu(.note))

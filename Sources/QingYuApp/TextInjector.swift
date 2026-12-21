@@ -12,8 +12,7 @@ enum InjectionOutcome {
 
 @MainActor
 final class TextInjector {
-    // Compare AX identities and selection metadata only. Never read the field's value.
-    // Immutable AX references may also be queried on the preview worker.
+    // Focus checks use identity and selection metadata. Live dictation verifies its own range separately.
     struct InputFocus: @unchecked Sendable {
         let element: AXUIElement
         let window: AXUIElement?
@@ -33,6 +32,7 @@ final class TextInjector {
         let target: FocusTarget
         let before: InputFocus
         let utf16Count: Int
+        let draft: XASRInlinePreview?
     }
     private var lastPaste: PasteReceipt?
 
@@ -200,7 +200,8 @@ final class TextInjector {
     }
 
     func insertIntoActiveApp(_ text: String, target: FocusTarget, restoreClipboard: Bool,
-                             expectedFocus: InputFocus? = nil, automatic: Bool = false) -> InjectionOutcome {
+                             expectedFocus: InputFocus? = nil, automatic: Bool = false,
+                             replacing draft: XASRInlinePreview? = nil) -> InjectionOutcome {
         lastPaste = nil
         guard Self.isAccessibilityTrusted() else { return .noPermission }
         guard target.matches(Self.frontmostTarget()) else { return .interrupted }
@@ -238,10 +239,11 @@ final class TextInjector {
                 }
             }
         }
-        guard pb.changeCount == injectedChangeCount,
+        guard draft?.ownsSelection != false, pb.changeCount == injectedChangeCount,
               postCommandKey(virtualKey: 9, target: target) else { return .interrupted }
         if let focus, !focus.secure, focus.selection != nil {
-            lastPaste = PasteReceipt(target: target, before: focus, utf16Count: text.utf16.count)
+            draft?.didCommit(text)
+            lastPaste = PasteReceipt(target: target, before: focus, utf16Count: text.utf16.count, draft: draft)
         }
         return .pasteRequested
     }
@@ -258,6 +260,8 @@ final class TextInjector {
               let current = Self.inputFocus(for: target), receipt.before.matches(current),
               let prior = receipt.before.selection, let now = current.selection,
               Self.caretMatchesPaste(before: prior, current: now, utf16Count: receipt.utf16Count) else { return false }
+        // Native Undo would restore the provisional text it replaced.
+        if let draft = receipt.draft { return draft.cancel() }
         return postCommandKey(virtualKey: 6, target: target)
     }
 
@@ -265,7 +269,7 @@ final class TextInjector {
         guard let receipt = lastPaste, receipt.target.matches(target),
               let current = Self.inputFocus(for: target), receipt.before.matches(current),
               let prior = receipt.before.selection, let now = current.selection,
-              prior.location == now.location, prior.length == now.length else { return nil }
+              prior.location == now.location, (receipt.draft == nil ? prior.length : 0) == now.length else { return nil }
         return current
     }
 

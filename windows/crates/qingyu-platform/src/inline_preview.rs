@@ -1,223 +1,315 @@
-//! A click-through preview, never an input event or an editable window.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Anchor {
-    Hidden,
-    Fallback,
-    Caret {
-        x: i32,
-        y: i32,
-        height: i32,
-        left: i32,
-        right: i32,
-    },
+// The editor itself owns provisional text. No preview HWND or clipboard writes.
+use super::*;
+use windows::Win32::Foundation::{LPARAM, WPARAM};
+use windows::Win32::UI::Controls::{EM_GETPASSWORDCHAR, EM_GETSEL, EM_REPLACESEL, EM_SETSEL};
+use windows::Win32::UI::Input::KeyboardAndMouse::{KEYEVENTF_UNICODE, VK_BACK};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetClassNameW, GetGUIThreadInfo, SendMessageTimeoutW, GUITHREADINFO, SMTO_ABORTIFHUNG,
+    WM_GETTEXT,
+};
+
+// WinForms TextBox may expose only the MSAA proxy even to CUIAutomation8.
+// Keep all legacy messages bound to its actual focused child HWND.
+fn legacy_edit(elem: &IUIAutomationElement) -> Option<HWND> {
+    unsafe {
+        let hwnd = elem.CurrentNativeWindowHandle().ok()?;
+        if hwnd.0.is_null() || elem.CurrentIsPassword().ok()?.as_bool() {
+            return None;
+        }
+        let mut class = [0u16; 96];
+        let len = GetClassNameW(hwnd, &mut class);
+        let name = String::from_utf16_lossy(&class[..len.max(0) as usize]).to_ascii_lowercase();
+        if name != "edit" && !name.starts_with("windowsforms10.edit.") {
+            return None;
+        }
+        let thread = GetWindowThreadProcessId(GetForegroundWindow(), None);
+        let mut info = GUITHREADINFO {
+            cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
+            ..Default::default()
+        };
+        if thread == 0
+            || GetGUIThreadInfo(thread, &mut info).is_err()
+            || info.hwndFocus != hwnd
+            || edit_message(hwnd, EM_GETPASSWORDCHAR, 0, 0)? != 0
+        {
+            return None;
+        }
+        Some(hwnd)
+    }
 }
 
-#[cfg(windows)]
-mod native {
-    use super::Anchor;
-    use windows::core::{w, PCWSTR};
-    use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, RECT, SIZE, WPARAM};
-    use windows::Win32::Graphics::Gdi::{
-        CreateFontW, DeleteObject, GetDC, GetMonitorInfoW, GetTextExtentPoint32W, MonitorFromPoint,
-        ReleaseDC, SelectObject, HFONT, MONITORINFO, MONITOR_DEFAULTTONULL,
+unsafe fn edit_message(hwnd: HWND, msg: u32, w: usize, l: isize) -> Option<usize> {
+    let mut result = 0;
+    (SendMessageTimeoutW(
+        hwnd,
+        msg,
+        WPARAM(w),
+        LPARAM(l),
+        SMTO_ABORTIFHUNG,
+        120,
+        Some(&mut result),
+    )
+    .0 != 0)
+        .then_some(result)
+}
+
+fn edit_selection(hwnd: HWND) -> Option<CaretRange> {
+    let packed = unsafe { edit_message(hwnd, EM_GETSEL, 0, 0)? } as u32;
+    if packed == u32::MAX {
+        return None;
+    }
+    let location = (packed & 0xffff) as usize;
+    Some(CaretRange {
+        location,
+        length: ((packed >> 16) as usize).checked_sub(location)?,
+    })
+}
+
+pub(super) fn legacy_caret(elem: &IUIAutomationElement) -> Option<CaretRange> {
+    edit_selection(legacy_edit(elem)?)
+}
+
+fn replace_legacy(
+    hwnd: HWND,
+    start: CaretRange,
+    old: &str,
+    new: &str,
+    active: impl Fn() -> bool,
+) -> bool {
+    let len = old.encode_utf16().count();
+    let end = start.location + len;
+    let caret = CaretRange {
+        location: end,
+        length: 0,
     };
-    use windows::Win32::UI::WindowsAndMessaging::*;
-
-    impl Anchor {
-        pub(crate) fn at(x: i32, top: i32, height: i32, field: RECT) -> Self {
-            if !(1..=300).contains(&height) {
-                return Self::Fallback;
+    if !active() || edit_selection(hwnd) != Some(caret) {
+        return false;
+    }
+    unsafe {
+        if len > 0 {
+            // This proxy cannot read a subrange. Limit the temporary buffer to the
+            // caret, compare just the draft and discard the prefix immediately.
+            let mut prefix = vec![0u16; end + 1];
+            let n = edit_message(hwnd, WM_GETTEXT, prefix.len(), prefix.as_mut_ptr() as isize);
+            let matches = n == Some(end)
+                && prefix[start.location..end]
+                    .iter()
+                    .copied()
+                    .eq(old.encode_utf16());
+            prefix.fill(0);
+            if !matches {
+                return false;
             }
-            let y = top.saturating_add(height / 2);
-            if y < field.top || y >= field.bottom {
-                return Self::Fallback;
-            }
-            let mut info = MONITORINFO {
-                cbSize: std::mem::size_of::<MONITORINFO>() as u32,
-                ..Default::default()
-            };
-            unsafe {
-                let mon = MonitorFromPoint(
-                    windows::Win32::Foundation::POINT { x, y },
-                    MONITOR_DEFAULTTONULL,
-                );
-                if !GetMonitorInfoW(mon, &mut info).as_bool() {
-                    return Self::Fallback;
-                }
-            }
-            let left = field.left.max(info.rcWork.left);
-            let right = field.right.min(info.rcWork.right);
-            if x < left
-                || x > right
-                || right.saturating_sub(left) < 48
-                || !(info.rcWork.top..info.rcWork.bottom).contains(&y)
+        }
+        if old == new {
+            return true;
+        }
+        let append = new.strip_prefix(old);
+        let selected = if append.is_some() {
+            caret
+        } else {
+            if !active()
+                || edit_selection(hwnd) != Some(caret)
+                || edit_message(hwnd, EM_SETSEL, start.location, end as isize).is_none()
             {
-                return Self::Fallback;
+                return false;
             }
-            Self::Caret {
-                x,
-                y,
-                height,
-                left,
-                right,
+            CaretRange {
+                location: start.location,
+                length: len,
             }
-        }
+        };
+        let wide = to_wide(append.unwrap_or(new));
+        active()
+            && edit_selection(hwnd) == Some(selected)
+            && edit_message(hwnd, EM_REPLACESEL, 1, wide.as_ptr() as isize).is_some()
     }
+}
 
-    // Created, updated and dropped on the window event thread.
-    pub struct Overlay {
-        hwnd: HWND,
-        font: HFONT,
-        size: i32,
-        last: Option<(Anchor, String)>,
+pub(in crate::injector) fn replace_draft(expected: &FocusSnapshot, old: &str, new: &str) -> bool {
+    let Some(start) = expected.caret.filter(|c| c.length == 0) else {
+        return false;
+    };
+    let Some(id) = expected.element_runtime_id.as_ref() else {
+        return false;
+    };
+    if expected.is_password
+        || expected.is_elevated
+        || new.chars().any(char::is_control)
+        || foreground_hwnd() != expected.hwnd
+    {
+        return false;
     }
-
-    impl Overlay {
-        pub fn new() -> Option<Self> {
-            unsafe {
-                // Native STATIC control: SS_CENTER | SS_CENTERIMAGE | SS_NOPREFIX.
-                let style = WS_POPUP | WINDOW_STYLE(0x0001 | 0x0200 | 0x0080);
-                // A background process may get success from SetWindowPos(HWND_TOPMOST)
-                // but still be below the foreground editor. Create in the topmost band.
-                let hwnd = CreateWindowExW(
-                    WS_EX_TOPMOST
-                        | WS_EX_TOOLWINDOW
-                        | WS_EX_NOACTIVATE
-                        | WS_EX_TRANSPARENT
-                        | WS_EX_LAYERED,
-                    w!("STATIC"),
-                    w!(""),
-                    style,
-                    0,
-                    0,
-                    0,
-                    0,
-                    None,
-                    None,
-                    None,
-                    None,
-                )
-                .ok()?;
-                let overlay = Self {
-                    hwnd,
-                    font: HFONT::default(),
-                    size: 0,
-                    last: None,
-                };
-                SetLayeredWindowAttributes(hwnd, COLORREF(0), 228, LWA_ALPHA).ok()?;
-                Some(overlay)
-            }
+    let _com = ComGuard::init_sta();
+    unsafe {
+        let mut pid = 0;
+        let thread = GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid));
+        if thread == 0 || pid != expected.target.pid as u32 {
+            return false;
         }
-
-        pub fn show(&mut self, anchor: Anchor, text: &str) -> bool {
-            let Anchor::Caret {
-                x,
-                y,
-                height,
-                left,
-                right,
-            } = anchor
-            else {
-                self.last = None;
-                unsafe {
-                    let _ = ShowWindow(self.hwnd, SW_HIDE);
-                }
+        let Some(uia) = automation_client() else {
+            return false;
+        };
+        let focused = || {
+            if foreground_hwnd() != expected.hwnd {
+                return None;
+            }
+            let element = uia.GetFocusedElement().ok()?;
+            if element.CurrentIsPassword().ok()?.as_bool()
+                || read_runtime_id(&element).as_ref() != Some(id)
+            {
+                return None;
+            }
+            Some(element)
+        };
+        let Some(elem) = focused() else { return false };
+        let Ok(pattern) = elem.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId)
+        else {
+            let Some(edit) = legacy_edit(&elem) else {
                 return false;
             };
-            if self
-                .last
-                .as_ref()
-                .is_some_and(|(a, t)| *a == anchor && t == text)
+            return replace_legacy(edit, start, old, new, || {
+                focused().and_then(|e| legacy_edit(&e)) == Some(edit)
+            });
+        };
+        let Some(caret) = read_caret_range(&elem) else {
+            return false;
+        };
+        if caret.length != 0 || caret.location < start.location {
+            return false;
+        }
+        let count = caret.location - start.location;
+        if count > old.encode_utf16().count() || count > i32::MAX as usize {
+            return false;
+        }
+        let Some(range) = pattern
+            .GetSelection()
+            .ok()
+            .and_then(|s| s.GetElement(0).ok())
+        else {
+            return false;
+        };
+        if old.is_empty() {
+            if count != 0 {
+                return false;
+            }
+        } else {
+            // UIA Character units need not be UTF-16 units. Count the actual move,
+            // then bound the read to the text written by this recording.
+            let back = -(count as i32);
+            if back == 0
+                || range
+                    .MoveEndpointByUnit(TextPatternRangeEndpoint_Start, TextUnit_Character, back)
+                    .ok()
+                    != Some(back)
+                || range
+                    .GetText(old.encode_utf16().count() as i32 + 1)
+                    .ok()
+                    .is_none_or(|s| s.as_wide().iter().copied().ne(old.encode_utf16()))
+            {
+                return false;
+            }
+        }
+        if old == new {
+            return true;
+        }
+        let append = new.strip_prefix(old);
+        let input = append.unwrap_or(new);
+        let mut info = GUITHREADINFO {
+            cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
+            ..Default::default()
+        };
+        if GetGUIThreadInfo(thread, &mut info).is_err() || info.hwndFocus.0.is_null() {
+            return false;
+        }
+        let mut class = [0u16; 64];
+        let len = GetClassNameW(info.hwndFocus, &mut class);
+        let native = len > 0
+            && String::from_utf16_lossy(&class[..len as usize]).eq_ignore_ascii_case("Edit");
+        if !native
+            && [VK_CONTROL, VK_LWIN, VK_RWIN, VK_LMENU, VK_RMENU]
+                .iter()
+                .any(|vk| GetAsyncKeyState(vk.0 as i32) < 0)
+        {
+            return false;
+        }
+        if focused().and_then(|e| read_caret_range(&e)) != Some(caret) {
+            return false;
+        }
+        let selected = if append.is_none() {
+            if range.Select().is_err() {
+                return false;
+            }
+            CaretRange {
+                location: start.location,
+                length: count,
+            }
+        } else {
+            caret
+        };
+        if focused().and_then(|e| read_caret_range(&e)) != Some(selected)
+            || foreground_hwnd() != expected.hwnd
+        {
+            return false;
+        }
+        if native {
+            let wide = to_wide(input);
+            let hwnd = info.hwndFocus;
+            if GetGUIThreadInfo(thread, &mut info).is_err() || info.hwndFocus != hwnd {
+                return false;
+            }
+            return SendMessageTimeoutW(
+                hwnd,
+                EM_REPLACESEL,
+                WPARAM(1),
+                LPARAM(wide.as_ptr() as isize),
+                SMTO_ABORTIFHUNG,
+                120,
+                None,
+            )
+            .0 != 0;
+        }
+        let mut events = Vec::new();
+        if input.is_empty() {
+            if selected.length == 0 {
+                return false;
+            }
+            events.extend([key_input(VK_BACK, false), key_input(VK_BACK, true)]);
+        } else {
+            for unit in input.encode_utf16() {
+                for up in [false, true] {
+                    let mut event = key_input(VIRTUAL_KEY(0), up);
+                    event.Anonymous.ki.wScan = unit;
+                    event.Anonymous.ki.dwFlags |= KEYEVENTF_UNICODE;
+                    events.push(event);
+                }
+            }
+        }
+        if foreground_hwnd() != expected.hwnd {
+            return false;
+        }
+        let sent = SendInput(&events, std::mem::size_of::<INPUT>() as i32);
+        // A partial write must not be repeated. The next operation re-checks
+        // the range and will stop on any discrepancy.
+        if sent == 0 {
+            return false;
+        }
+        // SendInput queues events. Do not let a rapid correction see half a word.
+        let end = start.location + new.encode_utf16().count();
+        for _ in 0..12 {
+            let Some(e) = focused() else { break };
+            if read_caret_range(&e)
+                == Some(CaretRange {
+                    location: end,
+                    length: 0,
+                })
             {
                 return true;
             }
-            let size = (height * 4 / 5).clamp(14, 40);
-            unsafe {
-                if self.size != size {
-                    let font =
-                        CreateFontW(-size, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, w!("Segoe UI"));
-                    if font.0.is_null() {
-                        return false;
-                    }
-                    SendMessageW(self.hwnd, WM_SETFONT, WPARAM(font.0 as usize), LPARAM(0));
-                    if !self.font.0.is_null() {
-                        let _ = DeleteObject(self.font);
-                    }
-                    self.font = font;
-                    self.size = size;
-                }
-                let dc = GetDC(self.hwnd);
-                if dc.0.is_null() {
-                    return false;
-                }
-                let old = SelectObject(dc, self.font);
-                let mut extent = SIZE::default();
-                let mut line = text.replace(['\n', '\r', '\0'], " ");
-                let limit = (right - left).min(30 * size);
-                let ok = loop {
-                    let wide: Vec<_> = line.encode_utf16().collect();
-                    if !GetTextExtentPoint32W(dc, &wide, &mut extent).as_bool() {
-                        break false;
-                    }
-                    if extent.cx + 12 <= limit {
-                        break true;
-                    }
-                    if line.is_empty() {
-                        break false;
-                    }
-                    line.remove(0);
-                };
-                let _ = SelectObject(dc, old);
-                let _ = ReleaseDC(self.hwnd, dc);
-                if !ok {
-                    return false;
-                }
-                let width = extent.cx + 12;
-                let h = extent.cy + 6;
-                let wide = crate::win_util::to_wide(&line);
-                if SetWindowTextW(self.hwnd, PCWSTR(wide.as_ptr())).is_err()
-                    || SetWindowPos(
-                        self.hwnd,
-                        HWND_TOPMOST,
-                        x.min(right - width),
-                        y - h / 2,
-                        width,
-                        h,
-                        SWP_NOACTIVATE | SWP_SHOWWINDOW,
-                    )
-                    .is_err()
-                {
-                    return false;
-                }
-                self.last = Some((anchor, text.to_owned()));
-                true
-            }
+            std::thread::sleep(Duration::from_millis(4));
         }
-    }
-
-    impl Drop for Overlay {
-        fn drop(&mut self) {
-            unsafe {
-                let _ = DestroyWindow(self.hwnd);
-                if !self.font.0.is_null() {
-                    let _ = DeleteObject(self.font);
-                }
-            }
-        }
-    }
-}
-
-#[cfg(windows)]
-pub use native::Overlay;
-
-#[cfg(not(windows))]
-pub struct Overlay;
-#[cfg(not(windows))]
-impl Overlay {
-    pub fn new() -> Option<Self> {
-        None
-    }
-    pub fn show(&mut self, _: Anchor, _: &str) -> bool {
-        false
+        // Treat an unconfirmed write as possibly inserted and recheck it before
+        // editing again. A deletion must finish before the final paste.
+        !input.is_empty()
     }
 }

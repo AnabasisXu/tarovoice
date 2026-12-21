@@ -28,25 +28,15 @@ struct FloatingHUDView: View {
         case .hidden:
             EmptyView()
         case .recording(let appName, let scene, let location):
-            VStack(spacing: 6) {
-                if isDesktop && !viewModel.previewFallback.isEmpty {
-                    Text(verbatim: viewModel.previewFallback)
-                        .font(.qingYu(.editor))
-                        .lineLimit(1).truncationMode(.head)
-                        .frame(width: 364)
-                        .padding(.horizontal, 12).padding(.vertical, 6)
-                        .background(Capsule().fill(QingYuTheme.hudBackground))
-                }
-                RecordingCapsuleView(
-                    appName: appName,
-                    scene: scene,
-                    location: location,
-                    elapsed: viewModel.recorder.elapsedSeconds,
-                    levels: viewModel.recorder.levels,
-                    onStop: { viewModel.stopRecordingAndTranscribe() },
-                    onCancel: { viewModel.dismissHUD() }
-                )
-            }
+            RecordingCapsuleView(
+                appName: appName,
+                scene: scene,
+                location: location,
+                elapsed: viewModel.recorder.elapsedSeconds,
+                levels: viewModel.recorder.levels,
+                onStop: { viewModel.stopRecordingAndTranscribe() },
+                onCancel: { viewModel.dismissHUD() }
+            )
         case .transcribing(let engineLabel, let location, let isPolishing):
             TranscribingCapsuleView(
                 engineLabel: engineLabel,
