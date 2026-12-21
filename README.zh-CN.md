@@ -8,19 +8,19 @@
 
 回消息、记想法、写代码，按下快捷键就能说。**清语**把文字写到光标处，还能记住你教过的人名和术语。识别与整理都可以留在本机。
 
-**v0.8.6 新功能** · 用 X-ASR 中英混说，[边说边看，停下即上屏](#最近更新)。
+**v0.8.7 新功能** · [「心理咨询」语气与 X-ASR 实时预览](#最近更新)，Mac 浮动显示，Windows 支持框内更新。
 
-<a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.6/QingYu-v0.8.6-arm64.dmg"><img src="docs/assets/badges/download-zh.svg" width="244" height="56" alt="下载 Mac 版 · Apple 芯片" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.6/QingYu-v0.8.6-win-x64-setup.exe"><img src="docs/assets/badges/download-win-zh.svg" width="244" height="56" alt="下载 Windows x64 安装包" /></a>
+<a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.7/QingYu-v0.8.7-arm64.dmg"><img src="docs/assets/badges/download-zh.svg" width="244" height="56" alt="下载 Mac 版 · Apple 芯片" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.7/QingYu-v0.8.7-win-x64-setup.exe"><img src="docs/assets/badges/download-win-zh.svg" width="244" height="56" alt="下载 Windows x64 安装包" /></a>
 
-[Windows 免安装版](https://github.com/cloveric/tarovoice/releases/download/v0.8.6/QingYu-v0.8.6-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.8.6/QingYu-CLI-v0.8.6-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.8.6/SHA256SUMS.txt) &nbsp; · &nbsp; [版本说明](https://github.com/cloveric/tarovoice/releases/tag/v0.8.6)
+[Windows 免安装版](https://github.com/cloveric/tarovoice/releases/download/v0.8.7/QingYu-v0.8.7-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.8.7/QingYu-CLI-v0.8.7-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.8.7/SHA256SUMS.txt) &nbsp; · &nbsp; [版本说明](https://github.com/cloveric/tarovoice/releases/tag/v0.8.7)
 
 Mac 版已签名并公证，适用于 macOS 14 及以上。Windows 版暂未签名。
 
 <p>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.6"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.8.6" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.7"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.8.7" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14+" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/windows.svg" height="22" alt="Windows 10 / 11" /></a>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.6"><img src="docs/assets/badges/verified-zh.svg" height="22" alt="Apple 已公证" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.7"><img src="docs/assets/badges/verified-zh.svg" height="22" alt="Apple 已公证" /></a>
   <a href="LICENSE"><img src="docs/assets/badges/license.svg" height="22" alt="Apache 2.0" /></a>
 </p>
 
@@ -38,7 +38,7 @@ Mac 版已签名并公证，适用于 macOS 14 及以上。Windows 版暂未签�
 
 <p align="center"><a href="docs/assets/engines-xasr.png"><img src="docs/assets/engines-xasr.png" width="736" alt="本机识别设置中选中 X-ASR · 流式后出现「在输入框实时预览」开关"></a></p>
 
-[首次安装 X-ASR](docs/LOCAL_ASR.md#x-asr) · 已经装过的用户只需[更新服务脚本](scripts/xasr-worker.cjs)并重启服务，无需重新下载模型。
+[首次安装 X-ASR](docs/LOCAL_ASR.md#x-asr) · 已经能实时预览的用户直接更新清语即可。仅当服务不支持预览时，才需要[更新服务脚本](scripts/xasr-worker.cjs)并重启，无需重新下载模型。
 
 [完整更新日志](CHANGELOG.md)
 
