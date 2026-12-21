@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>清語 · Mac・Windows 対応の多言語音声入力 | TaroVoice</title>
-  <meta name="description" content="Mac・Windows 対応の多言語音声入力。ローカルの Qwen、SenseVoice、X-ASR またはオンライン ASR に加え、オプションの低遅延 AI 仕上げに対応。">
+  <meta name="description" content="Mac と Windows で使えるローカル音声入力。SenseVoice と Qwen3-ASR で日本語を入力でき、X-ASR では中国語と英語をリアルタイムでプレビューできます。">
   <meta property="og:title" content="清語 | TaroVoice">
-  <meta property="og:description" content="Mac・Windows 対応の多言語音声入力。ローカルの Qwen、SenseVoice、X-ASR またはオンライン ASR に加え、オプションの低遅延 AI 仕上げに対応。">
+  <meta property="og:description" content="Mac と Windows で使えるローカル音声入力。SenseVoice と Qwen3-ASR で日本語を入力でき、X-ASR では中国語と英語をリアルタイムでプレビューできます。">
   <meta property="og:image" content="https://raw.githubusercontent.com/cloveric/tarovoice/main/docs/assets/hero-banner-ja.png">
   <meta property="og:type" content="website">
   <link rel="alternate" hreflang="en" href="../index.html">
@@ -30,9 +30,9 @@
     <div>
       <p class="eyebrow">macOS 14+ &nbsp; / &nbsp; Windows 10/11</p>
       <h1>話すだけで、<br><em>文字になる。</em></h1>
-      <p>Mac では <kbd>Option</kbd> + <kbd>スペース</kbd>、Windows では <kbd>Alt</kbd> + <kbd>スペース</kbd> を押して話し、もう一度押すとカーソルの位置に文字が入ります。高速なローカル整形に加え、3 段階の整理度と 6 種類のトーンを備えた低遅延 AI 仕上げも任意で利用できます。</p>
-      <div class="actions"><a class="button" href="https://github.com/cloveric/tarovoice/releases/download/v0.8.5/QingYu-v0.8.5-arm64.dmg">Mac 版をダウンロード <span>↓</span></a><a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.5/QingYu-v0.8.5-win-x64-setup.exe">Windows x64 ↓</a><a href="#install">導入手順 →</a></div>
-      <small>v0.8.5 &nbsp; · &nbsp; Mac 5.1 MB（公証済み） &nbsp; · &nbsp; Windows 5.8 MB EXE（未署名）<br>日本語・英語・簡体字中国語に対応 · Mac は SwiftUI、Windows は純 Rust + egui。</small>
+      <p>Mac では <kbd>Option</kbd> + <kbd>スペース</kbd>、Windows では <kbd>Alt</kbd> + <kbd>スペース</kbd> で録音を開始します。もう一度押すと、辞書に登録した表記で文章を入力します。中国語と英語には X-ASR のリアルタイムプレビューも使えます。</p>
+      <div class="actions"><a class="button" href="https://github.com/cloveric/tarovoice/releases/download/v0.8.6/QingYu-v0.8.6-arm64.dmg">Mac 版をダウンロード <span>↓</span></a><a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.6/QingYu-v0.8.6-win-x64-setup.exe">Windows x64 ↓</a><a href="#install">導入手順 →</a></div>
+      <small>v0.8.6 &nbsp; · &nbsp; Mac 5.2 MB（公証済み） &nbsp; · &nbsp; Windows 5.8 MB EXE（未署名）<br>日本語・英語・簡体字中国語に対応 · Mac は SwiftUI、Windows は純 Rust + egui。</small>
     </div>
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="../assets/panels-dark-ja.png">
@@ -80,16 +80,16 @@
     <div>
       <p class="eyebrow">標準はローカル認識</p>
       <h2>音声の処理先を選ぶ。</h2>
-      <p>既存の Qwen3-ASR や軽量な SenseVoice、中国語と英語のストリーミング認識に対応した X-ASR（日本語音声は非対応）、または Alibaba Qwen・Doubao・Gemini・OpenAI・Groq などのオンライン認識を利用できます。さらに DeepSeek・Qwen・Gemini Flash-Lite・Ollama 等 11 プリセットの低遅延 AI 仕上げも任意で有効化できます。</p>
+      <p>日本語の音声入力には軽量な SenseVoice または Qwen3-ASR がおすすめです。TaroBird のサービスも利用できます。中国語と英語なら X-ASR で入力中の文章を確認できます。お持ちの API キーでクラウド認識を利用したり、端末内で AI 整形を行ったりすることもできます。</p>
       <div class="actions"><a href="https://github.com/cloveric/tarovoice/blob/main/docs/LOCAL_ASR.md">ローカル設定 ↗</a><a href="https://github.com/cloveric/tarovoice/blob/main/docs/PROVIDERS.md">オンライン設定 ↗</a></div>
     </div>
-    <a href="../assets/engines-light-ja.png"><img loading="lazy" src="../assets/engines-light-ja.png" width="2440" height="1616" alt="認識エンジンの設定"></a>
+    <a href="../assets/engines-xasr-ja.png"><img loading="lazy" src="../assets/engines-xasr-ja.png" width="2440" height="1616" alt="X-ASR を選ぶと表示される「入力欄でリアルタイムプレビュー」のスイッチ"></a>
   </section>
   <section id="install">
     <p class="eyebrow">使い方</p>
     <h2>3 ステップで音声入力。</h2>
     <ol>
-      <li><h3><a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.5/QingYu-v0.8.5-arm64.dmg">清語をダウンロード ↓</a></h3>Mac は DMG を開いて「アプリケーション」にドラッグ、Windows は <a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.5/QingYu-v0.8.5-win-x64-setup.exe">インストーラー</a> を実行します。旧版は先に終了してください。</li>
+      <li><h3><a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.6/QingYu-v0.8.6-arm64.dmg">清語をダウンロード ↓</a></h3>Mac は DMG を開いて「アプリケーション」にドラッグ、Windows は <a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.6/QingYu-v0.8.6-win-x64-setup.exe">インストーラー</a> を実行します。旧版は先に終了してください。</li>
       <li><h3>認識エンジンを選ぶ</h3>Qwen、SenseVoice、X-ASR またはオンライン認識を選びます。ローカル設定用の手順は初期画面でコピーできます。モデルと API キーは付属していません。例文だけで整形を試すこともできます。</li>
       <li><h3>ショートカットを押す</h3>マイクの使用を許可します。Mac で直接入力するにはアクセシビリティの許可も必要です。Mac では Option + スペース、Windows では Alt + スペースで録音を開始・終了します。</li>
     </ol>
@@ -97,7 +97,7 @@
   </section>
   <section id="status">
     <h2>ソースコードとテストを公開。</h2>
-    <p>Mac 版は SwiftUI と AppKit（サードパーティ製 Swift パッケージ不使用）、Windows 版は純 Rust + egui で構築されています。v0.8.5 は Swift 145 件、Python 16 件、Windows 版の Rust テスト一式（共通 AI 品質ケース 173 件を含む）のテストに合格しました。自動テストではクラウド API をオフラインで模擬し、回帰テストには合成音声を使用しています。</p>
+    <p>Mac 版は SwiftUI と AppKit（サードパーティ製 Swift パッケージ不使用）、Windows 版は純 Rust + egui で構築されています。v0.8.6 は Swift 149 件、Python 16 件、Windows 版の Rust テスト一式（共通 AI 品質ケース 173 件を含む）のテストに合格しました。自動テストではクラウド API をオフラインで模擬し、回帰テストには合成音声を使用しています。</p>
     <div class="actions"><a href="https://github.com/cloveric/tarovoice/blob/main/docs/DEVELOPMENT.md">ビルドとテスト ↗</a><a href="https://github.com/cloveric/tarovoice/blob/main/SECURITY.md">プライバシーとセキュリティ ↗</a></div>
   </section>
 </main>

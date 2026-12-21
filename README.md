@@ -6,19 +6,21 @@
 
 # QingYu · Local voice typing for Mac and Windows
 
-Press a shortcut, speak, and the text lands at your cursor. **QingYu** is open source, can transcribe entirely on your computer, and remembers the spellings you teach it.
+Speak a reply, a note or a line of code. **QingYu** types it at your cursor, remembers the names you teach it and can run entirely on your computer.
 
-<a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.5/QingYu-v0.8.5-arm64.dmg"><img src="docs/assets/badges/download-en.svg" width="244" height="56" alt="Download for Mac · Apple silicon" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.5/QingYu-v0.8.5-win-x64-setup.exe"><img src="docs/assets/badges/download-win-en.svg" width="244" height="56" alt="Download for Windows x64" /></a>
+**New in v0.8.6** · [Watch your words appear as you speak](#whats-new) with X-ASR for Chinese and English.
 
-[Windows portable ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.8.5/QingYu-v0.8.5-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.8.5/QingYu-CLI-v0.8.5-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.8.5/SHA256SUMS.txt) &nbsp; · &nbsp; [Release notes](https://github.com/cloveric/tarovoice/releases/tag/v0.8.5)
+<a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.6/QingYu-v0.8.6-arm64.dmg"><img src="docs/assets/badges/download-en.svg" width="244" height="56" alt="Download for Mac · Apple silicon" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.6/QingYu-v0.8.6-win-x64-setup.exe"><img src="docs/assets/badges/download-win-en.svg" width="244" height="56" alt="Download for Windows x64" /></a>
+
+[Windows portable ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.8.6/QingYu-v0.8.6-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.8.6/QingYu-CLI-v0.8.6-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.8.6/SHA256SUMS.txt) &nbsp; · &nbsp; [Release notes](https://github.com/cloveric/tarovoice/releases/tag/v0.8.6)
 
 Apple silicon · macOS 14+　/　Windows 10 or 11 · x64 · unsigned
 
 <p>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.5"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.8.5" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.6"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.8.6" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14+" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/windows.svg" height="22" alt="Windows 10 / 11" /></a>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.5"><img src="docs/assets/badges/verified-en.svg" height="22" alt="Apple notarized" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.6"><img src="docs/assets/badges/verified-en.svg" height="22" alt="Apple notarized" /></a>
   <a href="LICENSE"><img src="docs/assets/badges/license.svg" height="22" alt="Apache 2.0" /></a>
 </p>
 
@@ -26,23 +28,15 @@ Apple silicon · macOS 14+　/　Windows 10 or 11 · x64 · unsigned
 
 </div>
 
-<p align="center">
-  <a href="#ai-polish"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-language-dark-en.webp"><img src="docs/assets/home/card-language-en.webp" width="49%" alt="Written in the language you spoke. Mix English, Chinese and Japanese, and AI polish keeps each one as you said it."></picture></a>
-  <a href="#teach-a-spelling"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-learn-dark-en.webp"><img src="docs/assets/home/card-learn-en.webp" width="49%" alt="Fix it once and it sticks. Correct HY to AGY, tick what to remember, and WHY stays as it is."></picture></a>
-  <a href="#ai-polish"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-polish-dark-en.webp"><img src="docs/assets/home/card-polish-en.webp" width="49%" alt="From spoken to ready to send. Three levels, six tones and your own instructions, with a local model or your own API key."></picture></a>
-  <a href="#pick-an-engine"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-local-dark-en.webp"><img src="docs/assets/home/card-local-en.webp" width="49%" alt="Transcribe on your own computer. SenseVoice runs on a CPU, Qwen3-ASR is one click away, and there are eight API options."></picture></a>
-  <a href="#shortcuts-and-insertion"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-shortcut-dark-en.webp"><img src="docs/assets/home/card-shortcut-en.webp" width="49%" alt="Record your own shortcut. Hold to talk, or press to start and press to stop. Press Esc to cancel."></picture></a>
-  <a href="#everyday-extras"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-theme-dark-en.webp"><img src="docs/assets/home/card-theme-en.webp" width="49%" alt="Four palettes, light and dark, with a larger text size, on Mac and Windows."></picture></a>
-</p>
-
 ## What’s new
 
-- **v0.8.5** · [X-ASR](docs/LOCAL_ASR.md#x-asr) can now process Chinese and English as you speak. QingYu inserts the full text when you stop. The model runs locally and requires a separate service. Existing engine settings stay in place.
-- **v0.8.4** · On Mac, QingYu waits for the original app to return to the foreground before pasting. On Windows, starting dictation from the tray or floating launcher keeps the original input window even when another app takes focus.
-- **v0.8.3** · Press Esc to cancel while recording, transcribing or polishing. You can change the key. On Windows, start local Qwen once or at every login, and QingYu tries to recover its own worker if it stops. The dictionary editor no longer gets stuck behind a gray overlay.
-- **v0.8.2** · AI polish keeps English, Chinese and Japanese in the language you spoke. Record your own shortcut, or double-tap right Ctrl. On Windows, choose the paste key for terminals and remote desktops. The Mac command-line tool has its own download.
-- **v0.8.1** · Run SenseVoice locally, next to Qwen3-ASR. Copy a setup prompt for your AI assistant. On Windows, the focus card works from the keyboard.
-- **v0.8.0** · Edit any entry in History, choose which corrections to remember and undo them later. The dictionary and prediction pages have a cleaner layout.
+**Preview a draft at the cursor.** You can finish a sentence before you decide to keep it. Press <kbd>Esc</kbd> to discard the draft. When you stop, QingYu inserts the final text once with your usual corrections and optional AI polish.
+
+In **Speech & Style → Local ASR**, choose **X-ASR · Streaming** and turn on **Live preview in the text field**. If the app cannot locate the caret, the recording bar shows the draft. The switch is off by default.
+
+<p align="center"><a href="docs/assets/engines-xasr-en.png"><img src="docs/assets/engines-xasr-en.png" width="736" alt="X-ASR selected in local speech settings, with the Live preview in the text field switch"></a></p>
+
+[Set up X-ASR](docs/LOCAL_ASR.md#x-asr) · Already have the model? [Update the worker](scripts/xasr-worker.cjs) and restart the service. No model download needed.
 
 [Full changelog](CHANGELOG.md) (in Chinese)
 
@@ -58,12 +52,23 @@ Apple silicon · macOS 14+　/　Windows 10 or 11 · x64 · unsigned
 | --- | --- |
 | Please send the Git Hub link and the A P I docs. | Please send the **GitHub** link and the **API** docs. |
 
+<p align="center">
+  <a href="#ai-polish"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-language-dark-en.webp"><img src="docs/assets/home/card-language-en.webp" width="49%" alt="Written in the language you spoke. Mix English, Chinese and Japanese, and AI polish keeps each one as you said it."></picture></a>
+  <a href="#teach-a-spelling"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-learn-dark-en.webp"><img src="docs/assets/home/card-learn-en.webp" width="49%" alt="Fix it once and it sticks. Correct HY to AGY, tick what to remember, and WHY stays as it is."></picture></a>
+  <a href="#ai-polish"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-polish-dark-en.webp"><img src="docs/assets/home/card-polish-en.webp" width="49%" alt="From spoken to ready to send. Three levels, six tones and your own instructions, with a local model or your own API key."></picture></a>
+  <a href="#pick-an-engine"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-local-dark-en.webp"><img src="docs/assets/home/card-local-en.webp" width="49%" alt="Transcribe on your own computer. SenseVoice runs on a CPU, Qwen3-ASR is one click away, and there are eight API options."></picture></a>
+  <a href="#shortcuts-and-insertion"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-shortcut-dark-en.webp"><img src="docs/assets/home/card-shortcut-en.webp" width="49%" alt="Record your own shortcut. Hold to talk, or press to start and press to stop. Press Esc to cancel."></picture></a>
+  <a href="#everyday-extras"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-theme-dark-en.webp"><img src="docs/assets/home/card-theme-en.webp" width="49%" alt="Four palettes, light and dark, with a larger text size, on Mac and Windows."></picture></a>
+</p>
+
 ## Pick an engine
+
+For Japanese, choose SenseVoice or Qwen3-ASR. For a bilingual chat in Chinese and English, X-ASR can show a live draft. Each local engine needs a separate model and service.
 
 | What you want | What to choose | How to connect |
 | --- | --- | --- |
 | Lightweight CPU dictation | [SenseVoice · Lite](docs/LOCAL_ASR.md#sensevoice) | Dedicated local service on `18413`. Can run alongside Qwen. |
-| Streaming in Chinese and English | [X-ASR](docs/LOCAL_ASR.md#x-asr) | Processes speech during recording on port `18414`. No Japanese recognition. |
+| Streaming in Chinese and English | [X-ASR](docs/LOCAL_ASR.md#x-asr) | Optional live preview at the caret. Uses port `18414` by default. No Japanese recognition. |
 | Reuse a TaroBird installation | [Qwen3-ASR](docs/LOCAL_ASR.md) | The default checks `8412` for a compatible service. QingYu’s optional local Qwen worker uses `18412`. |
 | Use an API key | [Eight API options](docs/PROVIDERS.md) | Alibaba Qwen, Doubao, Gemini, Google Cloud STT, OpenAI, Groq, Deepgram or a compatible endpoint. Provider fees may apply. |
 
@@ -79,7 +84,7 @@ A one-character change can use the words around it. You can also reopen a saved 
 
 ## AI polish
 
-Local formatting works on its own. SenseVoice is a good choice for quick replies. For longer thoughts, try **AI polish** to fix punctuation and catch errors in context. It adds a model round trip. In v0.8.2, once enabled, it runs on every eligible utterance by default. Existing length and duration preferences stay in place. Pick **Light Faithful**, **Natural Polish** or **Concise Summary** and add a tone or custom instruction if you want one.
+Local formatting works on its own. SenseVoice is a good choice for quick replies. For longer thoughts, try **AI polish** to fix punctuation and catch errors in context. It adds a model round trip. Once enabled, it runs on every eligible utterance by default. Existing length and duration preferences stay in place. Pick **Light Faithful**, **Natural Polish** or **Concise Summary** and add a tone or custom instruction if you want one.
 
 - **On your device** · Ollama, LM Studio, llama.cpp or MLX.
 - **With your own key** · DeepSeek, Qwen, Doubao, Gemini, OpenAI, Groq or your own compatible server.

@@ -6,19 +6,21 @@
 
 # 清语输入法 · Mac 和 Windows 上的本地语音输入
 
-按下快捷键说话，文字落在光标处。开源，可以全程在本机识别。名字听错了改一次，下次就照你的写法来。
+回消息、记想法、写代码，按下快捷键就能说。**清语**把文字写到光标处，还能记住你教过的人名和术语。识别与整理都可以留在本机。
 
-<a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.5/QingYu-v0.8.5-arm64.dmg"><img src="docs/assets/badges/download-zh.svg" width="244" height="56" alt="下载 Mac 版 · Apple 芯片" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.5/QingYu-v0.8.5-win-x64-setup.exe"><img src="docs/assets/badges/download-win-zh.svg" width="244" height="56" alt="下载 Windows x64 安装包" /></a>
+**v0.8.6 新功能** · 用 X-ASR 中英混说，[边说边看，停下即上屏](#最近更新)。
 
-[Windows 免安装版](https://github.com/cloveric/tarovoice/releases/download/v0.8.5/QingYu-v0.8.5-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.8.5/QingYu-CLI-v0.8.5-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.8.5/SHA256SUMS.txt) &nbsp; · &nbsp; [版本说明](https://github.com/cloveric/tarovoice/releases/tag/v0.8.5)
+<a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.6/QingYu-v0.8.6-arm64.dmg"><img src="docs/assets/badges/download-zh.svg" width="244" height="56" alt="下载 Mac 版 · Apple 芯片" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.6/QingYu-v0.8.6-win-x64-setup.exe"><img src="docs/assets/badges/download-win-zh.svg" width="244" height="56" alt="下载 Windows x64 安装包" /></a>
+
+[Windows 免安装版](https://github.com/cloveric/tarovoice/releases/download/v0.8.6/QingYu-v0.8.6-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.8.6/QingYu-CLI-v0.8.6-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.8.6/SHA256SUMS.txt) &nbsp; · &nbsp; [版本说明](https://github.com/cloveric/tarovoice/releases/tag/v0.8.6)
 
 Mac 版已签名并公证，适用于 macOS 14 及以上。Windows 版暂未签名。
 
 <p>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.5"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.8.5" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.6"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.8.6" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14+" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/windows.svg" height="22" alt="Windows 10 / 11" /></a>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.5"><img src="docs/assets/badges/verified-zh.svg" height="22" alt="Apple 已公证" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.6"><img src="docs/assets/badges/verified-zh.svg" height="22" alt="Apple 已公证" /></a>
   <a href="LICENSE"><img src="docs/assets/badges/license.svg" height="22" alt="Apache 2.0" /></a>
 </p>
 
@@ -26,23 +28,15 @@ Mac 版已签名并公证，适用于 macOS 14 及以上。Windows 版暂未签�
 
 </div>
 
-<p align="center">
-  <a href="#ai-润色"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-language-dark.webp"><img src="docs/assets/home/card-language.webp" width="49%" alt="说哪种语言，就写哪种语言。中英日可以混着说，开了 AI 润色也还是原来的语言。"></picture></a>
-  <a href="#教清语记住写法"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-learn-dark.webp"><img src="docs/assets/home/card-learn.webp" width="49%" alt="改过一次，它就记住。把 HY 改回 AGY，勾选要记的词，WHY 里的字母不会跟着变。"></picture></a>
-  <a href="#ai-润色"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-polish-dark.webp"><img src="docs/assets/home/card-polish.webp" width="49%" alt="口语变成能发的字。三档整理程度，六种语气，本机模型和自己的 API Key 都能用。"></picture></a>
-  <a href="#选择识别引擎"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-local-dark.webp"><img src="docs/assets/home/card-local.webp" width="49%" alt="识别可以全在本机。SenseVoice 用 CPU 就能跑，也可以换千问，另有八种在线接口。"></picture></a>
-  <a href="#快捷键与上屏"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-shortcut-dark.webp"><img src="docs/assets/home/card-shortcut.webp" width="49%" alt="快捷键自己录。按住说话，或按一下开始、再按一下结束。说到一半想重来，按 Esc 取消。"></picture></a>
-  <a href="#其他常用功能"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-theme-dark.webp"><img src="docs/assets/home/card-theme.webp" width="49%" alt="四套配色，深浅都有，可以换成大字，Mac 和 Windows 一样。"></picture></a>
-</p>
-
 ## 最近更新
 
-- **v0.8.5** · 新增 [X-ASR](docs/LOCAL_ASR.md#x-asr) 本机流式听写，中英文可混说。录音时就开始识别，松手后再上屏完整结果。模型和服务需单独配置，更新保留原来的引擎选择。
-- **v0.8.4** · Mac 上点「切回」后，清语会等原应用回到前台再粘贴。Windows 从托盘或浮窗开始听写时，即使别的窗口抢到焦点，清语也会记住原输入窗口。
-- **v0.8.3** · 说到一半想重来，按 Esc 取消，识别中和润色时也有效，按键可以改。Windows 本机千问可以只启动一次，也可以登录后常驻，掉线时会尝试恢复。词库编辑窗变灰、无法输入的问题已修复。
-- **v0.8.2** · AI 润色保持原来的语言，中英日混说也一样。可以录制自己的快捷键，也能双击右 Ctrl 开始和结束。Windows 可为终端和远程桌面选择粘贴键。Mac 命令行工具可单独下载。
-- **v0.8.1** · 可以在本机运行 SenseVoice，与千问并存。安装提示词一键复制，交给 AI 助手配置。Windows 的焦点提示卡可以用键盘操作。
-- **v0.8.0** · 历史记录可以修订，自己挑要记住的纠正，之后还能撤销。词库和联想页重新排过，更清爽。
+**先看草稿，说完再上屏。** 还在说的时候，输入框里就能看到文字。想重来，按 <kbd>Esc</kbd>，原文保持不变。说完后，清语会用你的词库纠正拼写，按设置润色，一次写入定稿。
+
+在「识别与润色 → 本机识别」选择「**X-ASR · 流式**」，打开「**在输入框实时预览**」。只有选中 X-ASR 才会显示这个开关，默认关闭。遇到无法定位光标的应用，可以在录音浮窗看草稿。
+
+<p align="center"><a href="docs/assets/engines-xasr.png"><img src="docs/assets/engines-xasr.png" width="736" alt="本机识别设置中选中 X-ASR · 流式后出现「在输入框实时预览」开关"></a></p>
+
+[首次安装 X-ASR](docs/LOCAL_ASR.md#x-asr) · 已经装过的用户只需[更新服务脚本](scripts/xasr-worker.cjs)并重启服务，无需重新下载模型。
 
 [完整更新日志](CHANGELOG.md)
 
@@ -58,12 +52,23 @@ Mac 版已签名并公证，适用于 macOS 14 及以上。Windows 版暂未签�
 | --- | --- |
 | 明天把 Git Hub 上的 A P I 文档发给我。 | 明天把 **GitHub** 上的 **API** 文档发给我。 |
 
+<p align="center">
+  <a href="#ai-润色"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-language-dark.webp"><img src="docs/assets/home/card-language.webp" width="49%" alt="说哪种语言，就写哪种语言。中英日可以混着说，开了 AI 润色也还是原来的语言。"></picture></a>
+  <a href="#教清语记住写法"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-learn-dark.webp"><img src="docs/assets/home/card-learn.webp" width="49%" alt="改过一次，它就记住。把 HY 改回 AGY，勾选要记的词，WHY 里的字母不会跟着变。"></picture></a>
+  <a href="#ai-润色"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-polish-dark.webp"><img src="docs/assets/home/card-polish.webp" width="49%" alt="口语变成能发的字。三档整理程度，六种语气，本机模型和自己的 API Key 都能用。"></picture></a>
+  <a href="#选择识别引擎"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-local-dark.webp"><img src="docs/assets/home/card-local.webp" width="49%" alt="识别可以全在本机。SenseVoice 用 CPU 就能跑，也可以换千问，另有八种在线接口。"></picture></a>
+  <a href="#快捷键与上屏"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-shortcut-dark.webp"><img src="docs/assets/home/card-shortcut.webp" width="49%" alt="快捷键自己录。按住说话，或按一下开始、再按一下结束。说到一半想重来，按 Esc 取消。"></picture></a>
+  <a href="#其他常用功能"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-theme-dark.webp"><img src="docs/assets/home/card-theme.webp" width="49%" alt="四套配色，深浅都有，可以换成大字，Mac 和 Windows 一样。"></picture></a>
+</p>
+
 ## 选择识别引擎
+
+常说日语，选 SenseVoice 或千问。中英文混说，想边说边看，选 X-ASR。三个本机引擎都需要另行配置模型和服务。
 
 | 你想怎么用 | 建议选择 | 连接方式 |
 | --- | --- | --- |
 | 短消息快速出字 | [SenseVoice · 轻量](docs/LOCAL_ASR.md#sensevoice) | 可在 CPU 上运行，独立服务使用 `18413`，可与千问同时运行。 |
-| 中英混说，边录边识别 | [X-ASR](docs/LOCAL_ASR.md#x-asr) | 独立服务使用 `18414`，暂不支持日语。 |
+| 中英混说，边录边识别 | [X-ASR](docs/LOCAL_ASR.md#x-asr) | 可在光标处实时预览。默认端口 `18414`，暂不支持日语。 |
 | 复用 TaroBird 的服务 | [Qwen3-ASR](docs/LOCAL_ASR.md) | 默认检查 `8412`。清语可选的千问常驻服务使用 `18412`。 |
 | 已有云端 API Key | [八种在线接入方式](docs/PROVIDERS.md) | 阿里千问、豆包、Gemini、Google STT、OpenAI、Groq、Deepgram 或兼容接口，费用以服务商为准。 |
 
@@ -79,7 +84,7 @@ Mac 版已签名并公证，适用于 macOS 14 及以上。Windows 版暂未签�
 
 ## AI 润色
 
-本机规则可以单独使用。SenseVoice 出字快，遇到口述长句时，开启 **AI 润色** 可以辅助纠错、断句和补标点，也会多一段等待时间。v0.8.2 启用后默认每句都润色，已有的字数、时长偏好保持不变。
+本机规则可以单独使用。SenseVoice 出字快，遇到口述长句时，开启 **AI 润色** 可以辅助纠错、断句和补标点，也会多一段等待时间。启用后默认每句都润色，已有的字数、时长偏好保持不变。
 
 - **本机运行** · Ollama、LM Studio、llama.cpp 或 MLX。
 - **使用自己的密钥** · DeepSeek、千问、豆包、Gemini、OpenAI、Groq 或兼容服务。
