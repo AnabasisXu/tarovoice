@@ -62,8 +62,6 @@ pub(crate) const WINDOWS_TEXT: &[(&str, &str, &str)] = &[
     ("无法创建录音文件：{0}", "Can’t create the recording file: {0}", "録音ファイルを作成できません：{0}"),
 
     // Dictionary and associations
-    ("请使用「标准词=别名1,别名2」格式", "Use the format: term=alias1,alias2", "「正式表記=別名1,別名2」の形式で入力してください"),
-    ("已撤销上一步词库操作", "Undid the last dictionary action", "直前の辞書操作を取り消しました"),
     ("保存「{0}」", "saving “{0}”", "「{0}」の保存"),
     ("已保存词条「{0}」", "Saved “{0}”", "「{0}」を保存しました"),
     ("已删除「{0}」", "Deleted “{0}”", "「{0}」を削除しました"),
@@ -72,6 +70,8 @@ pub(crate) const WINDOWS_TEXT: &[(&str, &str, &str)] = &[
     ("已记住：{0} → {1}", "Remembered: {0} → {1}", "記憶しました：{0} → {1}"),
     ("已导入：新增 {0} 条，合并 {1} 条", "Imported: {0} added, {1} merged", "読み込み完了：追加 {0} 件、統合 {1} 件"),
     ("编辑联想规则", "Edit prediction rule", "予測ルールを編集"),
+    ("没有匹配的联想规则", "No matching rules", "一致するルールがありません"),
+    ("词条1\n误识别 -> 标准词", "Term 1\nmishearing -> preferred spelling", "単語1\n誤認識 -> 正式表記"),
     ("搜索触发词或续写内容…", "Search triggers or follow-ups…", "トリガーや続きの文を検索…"),
 
     // History
@@ -80,6 +80,7 @@ pub(crate) const WINDOWS_TEXT: &[(&str, &str, &str)] = &[
     ("对比原文", "Compare", "原文と比較"),
 
     // Try dictation
+    ("在这里练习听写和整理文字，不会写入其他应用。", "Try dictation and editing here. Nothing is typed into other apps.", "ここで音声入力と文章整形を試せます。他のアプリには入力されません。"),
     ("输入或粘贴一段口语听写原文…", "Type or paste some dictated text…", "話し言葉のテキストを入力または貼り付け…"),
     ("选择本地音频文件", "Choose an audio file", "音声ファイルを選択"),
 
@@ -127,7 +128,7 @@ pub(crate) const WINDOWS_TEXT: &[(&str, &str, &str)] = &[
     ("自动输入与焦点保护", "Auto-insert and focus protection", "自動入力とフォーカス保護"),
     ("终端与远程桌面粘贴快捷键", "Terminal and remote desktop paste shortcut", "ターミナルとリモートデスクトップの貼り付けキー"),
     ("适用于 Windows Terminal、PuTTY、Xshell、远程桌面等。其他应用仍用 Ctrl+V。", "Applies to Windows Terminal, PuTTY, Xshell, Remote Desktop and similar clients. Other apps keep Ctrl+V.", "Windows Terminal、PuTTY、Xshell、リモートデスクトップなどに適用します。他のアプリは Ctrl+V のままです。"),
-    ("发出粘贴请求后，若目标窗口未收到文字，可在浮窗点「复制」后手动粘贴。密码框或管理员权限窗口只复制。", "If text is missing, click Copy in the floating bar and paste manually. Password fields and elevated windows use copy only.", "入力されない場合はフローティングバーからコピーして手動で貼り付けます。パスワード欄や管理者権限のウィンドウではコピーのみ行います。"),
+    ("发出粘贴请求后，若目标窗口未收到文字，可在浮窗点「复制」后手动粘贴。密码框或管理员权限窗口只复制。", "If text is missing, click Copy in the floating panel and paste manually. Password fields and elevated windows use copy only.", "入力されない場合はフロートからコピーして手動で貼り付けます。パスワード欄や管理者権限のウィンドウではコピーのみ行います。"),
     ("开机自启（登录 Windows 后自动在系统托盘运行）", "Start at sign-in and run in the system tray", "サインイン時に起動し、システムトレイで待機"),
     ("词库、联想、设置和历史记录保存在本机独立目录，API 密钥不写入配置文件。", "Your dictionary, predictions, settings and history stay in this folder. API keys are never written to it.", "辞書、予測、設定、履歴はこのフォルダーに保存します。API キーは書き込みません。"),
     ("打开文件夹", "Open folder", "フォルダーを開く"),
@@ -138,7 +139,8 @@ pub(crate) const WINDOWS_TEXT: &[(&str, &str, &str)] = &[
         "• 既定ではすべてオフラインで動作し、クラウドエンジンは個別に許可が必要です。\n• API キーは資格情報マネージャー、メモリ、環境変数のいずれかに保存し、JSON には書き込みません。\n• パスワード管理アプリやターミナルは端末内で処理し、履歴も残しません。",
     ),
     ("系统权限与状态", "Permissions and status", "権限と状態"),
-    ("Windows 下无需额外开启辅助功能，即可通过标准粘贴把文字插入目标窗口光标处；管理员窗口受系统 UIPI 保护时会自动复制到剪贴板。", "No extra permission is needed on Windows. Text is pasted at the cursor. In administrator windows protected by UIPI, it is copied instead.", "Windows では追加の許可は不要で、カーソル位置に貼り付けます。UIPI で保護された管理者ウィンドウではコピーのみ行います。"),
+    ("自动上屏", "Auto-insert", "自動入力"),
+    ("无需额外权限，文字会粘贴到光标处；管理员权限窗口只复制到剪贴板。", "No extra permission needed. Text is pasted at the cursor. In administrator windows it is only copied.", "追加の権限は不要です。文字はカーソル位置に貼り付けられます。管理者権限のウィンドウではコピーのみ行います。"),
     ("受限", "Restricted", "制限あり"),
     ("未请求", "Not requested", "未確認"),
     ("链接格式无效", "Invalid link", "リンクの形式が無効です"),
@@ -157,7 +159,7 @@ pub(crate) const WINDOWS_TEXT: &[(&str, &str, &str)] = &[
     ("图形渲染初始化失败（{0}）：{1}\n\n请确认显卡驱动或 DirectX 12 / OpenGL 2.0 运行环境正常。", "Graphics couldn’t be initialized ({0}): {1}\n\nCheck your graphics driver and DirectX 12 or OpenGL 2.0 support.", "グラフィックスを初期化できません（{0}）：{1}\n\nグラフィックスドライバーと DirectX 12 / OpenGL 2.0 の対応を確認してください。"),
     ("清语输入法 — 运行中断", "QingYu stopped unexpectedly", "清語が予期せず終了しました"),
     ("图形界面意外中断（{0}）：{1}\n\n您的设置与已保存的历史记录不受影响，未上屏的文字草稿会在重启后自动恢复。是否立即重新启动清语？", "The interface stopped unexpectedly ({0}): {1}\n\nYour settings and saved history are intact, and any uncommitted text draft will be restored when you reopen. Restart QingYu now?", "インターフェースが予期せず終了しました（{0}）：{1}\n\n設定と保存済みの履歴は保持されており、未確定のテキスト下書きは再起動後に自動で復元されます。今すぐ清語を再起動しますか？"),
-    ("已恢复上次中断前未上屏的听写内容，已保存到历史记录与试写区", "Restored your uncommitted dictation from before the interruption to History and Try Dictation", "前回の中断前に未確定だった音声入力を復元し、履歴と試し書きに保存しました"),
+    ("已恢复上次中断前未上屏的听写内容，已保存到历史记录与试写区", "Restored your uncommitted dictation from before the interruption to History and Try Dictation", "前回の中断前に未確定だった音声入力を復元し、履歴とお試し入力に保存しました"),
     ("无法启动快捷键分发线程：{0}", "Can’t start the shortcut listener: {0}", "ショートカットの監視を開始できません：{0}"),
     ("快捷键状态锁异常", "Shortcut state is unavailable", "ショートカットの状態を取得できません"),
     ("无法注册全局快捷键钩子：{0}", "Can’t register the global shortcut: {0}", "グローバルショートカットを登録できません：{0}"),
@@ -168,7 +170,12 @@ pub(crate) const WINDOWS_TEXT: &[(&str, &str, &str)] = &[
     ("无法创建托盘窗口：{0}", "Can’t create the tray window: {0}", "トレイ用のウィンドウを作成できません：{0}"),
     ("无法启动托盘线程：{0}", "Can’t start the tray icon: {0}", "トレイアイコンを開始できません：{0}"),
     ("托盘线程意外退出", "The tray icon stopped unexpectedly", "トレイアイコンが予期せず終了しました"),
-    ("检测到 {0} 个上次中断保存的录音文件（保留 7 天）", "{0} recording(s) saved from a previous interruption (kept for 7 days)", "前回の中断時に保存された録音が {0} 件あります（7 日間保持）"),
-    ("已删除恢复的录音文件", "Deleted recovered recordings", "復元用の録音を削除しました"),
+    ("{0} 段录音尚未完成识别（保留 7 天）", "Recordings not transcribed yet: {0} (kept for 7 days)", "未認識の録音：{0} 件（7 日間保存）"),
+    ("已删除未识别的录音", "Deleted the unfinished recordings", "未認識の録音を削除しました"),
+    ("确认删除", "Delete", "削除する"),
+    ("「{0}」有一段文字尚未上屏。隐私应用的内容不写入历史，退出后即清除。", "Text for “{0}” was not inserted. Text from private apps never goes into History and is cleared when you quit.", "「{0}」への入力が完了していない文章があります。プライベートアプリの内容は履歴に保存せず、終了時に消去します。"),
+    ("上一段文字尚未上屏，已保存到历史记录", "The previous text was not inserted. It is saved in History", "前の文章は入力されていません。履歴に保存しました"),
+    ("上一段录音识别失败，录音已保留", "The previous recording could not be transcribed. The audio is kept", "前の録音を認識できませんでした。録音は残してあります"),
+    ("这段录音不会发送给当前的在线服务，请先切换到本机引擎再重试。", "This recording will not be sent to the current online service. Switch to an on-device engine, then retry.", "この録音は現在のオンラインサービスには送信しません。端末内のエンジンに切り替えてから再試行してください。"),
     ("忽略", "Dismiss", "閉じる"),
 ];

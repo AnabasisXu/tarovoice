@@ -10,7 +10,41 @@ fn paste_plan(executable: &str, preferred: TerminalPaste) -> (TerminalPaste, u64
         "putty.exe" | "kitty.exe" | "wezterm-gui.exe" | "alacritty.exe" | "tabby.exe" |
         "securecrt.exe" | "xshell.exe" | "mobaxterm.exe" | "termius.exe" |
         "finalshell.exe" | "windterm.exe" | "rustdesk.exe" | "mstsc.exe" | "msrdc.exe");
-    if terminal { (preferred, 1500) } else { (TerminalPaste::CtrlV, 450) }
+    if terminal { (preferred, 1500) } else { (TerminalPaste::CtrlV, NORMAL_RESTORE_MS) }
+}
+
+#[cfg(any(windows, test))]
+const NORMAL_RESTORE_MS: u64 = 450;
+
+/// `CF_UNICODETEXT` uses CR-LF, and classic text boxes show a bare LF as nothing at all.
+/// Terminals get the text unchanged: there a line ending can run a command.
+#[cfg(any(windows, test))]
+fn clipboard_line_endings(text: &str, terminal: bool) -> std::borrow::Cow<'_, str> {
+    if terminal || !text.contains('\n') {
+        return text.into();
+    }
+    text.replace("\r\n", "\n").replace('\n', "\r\n").into()
+}
+
+/// Formats worth putting back after a paste. Each is a plain block of memory that keeps its meaning
+/// without the program that copied it. Handles (bitmaps, metafiles) and OLE objects do not, but
+/// Windows rebuilds a bitmap from `CF_DIB` by itself.
+#[cfg(any(windows, test))]
+fn restorable_format(id: u32, name: &str) -> bool {
+    const CF_DIB: u32 = 8;
+    const CF_UNICODETEXT: u32 = 13;
+    const CF_HDROP: u32 = 15;
+    const CF_LOCALE: u32 = 16;
+    const CF_DIBV5: u32 = 17;
+    matches!(id, CF_DIB | CF_UNICODETEXT | CF_HDROP | CF_LOCALE | CF_DIBV5)
+        || (id >= 0xC000
+            && matches!(
+                name,
+                "HTML Format" | "Rich Text Format" | "Csv" | "XML Spreadsheet" | "PNG" | "JFIF" | "GIF"
+                    | "image/svg+xml" | "Preferred DropEffect" | "Shell IDList Array" | "FileNameW"
+                    | "UniformResourceLocatorW" | "ExcludeClipboardContentFromMonitorProcessing"
+                    | "Clipboard Viewer Ignore" | "Chromium Web Custom MIME Data Format"
+            ))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,10 +109,11 @@ pub(crate) use imp::mask_alt_menu;
 #[cfg(windows)]
 mod imp {
     use std::ffi::c_void;
-    use std::sync::{Mutex, OnceLock};
-    use std::time::Duration;
+    use std::sync::{Arc, Mutex, OnceLock};
+    use std::time::{Duration, Instant};
 
     use qingyu_core::{ui_text, FocusTarget, TerminalPaste};
+    use windows::core::{w, Interface, PCWSTR};
     use windows::Win32::Foundation::{
         GetLastError, GlobalFree, HANDLE, HGLOBAL, HWND, RPC_E_CHANGED_MODE,
     };
@@ -87,8 +122,8 @@ mod imp {
         COINIT_APARTMENTTHREADED,
     };
     use windows::Win32::System::DataExchange::{
-        CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber,
-        OpenClipboard, SetClipboardData,
+        CloseClipboard, EmptyClipboard, EnumClipboardFormats, GetClipboardData, GetClipboardFormatNameW,
+        GetClipboardSequenceNumber, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
     };
     use windows::Win32::System::Memory::{
         GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE,
@@ -99,7 +134,7 @@ mod imp {
     };
     use windows::Win32::System::Variant::VT_I4;
     use windows::Win32::UI::Accessibility::{
-        CUIAutomation, CUIAutomation8, IUIAutomation, IUIAutomationElement, IUIAutomationTextPattern,
+        CUIAutomation, CUIAutomation8, IUIAutomation, IUIAutomation2, IUIAutomationElement, IUIAutomationTextPattern,
         TextPatternRangeEndpoint_End, TextPatternRangeEndpoint_Start, TextUnit_Character,
         UIA_TextPatternId,
     };
@@ -124,9 +159,13 @@ mod imp {
 
     const MAX_CARET_PROBE_CHARS: i32 = 100_000;
 
-    static PENDING_RESTORE: OnceLock<Mutex<Option<(u32, String)>>> = OnceLock::new();
+    /// What the user had copied: (format, bytes) in the order the program offered them.
+    type SavedClipboard = Arc<Vec<(u32, Vec<u8>)>>;
+    static PENDING_RESTORE: OnceLock<Mutex<Option<(u32, SavedClipboard)>>> = OnceLock::new();
+    const MAX_SAVED_BYTES: usize = 64 * 1024 * 1024;
+    const MAX_SAVE_TIME: Duration = Duration::from_millis(400);
 
-    fn pending_restore() -> &'static Mutex<Option<(u32, String)>> {
+    fn pending_restore() -> &'static Mutex<Option<(u32, SavedClipboard)>> {
         PENDING_RESTORE.get_or_init(|| Mutex::new(None))
     }
 
@@ -292,9 +331,15 @@ mod imp {
     // The old client uses an MSAA proxy for standard Edit controls, losing TextPattern.
     fn automation_client() -> Option<IUIAutomation> {
         unsafe {
-            CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER)
+            let client: IUIAutomation = CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER)
                 .or_else(|_| CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER))
-                .ok()
+                .ok()?;
+            // This runs before recording starts. The defaults let an app that hangs block it for 20 s.
+            if let Ok(limits) = client.cast::<IUIAutomation2>() {
+                let _ = limits.SetConnectionTimeout(500);
+                let _ = limits.SetTransactionTimeout(1_000);
+            }
+            Some(client)
         }
     }
 
@@ -407,27 +452,64 @@ mod imp {
         }
     }
 
-    fn read_clipboard_text() -> Option<String> {
-        let _guard = ClipboardGuard::open().ok()?;
-        let handle = unsafe { GetClipboardData(CF_UNICODETEXT.0 as u32) }.ok()?;
+    /// The clipboard must be open.
+    fn read_open_clipboard(format: u32, max_bytes: usize) -> Option<Vec<u8>> {
+        let handle = unsafe { GetClipboardData(format) }.ok()?;
         if handle.0.is_null() {
             return None;
         }
         let hglobal = HGLOBAL(handle.0);
-        let bytes = unsafe { GlobalSize(hglobal) };
-        if bytes < 2 {
-            return Some(String::new());
+        let len = unsafe { GlobalSize(hglobal) };
+        if len > max_bytes {
+            return None;
         }
-        let ptr = unsafe { GlobalLock(hglobal) } as *const u16;
+        let ptr = unsafe { GlobalLock(hglobal) } as *const u8;
         if ptr.is_null() {
             return None;
         }
-        let units = bytes / 2;
-        let text = unsafe { from_wide_slice(std::slice::from_raw_parts(ptr, units)) };
+        let bytes = unsafe { std::slice::from_raw_parts(ptr, len) }.to_vec();
         unsafe {
             let _ = GlobalUnlock(hglobal);
         }
-        Some(text)
+        Some(bytes)
+    }
+
+    fn read_clipboard_text() -> Option<String> {
+        let _guard = ClipboardGuard::open().ok()?;
+        let bytes = read_open_clipboard(CF_UNICODETEXT.0 as u32, usize::MAX)?;
+        let units: Vec<u16> = bytes.chunks_exact(2).map(|b| u16::from_ne_bytes([b[0], b[1]])).collect();
+        Some(from_wide_slice(&units))
+    }
+
+    /// None when nothing on the clipboard can be put back.
+    fn save_clipboard() -> Option<SavedClipboard> {
+        let _guard = ClipboardGuard::open().ok()?;
+        let started = Instant::now();
+        let mut saved = Vec::new();
+        let mut room = MAX_SAVED_BYTES;
+        let mut format = 0;
+        loop {
+            format = unsafe { EnumClipboardFormats(format) };
+            // Some programs only produce the data when asked, which can take long.
+            if format == 0 || started.elapsed() > MAX_SAVE_TIME {
+                break;
+            }
+            let mut name = [0u16; 128];
+            let len = if format >= 0xC000 { unsafe { GetClipboardFormatNameW(format, &mut name) } } else { 0 };
+            if !super::restorable_format(format, &from_wide_slice(&name[..len.max(0) as usize])) {
+                continue;
+            }
+            if let Some(bytes) = read_open_clipboard(format, room) {
+                room -= bytes.len();
+                saved.push((format, bytes));
+            }
+        }
+        // Slow or oversized content must not cost the user the plain text that was saved before.
+        let text = CF_UNICODETEXT.0 as u32;
+        if !saved.iter().any(|(format, _)| *format == text) {
+            saved.extend(read_open_clipboard(text, room).map(|bytes| (text, bytes)));
+        }
+        (!saved.is_empty()).then(|| Arc::new(saved))
     }
 
     fn write_clipboard_text_raw(text: &str) -> Result<(), String> {
@@ -435,22 +517,46 @@ mod imp {
         write_open_clipboard(text)
     }
 
-    fn restore_if_unchanged(previous: &str, seq: u32) {
+    fn restore_if_unchanged(previous: &SavedClipboard, seq: u32) {
         // Check under the clipboard lock, including after retries to open a busy clipboard.
         if let Ok(_guard) = ClipboardGuard::open() {
-            if unsafe { GetClipboardSequenceNumber() } == seq {
-                let _ = write_open_clipboard(previous);
+            if unsafe { GetClipboardSequenceNumber() } == seq && unsafe { EmptyClipboard() }.is_ok() {
+                for (format, bytes) in previous.iter() {
+                    let _ = set_open_clipboard(*format, bytes);
+                }
+                // It is in the clipboard history already, if it was allowed there.
+                keep_out_of_clipboard_history(false);
             }
+        }
+    }
+
+    /// Dictated text that stays on the clipboard for a moment should not pile up in Win+V, sync to
+    /// other devices or reach clipboard managers. The marks are documented by Microsoft.
+    fn keep_out_of_clipboard_history(temporary: bool) {
+        let mark = |name: PCWSTR, value: &[u8]| {
+            let format = unsafe { RegisterClipboardFormatW(name) };
+            if format != 0 {
+                let _ = set_open_clipboard(format, value);
+            }
+        };
+        let no = 0u32.to_ne_bytes();
+        mark(w!("CanIncludeInClipboardHistory"), &no);
+        mark(w!("CanUploadToCloudClipboard"), &no);
+        if temporary {
+            mark(w!("ExcludeClipboardContentFromMonitorProcessing"), &no);
         }
     }
 
     fn write_open_clipboard(text: &str) -> Result<(), String> {
         unsafe { EmptyClipboard() }.map_err(|e| qingyu_core::ui_text_fmt("清空剪贴板失败：{0}", &[&e.to_string()]))?;
-        let wide = to_wide(text);
-        let byte_len = wide.len() * std::mem::size_of::<u16>();
-        let hmem = unsafe { GlobalAlloc(GMEM_MOVEABLE, byte_len) }
+        let bytes: Vec<u8> = to_wide(text).iter().flat_map(|unit| unit.to_ne_bytes()).collect();
+        set_open_clipboard(CF_UNICODETEXT.0 as u32, &bytes)
+    }
+
+    fn set_open_clipboard(format: u32, bytes: &[u8]) -> Result<(), String> {
+        let hmem = unsafe { GlobalAlloc(GMEM_MOVEABLE, bytes.len().max(1)) }
             .map_err(|e| qingyu_core::ui_text_fmt("分配剪贴板内存失败：{0}", &[&e.to_string()]))?;
-        let ptr = unsafe { GlobalLock(hmem) } as *mut u16;
+        let ptr = unsafe { GlobalLock(hmem) } as *mut u8;
         if ptr.is_null() {
             unsafe {
                 let _ = GlobalFree(hmem);
@@ -458,10 +564,10 @@ mod imp {
             return Err(qingyu_core::ui_text("锁定剪贴板内存失败"));
         }
         unsafe {
-            std::ptr::copy_nonoverlapping(wide.as_ptr(), ptr, wide.len());
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr, bytes.len());
             let _ = GlobalUnlock(hmem);
         }
-        if let Err(e) = unsafe { SetClipboardData(CF_UNICODETEXT.0 as u32, HANDLE(hmem.0)) } {
+        if let Err(e) = unsafe { SetClipboardData(format, HANDLE(hmem.0)) } {
             unsafe {
                 let _ = GlobalFree(hmem);
             }
@@ -474,7 +580,7 @@ mod imp {
         if let Ok(mut g) = pending_restore().lock() {
             *g = None;
         }
-        write_clipboard_text_raw(text)
+        write_clipboard_text_raw(&super::clipboard_line_endings(text, false))
     }
 
     fn key_input(vk: VIRTUAL_KEY, key_up: bool) -> INPUT {
@@ -517,12 +623,11 @@ mod imp {
             VK_LCONTROL,
             VK_RCONTROL,
         ];
-        let mut inputs = Vec::new();
-        for vk in MODS {
-            let state = unsafe { GetAsyncKeyState(vk.0 as i32) } as u16;
-            if (state & 0x8000) != 0 {
-                inputs.push(key_input(vk, true));
-            }
+        let held = MODS.into_iter().filter(|vk| unsafe { GetAsyncKeyState(vk.0 as i32) } as u16 & 0x8000 != 0);
+        let inputs: Vec<_> = held.map(|vk| key_input(vk, true)).collect();
+        if inputs.iter().any(|i| matches!(unsafe { i.Anonymous.ki.wVk }, VK_LMENU | VK_RMENU | VK_LWIN | VK_RWIN)) {
+            // Otherwise this release opens the app's menu or Start, and the paste goes there.
+            mask_alt_menu();
         }
         if !inputs.is_empty() {
             unsafe {
@@ -602,15 +707,18 @@ mod imp {
             cur
         };
 
+        let (shortcut, delay_ms) = super::paste_plan(&target_snap.target.bundle_id, terminal_paste);
+        let terminal = delay_ms > super::NORMAL_RESTORE_MS;
+        let clip_text = super::clipboard_line_endings(text, terminal);
         let initial_seq = unsafe { GetClipboardSequenceNumber() };
-        let saved_text = if restore_clipboard {
+        let saved = if restore_clipboard {
             let prior = pending_restore()
                 .lock()
                 .ok()
                 .and_then(|g| g.clone())
                 .filter(|(seq, _)| *seq == initial_seq)
                 .map(|(_, s)| s);
-            prior.or_else(read_clipboard_text)
+            prior.or_else(save_clipboard)
         } else {
             if let Ok(mut g) = pending_restore().lock() {
                 *g = None;
@@ -626,18 +734,20 @@ mod imp {
             if unsafe { GetClipboardSequenceNumber() } != initial_seq {
                 return InjectionOutcome::ClipboardChanged;
             }
-            if let Err(err) = write_open_clipboard(text) {
+            if let Err(err) = write_open_clipboard(&clip_text) {
                 return InjectionOutcome::Failed(err);
+            }
+            if restore_clipboard {
+                keep_out_of_clipboard_history(true);
             }
         }
         // CloseClipboard finalizes synthesized formats and may bump the sequence.
         // Check the actual text too: a different copy can win just after close.
         let seq = unsafe { GetClipboardSequenceNumber() };
-        if read_clipboard_text().as_deref() != Some(text) || unsafe { GetClipboardSequenceNumber() } != seq {
+        if read_clipboard_text().as_deref() != Some(&*clip_text) || unsafe { GetClipboardSequenceNumber() } != seq {
             return InjectionOutcome::ClipboardChanged;
         }
 
-        let (shortcut, delay_ms) = super::paste_plan(&target_snap.target.bundle_id, terminal_paste);
         let keys: &[VIRTUAL_KEY] = match shortcut {
             TerminalPaste::CtrlV => &[VK_CONTROL, VK_V],
             TerminalPaste::CtrlShiftV => &[VK_CONTROL, VK_SHIFT, VK_V],
@@ -645,7 +755,7 @@ mod imp {
         };
         release_held_modifiers();
         if unsafe { GetForegroundWindow() }.0 as usize != target_snap.hwnd {
-            if let Some(prev) = saved_text { restore_if_unchanged(&prev, seq); }
+            if let Some(prev) = saved { restore_if_unchanged(&prev, seq); }
             return InjectionOutcome::FocusMismatch;
         }
         if unsafe { GetClipboardSequenceNumber() } != seq {
@@ -655,7 +765,7 @@ mod imp {
             return InjectionOutcome::NoPermission(ui_text("已复制到剪贴板，请手动粘贴。"));
         }
 
-        if let Some(prev) = saved_text {
+        if let Some(prev) = saved {
             if let Ok(mut g) = pending_restore().lock() {
                 *g = Some((seq, prev.clone()));
             }
@@ -892,6 +1002,19 @@ mod tests {
             for app in ["", "chrome.exe", "PuTTY.exe - editor", "Code.exe", "notepad.exe"] {
                 assert_eq!(paste_plan(app, key), (TerminalPaste::CtrlV, 450));
             }
+        }
+    }
+
+    #[test]
+    fn clipboard_keeps_lists_apart_and_other_formats_alive() {
+        assert_eq!(clipboard_line_endings("一\n二\r\n三", false), "一\r\n二\r\n三");
+        assert_eq!(clipboard_line_endings("ls\npwd", true), "ls\npwd", "terminals get no extra line endings");
+        for (id, name) in [(8, ""), (13, ""), (15, ""), (17, ""), (0xC123, "HTML Format"), (0xC124, "PNG")] {
+            assert!(restorable_format(id, name), "{id} {name}");
+        }
+        // GDI handles, private formats and live OLE objects cannot be copied as bytes.
+        for (id, name) in [(2, ""), (3, ""), (9, ""), (14, ""), (0x80, ""), (0x201, ""), (0xC125, "DataObject"), (0xC126, "Embed Source")] {
+            assert!(!restorable_format(id, name), "{id} {name}");
         }
     }
 

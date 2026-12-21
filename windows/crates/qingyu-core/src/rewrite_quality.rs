@@ -66,7 +66,9 @@ impl ChineseFormatter {
             || (a.han + a.kana == 0 && a.letters >= 2 && b.letters == 0 && b.han + b.kana > 0);
         let lost_japanese = a.kana >= 3 && b.kana == 0 && (b.han >= 2 || b.words >= 1);
         let lost_chinese = a.han >= 2 && a.kana == 0
-            && (b.kana >= 3 || (b.words >= a.words + 2 && b.han * 2 < a.han));
+            && (b.kana >= 3
+                || (b.words >= a.words + 2 && b.han * 2 < a.han)
+                || (a.letters == 0 && b.han == 0 && b.letters >= 2)); // “好的” became “OK”
         if !(lost_english || lost_japanese || lost_chinese) || Self::requests_translation(instruction) {
             return None;
         }
@@ -541,7 +543,7 @@ struct ClausePart {
 
 fn replace_all(slot: &OnceLock<Regex>, pattern: &str, text: &str, rep: &str) -> String {
     let re = compile_once(slot, pattern);
-    re.replace_all(text, rep).into_owned()
+    re.try_replacen(text, 0, rep).map_or_else(|_| text.to_string(), |t| t.into_owned())
 }
 
 fn replace_matches_with(
@@ -553,7 +555,7 @@ fn replace_matches_with(
     let re = compile_once(slot, pattern);
     let mut out = String::with_capacity(text.len());
     let mut last = 0;
-    for m in re.find_iter(text).flatten() {
+    for m in re.find_iter(text).map_while(Result::ok) {
         out.push_str(&text[last..m.start()]);
         out.push_str(&transform(m.as_str()));
         last = m.end();
@@ -568,7 +570,7 @@ fn split_clauses_with_breaks(text: &str) -> Vec<ClausePart> {
     let mut out = Vec::new();
     let mut last = 0;
     let mut next_break = false;
-    for m in re.find_iter(text).flatten() {
+    for m in re.find_iter(text).map_while(Result::ok) {
         let part = text[last..m.start()].trim();
         if !part.is_empty() {
             out.push(ClausePart {
@@ -1392,7 +1394,7 @@ fn extract_negation_categories(text: &str) -> BTreeSet<&'static str> {
         r"千万别|不可以|不需要|不可行|切勿|请勿|切莫|不要|不许|不准|不得|避免|杜绝|尚未|从未|没有|不能|不可|无法|禁止|不用|不必|无需|无须|并非|不是|不会|别|勿|莫|没|未|无|不|非",
     );
     let mut cats = BTreeSet::new();
-    for m in re.find_iter(&s).flatten() {
+    for m in re.find_iter(&s).map_while(Result::ok) {
         let cat = match m.as_str() {
             "不要" | "千万别" | "别" | "勿" | "切勿" | "请勿" | "切莫" | "莫" | "不许" | "不准" | "不得" | "避免" | "杜绝" => "prohibit",
             "没有" | "没" | "未" | "尚未" | "从未" | "无" => "absent",
@@ -1420,7 +1422,7 @@ fn strip_clock_pattern(
     let re = compile_once(slot, pattern);
     let mut out = String::with_capacity(text.len());
     let mut last = 0;
-    for caps in re.captures_iter(text).flatten() {
+    for caps in re.captures_iter(text).map_while(Result::ok) {
         if let Some(m) = caps.get(0) {
             handle(&caps);
             out.push_str(&text[last..m.start()]);
@@ -1592,7 +1594,7 @@ fn extract_normalized_number_sets(
         r"(?<![A-Za-z0-9])(-?\d+(?:\.\d+){2,})|((?:(?<![A-Za-z0-9])-)?\d+(?:\.\d+)?)\s*([十百千万亿]?)(%?)|(?:一半|半个|半天|半小时|半年|半月|半分钟|(?<![\u{4E00}-\u{9FFF}])半)|([零〇一二两三四五六七八九十百千万亿]+)(%?)",
     );
     let mut result = BTreeSet::new();
-    for caps in tok_re.captures_iter(&converted).flatten() {
+    for caps in tok_re.captures_iter(&converted).map_while(Result::ok) {
         if let Some(ver) = caps.get(1) {
             result.insert(ver.as_str().to_string());
         } else if let Some(num_m) = caps.get(2) {

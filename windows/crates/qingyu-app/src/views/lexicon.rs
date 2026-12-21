@@ -12,12 +12,12 @@ use qingyu_core::{
 use uuid::Uuid;
 
 use crate::icons::{draw_icon, paint_icon, Icon};
-use crate::state::{AppState, LexiconEditorModal, LexiconImportModal};
+use crate::state::{undo_label_text, AppState, LexiconEditorModal, LexiconImportModal};
 use crate::theme::{with_alpha, Theme, TypeScale};
 use crate::widgets::{
     checkbox_row, combo_chevron, elided_galley, icon_button, mini_switch, pill_size, hairline_divider, modal_card, page_subtitle, page_title_bar,
-    pill_tag, primary_button, primary_button_enabled, secondary_button, styled_button,
-    styled_multiline_edit, styled_text_edit, ButtonStyle, MINI_SWITCH, PAGE_MARGIN,
+    pill_tag, primary_button, primary_button_enabled, secondary_button, split_row, styled_button,
+    styled_multiline_edit, styled_text_edit, text_width, wrapped_height, ButtonStyle, MINI_SWITCH, PAGE_MARGIN,
 };
 
 pub fn title_bar(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
@@ -37,7 +37,7 @@ pub fn title_bar(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
         {
             state.lexicon_import = Some(LexiconImportModal::default());
         }
-        if let Some(undo_lbl) = state.latest_undo_label().map(str::to_string) {
+        if let Some(undo_lbl) = state.latest_undo_label().map(undo_label_text) {
             let tip = ui_text_fmt("撤销：{0} (⌘Z)", &[&undo_lbl]);
             if icon_button(ui, theme, Icon::Undo, 32.0, 15.0, theme.ink_secondary, Color32::TRANSPARENT, false, &tip).clicked() {
                 state.undo_lexicon_action();
@@ -77,6 +77,8 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
             .into_iter()
             .filter(|c| c.severity >= ConflictSeverity::Warning)
             .collect();
+        // The banner with the switch is gone by then, so the filter must not outlive the conflicts.
+        state.lexicon_conflicts_only &= !conflicts.is_empty();
         let cids: HashSet<Uuid> = guard.conflict_entry_ids();
         let mut base = guard.search_entries(&state.lexicon_search, state.lexicon_category);
         if state.lexicon_conflicts_only {
@@ -132,41 +134,42 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                 .inner_margin(Margin::symmetric(14, 10))
                 .show(ui, |ui| {
                     ui.set_width(w - 30.0);
-                    ui.horizontal(|ui| {
-                        draw_icon(ui, Icon::AlertTriangle, 16.0, theme.warning);
-                        let summary: String = all_conflicts
-                            .iter()
-                            .take(2)
-                            .map(|c| c.message.as_str())
-                            .collect::<Vec<_>>()
-                            .join("；");
-                        ui.vertical(|ui| {
-                            ui.label(
-                                RichText::new(ui_text_fmt(
-                                    "检测到 {0} 处词条重复或别名冲突",
-                                    &[&all_conflicts.len().to_string()],
-                                ))
-                                .font(theme.font_bold(TypeScale::Action))
-                                .color(theme.ink),
-                            );
-                            ui.label(RichText::new(summary).font(theme.font(TypeScale::Note)).color(theme.ink_secondary));
-                        });
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            let mut st = ButtonStyle::secondary(theme);
-                            st.radius = 255;
-                            st.fg = theme.warning;
-                            st.border = theme.warning_border;
-                            st.min_height = 28.0;
-                            let lbl = ui_text(if state.lexicon_conflicts_only {
-                                "显示全部词条"
-                            } else {
-                                "仅看冲突词条"
+                    const ICON_W: f32 = 16.0 + 8.0;
+                    let mut st = ButtonStyle::secondary(theme);
+                    st.radius = 255;
+                    st.fg = theme.warning;
+                    st.border = theme.warning_border;
+                    st.min_height = 28.0;
+                    let lbl = ui_text(if state.lexicon_conflicts_only { "显示全部词条" } else { "仅看冲突词条" });
+                    let button_w = text_width(ui, &lbl, theme.font(TypeScale::Action)) + 2.0 * st.pad_x;
+                    let title = ui_text_fmt("检测到 {0} 处词条重复或别名冲突", &[&all_conflicts.len().to_string()]);
+                    let title_font = theme.font_bold(TypeScale::Action);
+                    let messages: Vec<&str> = all_conflicts.iter().take(2).map(|c| c.message.as_str()).collect();
+                    let summary = messages.join(&ui_text("；"));
+                    let summary_font = theme.font(TypeScale::Note);
+                    split_row(
+                        ui,
+                        vec2(button_w, st.min_height),
+                        |ui, w| {
+                            wrapped_height(ui, &title, title_font.clone(), w - ICON_W)
+                                + 3.0
+                                + wrapped_height(ui, &summary, summary_font.clone(), w - ICON_W)
+                        },
+                        |ui| {
+                            ui.spacing_mut().item_spacing.x = 8.0;
+                            draw_icon(ui, Icon::AlertTriangle, 16.0, theme.warning);
+                            ui.vertical(|ui| {
+                                ui.spacing_mut().item_spacing.y = 3.0;
+                                ui.label(RichText::new(&title).font(title_font.clone()).color(theme.ink));
+                                ui.label(RichText::new(&summary).font(summary_font.clone()).color(theme.ink_secondary));
                             });
+                        },
+                        |ui| {
                             if styled_button(ui, theme, &lbl, None, None, st, true).clicked() {
                                 state.lexicon_conflicts_only = !state.lexicon_conflicts_only;
                             }
-                        });
-                    });
+                        },
+                    );
                 });
         }
 
@@ -188,7 +191,7 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                         .hint_text(
                             RichText::new(ui_text("搜索词条、拼音、首字母或别名  ⌘F"))
                                 .font(theme.font(TypeScale::Body))
-                                .color(with_alpha(theme.ink_tertiary, 0.72)),
+                                .color(theme.ink_tertiary),
                         )
                         .desired_width((w - 84.0).max(160.0));
                     let resp = ui.add(te);
@@ -268,10 +271,20 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                 label(&ui_text("启用"), left + cols.enabled_x(), cols.enabled, true);
                 hairline_divider(ui, theme.border);
 
+                // Footer text, measured first: the hint takes two lines when one is too narrow
+                let font = theme.font(TypeScale::Caption);
+                let count = ui_text_fmt("共显示 {0} 条", &[&filtered.len().to_string()]);
+                let count = ui.painter().layout_no_wrap(count, font.clone(), theme.ink_tertiary);
+                let hint = ui_text("指向或选中一行，可置顶、编辑、删除 · ↑↓ 选择 · 回车编辑 · ⌘N 新建 · ⌘Z 撤销");
+                let hint_w = w - 2.0 * ROW_PAD_X - count.size().x - 16.0;
+                let hint = ui.painter().layout(hint, font, theme.ink_tertiary, hint_w);
+                let footer_h = (hint.size().y + 14.0).max(FOOTER_H);
+
                 // Scrollable rows
-                let body_h = (table_h - HEADER_H - FOOTER_H - 2.0).max(120.0);
+                let body_h = (table_h - HEADER_H - footer_h - 2.0).max(120.0);
                 if filtered.is_empty() {
                     ui.allocate_ui(vec2(w, body_h), |ui| {
+                        ui.set_min_height(body_h);
                         ui.vertical_centered(|ui| {
                             ui.add_space(body_h * 0.34);
                             ui.label(
@@ -316,14 +329,9 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
 
                 // Footer: what the rows can do, and how many there are
                 hairline_divider(ui, theme.border);
-                let (rect, _) = ui.allocate_exact_size(vec2(w, FOOTER_H), Sense::hover());
-                let font = theme.font(TypeScale::Caption);
-                let count = ui_text_fmt("共显示 {0} 条", &[&filtered.len().to_string()]);
-                let count = ui.painter().layout_no_wrap(count, font.clone(), theme.ink_tertiary);
+                let (rect, _) = ui.allocate_exact_size(vec2(w, footer_h), Sense::hover());
                 let count_x = rect.right() - ROW_PAD_X - count.size().x;
                 let hint_x = rect.left() + ROW_PAD_X;
-                let hint = ui_text("指向或选中一行，可置顶、编辑、删除 · ↑↓ 选择 · 回车编辑 · ⌘N 新建 · ⌘Z 撤销");
-                let hint = elided_galley(ui.painter(), &hint, font, theme.ink_tertiary, count_x - 16.0 - hint_x);
                 let y = |h: f32| rect.center().y - h * 0.5;
                 ui.painter().galley(pos2(count_x, y(count.size().y)), count, theme.ink_tertiary);
                 ui.painter().galley(pos2(hint_x, y(hint.size().y)), hint, theme.ink_tertiary);
@@ -430,7 +438,7 @@ fn lexicon_row(
     cols: &Columns,
 ) -> (Response, Option<RowAction>) {
     const PAD_Y: f32 = 8.0;
-    let fade = |color: Color32| if entry.enabled { color } else { with_alpha(color, 0.55) };
+    let fade = |color: Color32| if entry.enabled { color } else { with_alpha(color, 0.75) };
     let chips = AliasChips::layout(ui, theme, entry, cols.alias());
     let note = (!entry.note.is_empty()).then(|| {
         elided_galley(ui.painter(), &entry.note, theme.font(TypeScale::Note), theme.ink_tertiary, cols.alias())
@@ -583,147 +591,168 @@ pub fn render_editor_modal(ctx: &egui::Context, theme: &Theme, state: &mut AppSt
     let mut do_save = false;
     let mut do_cancel = false;
 
-    let (_, backdrop) = modal_card(ctx, theme, "lexicon_editor_modal", vec2(580.0, 450.0), 16, |ui| {
-        Frame::new().inner_margin(Margin::same(22)).show(ui, |ui| {
+    // The card grows with the conflicts, as far as the window allows. The buttons keep their own strip.
+    const MARGIN: f32 = 22.0;
+    let button_h = theme.control_height();
+    let form_id = Id::new("lexicon_editor_form_height");
+    let form_h = ctx.data(|d| d.get_temp::<f32>(form_id)).unwrap_or(0.0);
+    let height = (form_h + 12.0 + button_h + 2.0 * MARGIN).max(450.0);
+
+    let (_, backdrop) = modal_card(ctx, theme, "lexicon_editor_modal", vec2(580.0, height), 16, |ui| {
+        Frame::new().inner_margin(Margin::same(MARGIN as i8)).show(ui, |ui| {
             let iw = ui.available_width();
             ui.set_width(iw);
             ui.spacing_mut().item_spacing.y = 12.0;
+            let room = ui.available_height() - button_h - 12.0;
+            let form = ScrollArea::vertical().max_height(room).min_scrolled_height(room).auto_shrink([false, false]).show(ui, |ui| {
+                ui.set_width(iw);
 
-            ui.label(
-                RichText::new(ui_text(if modal.editing_id.is_none() { "新建词条" } else { "编辑词条" }))
-                    .font(theme.font_bold(TypeScale::Heading))
-                    .color(theme.ink),
-            );
-
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 4.0;
-                ui.label(RichText::new(ui_text("标准词条")).font(theme.font(TypeScale::Action)).color(theme.ink_secondary));
-                styled_text_edit(
-                    ui,
-                    theme,
-                    &mut modal.term,
-                    &ui_text("例如：清语输入法 / Qwen3-ASR / 产品评审"),
-                    false,
-                    iw,
-                    None,
+                ui.label(
+                    RichText::new(ui_text(if modal.editing_id.is_none() { "新建词条" } else { "编辑词条" }))
+                        .font(theme.font_bold(TypeScale::Heading))
+                        .color(theme.ink),
                 );
-                if !draft.term.is_empty() {
-                    ui.label(
-                        RichText::new(ui_text_fmt(
-                            "自动拼音：{0}   首字母：{1}",
-                            &[&draft.pinyin, &draft.initials],
-                        ))
-                        .font(theme.font(TypeScale::Note))
-                        .color(theme.accent),
-                    );
-                }
-            });
 
-            ui.horizontal(|ui| {
                 ui.vertical(|ui| {
-                    ui.label(RichText::new(ui_text("分类")).font(theme.font(TypeScale::Action)).color(theme.ink_secondary));
-                    egui::ComboBox::from_id_salt("lex_edit_cat").icon(combo_chevron)
-                        .width(150.0)
-                        .selected_text(RichText::new(modal.category.title()).font(theme.font(TypeScale::Action)))
-                        .show_ui(ui, |ui| {
-                            for cat in LexiconCategory::ALL {
-                                ui.selectable_value(&mut modal.category, cat, cat.title());
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    ui.label(RichText::new(ui_text("标准词条")).font(theme.font(TypeScale::Action)).color(theme.ink_secondary));
+                    styled_text_edit(
+                        ui,
+                        theme,
+                        &mut modal.term,
+                        &ui_text("例如：清语输入法 / Qwen3-ASR / 产品评审"),
+                        false,
+                        iw,
+                        None,
+                    );
+                    if !draft.term.is_empty() {
+                        ui.label(
+                            RichText::new(ui_text_fmt(
+                                "自动拼音：{0}   首字母：{1}",
+                                &[&draft.pinyin, &draft.initials],
+                            ))
+                            .font(theme.font(TypeScale::Note))
+                            .color(theme.accent),
+                        );
+                    }
+                });
+
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new(ui_text("分类")).font(theme.font(TypeScale::Action)).color(theme.ink_secondary));
+                        egui::ComboBox::from_id_salt("lex_edit_cat").icon(combo_chevron)
+                            .width(150.0)
+                            .selected_text(RichText::new(modal.category.title()).font(theme.font(TypeScale::Action)))
+                            .show_ui(ui, |ui| {
+                                for cat in LexiconCategory::ALL {
+                                    ui.selectable_value(&mut modal.category, cat, cat.title());
+                                }
+                            });
+                    });
+                    ui.add_space(20.0);
+                    ui.vertical(|ui| {
+                        ui.add_space(18.0);
+                        checkbox_row(ui, theme, &mut modal.pinned, &ui_text("置顶（提高热词与同音排序优先级）"), false);
+                    });
+                });
+
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    ui.label(
+                        RichText::new(ui_text("误识别别名（用逗号分隔；拼写差异大或含数字/否定词时默认仅作建议）"))
+                            .font(theme.font(TypeScale::Action))
+                            .color(theme.ink_secondary),
+                    );
+                    styled_text_edit(
+                        ui,
+                        theme,
+                        &mut modal.aliases_text,
+                        &ui_text("例如：Git Hub, git hub, github"),
+                        false,
+                        iw,
+                        None,
+                    );
+                });
+
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    ui.label(RichText::new(ui_text("备注（可选）")).font(theme.font(TypeScale::Action)).color(theme.ink_secondary));
+                    styled_text_edit(
+                        ui,
+                        theme,
+                        &mut modal.note,
+                        &ui_text("例如：常与某个同音词混淆"),
+                        false,
+                        iw,
+                        None,
+                    );
+                });
+
+                if !conflicts.is_empty() {
+                    Frame::new()
+                        .fill(if has_blocking { theme.danger_soft } else { theme.warning_soft })
+                        .stroke(Stroke::new(1.0_f32, if has_blocking { theme.danger_border } else { theme.warning_border }))
+                        .corner_radius(CornerRadius::same(8))
+                        .inner_margin(Margin::same(10))
+                        .show(ui, |ui| {
+                            ui.set_width(iw - 20.0);
+                            for c in &conflicts {
+                                let col = match c.severity {
+                                    ConflictSeverity::Error => theme.danger,
+                                    ConflictSeverity::Warning => theme.warning,
+                                    ConflictSeverity::Info => theme.accent,
+                                };
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(format!("[{}] {}", c.severity.label(), c.message))
+                                            .font(theme.font(TypeScale::Note))
+                                            .color(col),
+                                    )
+                                    .wrap(),
+                                );
                             }
                         });
-                });
-                ui.add_space(20.0);
-                ui.vertical(|ui| {
-                    ui.add_space(18.0);
-                    checkbox_row(ui, theme, &mut modal.pinned, &ui_text("置顶（提高热词与同音排序优先级）"), false);
-                });
+                }
             });
-
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 4.0;
-                ui.label(
-                    RichText::new(ui_text("误识别别名（用逗号分隔；拼写差异大或含数字/否定词时默认仅作建议）"))
-                        .font(theme.font(TypeScale::Action))
-                        .color(theme.ink_secondary),
-                );
-                styled_text_edit(
-                    ui,
-                    theme,
-                    &mut modal.aliases_text,
-                    &ui_text("例如：Git Hub, git hub, github"),
-                    false,
-                    iw,
-                    None,
-                );
-            });
-
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 4.0;
-                ui.label(RichText::new(ui_text("备注（可选）")).font(theme.font(TypeScale::Action)).color(theme.ink_secondary));
-                styled_text_edit(
-                    ui,
-                    theme,
-                    &mut modal.note,
-                    &ui_text("例如：常与某个同音词混淆"),
-                    false,
-                    iw,
-                    None,
-                );
-            });
-
-            if !conflicts.is_empty() {
-                Frame::new()
-                    .fill(if has_blocking { theme.danger_soft } else { theme.warning_soft })
-                    .stroke(Stroke::new(1.0_f32, if has_blocking { theme.danger_border } else { theme.warning_border }))
-                    .corner_radius(CornerRadius::same(8))
-                    .inner_margin(Margin::same(10))
-                    .show(ui, |ui| {
-                        ui.set_width(iw - 20.0);
-                        for c in &conflicts {
-                            let col = match c.severity {
-                                ConflictSeverity::Error => theme.danger,
-                                ConflictSeverity::Warning => theme.warning,
-                                ConflictSeverity::Info => theme.accent,
-                            };
-                            ui.add(
-                                egui::Label::new(
-                                    RichText::new(format!("[{}] {}", c.severity.label(), c.message))
-                                        .font(theme.font(TypeScale::Note))
-                                        .color(col),
-                                )
-                                .wrap(),
-                            );
-                        }
-                    });
+            if form.content_size.y != form_h {
+                ctx.data_mut(|d| d.insert_temp(form_id, form.content_size.y));
+                ctx.request_repaint();
             }
 
-            ui.with_layout(Layout::bottom_up(Align::RIGHT), |ui| {
-                ui.horizontal(|ui| {
-                    let save_lbl = ui_text(if has_blocking { "合并到已有词条" } else { "保存" });
-                    if primary_button_enabled(ui, theme, &save_lbl, None, !draft.term.is_empty()).clicked() {
-                        do_save = true;
-                    }
-                    if secondary_button(ui, theme, &ui_text("取消"), None).clicked() {
-                        do_cancel = true;
-                    }
-                    if has_blocking {
-                        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                            ui.label(
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let save_lbl = ui_text(if has_blocking { "合并到已有词条" } else { "保存" });
+                if primary_button_enabled(ui, theme, &save_lbl, None, !draft.term.is_empty()).clicked() {
+                    do_save = true;
+                }
+                if secondary_button(ui, theme, &ui_text("取消"), None).clicked() {
+                    do_cancel = true;
+                }
+                if has_blocking {
+                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                        ui.add(
+                            egui::Label::new(
                                 RichText::new(ui_text("请修改词条名，或点击「合并到已有词条」"))
                                     .font(theme.font(TypeScale::Note))
                                     .color(theme.danger),
-                            );
-                        });
-                    }
-                });
+                            )
+                            .wrap(),
+                        );
+                    });
+                }
             });
         });
     });
 
+    // A click beside the card must not throw away what was typed.
+    let untouched = match modal.editing_id {
+        None => [&modal.term, &modal.aliases_text, &modal.note].into_iter().all(|t| t.trim().is_empty()),
+        Some(id) => state.entries.iter().find(|e| e.id == id).is_some_and(|e| LexiconEditorModal::from_entry(e) == modal),
+    };
     if do_save {
         let entry = modal.to_draft_entry();
         state.lexicon_editor = None;
         state.save_entry(entry);
-    } else if do_cancel || backdrop {
+    } else if do_cancel || (backdrop && untouched) {
         state.lexicon_editor = None;
     } else {
         state.lexicon_editor = Some(modal);
@@ -824,10 +853,13 @@ pub fn render_import_modal(ctx: &egui::Context, theme: &Theme, state: &mut AppSt
 
             let left_w = 270.0;
             let right_w = (iw - left_w - 12.0).max(280.0);
-            let pane_h = 330.0;
+            let button_h = theme.control_height();
+            // The panes take what the rows above and the buttons below leave.
+            const PANE_TITLE_H: f32 = 26.0;
+            let pane_h = (ui.available_height() - PANE_TITLE_H - 12.0 - button_h).max(120.0);
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 12.0;
-                ui.allocate_ui_with_layout(vec2(left_w, pane_h + 26.0), Layout::top_down(Align::LEFT), |ui| {
+                ui.allocate_ui_with_layout(vec2(left_w, pane_h + PANE_TITLE_H), Layout::top_down(Align::LEFT), |ui| {
                     ui.set_width(left_w);
                     ui.set_max_width(left_w);
                     ui.vertical(|ui| {
@@ -840,7 +872,7 @@ pub fn render_import_modal(ctx: &egui::Context, theme: &Theme, state: &mut AppSt
                             theme,
                             "lex_import_raw",
                             &mut modal.raw_text,
-                            "词条1\n误识别 -> 标准词",
+                            &ui_text("词条1\n误识别 -> 标准词"),
                             pane_h,
                             theme.surface,
                             TypeScale::Action,
@@ -853,7 +885,7 @@ pub fn render_import_modal(ctx: &egui::Context, theme: &Theme, state: &mut AppSt
                     });
                 });
 
-                ui.allocate_ui_with_layout(vec2(right_w, pane_h + 26.0), Layout::top_down(Align::LEFT), |ui| {
+                ui.allocate_ui_with_layout(vec2(right_w, pane_h + PANE_TITLE_H), Layout::top_down(Align::LEFT), |ui| {
                     ui.set_width(right_w);
                     ui.set_max_width(right_w);
                     ui.vertical(|ui| {
@@ -918,16 +950,14 @@ pub fn render_import_modal(ctx: &egui::Context, theme: &Theme, state: &mut AppSt
                 });
             });
 
-            ui.with_layout(Layout::bottom_up(Align::RIGHT), |ui| {
-                ui.horizontal(|ui| {
-                    let lbl = ui_text_fmt("确认导入 {0} 项", &[&effective_count.to_string()]);
-                    if primary_button_enabled(ui, theme, &lbl, None, effective_count > 0).clicked() {
-                        do_apply = true;
-                    }
-                    if secondary_button(ui, theme, &ui_text("取消"), None).clicked() {
-                        do_cancel = true;
-                    }
-                });
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let lbl = ui_text_fmt("确认导入 {0} 项", &[&effective_count.to_string()]);
+                if primary_button_enabled(ui, theme, &lbl, None, effective_count > 0).clicked() {
+                    do_apply = true;
+                }
+                if secondary_button(ui, theme, &ui_text("取消"), None).clicked() {
+                    do_cancel = true;
+                }
             });
         });
     });
@@ -945,7 +975,7 @@ pub fn render_import_modal(ctx: &egui::Context, theme: &Theme, state: &mut AppSt
         };
         state.apply_import_preview(&apply_preview, modal.skip_conflicts, modal.merge_existing);
         state.lexicon_import = None;
-    } else if do_cancel || backdrop {
+    } else if do_cancel || (backdrop && modal.raw_text.trim().is_empty()) {
         state.lexicon_import = None;
     } else {
         state.lexicon_import = Some(modal);

@@ -7,16 +7,16 @@ use qingyu_core::{ui_text, ui_text_fmt, TextDiff};
 use uuid::Uuid;
 
 use crate::icons::{draw_icon, icon_for_scene, paint_tarobird_silhouette, Icon};
-use crate::state::AppState;
-use crate::theme::{with_alpha, Theme, TypeScale};
+use crate::state::{AppState, HISTORY_UNDO};
+use crate::theme::{Theme, TypeScale};
 use crate::widgets::{
-    danger_button, engine_location_badge, inline_diff_view, page_subtitle, page_title_bar, pill_tag,
+    danger_button, engine_location_badge, fit_text, icon_button, inline_diff_view, page_subtitle, page_title_bar, pill_tag,
     secondary_button, section_card, PAGE_MARGIN,
 };
 
 pub fn title_bar(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
     page_title_bar(ui, theme, &ui_text("历史记录"), |ui| {
-        if state.latest_undo_label() == Some(ui_text("历史纠错").as_str())
+        if state.latest_undo_label() == Some(HISTORY_UNDO)
             && secondary_button(ui, theme, &ui_text("撤销学习"), None).clicked() {
             state.undo_lexicon_action();
         }
@@ -64,19 +64,33 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                             .hint_text(
                                 RichText::new(ui_text("搜索历史转写内容或目标应用…"))
                                     .font(theme.font(TypeScale::Body))
-                                    .color(with_alpha(theme.ink_tertiary, 0.72)),
+                                    .color(theme.ink_tertiary),
                             )
-                            .desired_width((w - 64.0).max(160.0)),
+                            .desired_width((w - 84.0).max(160.0)),
                     );
+                    if !state.history_query.is_empty() {
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if draw_icon(ui, Icon::XCircle, 16.0, theme.ink_tertiary)
+                                .interact(Sense::click())
+                                .on_hover_cursor(CursorIcon::PointingHand)
+                                .on_hover_text(ui_text("清除搜索词"))
+                                .clicked()
+                            {
+                                state.history_query.clear();
+                            }
+                        });
+                    }
                 });
             });
 
         let q = state.history_query.trim().to_lowercase();
+        let open_draft = state.history_draft.as_ref().map(|v| v.0);
         let filtered: Vec<_> = state
             .history
             .iter()
             .filter(|rec| {
-                q.is_empty() || rec.display_text().to_lowercase().contains(&q)
+                // A revision being written stays in sight whatever is searched for.
+                q.is_empty() || open_draft == Some(rec.id) || rec.display_text().to_lowercase().contains(&q)
                     || rec.final_text.to_lowercase().contains(&q)
                     || rec.raw_text.to_lowercase().contains(&q)
                     || rec.active_app_name.to_lowercase().contains(&q)
@@ -100,7 +114,11 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                         .color(theme.ink_secondary),
                     );
                     ui.label(
-                        RichText::new(ui_text("在「试写与浮窗」中确认一次候选上屏后，这里会保留原文与润色结果对比。"))
+                        RichText::new(ui_text(if state.history.is_empty() {
+                            "在「试写与浮窗」中确认一次候选上屏后，这里会保留原文与润色结果对比。"
+                        } else {
+                            "换个词试试，或清除搜索。"
+                        }))
                             .font(theme.font(TypeScale::Action))
                             .color(theme.ink_tertiary),
                     );
@@ -130,22 +148,9 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                     section_card(ui, theme, 14, |ui| {
                         ui.spacing_mut().item_spacing.y = 8.0;
                         ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 7.0;
-                            pill_tag(ui, theme, &rec.active_app_name, theme.accent, theme.accent_soft, Color32::TRANSPARENT, Some(icon_for_scene(rec.scene)));
-                            pill_tag(ui, theme, &rec.selected_style.title(), theme.ink_secondary, theme.surface_subtle, Color32::TRANSPARENT, None);
-                            engine_location_badge(ui, theme, rec.engine_location, true);
-                            ui.label(RichText::new(&rec.asr_engine_label).font(theme.font(TypeScale::Caption)).color(theme.ink_tertiary));
-                            if rec.asr_latency_ms > 0 {
-                                ui.label(RichText::new(format!("· {} ms", rec.asr_latency_ms)).font(theme.font(TypeScale::Caption)).color(theme.ink_tertiary));
-                            }
-
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 ui.spacing_mut().item_spacing.x = 10.0;
-                                if draw_icon(ui, Icon::Trash, 13.5, theme.ink_tertiary)
-                                    .interact(Sense::click())
-                                    .on_hover_cursor(CursorIcon::PointingHand)
-                                    .clicked()
-                                {
+                                if icon_button(ui, theme, Icon::Trash, 24.0, 13.5, theme.ink_tertiary, Color32::TRANSPARENT, false, &ui_text("删除")).clicked() {
                                     del_req = Some(rec.id);
                                 }
                                 let cp_resp = ui
@@ -183,6 +188,22 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                                     }
                                 }
                                 ui.label(RichText::new(&ts).font(theme.font(TypeScale::Caption)).color(theme.ink_tertiary));
+                                // Whatever the names, the time and the buttons keep their place.
+                                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                                    ui.spacing_mut().item_spacing.x = 7.0;
+                                    let mut engine = rec.asr_engine_label.clone();
+                                    if rec.asr_latency_ms > 0 {
+                                        engine += &format!(" · {} ms", rec.asr_latency_ms);
+                                    }
+                                    let app_w = ui.available_width() * 0.4;
+                                    let app = fit_text(ui, &rec.active_app_name, theme.font(TypeScale::Caption), app_w);
+                                    pill_tag(ui, theme, &app, theme.accent, theme.accent_soft, Color32::TRANSPARENT, Some(icon_for_scene(rec.scene)))
+                                        .on_hover_text(&rec.active_app_name);
+                                    pill_tag(ui, theme, &rec.selected_style.title(), theme.ink_secondary, theme.surface_subtle, Color32::TRANSPARENT, None);
+                                    engine_location_badge(ui, theme, rec.engine_location, true);
+                                    let engine = RichText::new(engine).font(theme.font(TypeScale::Caption)).color(theme.ink_tertiary);
+                                    ui.add(egui::Label::new(engine).truncate());
+                                });
                             });
                         });
 

@@ -198,8 +198,8 @@ async fn unused_loopback_url() -> String {
 
 #[test]
 fn test_i18n_counts_and_lookups() {
-    assert_eq!(translation_count(InterfaceLanguage::En), 1296);
-    assert_eq!(translation_count(InterfaceLanguage::Ja), 1296);
+    assert_eq!(translation_count(InterfaceLanguage::En), 1322);
+    assert_eq!(translation_count(InterfaceLanguage::Ja), 1322);
     assert_eq!(ui_text_for("服务与安装", InterfaceLanguage::En, false), "Service & setup");
     assert_eq!(ui_text_for("服务与安装", InterfaceLanguage::Ja, false), "サービスと設定");
     assert_eq!(ui_text_for("心理咨询", InterfaceLanguage::En, false), "Counseling");
@@ -436,15 +436,16 @@ fn test_settings_safe_endpoint_mutations_and_legacy_migration() {
     assert!(settings.is_upload_consented(custom));
     assert!(settings.credential_matches_endpoint(custom, &cfg));
 
-    // Change endpoint keeping api_key_env_var unchanged -> clears consent, env var, custom binding, returns old origin.
+    // Change endpoint keeping api_key_env_var unchanged -> clears consent and env var. The saved key
+    // is not used for the new address and works again once the old one is back.
     let mut cfg2 = cfg.clone();
     cfg2.endpoint = "https://b.example.com/v1/audio/transcriptions".to_string();
-    let stale = settings.set_cloud_config(custom, cfg2);
-    assert_eq!(stale.as_deref(), Some("https://a.example.com"));
+    settings.set_cloud_config(custom, cfg2.clone());
+    assert!(!settings.credential_matches_endpoint(custom, &cfg2));
+    assert!(settings.credential_matches_endpoint(custom, &cfg));
     assert!(!settings.is_upload_consented(custom));
     assert!(!settings.allow_external_audio_upload);
     assert_eq!(settings.cloud_config(custom).api_key_env_var, "");
-    assert!(settings.custom_credential_endpoints.is_empty());
 
     // Changing remote LLM endpoint resets allow_external_text_polish and remote_llm_key_env_var.
     settings.allow_external_text_polish = true;
@@ -922,8 +923,9 @@ fn test_store_imports_and_conflicts() {
     assert_eq!(cp.rows[0].note, "说明,详细");
 
     // TSV export + JSON export/import round-trip.
+    // As on the Mac, "=" is ordinary text. Reading it as "term=alias" turned "误识别=标准词" backwards.
     let tsv = store.export_tsv();
-    assert!(tsv.contains("Rust\tcustom\t"));
+    assert!(tsv.contains("Rust=锈语言,rustlang\tcustom\t"), "{tsv}");
     let exported = store.export_json().unwrap();
     let dir2 = TempDir::new("store-import-2");
     let mut store2 = LexiconStore::open(Some(dir2.path().to_path_buf()), false);
@@ -1173,14 +1175,14 @@ async fn test_local_qwen_503_replay_422_redirect_and_size_limit() {
     assert!(matches!(rc.transcribe(&wav_path, &[], None).await, Err(ASRError::ServerError(307, _))));
     assert!(sink_reqs.lock().unwrap().is_empty());
 
-    // >25 MB audio rejected without network call.
+    // Only an upload has a 25 MB limit; the local service just gets a path.
     let big_path = dir.path().join("big.wav");
     let f = fs::File::create(&big_path).unwrap();
     f.set_len((26 * 1024 * 1024) as u64).unwrap();
     drop(f);
-    assert!(matches!(
+    assert!(!matches!(
         ec.transcribe(&big_path, &[], None).await,
-        Err(ASRError::AudioTooLarge(_, 25))
+        Err(ASRError::AudioTooLarge(..))
     ));
 
     // Offline server & 503 without ready shared must NOT replay.
@@ -1813,10 +1815,11 @@ fn effective_timeout_scales_only_above_thirty_seconds() {
     assert_eq!(CloudASRSupport::effective_timeout(25.0, 32_000 * 30), 25.0);
     assert_eq!(CloudASRSupport::effective_timeout(25.0, 32_000 * 60), 40.0);
     assert_eq!(CloudASRSupport::effective_timeout(25.0, 32_000 * 180), 100.0);
-    assert_eq!(CloudASRSupport::effective_timeout(25.0, 32_000 * 1000), 300.0);
+    assert_eq!(CloudASRSupport::effective_timeout(25.0, 32_000 * 1000), 510.0);
+    assert_eq!(CloudASRSupport::effective_timeout(25.0, 32_000 * 3600), 600.0);
     // Never shrink an explicit user/test timeout below its configured value.
     assert_eq!(CloudASRSupport::effective_timeout(3.0, 1024), 3.0);
-    assert_eq!(CloudASRSupport::effective_timeout(420.0, 32_000 * 600), 420.0);
+    assert_eq!(CloudASRSupport::effective_timeout(420.0, 32_000 * 600), 600.0);
 }
 
 #[test]
@@ -2900,4 +2903,166 @@ fn test_cloud_automatic_and_explicit_languages() {
             assert_eq!(serde_json::from_str::<CloudASRConfig>(&data).unwrap().language, lang);
         }
     }
+}
+
+#[test]
+fn one_unreadable_row_does_not_hide_the_rest_or_block_saving() {
+    let dir = TempDir::new("bad-row");
+    let mut store = LexiconStore::open(Some(dir.path().to_path_buf()), false);
+    for term in ["甲", "乙"] {
+        store.upsert_entry(LexiconEntry::with_options(
+            Uuid::new_v4(), term, LexiconCategory::Tech, vec![], 1, None, false, false, "",
+        ));
+    }
+    let file = dir.path().join("lexicon.json");
+    let mut rows: Vec<serde_json::Value> = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    let kept = rows.len();
+    rows[0]["category"] = json!("addedInAFutureVersion");
+    rows.push(json!({"term": 42}));
+    let damaged = serde_json::to_vec(&rows).unwrap();
+    fs::write(&file, &damaged).unwrap();
+
+    let mut store = LexiconStore::open(Some(dir.path().to_path_buf()), false);
+    assert_eq!(store.entries.len(), kept, "only the broken row is skipped");
+    assert!(store.entries.iter().any(|e| e.category == LexiconCategory::Custom));
+    assert!(store.persistence_failures > 0);
+    assert!(store.last_persistence_error.as_ref().is_some_and(|e| e.contains("lexicon.backup-1.json")));
+    assert_eq!(fs::read(dir.path().join("lexicon.backup-1.json")).unwrap(), damaged);
+    store.upsert_entry(LexiconEntry::with_options(
+        Uuid::new_v4(), "丙", LexiconCategory::Tech, vec![], 1, None, false, false, "",
+    ));
+    assert_eq!(LexiconStore::open(Some(dir.path().to_path_buf()), false).entries.len(), kept + 1);
+
+    // A file cut off between the two renames of a save comes back.
+    fs::rename(&file, dir.path().join("lexicon.json.bak")).unwrap();
+    assert_eq!(LexiconStore::open(Some(dir.path().to_path_buf()), false).entries.len(), kept + 1);
+}
+
+#[test]
+fn settings_from_a_mac_still_protect_windows_password_managers() {
+    let load = |value: serde_json::Value| serde_json::from_value::<AppSettings>(value).unwrap();
+    let from_mac = load(json!({"privateAppBundleIDs": ["com.apple.Terminal"], "privateAppDefaultsVersion": 1}));
+    assert!(from_mac.is_private_app("KeePassXC.exe") && from_mac.is_private_app("com.apple.Terminal"));
+    let mut emptied = from_mac.clone();
+    emptied.private_app_bundle_ids.clear();
+    let emptied = load(serde_json::to_value(&emptied).unwrap());
+    assert!(emptied.private_app_bundle_ids.is_empty(), "a list emptied on purpose stays empty");
+    assert_eq!(emptied.private_app_defaults_version, 1, "the Mac value is passed through");
+}
+
+#[test]
+fn keys_pasted_into_an_address_are_not_stored_or_sent() {
+    let mut settings = AppSettings::default();
+    let before = settings.cloud_config(ASREngineMode::OpenAICompatibleCloud);
+    for endpoint in ["https://asr.example.com/v1?key=sk-secret", "https://sk-secret@asr.example.com/v1", "https://asr.example.com/v1#sk"] {
+        let mut config = before.clone();
+        config.endpoint = endpoint.into();
+        settings.set_cloud_config(ASREngineMode::OpenAICompatibleCloud, config);
+        assert_eq!(settings.cloud_config(ASREngineMode::OpenAICompatibleCloud).endpoint, before.endpoint);
+    }
+    // The speech key is only reused on a host that already receives it.
+    settings.select_rewrite_preset("aliyunQwen");
+    let mut config = settings.rewrite_config(Some("aliyunQwen"));
+    config.reuse_asr_key = true;
+    assert!(settings.can_reuse_speech_key(Some("aliyunQwen"), Some(&config)));
+    config.endpoint = "https://other.example.com/v1/chat/completions".into();
+    assert!(!settings.can_reuse_speech_key(Some("aliyunQwen"), Some(&config)));
+}
+
+#[test]
+fn early_connections_only_go_to_services_already_allowed() {
+    let dir = TempDir::new("preconnect");
+    let store = Arc::new(Mutex::new(LexiconStore::open(Some(dir.path().to_path_buf()), false)));
+    let keychain = Arc::new(InMemorySecretStore::new());
+    let pipeline = DictationPipeline::new(Arc::clone(&store), Some(Arc::clone(&keychain) as Arc<dyn SecretStore>));
+    let set = |change: &dyn Fn(&mut AppSettings)| change(&mut store.lock().unwrap().settings);
+    assert_eq!(pipeline.online_endpoints("notepad.exe"), (None, None), "on-device by default");
+    set(&|s| { s.asr_mode = ASREngineMode::OpenAI; s.ai_polish_enabled = false; });
+    assert_eq!(pipeline.online_endpoints("notepad.exe"), (None, None), "no key and no consent");
+    keychain.set(ASREngineMode::OpenAI, false, "sk-test").unwrap();
+    assert_eq!(pipeline.online_endpoints("notepad.exe"), (None, None), "no consent");
+    set(&|s| s.set_upload_consent(ASREngineMode::OpenAI, true));
+    let (speech, polish) = pipeline.online_endpoints("notepad.exe");
+    assert!(speech.is_some_and(|e| e.starts_with("https://api.openai.com/")) && polish.is_none());
+    assert_eq!(pipeline.online_endpoints("1password.exe"), (None, None), "private apps never go online");
+
+    let origin = |endpoint: &str| crate::pipeline::online_origin(endpoint).map(|u| u.to_string());
+    assert_eq!(origin("https://api.example.com/v1/audio?x=1").as_deref(), Some("https://api.example.com/"));
+    assert_eq!(origin("http://127.0.0.1:11434/v1"), None);
+    assert_eq!(origin("http://api.example.com/v1"), None, "plain HTTP is not allowed");
+    assert_eq!(origin(""), None);
+}
+
+#[tokio::test]
+async fn local_service_replies_that_are_not_speech_are_not_typed() {
+    let dir = TempDir::new("reply-type");
+    let wav = dir.path().join("a.wav");
+    fs::write(&wav, make_pcm16_wav(16_000, 1, &[1u8; 3200])).unwrap();
+    for (reply, expected) in [
+        (MockResponse::json(200, json!({"text": " 你好 "})), Some("你好")),
+        (MockResponse::json(200, json!({"error": "busy"})), None),
+        (MockResponse { headers: vec![("Content-Type".into(), "text/html; charset=utf-8".into())], ..MockResponse::text(200, "<html>登录</html>") }, None),
+        (MockResponse::text(200, "{\"这是\": 口述的文字}"), Some("{\"这是\": 口述的文字}")),
+    ] {
+        let (url, _) = spawn_mock_server(move |_| reply.clone()).await;
+        let result = LocalQwenASRClient::new(&url, 5.0, false).transcribe(&wav, &[], None).await;
+        assert_eq!(result.ok().map(|r| r.text).as_deref(), expected);
+    }
+}
+
+#[test]
+fn cleanup_keeps_what_was_said() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../eval/text_cleanup_cases.json");
+    let file: serde_json::Value = serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
+    let cases = file["cases"].as_array().unwrap();
+    assert!(cases.len() > 20);
+    let entries = LexiconStore::default_entries();
+    for item in cases {
+        let scene: SceneMode = serde_json::from_value(item["scene"].clone()).unwrap();
+        let input = item["input"].as_str().unwrap();
+        let result = ChineseFormatter::format(input, scene, &AppSettings::default(), &entries, None);
+        assert_eq!(result.primary_text, item["expected"].as_str().unwrap());
+    }
+
+    let mut entry = LexiconEntry::new("王磊");
+    entry.category = LexiconCategory::PeopleBrand;
+    entry.aliases = vec!["王蕾".into()];
+    let format = |entry: &LexiconEntry, text: &str| {
+        let entries = std::slice::from_ref(entry);
+        ChineseFormatter::format(text, SceneMode::General, &AppSettings::default(), entries, None).primary_text
+    };
+    assert_eq!(format(&entry, "发给王蕾"), "发给王蕾", "a name nobody corrected may be another person");
+    entry.history_aliases = vec!["王蕾".into()];
+    assert_eq!(format(&entry, "发给王蕾"), "发给王磊");
+
+    assert!(ChineseFormatter::language_review_note("好的。", "OK.", "").is_some());
+    assert!(ChineseFormatter::language_review_note("好的。", "好。", "").is_none());
+}
+
+/// The regex engine gives up on such input. Ignoring that error used to loop forever.
+#[test]
+fn strict_guard_survives_long_runs_of_digits() {
+    let text = "1234567890".repeat(120);
+    let settings = AppSettings { rewrite_strict_guard: true, ..AppSettings::default() };
+    let polished = format!("{text}吧");
+    let _ = ChineseFormatter::format(&text, SceneMode::General, &settings, &[], Some(&polished));
+}
+
+#[test]
+fn conflicts_keep_their_order_and_count_an_alias_once() {
+    let entry = |term: &str, aliases: &[&str]| {
+        let mut e = LexiconEntry::new(term);
+        e.aliases = aliases.iter().map(|a| a.to_string()).collect();
+        e
+    };
+    let dir = TempDir::new("conflicts");
+    let mut store = LexiconStore::open(Some(dir.path().to_path_buf()), false);
+    store.entries = (0..12).map(|i| entry(&format!("词{i}"), &[&format!("别{}", i / 2)])).collect();
+    let first: Vec<String> = store.all_conflicts().into_iter().map(|c| c.message).collect();
+    assert_eq!(first.len(), 6);
+    for _ in 0..10 {
+        assert!(store.all_conflicts().into_iter().map(|c| c.message).eq(first.iter().cloned()));
+    }
+    store.entries = vec![entry("GitHub", &["git hub"])];
+    assert_eq!(store.detect_conflicts(&entry("Gitee", &["git hub", "Git Hub", "gitee"]), None).len(), 1);
 }

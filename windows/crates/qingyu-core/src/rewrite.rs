@@ -368,7 +368,7 @@ pub fn parse_extra_body(json_text: &str) -> Result<Map<String, Value>, RewriteEr
     Ok(map.clone())
 }
 
-fn shared_http_client(url: &Url) -> Result<&'static reqwest::Client, RewriteError> {
+pub(crate) fn shared_http_client(url: &Url) -> Result<&'static reqwest::Client, RewriteError> {
     static REMOTE: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
     static LOOPBACK_IP: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
     static LOOPBACK_HOST: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
@@ -736,10 +736,11 @@ impl OpenAICompatibleLLMRewriteProvider {
         }
 
         let resp = req.send().await.map_err(|e| {
-            let err = if e.is_timeout() {
-                RewriteError::Timeout
-            } else if is_loopback && e.is_connect() {
+            // A closed port on Windows can also run into the short loopback connect timeout.
+            let err = if is_loopback && e.is_connect() {
                 RewriteError::LocalServiceOffline(endpoint.to_string())
+            } else if e.is_timeout() {
+                RewriteError::Timeout
             } else {
                 RewriteError::ServerError(0, redact_secrets(&e.to_string(), &secrets))
             };
@@ -764,11 +765,8 @@ impl OpenAICompatibleLLMRewriteProvider {
             _ => {
                 let raw_msg = String::from_utf8_lossy(&bytes);
                 let mentions_temp = status == 400 && raw_msg.to_ascii_lowercase().contains("temperature");
-                let clipped: String = raw_msg.chars().take(180).collect();
-                return Err((
-                    RewriteError::ServerError(status, redact_secrets(&clipped, &secrets)),
-                    mentions_temp,
-                ));
+                let clipped = redact_secrets(&raw_msg, &secrets).chars().take(180).collect();
+                return Err((RewriteError::ServerError(status, clipped), mentions_temp));
             }
         }
 

@@ -1,22 +1,28 @@
 use std::collections::BTreeSet;
 
 use egui::{
-    vec2, Align, Color32, CornerRadius, CursorIcon, Frame, Layout, Margin, RichText, ScrollArea,
-    Sense, Stroke, Ui,
+    vec2, Align, Color32, CornerRadius, Frame, Id, Layout, Margin, RichText, ScrollArea, Stroke, Ui,
 };
 use qingyu_core::{
     ui_text, ui_text_fmt, AssociationRule, AssociationSource, ChineseFormatter,
 };
 use uuid::Uuid;
 
-use crate::icons::{draw_icon, Icon};
+use crate::icons::Icon;
 use crate::state::AppState;
 use crate::theme::{with_alpha, Theme, TypeScale};
 use crate::widgets::{
-    compact_switch, hairline_divider, matched_card, mini_switch, page_subtitle, page_title_bar, pill_tag,
-    primary_button, primary_button_enabled, section_card, split_row, stepper_button, styled_button,
+    compact_switch, hairline_divider, icon_button, matched_card, mini_switch, page_subtitle, page_title_bar, pill_tag,
+    primary_button, primary_button_enabled, secondary_button, section_card, split_row, stepper_button, styled_button,
     styled_text_edit, suggestion_chip, text_width, wrapped_height, ButtonStyle, PAGE_MARGIN,
 };
+
+const SCROLL_TO_FORM: &str = "assoc_scroll_to_form";
+
+/// Built-in groups are stored in Chinese and shown in the interface language.
+fn category_label(rule: &AssociationRule) -> String {
+    if rule.source == AssociationSource::Builtin { ui_text(&rule.category) } else { rule.category.clone() }
+}
 
 pub fn title_bar(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
     page_title_bar(ui, theme, &ui_text("联想与短语"), |ui| {
@@ -144,11 +150,13 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
 
                 // Inline add/edit form
                 if state.assoc_adding {
-                    section_card(ui, theme, 16, |ui| {
+                    let editing = state.assoc_editing_id.and_then(|id| state.associations.iter().find(|r| r.id == id).cloned());
+                    let mut close = false;
+                    let form = ui.scope(|ui| section_card(ui, theme, 16, |ui| {
                         let iw = ui.available_width();
                         ui.spacing_mut().item_spacing.y = 10.0;
                         ui.label(
-                            RichText::new(ui_text(if state.assoc_editing_id.is_some() {
+                            RichText::new(ui_text(if editing.is_some() {
                                 "编辑联想规则"
                             } else {
                                 "新增联想规则"
@@ -160,36 +168,50 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                             ui.spacing_mut().item_spacing.x = 10.0;
                             let trig_w = 160.0;
                             let cat_w = 110.0;
-                            let sug_w = (iw - trig_w - cat_w - 110.0).max(160.0);
+                            let lbl = ui_text(if editing.is_some() { "保存" } else { "添加" });
+                            let cancel = ui_text("取消");
+                            let buttons_w = text_width(ui, &lbl, theme.font_bold(TypeScale::Action)) + 2.0 * ButtonStyle::primary(theme).pad_x
+                                + text_width(ui, &cancel, theme.font(TypeScale::Action)) + 2.0 * ButtonStyle::secondary(theme).pad_x;
+                            let sug_w = (iw - trig_w - cat_w - buttons_w - 4.0 * 10.0).max(160.0);
                             styled_text_edit(ui, theme, &mut state.assoc_new_trigger, &ui_text("触发词（如：周报）"), false, trig_w, None);
                             styled_text_edit(ui, theme, &mut state.assoc_new_suggestion, &ui_text("续写建议（如：我周五下班前同步。）"), false, sug_w, None);
                             styled_text_edit(ui, theme, &mut state.assoc_new_category, &ui_text("常用续写"), false, cat_w, None);
                             let valid = !state.assoc_new_trigger.trim().is_empty() && !state.assoc_new_suggestion.trim().is_empty();
-                            let lbl = ui_text(if state.assoc_editing_id.is_some() { "保存" } else { "添加" });
                             if primary_button_enabled(ui, theme, &lbl, None, valid).clicked() {
-                                let cat = if state.assoc_new_category.trim().is_empty() {
-                                    ui_text("常用续写")
-                                } else {
-                                    state.assoc_new_category.trim().to_string()
+                                let typed = state.assoc_new_category.trim();
+                                let cat = match &editing {
+                                    // Shown translated, kept as stored unless it was really changed.
+                                    Some(rule) if typed == category_label(rule) => rule.category.clone(),
+                                    _ if typed.is_empty() => ui_text("常用续写"),
+                                    _ => typed.to_string(),
                                 };
+                                let (weight, enabled, source) =
+                                    editing.as_ref().map_or((18, true, AssociationSource::Custom), |r| (r.weight, r.enabled, r.source));
                                 let rule = AssociationRule::with_options(
                                     state.assoc_editing_id.unwrap_or_else(Uuid::new_v4),
                                     state.assoc_new_trigger.clone(),
                                     state.assoc_new_suggestion.clone(),
                                     cat,
-                                    18,
-                                    true,
-                                    AssociationSource::Custom,
+                                    weight,
+                                    enabled,
+                                    source,
                                 );
                                 state.save_association(rule);
-                                state.assoc_new_trigger.clear();
-                                state.assoc_new_suggestion.clear();
-                                state.assoc_new_category.clear();
-                                state.assoc_editing_id = None;
-                                state.assoc_adding = false;
+                                close = true;
                             }
+                            close |= secondary_button(ui, theme, &cancel, None).clicked();
                         });
-                    });
+                    }));
+                    if ui.data_mut(|d| d.remove_temp::<bool>(Id::new(SCROLL_TO_FORM))).is_some() {
+                        form.response.scroll_to_me(Some(Align::Center));
+                    }
+                    if close {
+                        state.assoc_new_trigger.clear();
+                        state.assoc_new_suggestion.clear();
+                        state.assoc_new_category.clear();
+                        state.assoc_editing_id = None;
+                        state.assoc_adding = false;
+                    }
                 }
 
                 // Search & category filter
@@ -292,6 +314,17 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                             });
                         hairline_divider(ui, theme.border);
 
+                        if rows.is_empty() {
+                            Frame::new().inner_margin(Margin::symmetric(16, 28)).show(ui, |ui| {
+                                ui.vertical_centered(|ui| {
+                                    ui.label(
+                                        RichText::new(ui_text("没有匹配的联想规则"))
+                                            .font(theme.font_bold(TypeScale::Section))
+                                            .color(theme.ink_secondary),
+                                    );
+                                });
+                            });
+                        }
                         for rule in &rows {
                             Frame::new().inner_margin(Margin::symmetric(16, 9)).show(ui, |ui| {
                                 ui.horizontal(|ui| {
@@ -315,12 +348,7 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                                     ui.allocate_ui_with_layout(vec2(col_cat, 28.0), Layout::left_to_right(Align::Center), |ui| {
                                         ui.set_width(col_cat);
                                         ui.set_max_width(col_cat);
-                                        let cat_lbl = if rule.source == AssociationSource::Builtin {
-                                            ui_text(&rule.category)
-                                        } else {
-                                            rule.category.clone()
-                                        };
-                                        pill_tag(ui, theme, &cat_lbl, theme.ink_secondary, theme.surface_subtle, Color32::TRANSPARENT, None);
+                                        pill_tag(ui, theme, &category_label(rule), theme.ink_secondary, theme.surface_subtle, Color32::TRANSPARENT, None);
                                     });
                                     ui.allocate_ui_with_layout(vec2(col_src, 28.0), Layout::left_to_right(Align::Center), |ui| {
                                         ui.set_width(col_src);
@@ -335,19 +363,14 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                                     ui.allocate_ui_with_layout(vec2(col_ops, 28.0), Layout::right_to_left(Align::Center), |ui| {
                                         ui.set_width(col_ops);
                                         ui.set_max_width(col_ops);
-                                        ui.spacing_mut().item_spacing.x = 8.0;
-                                        if draw_icon(ui, Icon::Trash, 14.0, theme.ink_tertiary)
-                                            .interact(Sense::click())
-                                            .on_hover_cursor(CursorIcon::PointingHand)
-                                            .clicked()
-                                        {
+                                        ui.spacing_mut().item_spacing.x = 2.0;
+                                        let mut button = |icon, tip| {
+                                            icon_button(ui, theme, icon, 28.0, 14.0, theme.ink_tertiary, Color32::TRANSPARENT, false, &ui_text(tip)).clicked()
+                                        };
+                                        if button(Icon::Trash, "删除") {
                                             delete_id = Some(rule.id);
                                         }
-                                        if draw_icon(ui, Icon::Edit, 14.0, theme.ink_tertiary)
-                                            .interact(Sense::click())
-                                            .on_hover_cursor(CursorIcon::PointingHand)
-                                            .clicked()
-                                        {
+                                        if button(Icon::Edit, "编辑") {
                                             edit_rule = Some(rule.clone());
                                         }
                                         let mut en = rule.enabled;
@@ -370,9 +393,10 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                 if let Some(r) = edit_rule {
                     state.assoc_adding = true;
                     state.assoc_editing_id = Some(r.id);
+                    state.assoc_new_category = category_label(&r);
                     state.assoc_new_trigger = r.trigger;
                     state.assoc_new_suggestion = r.suggestion;
-                    state.assoc_new_category = r.category;
+                    ui.data_mut(|d| d.insert_temp(Id::new(SCROLL_TO_FORM), true));
                 }
             });
         });

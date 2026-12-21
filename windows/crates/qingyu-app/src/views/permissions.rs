@@ -11,8 +11,8 @@ use crate::theme::{Theme, TypeScale};
 use crate::widgets::{
     centered_row, checkbox_row, choice_card, compact_switch, keycap_badge, matched_card,
     page_subtitle, page_title_bar, pill_size, pill_tag, primary_button, radio_mark, removable_chip,
-    secondary_button, section_card, segmented_control, setting_row, styled_button, styled_text_edit, text_width,
-    title_row, wrapped_height, ButtonStyle, PAGE_MARGIN,
+    secondary_button, section_card, segmented_control, set_button_row_height, setting_row, styled_button,
+    styled_text_edit, text_width, title_row, wrapped_height, ButtonStyle, PAGE_MARGIN,
 };
 
 const PRESET_ORDER: [HotkeyPreset; 4] = HotkeyPreset::ALL;
@@ -21,6 +21,7 @@ pub fn shortcut_editor(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
     let recording = state.capturing_hotkey && !state.capturing_cancel_key;
     let draft = if recording { state.hotkey_draft } else { state.settings.custom_hotkey };
     let active = !recording && state.settings.active_hotkey().is_some();
+    set_button_row_height(ui, theme, TypeScale::Action, theme.control_height());
     ui.horizontal_wrapped(|ui| {
         if state.capturing_cancel_key { ui.disable(); }
         ui.spacing_mut().item_spacing.x = 10.0;
@@ -66,6 +67,7 @@ fn cancel_key_editor(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
     let recording = state.capturing_cancel_key;
     let key = if recording { state.hotkey_draft } else { Some(state.settings.active_cancel_hotkey()) };
     let conflict = recording && key.is_some_and(|k| state.settings.conflicts_with_trigger(k));
+    set_button_row_height(ui, theme, TypeScale::Action, theme.control_height());
     ui.horizontal_wrapped(|ui| {
         if state.capturing_hotkey && !recording { ui.disable(); }
         ui.spacing_mut().item_spacing.x = 10.0;
@@ -170,18 +172,14 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                         ui.set_max_width(half);
                         matched_card(ui, theme, 16, ("perm_top", 1), false, |ui, _| {
                             ui.spacing_mut().item_spacing.y = 10.0;
-                            let tag = ui_text("已启用");
-                            let tag_size = pill_size(ui, theme, &tag, true);
+                            // Automatic insertion always checks the target; confirming by hand only does when asked to.
+                            let on = state.settings.commit_style == CommitStyle::DirectWithUndo || state.settings.guard_focus_change;
+                            let tag = ui_text(if on { "已启用" } else { "已关闭" });
+                            let (fg, bg) = if on { (theme.success, theme.success_soft) } else { (theme.ink_secondary, theme.surface_subtle) };
+                            let icon = on.then_some(Icon::CheckCircle);
+                            let tag_size = pill_size(ui, theme, &tag, on);
                             title_row(ui, theme, Some(Icon::Shield), &ui_text("自动输入与焦点保护"), tag_size, |ui| {
-                                pill_tag(
-                                    ui,
-                                    theme,
-                                    &tag,
-                                    theme.success,
-                                    theme.success_soft,
-                                    Color32::TRANSPARENT,
-                                    Some(Icon::CheckCircle),
-                                );
+                                pill_tag(ui, theme, &tag, fg, bg, Color32::TRANSPARENT, icon);
                             });
                             ui.add(
                                 egui::Label::new(
@@ -497,7 +495,12 @@ fn render_private_apps(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
         |ui| reset_clicked = styled_button(ui, theme, &reset, None, None, style, true).clicked(),
     );
     if reset_clicked {
-        state.settings.private_app_bundle_ids = default_private_apps();
+        // Brings back what was removed and keeps what was added.
+        for app in default_private_apps() {
+            if !state.settings.private_app_bundle_ids.contains(&app) {
+                state.settings.private_app_bundle_ids.push(app);
+            }
+        }
         state.persist_settings();
     }
 
@@ -505,9 +508,13 @@ fn render_private_apps(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(6.0, 7.0);
         let apps = &state.settings.private_app_bundle_ids;
+        let defaults = default_private_apps();
         for idx in private_app_display_order(apps) {
             let app = &apps[idx];
-            // Bundle identifiers come from macOS and never match here, so they stay in the background.
+            // The macOS defaults never match here. Bundle identifiers the user added stay in the background.
+            if is_bundle_identifier(app) && defaults.contains(app) {
+                continue;
+            }
             if removable_chip(ui, theme, Icon::Lock, app, is_bundle_identifier(app)) {
                 remove_idx = Some(idx);
             }
@@ -520,7 +527,7 @@ fn render_private_apps(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
 
     ui.horizontal(|ui| {
         let add_w = (ui.available_width() - 88.0).clamp(160.0, 280.0);
-        styled_text_edit(
+        let field = styled_text_edit(
             ui,
             theme,
             &mut state.new_private_app_draft,
@@ -532,7 +539,8 @@ fn render_private_apps(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
         let can_add = !state.new_private_app_draft.trim().is_empty();
         let mut st = ButtonStyle::secondary(theme);
         st.min_height = 30.0;
-        if styled_button(ui, theme, &ui_text("添加"), Some(Icon::Plus), None, st, can_add).clicked() {
+        let entered = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && can_add;
+        if styled_button(ui, theme, &ui_text("添加"), Some(Icon::Plus), None, st, can_add).clicked() || entered {
             if let Some(next) = normalize_private_app_entry(&state.new_private_app_draft) {
                 if !state.settings.is_private_app(&next) {
                     state.settings.private_app_bundle_ids.push(next);

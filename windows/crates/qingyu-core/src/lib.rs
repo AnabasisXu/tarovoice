@@ -41,7 +41,7 @@ pub use local_install::{
     MODEL_DOWNLOAD_URL, XASR_MODEL_URL, xasr_setup_prompt,
 };
 pub use models::{
-    default_private_apps, endpoint_origin, is_bundle_identifier, normalize_private_app_entry,
+    default_private_apps, has_query_or_userinfo, is_bundle_identifier, normalize_private_app_entry,
     private_app_display_order, redact_secrets, ASREngineMode, ASRError,
     ASRProviderKind, ASRResult, AppPalette, AppSettings, AppearanceMode, AppliedReplacement, AssociationItem,
     AssociationRule, AssociationSource, CandidateItem, CandidateSession, CandidateStyle,

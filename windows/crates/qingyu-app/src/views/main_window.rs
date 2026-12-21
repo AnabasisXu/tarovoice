@@ -10,8 +10,9 @@ use crate::state::{AppState, AppTab, LauncherState, UpdateDownloadState, APP_VER
 use crate::theme::{with_alpha, Theme, TypeScale};
 use crate::views::{associations, engines, history, lexicon, modes, permissions, sandbox, theme as theme_view};
 use crate::widgets::{
-    compact_switch, elided_galley, hairline_divider, icon_button, language_menu_ui, logo_mark, modal_backdrop,
-    primary_button, secondary_button, styled_button, window_buttons, window_drag_area, ButtonStyle,
+    compact_switch, elided_galley, hairline_divider, icon_button, keyboard_focus_ring, language_menu_ui, logo_mark,
+    modal_backdrop, primary_button, secondary_button, styled_button, text_width, window_buttons, window_drag_area,
+    ButtonStyle,
 };
 
 pub fn render_main_window(ctx: &egui::Context, theme: &Theme, state: &mut AppState) {
@@ -134,9 +135,7 @@ pub fn render_main_window(ctx: &egui::Context, theme: &Theme, state: &mut AppSta
                 AppTab::History => history::title_bar(ui, theme, state),
                 AppTab::Permissions => permissions::title_bar(ui, theme, state),
             }
-            if !state.recovered_audio_files.is_empty() {
-                render_recovered_audio_strip(ui, theme, state);
-            }
+            render_unfinished_strips(ui, theme, state);
             match state.selected_tab {
                 AppTab::Sandbox => sandbox::render(ui, theme, state),
                 AppTab::Lexicon => lexicon::render(ui, theme, state),
@@ -153,7 +152,10 @@ pub fn render_main_window(ctx: &egui::Context, theme: &Theme, state: &mut AppSta
 
     // Bottom floating status banner
     if let Some((msg, can_undo, _)) = state.status_banner.clone() {
-        let show_undo = can_undo && state.selected_tab == AppTab::Lexicon && state.latest_undo_label().is_some();
+        let show_undo = can_undo
+            && matches!(state.selected_tab, AppTab::Lexicon | AppTab::Associations)
+            && state.latest_undo_label().is_some();
+        let undo = ui_text("撤销");
         let mut clicked_undo = false;
         egui::Area::new(Id::new("status_banner"))
             .order(egui::Order::Foreground)
@@ -169,18 +171,17 @@ pub fn render_main_window(ctx: &egui::Context, theme: &Theme, state: &mut AppSta
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 10.0;
                             draw_icon(ui, Icon::Info, 16.0, theme.accent);
-                            ui.label(
-                                RichText::new(&msg)
-                                    .font(theme.font(TypeScale::Action))
-                                    .color(theme.ink),
-                            );
+                            // Long messages wrap inside the page instead of running over the sidebar.
+                            let undo_w = if show_undo { text_width(ui, &undo, theme.font(TypeScale::Action)) + 30.0 } else { 0.0 };
+                            let text_w = (ctx.screen_rect().width() - sidebar_w - 48.0 - 28.0 - 26.0 - undo_w).max(160.0);
+                            ui.label(ui.painter().layout(msg, theme.font(TypeScale::Action), theme.ink, text_w));
                             if show_undo {
                                 let mut st = ButtonStyle::accent_soft(theme);
                                 st.radius = 255;
                                 st.min_height = 26.0;
                                 st.pad_x = 10.0;
                                 st.border = Color32::TRANSPARENT;
-                                if styled_button(ui, theme, &ui_text("撤销"), None, None, st, true).clicked() {
+                                if styled_button(ui, theme, &undo, None, None, st, true).clicked() {
                                     clicked_undo = true;
                                 }
                             }
@@ -206,25 +207,55 @@ pub fn render_main_window(ctx: &egui::Context, theme: &Theme, state: &mut AppSta
         render_update_dialog(ctx, theme, state);
     }
     window_buttons(ctx, theme);
+    keyboard_focus_ring(ctx, theme);
 }
 
-fn render_recovered_audio_strip(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
-    let (open_clicked, delete_clicked, dismiss_clicked) =
-        render_recovered_audio_strip_ui(ui, theme, state.recovered_audio_files.len());
-    if open_clicked {
-        state.open_recovered_audio_folder();
-    } else if delete_clicked {
-        state.delete_recovered_audio_files();
-    } else if dismiss_clicked {
-        state.dismiss_recovered_audio_notice();
+/// Unfinished dictations, shown on every page until the user deals with them.
+fn render_unfinished_strips(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
+    if let Some((app, _)) = &state.unconfirmed_private_text {
+        let msg = ui_text_fmt("「{0}」有一段文字尚未上屏。隐私应用的内容不写入历史，退出后即清除。", &[app]);
+        match notice_strip(ui, theme, &msg, &[(ui_text("复制"), Some(Icon::Copy), false), (ui_text("丢弃"), None, true)]) {
+            Some(0) => state.copy_unconfirmed_private_text(),
+            Some(_) => state.unconfirmed_private_text = None,
+            None => {}
+        }
+    }
+    if state.recovered_audio_files.is_empty() {
+        return;
+    }
+    let count = state.recovered_audio_files.len().to_string();
+    // These recordings exist nowhere else, so deleting them takes a second click.
+    let confirm_id = Id::new("recovered_audio_confirm_delete");
+    if ui.data(|d| d.get_temp::<bool>(confirm_id)).unwrap_or(false) {
+        let msg = format!("{}{}", ui_text_fmt("删除 {0} 段未识别的录音？", &[&count]), ui_text("删除后无法恢复。"));
+        let clicked = notice_strip(ui, theme, &msg, &[(ui_text("确认删除"), None, true), (ui_text("取消"), None, false)]);
+        if clicked == Some(0) {
+            state.delete_recovered_audio_files();
+        }
+        if clicked.is_some() {
+            ui.data_mut(|d| d.insert_temp(confirm_id, false));
+        }
+        return;
+    }
+    let buttons = [
+        (ui_text("重试识别"), Some(Icon::Refresh), false),
+        (ui_text("打开文件夹"), Some(Icon::Folder), false),
+        (ui_text("删除"), None, true),
+        (ui_text("忽略"), None, false),
+    ];
+    match notice_strip(ui, theme, &ui_text_fmt("{0} 段录音尚未完成识别（保留 7 天）", &[&count]), &buttons) {
+        Some(0) => state.retry_recovered_audio(),
+        Some(1) => state.open_recovered_audio_folder(),
+        Some(2) => ui.data_mut(|d| d.insert_temp(confirm_id, true)),
+        Some(_) => state.dismiss_recovered_audio_notice(),
+        None => {}
     }
 }
 
-fn render_recovered_audio_strip_ui(ui: &mut Ui, theme: &Theme, count: usize) -> (bool, bool, bool) {
-    let msg = ui_text_fmt("检测到 {0} 个上次中断保存的录音文件（保留 7 天）", &[&count.to_string()]);
-    let mut open_clicked = false;
-    let mut delete_clicked = false;
-    let mut dismiss_clicked = false;
+/// One-line warning with buttons that moves the buttons below the text when space is short.
+/// Returns the index of the clicked button.
+fn notice_strip(ui: &mut Ui, theme: &Theme, msg: &str, buttons: &[(String, Option<Icon>, bool)]) -> Option<usize> {
+    let mut clicked = None;
     Frame::new()
         .fill(theme.warning_soft)
         .stroke(Stroke::new(1.0_f32, theme.warning_border))
@@ -238,107 +269,62 @@ fn render_recovered_audio_strip_ui(ui: &mut Ui, theme: &Theme, count: usize) -> 
         })
         .show(ui, |ui| {
             ui.set_width((ui.available_width()).max(200.0));
-            let mut ghost = ButtonStyle::subtle(theme);
-            ghost.min_height = 26.0;
-            ghost.pad_x = 9.0;
-            ghost.scale = TypeScale::Note;
-            let mut del = ghost;
-            del.fg = theme.danger;
-            let lbl_open = ui_text("打开文件夹");
-            let lbl_del = ui_text("删除");
-            let lbl_dismiss = ui_text("忽略");
-            let est_btn_w = |s: &str, has_icon: bool| {
-                ui.painter()
-                    .layout_no_wrap(s.to_string(), theme.font(TypeScale::Note), theme.ink)
-                    .size()
-                    .x
-                    + 20.0
-                    + if has_icon { 18.0 } else { 0.0 }
+            let mut button = |ui: &mut Ui, i: usize| {
+                let (label, icon, danger) = &buttons[i];
+                let mut style = ButtonStyle::subtle(theme);
+                style.min_height = 26.0;
+                style.pad_x = 9.0;
+                style.scale = TypeScale::Note;
+                if *danger {
+                    style.fg = theme.danger;
+                }
+                if styled_button(ui, theme, label, *icon, None, style, true).clicked() {
+                    clicked = Some(i);
+                }
             };
-            let btns_w = est_btn_w(&lbl_open, true)
-                + est_btn_w(&lbl_del, false)
-                + est_btn_w(&lbl_dismiss, false)
-                + 24.0;
-            let text_w = ui
-                .painter()
-                .layout_no_wrap(msg.clone(), theme.font(TypeScale::Action), theme.ink)
-                .size()
-                .x
-                + 28.0;
+            let width = |text: &str, scale: TypeScale| {
+                ui.painter().layout_no_wrap(text.to_owned(), theme.font(scale), theme.ink).size().x
+            };
+            let btns_w: f32 = buttons
+                .iter()
+                .map(|(label, icon, _)| width(label, TypeScale::Note) + 26.0 + if icon.is_some() { 18.0 } else { 0.0 })
+                .sum::<f32>()
+                + 6.0;
+            let text_w = width(msg, TypeScale::Action) + 28.0;
             let avail = ui.available_width();
+            let label = |ui: &mut Ui, wrap: bool| {
+                draw_icon(ui, Icon::AlertCircle, 15.0, theme.warning);
+                let text = egui::Label::new(RichText::new(msg).font(theme.font(TypeScale::Action)).color(theme.ink));
+                ui.add(if wrap { text.wrap() } else { text.truncate() });
+            };
             if text_w + btns_w <= avail {
                 let btn_h = (theme.font(TypeScale::Note).size + 14.0).max(26.0);
                 let row_h = (theme.font(TypeScale::Action).size + 14.0).max(btn_h + 2.0);
-                ui.allocate_ui_with_layout(
-                    vec2(avail, row_h),
-                    Layout::right_to_left(Align::Center),
-                    |ui| {
-                        ui.spacing_mut().item_spacing.x = 6.0;
-                        if styled_button(ui, theme, &lbl_dismiss, None, None, ghost, true).clicked()
-                        {
-                            dismiss_clicked = true;
-                        }
-                        if styled_button(ui, theme, &lbl_del, None, None, del, true).clicked() {
-                            delete_clicked = true;
-                        }
-                        if styled_button(
-                            ui,
-                            theme,
-                            &lbl_open,
-                            Some(Icon::Folder),
-                            None,
-                            ghost,
-                            true,
-                        )
-                        .clicked()
-                        {
-                            open_clicked = true;
-                        }
-                        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                            ui.spacing_mut().item_spacing.x = 8.0;
-                            draw_icon(ui, Icon::AlertCircle, 15.0, theme.warning);
-                            ui.add(
-                                egui::Label::new(
-                                    RichText::new(&msg)
-                                        .font(theme.font(TypeScale::Action))
-                                        .color(theme.ink),
-                                )
-                                .truncate(),
-                            );
-                        });
-                    },
-                );
+                ui.allocate_ui_with_layout(vec2(avail, row_h), Layout::right_to_left(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    for i in (0..buttons.len()).rev() {
+                        button(ui, i);
+                    }
+                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        label(ui, false);
+                    });
+                });
             } else {
                 ui.spacing_mut().item_spacing.y = 6.0;
                 ui.horizontal_top(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
-                    draw_icon(ui, Icon::AlertCircle, 15.0, theme.warning);
-                    ui.add(
-                        egui::Label::new(
-                            RichText::new(&msg)
-                                .font(theme.font(TypeScale::Action))
-                                .color(theme.ink),
-                        )
-                        .wrap(),
-                    );
+                    label(ui, true);
                 });
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-                    if styled_button(ui, theme, &lbl_open, Some(Icon::Folder), None, ghost, true)
-                        .clicked()
-                    {
-                        open_clicked = true;
-                    }
-                    if styled_button(ui, theme, &lbl_del, None, None, del, true).clicked() {
-                        delete_clicked = true;
-                    }
-                    if styled_button(ui, theme, &lbl_dismiss, None, None, ghost, true).clicked() {
-                        dismiss_clicked = true;
+                    for i in 0..buttons.len() {
+                        button(ui, i);
                     }
                 });
             }
         });
-    (open_clicked, delete_clicked, dismiss_clicked)
+    clicked
 }
 
 fn nav_row(
@@ -969,7 +955,7 @@ mod tests {
     }
 
     #[test]
-    fn recovered_audio_strip_stays_compact_inside_central_panel() {
+    fn notice_strip_stays_compact_inside_central_panel() {
         for &(w, large) in &[(1200.0_f32, false), (1200.0, true), (640.0, true)] {
             let ctx = test_ctx();
             let theme = Theme::new(AppPalette::MonoWarmGray, false, large);
@@ -984,7 +970,8 @@ mod tests {
                     .frame(Frame::new().fill(theme.canvas).inner_margin(Margin::ZERO))
                     .show(ctx, |ui| {
                         let before_y = ui.cursor().top();
-                        let _ = render_recovered_audio_strip_ui(ui, &theme, 1);
+                        let buttons = ["重试识别", "打开文件夹", "删除", "忽略"].map(|b| (b.to_owned(), Some(Icon::Folder), false));
+                        let _ = notice_strip(ui, &theme, "3 段录音尚未完成识别（保留 7 天）", &buttons);
                         let after_y = ui.cursor().top();
                         strip_h = after_y - before_y;
                         below_top = after_y;

@@ -213,7 +213,7 @@ impl CommitStyle {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum LexiconCategory {
     #[default]
@@ -223,6 +223,13 @@ pub enum LexiconCategory {
     PeopleBrand,
     Phrase,
     Custom,
+}
+
+impl<'de> Deserialize<'de> for LexiconCategory {
+    /// A category added by a newer version must not make the entry unreadable.
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(Self::from_raw(&String::deserialize(deserializer)?).unwrap_or(Self::Custom))
+    }
 }
 
 impl LexiconCategory {
@@ -1011,8 +1018,7 @@ impl<'de> Deserialize<'de> for HistoryRecord {
             .map_err(serde::de::Error::custom)?;
         let active_app_name: String = serde_json::from_value(req("activeAppName")?.clone())
             .map_err(serde::de::Error::custom)?;
-        let scene: SceneMode =
-            serde_json::from_value(req("scene")?.clone()).map_err(serde::de::Error::custom)?;
+        let scene = decode_field(obj, "scene").unwrap_or(SceneMode::General);
         let raw_text: String =
             serde_json::from_value(req("rawText")?.clone()).map_err(serde::de::Error::custom)?;
         let final_text: String =
@@ -1802,14 +1808,30 @@ pub fn private_app_display_order(apps: &[String]) -> Vec<usize> {
     order
 }
 
-/// `com.apple.Terminal`, as opposed to `keepass.exe`.
+/// `com.apple.Terminal` or `org.alacritty`, as opposed to `keepass.exe`.
 pub fn is_bundle_identifier(app: &str) -> bool {
-    !app.to_ascii_lowercase().ends_with(".exe") && app.split('.').filter(|p| !p.is_empty()).count() >= 3
+    let lower = app.to_ascii_lowercase();
+    let parts: Vec<&str> = lower.split('.').filter(|p| !p.is_empty()).collect();
+    !lower.ends_with(".exe") && (parts.len() >= 3 || (parts.len() == 2 && matches!(parts[0], "com" | "org" | "net" | "dev" | "io")))
 }
+
+const WINDOWS_PRIVATE_APPS: [&str; 11] = [
+    "1password.exe",
+    "keepass.exe",
+    "keepassxc.exe",
+    "bitwarden.exe",
+    "windowsterminal.exe",
+    "wt.exe",
+    "powershell.exe",
+    "pwsh.exe",
+    "cmd.exe",
+    "credentialuibroker.exe",
+    "mstsc.exe",
+];
 
 pub fn default_private_apps() -> Vec<String> {
     [
-        // macOS bundle IDs (matching v0.6.0)
+        // macOS bundle IDs, kept in step with AppSettings in Models.swift
         "com.apple.keychainaccess",
         "com.apple.Passwords",
         "com.agilebits.onepassword7",
@@ -1817,20 +1839,16 @@ pub fn default_private_apps() -> Vec<String> {
         "com.apple.Terminal",
         "com.googlecode.iterm2",
         "com.mitchellh.ghostty",
-        // Windows executables
-        "1password.exe",
-        "keepass.exe",
-        "keepassxc.exe",
-        "bitwarden.exe",
-        "windowsterminal.exe",
-        "wt.exe",
-        "powershell.exe",
-        "pwsh.exe",
-        "cmd.exe",
-        "credentialuibroker.exe",
-        "mstsc.exe",
+        "com.bitwarden.desktop",
+        "org.keepassxc.keepassxc",
+        "dev.warp.Warp-Stable",
+        "net.kovidgoyal.kitty",
+        "org.alacritty",
+        "com.github.wez.wezterm",
+        "com.termius.mac",
     ]
     .into_iter()
+    .chain(WINDOWS_PRIVATE_APPS)
     .map(str::to_string)
     .collect()
 }
@@ -1885,6 +1903,9 @@ pub struct AppSettings {
 
     #[serde(rename = "privateAppBundleIDs")]
     pub private_app_bundle_ids: Vec<String>,
+    /// Written by the Mac app and passed through, so it does not add its defaults again.
+    pub private_app_defaults_version: i64,
+    pub windows_private_apps_added: bool,
 
     pub commit_style: CommitStyle,
     pub default_scene: SceneMode,
@@ -1957,6 +1978,8 @@ impl Default for AppSettings {
             rewrite_strict_guard: false,
 
             private_app_bundle_ids: default_private_apps(),
+            private_app_defaults_version: 1,
+            windows_private_apps_added: true,
 
             commit_style: CommitStyle::DirectWithUndo,
             default_scene: SceneMode::Auto,
@@ -2028,40 +2051,19 @@ impl AppSettings {
     }
 
     /// Safely updates a cloud provider's config.
-    /// If the endpoint changes: clears upload consent for that provider; for `OpenAICompatibleCloud`,
-    /// also clears an unchanged `api_key_env_var`, removes stale `custom_credential_endpoints`
-    /// entries, and returns the previous origin (if changed) so the caller can purge any stale key.
-    pub fn set_cloud_config(
-        &mut self,
-        mode: ASREngineMode,
-        mut config: CloudASRConfig,
-    ) -> Option<String> {
-        if !mode.is_cloud() {
-            return None;
+    /// If the endpoint changes: clears upload consent for that provider and, for
+    /// `OpenAICompatibleCloud`, an unchanged `api_key_env_var`. A saved key stays with the address it
+    /// was saved for, see `credential_matches_endpoint`.
+    pub fn set_cloud_config(&mut self, mode: ASREngineMode, mut config: CloudASRConfig) {
+        // Such an address cannot be used, and a key pasted into it would end up in settings.json.
+        if !mode.is_cloud() || has_query_or_userinfo(&config.endpoint) {
+            return;
         }
         let previous = self.cloud_config(mode);
-        let mut stale_origin = None;
-
         if config.endpoint != previous.endpoint {
             self.set_upload_consent(mode, false);
-            if mode == ASREngineMode::OpenAICompatibleCloud {
-                if config.api_key_env_var == previous.api_key_env_var {
-                    config.api_key_env_var.clear();
-                }
-                let prev_origin = endpoint_origin(&previous.endpoint);
-                let next_origin = endpoint_origin(&config.endpoint);
-                let had_bound = !self.custom_credential_endpoints.is_empty();
-                self.custom_credential_endpoints
-                    .retain(|_, ep| ep == &config.endpoint);
-                if prev_origin != next_origin {
-                    stale_origin = prev_origin.or_else(|| {
-                        if had_bound && !previous.endpoint.is_empty() {
-                            Some(previous.endpoint.clone())
-                        } else {
-                            None
-                        }
-                    });
-                }
+            if mode == ASREngineMode::OpenAICompatibleCloud && config.api_key_env_var == previous.api_key_env_var {
+                config.api_key_env_var.clear();
             }
         }
 
@@ -2072,7 +2074,6 @@ impl AppSettings {
             self.cloud_asr_model = config.model;
             self.cloud_asr_key_env_var = config.api_key_env_var;
         }
-        stale_origin
     }
 
     pub fn bind_custom_credential_endpoint(
@@ -2161,6 +2162,28 @@ impl AppSettings {
         } else {
             raw.to_string()
         }
+    }
+
+    /// The speech key may only go to a host that already receives it.
+    pub fn can_reuse_speech_key(
+        &self,
+        preset_id: Option<&str>,
+        config: Option<&crate::rewrite_presets::RewriteProviderConfig>,
+    ) -> bool {
+        let id = preset_id.unwrap_or(&self.rewrite_preset_id);
+        let preset = crate::rewrite_presets::RewritePresetCatalog::shared().preset(id);
+        let Some(mode) = preset.reusable_asr() else {
+            return false;
+        };
+        let host = |address: &str| {
+            Url::parse(address.trim()).ok().and_then(|u| u.host_str().map(str::to_ascii_lowercase))
+        };
+        let Some(target) = host(&self.effective_rewrite_endpoint(Some(id), config)) else {
+            return false;
+        };
+        [&preset.endpoint, &self.cloud_config(mode).endpoint]
+            .into_iter()
+            .any(|known| host(known).as_ref() == Some(&target))
     }
 
     pub fn set_rewrite_config(
@@ -2343,8 +2366,8 @@ impl<'de> Deserialize<'de> for AppSettings {
         if let Some(x) = decode_field(obj, "localQwenURL") {
             s.local_qwen_url = x;
         }
-        if let Some(x) = decode_field(obj, "asrTimeoutSeconds") {
-            s.asr_timeout_seconds = x;
+        if let Some(x) = decode_field::<f64>(obj, "asrTimeoutSeconds") {
+            s.asr_timeout_seconds = x.clamp(5.0, 600.0);
         }
         if let Some(x) = decode_field(obj, "allowExternalAudioUpload") {
             s.allow_external_audio_upload = x;
@@ -2383,6 +2406,15 @@ impl<'de> Deserialize<'de> for AppSettings {
         if let Some(x) = decode_field(obj, "cloudASREndpoint") {
             s.cloud_asr_endpoint = x;
         }
+        for config in s.cloud_provider_configs.values_mut() {
+            if has_query_or_userinfo(&config.endpoint) {
+                config.endpoint.clear();
+            }
+        }
+        if has_query_or_userinfo(&s.cloud_asr_endpoint) {
+            s.cloud_asr_endpoint.clear();
+        }
+        s.custom_credential_endpoints.retain(|_, endpoint| !has_query_or_userinfo(endpoint));
         if let Some(x) = decode_field(obj, "cloudASRModel") {
             s.cloud_asr_model = x;
         }
@@ -2481,6 +2513,15 @@ impl<'de> Deserialize<'de> for AppSettings {
         }
         if let Some(x) = decode_field(obj, "privateAppBundleIDs") {
             s.private_app_bundle_ids = x;
+            s.private_app_defaults_version = decode_field(obj, "privateAppDefaultsVersion").unwrap_or(0);
+            s.windows_private_apps_added = decode_field(obj, "windowsPrivateAppsAdded").unwrap_or(false);
+            // Settings written on a Mac name no Windows program, which would leave every password
+            // manager and terminal here unprotected. A list the user emptied on Windows stays empty.
+            let has_windows = s.private_app_bundle_ids.iter().any(|a| a.to_ascii_lowercase().ends_with(".exe"));
+            if !has_windows && !s.windows_private_apps_added {
+                s.private_app_bundle_ids.extend(WINDOWS_PRIVATE_APPS.map(str::to_string));
+            }
+            s.windows_private_apps_added = true;
         }
         if let Some(x) = decode_field(obj, "commitStyle") {
             s.commit_style = x;
@@ -2521,8 +2562,8 @@ impl<'de> Deserialize<'de> for AppSettings {
         if let Some(x) = decode_field(obj, "enableAssociations") {
             s.enable_associations = x;
         }
-        if let Some(x) = decode_field(obj, "maxAssociations") {
-            s.max_associations = x;
+        if let Some(x) = decode_field::<usize>(obj, "maxAssociations") {
+            s.max_associations = x.min(20);
         }
         if let Some(x) = decode_field(obj, "autoLearnCorrections") {
             s.auto_learn_corrections = x;
@@ -3072,15 +3113,8 @@ impl EngineEndpoint {
     }
 }
 
-pub fn endpoint_origin(raw: &str) -> Option<String> {
-    let url = Url::parse(raw.trim()).ok()?;
-    let host = url.host_str()?;
-    let scheme = url.scheme();
-    if let Some(port) = url.port() {
-        Some(format!("{scheme}://{host}:{port}"))
-    } else {
-        Some(format!("{scheme}://{host}"))
-    }
+pub fn has_query_or_userinfo(endpoint: &str) -> bool {
+    endpoint.contains(['?', '#', '@'])
 }
 
 /// Replaces all non-empty secrets (longest-first) with `[REDACTED]`, collapses whitespace,

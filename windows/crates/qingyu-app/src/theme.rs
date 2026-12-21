@@ -176,6 +176,10 @@ pub enum FloatingChrome {
     Square,
 }
 
+/// Stop button while recording. White text stays readable on it in both appearances, unlike on the
+/// light red `danger` of dark mode.
+pub const RECORDING_BG: Color32 = Color32::from_rgb(181, 38, 36);
+
 #[allow(dead_code)]
 #[derive(Clone, Copy, Debug)]
 pub struct Theme {

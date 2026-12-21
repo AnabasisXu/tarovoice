@@ -791,12 +791,15 @@ mod imp {
 
     pub(super) fn current_monitor_work_area() -> MonitorInfo {
         let mut pt = POINT::default();
-        if unsafe { GetCursorPos(&mut pt) }.is_ok() {
-            let hmon = unsafe { MonitorFromPoint(pt, MONITOR_DEFAULTTOPRIMARY) };
-            if !hmon.0.is_null() {
-                if let Some(info) = monitor_info_from_handle(hmon) {
-                    return info;
-                }
+        let _ = unsafe { GetCursorPos(&mut pt) };
+        monitor_at(pt.x, pt.y)
+    }
+
+    pub(super) fn monitor_at(x: i32, y: i32) -> MonitorInfo {
+        let hmon = unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTOPRIMARY) };
+        if !hmon.0.is_null() {
+            if let Some(info) = monitor_info_from_handle(hmon) {
+                return info;
             }
         }
         all_monitors()
@@ -1177,6 +1180,19 @@ pub fn current_monitor_work_area() -> MonitorInfo {
     }
     #[cfg(not(windows))]
     {
+        default_monitor()
+    }
+}
+
+/// Monitor that contains a point in physical pixels.
+pub fn monitor_at(x: i32, y: i32) -> MonitorInfo {
+    #[cfg(windows)]
+    {
+        imp::monitor_at(x, y)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (x, y);
         default_monitor()
     }
 }

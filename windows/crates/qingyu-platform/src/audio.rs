@@ -36,6 +36,8 @@ pub struct AudioLevelSample {
 pub struct RecordedAudio {
     pub path: PathBuf,
     pub duration_secs: f32,
+    /// The microphone or the disk failed before `stop()`; the file holds what came before.
+    pub interrupted: bool,
 }
 
 struct MeterState {
@@ -57,6 +59,7 @@ impl Default for MeterState {
 struct ActiveCapture {
     stop_tx: mpsc::Sender<()>,
     path: PathBuf,
+    failed: Arc<AtomicBool>,
     handle: JoinHandle<Result<(PathBuf, f32), String>>,
 }
 
@@ -133,7 +136,8 @@ impl AudioRecorder {
         cpal::default_host().default_input_device().is_some()
     }
 
-    pub fn start(&self) -> Result<(), String> {
+    /// `private` recordings get their own file prefix, so they are never kept past this run.
+    pub fn start(&self, private: bool) -> Result<(), String> {
         let mut active_guard = self.active.lock().map_err(|_| ui_text("录音状态锁异常"))?;
         if active_guard.is_some() && self.recording.load(Ordering::Acquire) {
             return Ok(());
@@ -153,8 +157,11 @@ impl AudioRecorder {
 
         let temp_dir = std::env::temp_dir().join("qingyu-audio");
         create_private_dir(&temp_dir)?;
-        let path = temp_dir.join(format!("rec-{}.wav", uuid::Uuid::new_v4()));
+        let prefix = if private { PRIVATE_PREFIX } else { RECORDING_PREFIX };
+        let path = temp_dir.join(format!("{prefix}{}.wav", uuid::Uuid::new_v4()));
         let worker_path = path.clone();
+        let failed = Arc::new(AtomicBool::new(false));
+        let worker_failed = Arc::clone(&failed);
 
         let (stop_tx, stop_rx) = mpsc::channel::<()>();
         let (ready_tx, ready_rx) = mpsc::sync_channel::<Result<(), String>>(1);
@@ -164,7 +171,7 @@ impl AudioRecorder {
         let handle = std::thread::Builder::new()
             .name("qingyu-audio-capture".to_string())
             .spawn(move || {
-                let res = run_capture_worker(&worker_path, ready_tx, stop_rx, meter, &recording_flag);
+                let res = run_capture_worker(&worker_path, ready_tx, stop_rx, meter, &recording_flag, worker_failed);
                 recording_flag.store(false, Ordering::Release);
                 res
             })
@@ -176,6 +183,7 @@ impl AudioRecorder {
                 *active_guard = Some(ActiveCapture {
                     stop_tx,
                     path,
+                    failed,
                     handle,
                 });
                 Ok(())
@@ -232,6 +240,7 @@ impl AudioRecorder {
                     Ok(Some(RecordedAudio {
                         path,
                         duration_secs,
+                        interrupted: capture.failed.load(Ordering::Acquire),
                     }))
                 }
             }
@@ -250,6 +259,13 @@ impl AudioRecorder {
 
     pub fn current_path(&self) -> Option<PathBuf> {
         self.active.lock().ok()?.as_ref().map(|capture| capture.path.clone())
+    }
+
+    /// True once the microphone or the disk failed. Nothing more is being recorded.
+    pub fn is_interrupted(&self) -> bool {
+        self.active
+            .lock()
+            .is_ok_and(|g| g.as_ref().is_some_and(|c| c.failed.load(Ordering::Acquire)))
     }
 
     pub fn is_recording(&self) -> bool {
@@ -304,7 +320,7 @@ impl AudioRecorder {
             let valid_name = path
                 .file_name()
                 .and_then(|n| n.to_str())
-                .is_some_and(|n| n.starts_with("recovered-") && n.ends_with(".wav"));
+                .is_some_and(|n| (n.starts_with("recovered-") || n.starts_with(PRIVATE_PREFIX)) && n.ends_with(".wav"));
             if valid_name
                 && std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_file())
                 && std::fs::remove_file(path).is_ok()
@@ -315,7 +331,17 @@ impl AudioRecorder {
         removed
     }
 
-    /// Removes stale recordings left behind by a crash or a killed process, and promotes
+    pub fn is_private_recording(path: &Path) -> bool {
+        path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with(PRIVATE_PREFIX))
+    }
+
+    /// Length of one of our 16 kHz mono PCM16 files, from its size.
+    pub fn duration_ms(path: &Path) -> i64 {
+        let bytes = std::fs::metadata(path).map_or(0, |m| m.len());
+        (bytes.saturating_sub(WAV_HEADER_BYTES) / 2 * 1000 / u64::from(TARGET_SAMPLE_RATE)) as i64
+    }
+
+    /// Removes stale or private recordings left behind by a crash or a killed process, and promotes
     /// non-empty fresh `rec-*.wav` files to `recovered-*.wav`. Only call this while holding
     /// the single-instance guard, so no other QingYu process can own a file in the directory.
     pub fn sweep_stale_temp_files() {
@@ -325,16 +351,43 @@ impl AudioRecorder {
 
 const RECOVERED_MAX_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 const MIN_NONEMPTY_WAV_BYTES: u64 = 45;
+const WAV_HEADER_BYTES: u64 = 44;
+const RECORDING_PREFIX: &str = "rec-";
+const PRIVATE_PREFIX: &str = "private-";
+
+/// A killed process leaves the sizes from the last flush, so players see a shorter or empty file.
+fn repair_wav_header(path: &Path) -> std::io::Result<()> {
+    use std::io::{Read, Seek, SeekFrom, Write};
+    let mut file = std::fs::OpenOptions::new().read(true).write(true).open(path)?;
+    let len = file.metadata()?.len();
+    let mut header = [0u8; WAV_HEADER_BYTES as usize];
+    file.read_exact(&mut header)?;
+    if &header[..4] != b"RIFF" || &header[8..16] != b"WAVEfmt " || &header[36..40] != b"data" {
+        return Ok(());
+    }
+    let data = u32::try_from((len - WAV_HEADER_BYTES) & !1).unwrap_or(u32::MAX - 36);
+    if header[40..44] == data.to_le_bytes() {
+        return Ok(());
+    }
+    file.seek(SeekFrom::Start(4))?;
+    file.write_all(&(data + 36).to_le_bytes())?;
+    file.seek(SeekFrom::Start(40))?;
+    file.write_all(&data.to_le_bytes())
+}
 
 fn preserve_recording_file(path: &Path) -> Option<PathBuf> {
     if !std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_file()) {
         return None;
     }
     let name = path.file_name()?.to_str()?;
-    let suffix = name.strip_prefix("rec-")?;
+    if name.starts_with("recovered-") {
+        return Some(path.to_path_buf());
+    }
+    let suffix = name.strip_prefix(RECORDING_PREFIX)?;
     if !suffix.ends_with(".wav") {
         return None;
     }
+    let _ = repair_wav_header(path);
     let dest = path.with_file_name(format!("recovered-{suffix}"));
     std::fs::rename(path, &dest).ok()?;
     Some(dest)
@@ -361,7 +414,7 @@ fn list_recovered_in(dir: &Path) -> Vec<PathBuf> {
 
 /// Promotes non-empty fresh `rec-*.wav` regular files (left behind by a crash or killed
 /// transcription/retry) to `recovered-*.wav`, and deletes empty/header-only `rec-*.wav`
-/// as well as any `rec-*.wav` or `recovered-*.wav` older than 7 days. Returns how many
+/// as well as any `private-*.wav`, and `rec-*.wav` or `recovered-*.wav` older than 7 days. Returns how many
 /// files were removed. Anything else (other files, sub-directories, symlinks) is left alone.
 fn sweep_recordings_in(dir: &Path) -> usize {
     let Ok(entries) = std::fs::read_dir(dir) else {
@@ -383,7 +436,11 @@ fn sweep_recordings_in(dir: &Path) -> usize {
             .and_then(|m| m.modified().ok())
             .and_then(|m| now.duration_since(m).ok())
             .is_some_and(|age| age > RECOVERED_MAX_AGE);
-        if name.starts_with("rec-") && name.ends_with(".wav") {
+        if name.starts_with(PRIVATE_PREFIX) && name.ends_with(".wav") {
+            if std::fs::remove_file(&path).is_ok() {
+                removed += 1;
+            }
+        } else if name.starts_with(RECORDING_PREFIX) && name.ends_with(".wav") {
             let has_audio = meta.as_ref().is_some_and(|m| m.len() >= MIN_NONEMPTY_WAV_BYTES);
             if has_audio && !is_expired && preserve_recording_file(&path).is_some() {
                 continue;
@@ -436,7 +493,9 @@ struct CaptureSink {
     scratch_mono: Vec<f32>,
     scratch_resampled: Vec<f32>,
     samples_written: u64,
+    unflushed: usize,
     write_error: Option<String>,
+    failed: Arc<AtomicBool>,
 }
 
 impl CaptureSink {
@@ -445,15 +504,18 @@ impl CaptureSink {
         src_rate: u32,
         channels: usize,
         meter: Arc<Mutex<MeterState>>,
+        failed: Arc<AtomicBool>,
     ) -> Self {
         Self {
             writer: Some(writer),
-            resampler: MonoResampler::new(src_rate, TARGET_SAMPLE_RATE, channels),
+            resampler: MonoResampler::with_low_pass(src_rate, TARGET_SAMPLE_RATE, channels),
             meter_acc: MeterAccumulator::new(meter),
             scratch_mono: Vec::with_capacity(2048),
             scratch_resampled: Vec::with_capacity(2048),
             samples_written: 0,
+            unflushed: 0,
             write_error: None,
+            failed,
         }
     }
 
@@ -466,11 +528,21 @@ impl CaptureSink {
             .push_interleaved_with_scratch(interleaved, &mut self.scratch_mono, &mut self.scratch_resampled);
         self.meter_acc.push(&self.scratch_resampled);
         if let Some(writer) = self.writer.as_mut() {
-            for &sample in &self.scratch_resampled {
-                if let Err(e) = writer.write_sample(f32_to_i16(sample)) {
-                    self.write_error = Some(qingyu_core::ui_text_fmt("写入录音文件失败：{0}", &[&e.to_string()]));
-                    return;
-                }
+            self.unflushed += self.scratch_resampled.len();
+            // Flushing also updates the header, so a killed process leaves a playable file.
+            let flush = self.unflushed >= TARGET_SAMPLE_RATE as usize;
+            let result = self
+                .scratch_resampled
+                .iter()
+                .try_for_each(|&s| writer.write_sample(f32_to_i16(s)))
+                .and_then(|()| if flush { writer.flush() } else { Ok(()) });
+            if let Err(e) = result {
+                self.write_error = Some(qingyu_core::ui_text_fmt("写入录音文件失败：{0}", &[&e.to_string()]));
+                self.failed.store(true, Ordering::Release);
+                return;
+            }
+            if flush {
+                self.unflushed = 0;
             }
             self.samples_written = self
                 .samples_written
@@ -485,6 +557,7 @@ fn run_capture_worker(
     stop_rx: mpsc::Receiver<()>,
     meter: Arc<Mutex<MeterState>>,
     recording_flag: &AtomicBool,
+    failed: Arc<AtomicBool>,
 ) -> Result<(PathBuf, f32), String> {
     let host = cpal::default_host();
     let device = match host.default_input_device() {
@@ -521,10 +594,11 @@ fn run_capture_worker(
         m.current_level = ACTIVE_BAR_LEVEL;
         m.started_at = Some(Instant::now());
     }
-    let sink = Arc::new(Mutex::new(CaptureSink::new(writer, src_rate, channels, meter)));
+    let sink = Arc::new(Mutex::new(CaptureSink::new(writer, src_rate, channels, meter, Arc::clone(&failed))));
     let stream_err = Arc::new(Mutex::new(None::<String>));
     let err_slot = Arc::clone(&stream_err);
     let err_fn = move |err: cpal::StreamError| {
+        failed.store(true, Ordering::Release);
         if let Ok(mut g) = err_slot.lock() {
             if g.is_none() {
                 *g = Some(qingyu_core::ui_text_fmt("音频流中断：{0}", &[&err.to_string()]));
@@ -609,15 +683,18 @@ fn run_capture_worker(
     let mut guard = sink.lock().map_err(|_| ui_text("录音写入锁异常"))?;
     let samples = guard.samples_written;
     let write_err = guard.write_error.take();
-    if let Some(writer) = guard.writer.take() {
+    let finalized = guard.writer.take().map_or(Ok(()), |writer| {
         writer
             .finalize()
-            .map_err(|e| qingyu_core::ui_text_fmt("完成 WAV 文件头写入失败：{0}", &[&e.to_string()]))?;
-    }
+            .map_err(|e| qingyu_core::ui_text_fmt("完成 WAV 文件头写入失败：{0}", &[&e.to_string()]))
+    });
     drop(guard);
 
-    if let Some(err) = write_err {
-        return Err(err);
+    if let Some(err) = write_err.or(finalized.err()) {
+        // The disk failed. Keep and transcribe whatever did reach it.
+        let _ = repair_wav_header(path);
+        let saved = AudioRecorder::duration_ms(path) as f32 / 1000.0;
+        return if saved < MIN_RECORDING_SECS { Err(err) } else { Ok((path.to_path_buf(), saved)) };
     }
     if samples == 0 {
         if let Some(err) = stream_err.lock().ok().and_then(|mut g| g.take()) {
@@ -698,9 +775,61 @@ pub(crate) struct MonoResampler {
     channels: usize,
     pos: f64,
     prev_sample: Option<f32>,
+    low_pass: Option<LowPass>,
+}
+
+/// Without this, everything above 8 kHz (most of "s", "sh" and "x") folds back into the speech band
+/// when a 48 kHz microphone is reduced to 16 kHz.
+struct LowPass {
+    taps: Vec<f32>,
+    history: Vec<f32>,
+}
+
+impl LowPass {
+    const CUTOFF_HZ: f64 = 7_200.0;
+    const HALF_WIDTH_SECS: f64 = 0.000_8;
+
+    /// Windowed-sinc filter, normalized to pass steady signals unchanged.
+    fn new(src_rate: u32) -> Self {
+        let rate = f64::from(src_rate);
+        let half = (Self::HALF_WIDTH_SECS * rate).ceil() as i32;
+        let cutoff = 2.0 * Self::CUTOFF_HZ / rate;
+        let mut taps: Vec<f64> = (-half..=half)
+            .map(|i| {
+                let x = f64::from(i);
+                let sinc = if i == 0 {
+                    cutoff
+                } else {
+                    (std::f64::consts::PI * cutoff * x).sin() / (std::f64::consts::PI * x)
+                };
+                sinc * (0.54 + 0.46 * (std::f64::consts::PI * x / f64::from(half)).cos())
+            })
+            .collect();
+        let sum: f64 = taps.iter().sum();
+        taps.iter_mut().for_each(|t| *t /= sum);
+        Self {
+            history: vec![0.0; taps.len() - 1],
+            taps: taps.into_iter().map(|t| t as f32).collect(),
+        }
+    }
+
+    fn apply(&mut self, mono: &mut [f32]) {
+        let keep = self.history.len();
+        self.history.extend_from_slice(mono);
+        for (out, window) in mono.iter_mut().zip(self.history.windows(self.taps.len())) {
+            *out = window.iter().zip(&self.taps).map(|(s, t)| s * t).sum();
+        }
+        self.history.drain(..self.history.len() - keep);
+    }
 }
 
 impl MonoResampler {
+    pub(crate) fn with_low_pass(src_rate: u32, dst_rate: u32, channels: usize) -> Self {
+        let mut resampler = Self::new(src_rate, dst_rate, channels);
+        resampler.low_pass = (src_rate > dst_rate).then(|| LowPass::new(src_rate));
+        resampler
+    }
+
     pub(crate) fn new(src_rate: u32, dst_rate: u32, channels: usize) -> Self {
         Self {
             src_rate: src_rate.max(1),
@@ -708,6 +837,7 @@ impl MonoResampler {
             channels: channels.max(1),
             pos: 0.0,
             prev_sample: None,
+            low_pass: None,
         }
     }
 
@@ -736,6 +866,9 @@ impl MonoResampler {
         }
         if mono.is_empty() {
             return;
+        }
+        if let Some(filter) = &mut self.low_pass {
+            filter.apply(mono);
         }
         if self.src_rate == self.dst_rate {
             out.extend_from_slice(mono);
@@ -843,6 +976,57 @@ mod tests {
         }
         assert!((out.len() as i32 - 16_000).abs() <= 2);
         assert!(out.iter().all(|&v| (v - 0.5).abs() < 1e-4));
+    }
+
+    #[test]
+    fn low_pass_keeps_speech_and_stops_aliasing() {
+        let level = |rate: u32, hz: f32| {
+            let mut r = MonoResampler::with_low_pass(rate, 16_000, 1);
+            let tone: Vec<f32> = (0..rate).map(|i| (i as f32 / rate as f32 * std::f32::consts::TAU * hz).sin()).collect();
+            let mut out = Vec::new();
+            // Uneven chunks: the filter must carry its history across callbacks.
+            for chunk in tone.chunks(481) {
+                r.push_interleaved(chunk, &mut out);
+            }
+            let tail = &out[1000..];
+            (tail.iter().map(|v| v * v).sum::<f32>() / tail.len() as f32).sqrt() * std::f32::consts::SQRT_2
+        };
+        for rate in [44_100, 48_000, 96_000] {
+            for hz in [200.0, 1_000.0, 4_000.0] {
+                assert!((level(rate, hz) - 1.0).abs() < 0.06, "{hz} Hz must pass at {rate}");
+            }
+            for hz in [10_000.0, 13_000.0] {
+                assert!(level(rate, hz) < 0.05, "{hz} Hz must not alias at {rate}: {}", level(rate, hz));
+            }
+        }
+    }
+
+    #[test]
+    fn interrupted_recordings_stay_playable_and_private_ones_do_not_survive() {
+        let dir = std::env::temp_dir().join(format!("qingyu-crash-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for name in ["rec-a.wav", "private-a.wav"] {
+            let mut w = create_wav_writer(&dir.join(name)).unwrap();
+            for _ in 0..TARGET_SAMPLE_RATE { w.write_sample(1i16).unwrap(); }
+            w.flush().unwrap();
+            for _ in 0..TARGET_SAMPLE_RATE { w.write_sample(1i16).unwrap(); }
+            // A killed process never finalizes; copy what reached the disk before the writer does.
+            std::fs::copy(dir.join(name), dir.join("killed")).unwrap();
+            drop(w);
+            std::fs::rename(dir.join("killed"), dir.join(name)).unwrap();
+        }
+        let on_disk = std::fs::metadata(dir.join("rec-a.wav")).unwrap().len();
+        assert!(on_disk > 44 + 32_000, "the second half was partly written");
+        assert_eq!(hound::WavReader::open(dir.join("rec-a.wav")).unwrap().len(), 16_000);
+
+        assert_eq!(sweep_recordings_in(&dir), 1, "only the private recording is removed");
+        let kept = list_recovered_in(&dir);
+        assert_eq!(kept.len(), 1);
+        let samples = hound::WavReader::open(&kept[0]).unwrap().into_samples::<i16>();
+        assert_eq!(samples.map(Result::unwrap).count() as u64, (on_disk - 44) / 2);
+        assert_eq!(AudioRecorder::duration_ms(&kept[0]), ((on_disk - 44) / 32) as i64);
+        assert!(AudioRecorder::is_private_recording(Path::new("/x/private-1.wav")));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

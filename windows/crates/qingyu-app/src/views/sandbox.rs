@@ -7,7 +7,7 @@ use qingyu_core::{ui_text, CommitStyle, EngineLocation, HotkeyPreset, SceneMode}
 use crate::hud::{clamp_physical_rect, render_hud_mode, HudAction};
 use crate::icons::{draw_icon, icon_for_location, Icon};
 use crate::state::{AppState, HUDMode};
-use crate::theme::{with_alpha, Theme, TypeScale};
+use crate::theme::{with_alpha, Theme, TypeScale, RECORDING_BG};
 use crate::widgets::{
     combo_chevron, keycap_badge, matched_card, page_subtitle, page_title_bar,
     paint_horizontal_gradient_rect, segmented_control, sound_ribbon, styled_button,
@@ -39,7 +39,7 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                 ui.set_width(content_w);
                 ui.spacing_mut().item_spacing.y = 16.0;
 
-                page_subtitle(ui, theme, &ui_text("在这里练习听写和整理文字，无需辅助功能权限。"));
+                page_subtitle(ui, theme, &ui_text("在这里练习听写和整理文字，不会写入其他应用。"));
 
                 // 2. Full-width voice strip with horizontal gradient
                 render_voice_strip(ui, theme, state, content_w);
@@ -173,7 +173,7 @@ fn render_voice_strip(ui: &mut Ui, theme: &Theme, state: &mut AppState, width: f
 
         let mut bstyle = ButtonStyle::primary(theme);
         if recording {
-            bstyle.bg = Color32::from_rgb(181, 38, 36);
+            bstyle.bg = RECORDING_BG;
             bstyle.bg_hover = Color32::from_rgb(156, 30, 28);
             bstyle.fg = Color32::WHITE;
         }
@@ -350,9 +350,8 @@ fn render_right_result(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                         .clicked()
                     {
                         let txt = state.sandbox_text.clone();
-                        if state.copy_text(&txt) {
-                            state.show_banner(ui_text("已复制到剪贴板"), false);
-                        }
+                        let copied = state.copy_text(&txt);
+                        state.show_banner(ui_text(if copied { "已复制到剪贴板" } else { "剪贴板写入失败，请重试" }), false);
                     }
                 });
             }
@@ -466,9 +465,8 @@ pub fn apply_hud_actions(state: &mut AppState, actions: Vec<HudAction>, ctx: Opt
             HudAction::CopyCurrent => {
                 if let HUDMode::Candidates { ref session, .. } = state.hud_mode {
                     let t = session.edited_text.clone();
-                    if state.copy_text(&t) {
-                        state.show_banner(ui_text("已复制到剪贴板"), false);
-                    }
+                    let copied = state.copy_text(&t);
+                    state.show_banner(ui_text(if copied { "已复制到剪贴板" } else { "剪贴板写入失败，请重试" }), false);
                 }
             }
             HudAction::Commit => state.commit_current_result(),

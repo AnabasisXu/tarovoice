@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use crate::icons::{draw_icon, icon_for_provider, paint_icon, Icon};
 use crate::state::{AppState, AppTab, LauncherState};
-use crate::theme::{lerp_color, with_alpha, Theme, TypeScale};
+use crate::theme::{lerp_color, with_alpha, Theme, TypeScale, RECORDING_BG};
 use crate::widgets::{
     elided_galley, engine_location_badge, hairline_divider, icon_button, logo_mark, panel_switch,
     reading_size_control, HintExt,
@@ -89,7 +89,7 @@ pub fn render_floating_launcher(
                     actions.push(QuickPanelAction::SetLauncher(LauncherState::Expanded));
                 }
 
-                let mic_bg = if recording { theme.danger } else { theme.accent_button_bg };
+                let mic_bg = if recording { RECORDING_BG } else { theme.accent_button_bg };
                 let mic_fg = if recording { Color32::WHITE } else { theme.accent_button_fg };
                 let tip = format!(
                     "{} · {}",
@@ -214,7 +214,7 @@ pub fn render_quick_panel(
         });
 
         // Big 56px primary action button
-        let btn_bg = if recording { theme.danger } else { theme.accent_button_bg };
+        let btn_bg = if recording { RECORDING_BG } else { theme.accent_button_bg };
         let btn_fg = if recording { Color32::WHITE } else { theme.accent_button_fg };
         let (brect, bresp) = ui.allocate_exact_size(vec2(inner_w, 56.0), Sense::click());
         let bresp = bresp.on_hover_cursor(CursorIcon::PointingHand);

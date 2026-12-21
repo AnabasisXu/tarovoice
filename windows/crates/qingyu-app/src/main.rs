@@ -22,7 +22,7 @@ use qingyu_core::{
     set_system_languages, ui_text, ui_text_fmt, AppPalette, CommitStyle, InterfaceLanguage, LocalASRInstallation,
 };
 use qingyu_platform::{
-    apply_hud_window_style, apply_native_rounded_corners, confirm_error_dialog, current_monitor_work_area, disable_dwm_blur_behind,
+    apply_hud_window_style, apply_native_rounded_corners, confirm_error_dialog, current_monitor_work_area, monitor_at, disable_dwm_blur_behind,
     enable_per_pixel_transparency, find_own_window_by_title, focus_existing_window_by_title,
     install_main_window_subclass, last_external_foreground_window, request_hide_main_window,
     request_show_main_window, set_window_position_no_activate, show_error_dialog,
@@ -946,9 +946,10 @@ impl QingYuEframeApp {
         let panel_w = tray_theme.quick_panel_width();
         let est_w = (self.tray_last_size.x.max(panel_w + pad as f32 * 2.0)).max(260.0);
         let est_h = self.tray_last_size.y.max(220.0);
-        let mon = current_monitor_work_area();
-        let scale = mon.scale_factor.max(1.0) as f64;
         let (ax_phys, ay_phys) = self.state.tray_anchor;
+        // The icon's screen, not the cursor's: the open panel must not follow the mouse.
+        let mon = monitor_at(ax_phys, ay_phys);
+        let scale = mon.scale_factor.max(1.0) as f64;
         let ax = ax_phys as f64 / scale;
         let ay = ay_phys as f64 / scale;
         let compute_tray_pos = |sz: egui::Vec2| -> (f64, f64) {

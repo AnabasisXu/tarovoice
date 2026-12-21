@@ -112,7 +112,7 @@ fn spoken_number_regex() -> &'static FancyRegex {
         let integer = "[零〇一二两三四五六七八九十百千万]{1,10}";
         let fraction = "[零〇一二三四五六七八九]{1,8}";
         let pattern = format!(
-            "(?:百分之({integer})|端口({integer})|({integer})点({fraction})版本)(?![零〇一二两三四五六七八九十百千万亿点])"
+            "(?:百分之({integer})|端口({integer})|(?<![零〇一二两三四五六七八九十百千万亿点])({integer})点({fraction})版本)(?![零〇一二两三四五六七八九十百千万亿点])"
         );
         FancyRegex::new(&pattern).expect("valid spoken number regex")
     })
@@ -128,7 +128,7 @@ fn filler_regexes() -> &'static [(Regex, EditRisk, &'static str)] {
                 "去除句首语气词",
             ),
             (
-                Regex::new(r"^(?:那个|这个嘛|就是说|怎么说呢|然后就是|其实吧|反正就是)[，,、\s]+")
+                Regex::new(r"^(?:那个|这个嘛|就是说|怎么说呢|然后就是|其实吧|反正就是)[，,][，,、\s]*")
                     .unwrap(),
                 EditRisk::Medium,
                 "去除句首口水词",
@@ -171,7 +171,7 @@ fn punct_non_coding_regexes() -> &'static [(FancyRegex, &'static str)] {
     static RE: OnceLock<Vec<(FancyRegex, &'static str)>> = OnceLock::new();
     RE.get_or_init(|| {
         vec![
-            (FancyRegex::new(r"(?<=[\p{Han}]),\s*").unwrap(), "，"),
+            (FancyRegex::new(r"(?<=[\p{Han}]),[^\S\r\n]*").unwrap(), "，"),
             (FancyRegex::new(r"(?<=[\p{Han}])\?").unwrap(), "？"),
             (FancyRegex::new(r"(?<=[\p{Han}])!").unwrap(), "！"),
             (FancyRegex::new(r"(?<=[\p{Han}]);").unwrap(), "；"),
@@ -211,7 +211,7 @@ fn cjk_spacing_regexes() -> &'static [(Regex, &'static str)] {
 
 fn ws_spaces_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"[ \t]{2,}").unwrap())
+    RE.get_or_init(|| Regex::new(r"(\S)[ \t]{2,}").unwrap()) // not the indentation
 }
 
 fn ws_newlines_regex() -> &'static Regex {
@@ -223,7 +223,7 @@ fn ordinal_regexes() -> &'static [Vec<(&'static str, FancyRegex)>] {
     static RE: OnceLock<Vec<Vec<(&'static str, FancyRegex)>>> = OnceLock::new();
     RE.get_or_init(|| {
         let groups: &[&[&str]] = &[
-            &["第一", "第二", "第三", "第四", "第五"],
+            &["第一", "第二", "第三", "第四", "第五", "第六", "第七", "第八", "第九", "第十"],
             &["首先", "其次", "最后"],
         ];
         groups
@@ -240,6 +240,34 @@ fn ordinal_regexes() -> &'static [Vec<(&'static str, FancyRegex)>] {
             })
             .collect()
     })
+}
+
+fn all_ordinals_regex() -> &'static FancyRegex {
+    static RE: OnceLock<FancyRegex> = OnceLock::new();
+    RE.get_or_init(|| {
+        FancyRegex::new(r"(?:^|(?<=[。！？!?；;，,：:\s]))(?:第[一二三四五六七八九十]+|首先|其次|再次|最后)[，,、：:\s]+").unwrap()
+    })
+}
+
+fn closing_remark_regex() -> &'static FancyRegex {
+    static RE: OnceLock<FancyRegex> = OnceLock::new();
+    RE.get_or_init(|| FancyRegex::new(r"(?<=[。！？!?])\s*以上(?:就是|是|这些|几点)").unwrap())
+}
+
+/// “the cursor” and “to type less” are plain English, not the products.
+fn is_plain_english(alias: &str, before: &str) -> bool {
+    let words: &[&str] = match alias.to_lowercase().as_str() {
+        "cursor" => &["the", "a", "your", "my", "this", "that", "mouse", "text", "blinking"],
+        "type less" => {
+            &["to", "can", "will", "could", "should", "must", "you", "we", "they", "and", "or", "not", "just"]
+        }
+        _ => return false,
+    };
+    let before = before.trim_end_matches(' ');
+    let start = before.rfind(|c: char| !c.is_ascii_alphabetic()).map_or(0, |i| {
+        i + before[i..].chars().next().map_or(0, char::len_utf8)
+    });
+    words.contains(&before[start..].to_lowercase().as_str())
 }
 
 pub struct ChineseFormatter;
@@ -1096,7 +1124,7 @@ impl ChineseFormatter {
         }
         let mut ranges: Vec<(usize, usize)> = protect_re
             .find_iter(text)
-            .flatten()
+            .map_while(Result::ok)
             .map(|m| (m.start(), m.end()))
             .collect();
         ranges.sort_by_key(|&(s, _)| s);
@@ -1194,6 +1222,15 @@ impl ChineseFormatter {
             }
 
             if found.len() >= 2 {
+                // A second list, a skipped number or “再次” would land inside the wrong item.
+                let all = all_ordinals_regex()
+                    .find_iter(text)
+                    .map_while(Result::ok)
+                    .filter(|m| !overlaps_any(&blocked, (m.start(), m.end())))
+                    .count();
+                if all != found.len() {
+                    return None;
+                }
                 let mut lines: Vec<String> = Vec::new();
                 let lead = text[..found[0].0].trim();
                 if !lead.is_empty() {
@@ -1210,7 +1247,16 @@ impl ChineseFormatter {
                     if body.is_empty() {
                         return None;
                     }
-                    lines.push(format!("{}. {body}", i + 1));
+                    let closing = if i + 1 == found.len() {
+                        closing_remark_regex().find(body).ok().flatten().map(|m| m.start())
+                    } else {
+                        None
+                    };
+                    let (item, remark) = body.split_at(closing.unwrap_or(body.len()));
+                    lines.push(format!("{}. {item}", i + 1));
+                    if !remark.is_empty() {
+                        lines.push(remark.trim().to_string());
+                    }
                 }
                 if lines.len() >= 2 {
                     return Some(lines.join("\n"));
@@ -1658,10 +1704,21 @@ fn overlaps_any(blocked: &[(usize, usize)], span: (usize, usize)) -> bool {
 }
 
 fn protected_ranges(text: &str) -> Vec<(usize, usize)> {
-    protected_regex()
-        .find_iter(text)
-        .map(|m| (m.start(), m.end()))
-        .collect()
+    let (mut out, mut from) = (Vec::new(), 0);
+    while let Some(m) = protected_regex().find_at(text, from) {
+        let (start, mut end) = (m.start(), m.end());
+        // "前端/后端", "1/3的人": a slash right after a word is "or", not the start of a path.
+        if m.as_str().starts_with('/') {
+            if let Some(prev) = text[..start].chars().next_back().filter(|c| c.is_alphanumeric()) {
+                let tail = m.as_str()[1..].find(|c: char| !c.is_ascii()).unwrap_or(m.len() - 1);
+                if tail == 0 { from = start + 1; continue; }
+                if prev.is_ascii() { end = start + 1 + tail; }
+            }
+        }
+        out.push((start, end));
+        from = end;
+    }
+    out
 }
 
 fn available_literal_ranges(
@@ -1892,7 +1949,7 @@ fn alias_edits(text: &str, entries: &[LexiconEntry], restoring: bool) -> Vec<Tex
         .map(|e| e.term.clone())
         .collect();
     let mut blocked = protected_ranges(text);
-    blocked.extend(name_byte_ranges(text, &people));
+    let names = name_byte_ranges(text, &people);
 
     let contexts: Vec<_> = phrase_boundaries().find_iter(text).map(|m| (m.start(),m.end())).collect();
     let mut results: Vec<TextEditItem> = Vec::new();
@@ -1903,6 +1960,7 @@ fn alias_edits(text: &str, entries: &[LexiconEntry], restoring: bool) -> Vec<Tex
         if !seen_pairs.insert(key) {
             continue;
         }
+        let taught = entry.history_aliases.iter().any(|a| a == alias); // the owner corrected this exact word before
         let matches: Vec<(usize, usize)> = find_alias_matches(text, alias, &blocked)
             .into_iter()
             .filter(|&(s, e)| {
@@ -1910,7 +1968,7 @@ fn alias_edits(text: &str, entries: &[LexiconEntry], restoring: bool) -> Vec<Tex
                     && contexts.iter().any(|&(a,b)| a < e && s < b && (s > a || e < b)) {
                     return false;
                 }
-                text[s..e] != entry.term
+                (taught || !(overlaps_any(&names, (s, e)) || is_plain_english(alias, &text[..s]))) && text[s..e] != entry.term
             })
             .collect();
         if matches.is_empty() {
@@ -1988,7 +2046,7 @@ fn collect_filler_edits(text: &str) -> Vec<TextEditItem> {
     let mut found: Vec<TextEditItem> = Vec::new();
     let mut working = text.to_string();
 
-    for _ in 0..2 {
+    for _ in 0..200 {
         let mut changed = false;
         for (re, risk, label_key) in filler_regexes() {
             let blocked = protected_ranges(&working);
@@ -2010,6 +2068,13 @@ fn collect_filler_edits(text: &str) -> Vec<TextEditItem> {
             let removed = full_str[keep_prefix.len()..].trim();
             if removed.is_empty() || ChineseFormatter::contains_negation(removed) {
                 continue;
+            }
+            if removed.starts_with("那个") && (!keep_prefix.is_empty() || full_str.contains('、')) {
+                let (before, after) = (&working[..s], &working[e..]);
+                if ["这个", "那个", "哪个", "这些", "那些"].iter().any(|w| before.ends_with(w))
+                    || ["也", "都", "还", "和", "跟", "或", "不要"].iter().any(|w| after.starts_with(w)) {
+                    continue;
+                }
             }
             let after_count = available_literal_ranges(&full_str, &working, &blocked)
                 .into_iter()
@@ -2150,7 +2215,7 @@ fn finalize_typography(text: &str, settings: &AppSettings, coding_mode: bool) ->
 }
 
 fn cleanup_whitespace(text: &str) -> String {
-    let collapsed = ws_spaces_regex().replace_all(text, " ");
+    let collapsed = ws_spaces_regex().replace_all(text, "$1 ");
     ws_newlines_regex()
         .replace_all(&collapsed, "\n\n")
         .trim()

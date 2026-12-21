@@ -648,7 +648,7 @@ pub fn paint_tarobird_silhouette(painter: &Painter, rect: Rect, tint: Color32) {
     let crest = CubicBezierShape::from_points_stroke(
         [p(0.45, 0.36), p(0.48, 0.18), p(0.68, 0.24), p(0.74, 0.14)],
         false,
-        c,
+        Color32::TRANSPARENT,
         Stroke::new((s * 0.08).max(2.0), c),
     );
     painter.add(crest);

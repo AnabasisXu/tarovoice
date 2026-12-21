@@ -109,10 +109,20 @@ fn prefer_pythonw(python_exe: &Path) -> PathBuf {
 
 #[cfg(windows)]
 fn is_python_worker_alive(pid: u32) -> bool {
-    match crate::win_util::process_exe_basename_if_alive(pid) {
-        Some(base) => base == "python.exe" || base == "pythonw.exe",
-        None => false,
-    }
+    crate::win_util::process_exe_basename_if_alive(pid).is_some()
+        && crate::win_util::open_process_query_limited(pid).is_ok_and(|handle| is_our_worker(handle.0))
+}
+
+/// Windows reuses process IDs. The worker writes the file after it started, so any process younger
+/// than the file is someone else's Python.
+#[cfg(windows)]
+fn is_our_worker(process: windows::Win32::Foundation::HANDLE) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    let is_python = crate::win_util::query_process_exe_basename(process)
+        .is_some_and(|b| b == "python.exe" || b == "pythonw.exe");
+    let written = fs::metadata(pid_file_path()).map(|m| m.last_write_time()).ok();
+    let created = crate::win_util::process_creation_time(process);
+    is_python && matches!((created, written), (Some(created), Some(written)) if created <= written)
 }
 
 #[cfg(not(windows))]
@@ -216,7 +226,6 @@ impl LocalServiceController {
     pub fn stop() -> Result<(), String> {
         let pid_path = pid_file_path();
         let pid_opt = read_pid_file(&pid_path);
-        let _ = fs::remove_file(&pid_path);
 
         #[cfg(windows)]
         {
@@ -233,9 +242,7 @@ impl LocalServiceController {
                     )
                 } {
                     let guard = crate::win_util::OwnedHandle(handle);
-                    let is_python = crate::win_util::query_process_exe_basename(guard.0)
-                        .is_some_and(|b| b == "python.exe" || b == "pythonw.exe");
-                    if is_python {
+                    if is_our_worker(guard.0) {
                         unsafe {
                             let _ = TerminateProcess(guard.0, 0);
                             let _ = WaitForSingleObject(guard.0, 2000);
@@ -248,6 +255,7 @@ impl LocalServiceController {
         {
             let _ = pid_opt;
         }
+        let _ = fs::remove_file(&pid_path);
         Ok(())
     }
 
