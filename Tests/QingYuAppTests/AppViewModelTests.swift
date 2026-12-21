@@ -25,101 +25,28 @@ final class AppViewModelTests: XCTestCase {
     }
 
     @MainActor
-    private final class TestEditor: DraftEditor {
-        let view = NSTextView(frame: NSRect(x: 0, y: 0, width: 450, height: 100))
-        var active = true
-        init() {
-            view.string = "前缀 🍐 后缀"
-            view.setSelectedRange(NSRange(location: 6, length: 0))
-        }
-        var selection: NSRange? { active ? view.selectedRange() : nil }
-        func select(_ range: NSRange) -> Bool {
-            guard active else { return false }
-            view.setAccessibilitySelectedTextRange(range)
-            return true
-        }
-        func matches(_ text: String, in range: NSRange) -> Bool {
-            guard active, NSMaxRange(range) <= view.string.utf16.count else { return false }
-            return view.accessibilityString(for: range) == text
-        }
-        func replaceSelection(_ range: NSRange, with text: String) -> Bool {
-            guard active, view.accessibilitySelectedTextRange() == range else { return false }
-            view.setAccessibilitySelectedText(text)
-            return true
-        }
-    }
-
-    @MainActor
-    func testXASRWritesIntoRealEditorAndReplacesDraftWithFinal() throws {
-        NSApplication.shared.setActivationPolicy(.prohibited)
-        let editor = TestEditor()
-        let count = NSApplication.shared.windows.count
-        let draft = try XCTUnwrap(XASRInlinePreview(editor: editor, start: editor.view.selectedRange()))
+    func testXASRPreviewIsTemporaryAndPreservesSurroundingText() async throws {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.prohibited)
+        let field = NSTextView(frame: NSRect(x: 0, y: 0, width: 360, height: 80))
+        field.string = "前缀 🍐 后缀"
+        field.setSelectedRange(NSRange(location: 6, length: 0))
+        let selection = field.selectedRange()
+        let panel = XASRInlinePreview.makePanel()
+        defer { panel.close() }
+        XCTAssertTrue(panel.ignoresMouseEvents)
+        XCTAssertTrue(panel.styleMask.contains(.nonactivatingPanel))
+        let label = try XCTUnwrap(panel.contentView as? NSTextField)
+        let draft = XASRInlinePreview(target: nil, focus: nil) { label.stringValue = $0 }
         draft.update("时机")
-        XCTAssertEqual(editor.view.string, "前缀 🍐 时机后缀")
-        draft.update("时机测试")
-        XCTAssertEqual(editor.view.string, "前缀 🍐 时机测试后缀")
-        draft.update("实机测试\nHello")
-        XCTAssertEqual(editor.view.string, "前缀 🍐 实机测试 Hello后缀")
-        XCTAssertTrue(draft.selectDraft())
-        XCTAssertTrue(editor.replaceSelection(editor.view.selectedRange(), with: "实机测试 Hello！"))
-        draft.didCommit("实机测试 Hello！")
-        draft.update("late frame")
-        XCTAssertEqual(editor.view.string, "前缀 🍐 实机测试 Hello！后缀")
-        XCTAssertTrue(draft.cancel())
-        XCTAssertEqual(editor.view.string, "前缀 🍐 后缀")
-        XCTAssertEqual(editor.view.selectedRange(), NSRange(location: 6, length: 0))
-        XCTAssertEqual(NSApplication.shared.windows.count, count)
-    }
+        XCTAssertEqual(label.stringValue, "时机")
+        draft.update("实机测试\nX-ASR")
+        XCTAssertEqual(label.stringValue, "实机测试 X-ASR")
+        draft.clear()
+        XCTAssertTrue(label.stringValue.isEmpty)
+        XCTAssertEqual(field.string, "前缀 🍐 后缀")
+        XCTAssertEqual(field.selectedRange(), selection)
 
-    @MainActor
-    func testXASRPreservesUserEditsFocusAndSelection() throws {
-        let editor = TestEditor()
-        let initial = editor.view.selectedRange()
-        XCTAssertNil(XASRInlinePreview(editor: editor, start: NSRange(location: 1, length: 2)))
-        let draft = try XCTUnwrap(XASRInlinePreview(editor: editor, start: initial))
-        draft.update("Hello")
-        editor.active = false
-        draft.update("wrong")
-        XCTAssertFalse(draft.cancel())
-        XCTAssertEqual(editor.view.string, "前缀 🍐 Hello后缀")
-        editor.active = true
-        XCTAssertTrue(draft.cancel())
-        draft.update("late")
-        XCTAssertEqual(editor.view.string, "前缀 🍐 后缀")
-        let second = try XCTUnwrap(XASRInlinePreview(editor: editor, start: initial))
-        second.update("草稿")
-        editor.view.insertText("手写", replacementRange: NSRange(location: 6, length: 2))
-        second.update("草稿变化")
-        XCTAssertFalse(second.selectDraft())
-        XCTAssertFalse(second.cancel())
-        XCTAssertEqual(editor.view.string, "前缀 🍐 手写后缀")
-    }
-
-    @MainActor
-    func testXASRNeverReplacesChangedSelectionOrTextBeforeFinalPaste() throws {
-        let editor = TestEditor()
-        let draft = try XCTUnwrap(XASRInlinePreview(editor: editor, start: editor.view.selectedRange()))
-        draft.update("原稿")
-        let caret = editor.view.selectedRange()
-        editor.view.setSelectedRange(NSRange(location: 0, length: 2))
-        draft.update("原稿追加")
-        XCTAssertFalse(draft.cancel())
-        XCTAssertEqual(editor.view.string, "前缀 🍐 原稿后缀")
-        editor.view.setSelectedRange(caret)
-        XCTAssertTrue(draft.selectDraft())
-        let range = editor.view.selectedRange()
-        XCTAssertTrue(draft.ownsSelection)
-        editor.view.insertText("修改", replacementRange: range)
-        editor.view.setSelectedRange(range)
-        XCTAssertFalse(draft.ownsSelection)
-        draft.restoreCaretIfSelected()
-        XCTAssertEqual(editor.view.selectedRange(), range)
-        XCTAssertEqual(editor.view.string, "前缀 🍐 修改后缀")
-    }
-
-    @MainActor
-    func testXASRLiveEngineChoice() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
         let vm = AppViewModel(dataDirectory: dir, enableSystemHooks: false, secretStore: InMemorySecretStore())
@@ -137,14 +64,17 @@ final class AppViewModelTests: XCTestCase {
     }
 
     @MainActor
-    func testXASRSlidingWindowKeepsEarlierWords() throws {
-        let all = (0..<168).map { String(UnicodeScalar(0x4E00 + $0)!) }.joined()
-        var growing = ""
-        for n in stride(from: 7, through: 168, by: 7) {
-            let prefix = String(all.prefix(n))
-            growing = XASRInlinePreview.expanding(String(prefix.suffix(96)), after: growing)
-            XCTAssertEqual(growing, prefix)
+    func testXASRPreviewTracksCaretWithinFieldAcrossMonitors() {
+        let screen = CGRect(x: -1440, y: 150, width: 1440, height: 900)
+        let field = CGRect(x: -520, y: 300, width: 300, height: 40)
+        func frame(_ x: CGFloat, _ y: CGFloat) -> CGRect? {
+            XASRInlinePreview.frame(caret: CGRect(x: x, y: y, width: 0, height: 20), field: field,
+                                    primaryTop: 900, screen: screen, width: 160, height: 24)
         }
+        XCTAssertEqual(frame(-512, 310), CGRect(x: -512, y: 568, width: 160, height: 24))
+        XCTAssertEqual(frame(-220, 310)?.maxX, -220)
+        XCTAssertNil(frame(-580, 310))
+        XCTAssertNil(frame(-480, 280))
     }
 
     @MainActor

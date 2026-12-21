@@ -267,8 +267,9 @@ final class AppViewModel: ObservableObject {
     private var recordingDestination: AudioDestination?
     private var previewTask: Task<Void, Never>?
     private var inlinePreview: XASRInlinePreview?
-    private var sandboxDraft: String?
-    private var draftInterrupted = false
+    @Published private(set) var previewFallback = ""
+    var sandboxPreview: String { activeRecordingTargetSandbox ? previewFallback : "" }
+
     private var recordingFocus: TextInjector.InputFocus?
     private var recordingCommitStyle: CommitStyle?
     private var sandboxInputAtCapture: String?
@@ -1005,9 +1006,7 @@ final class AppViewModel: ObservableObject {
             || settings.allowExternalAudioUpload != store.settings.allowExternalAudioUpload
             || settings.consentedCloudProviders != store.settings.consentedCloudProviders
             || settings.cloudProviderConfigs != store.settings.cloudProviderConfigs
-        if engineChanged || !settings.xasrInlinePreview || settings.commitStyle != .directWithUndo {
-            endXASRPreview()
-        }
+        if engineChanged || !settings.xasrInlinePreview { endXASRPreview() }
         if engineChanged {
             agentMessage = nil
             engineHealth = .unknown
@@ -1226,10 +1225,6 @@ final class AppViewModel: ObservableObject {
     }
 
     private func setHUDMode(_ mode: HUDMode, openPanel: Bool, resetDrawer: Bool = true) {
-        switch mode {
-        case .recording, .transcribing, .focusMismatch: break
-        default: endXASRPreview()
-        }
         candidateWarning = nil
         pasteTask?.cancel()
         pasteTask = nil
@@ -1311,53 +1306,39 @@ final class AppViewModel: ObservableObject {
         showBanner(uiText("已保留上一段规则版到历史与剪贴板"))
     }
 
-    private func stopXASRUpdates() {
+    private func endXASRPreview() {
         previewTask?.cancel()
         previewTask = nil
-        if let sandboxDraft, sandboxRawInput == sandboxDraft, let sandboxInputAtCapture {
-            sandboxRawInput = sandboxInputAtCapture
-        }
-        sandboxDraft = nil
-    }
-
-    private func endXASRPreview() {
-        stopXASRUpdates()
-        if inlinePreview?.cancel() == false { draftInterrupted = true }
+        inlinePreview?.clear()
         inlinePreview = nil
     }
 
-    private func showXASRUpdate(_ text: String) {
-        guard !Task.isCancelled, previewTask != nil, recorder.isRecording else { return }
-        if activeRecordingTargetSandbox {
-            guard sandboxRawInput == (sandboxDraft ?? sandboxInputAtCapture) else { return }
-            sandboxDraft = XASRInlinePreview.expanding(text, after: sandboxDraft ?? "")
-            sandboxRawInput = sandboxDraft ?? ""
-        } else {
-            inlinePreview?.update(text)
-        }
-    }
-
     private func beginXASRStream(_ client: LocalQwenASRClient, file: URL) {
-        let enabled = canPreviewXASR && settings.xasrInlinePreview
-        if enabled, let capturedTarget, let recordingFocus,
-           recordingCommitStyle == .directWithUndo, !pipeline.isPrivateApp(bundleID: capturedTarget.bundleID) {
-            inlinePreview = XASRInlinePreview(target: capturedTarget, focus: recordingFocus)
-        }
-        guard enabled && (activeRecordingTargetSandbox || inlinePreview != nil) else {
+        guard canPreviewXASR && settings.xasrInlinePreview else {
             Task { await client.startXASRStream(file) }
             return
         }
-        previewTask = Task { [weak self] in
-            await client.startXASRStream(file) { [weak self] text in
-                await self?.showXASRUpdate(text)
+        let preview = XASRInlinePreview(target: capturedTarget, focus: recordingFocus) { [weak self] text in
+            guard let self, text != previewFallback else { return }
+            let resize = text.isEmpty != previewFallback.isEmpty
+            previewFallback = text
+            if resize { refreshFloatingPanelSizeIfVisible() }
+        }
+        inlinePreview = preview
+        previewTask = Task {
+            await client.startXASRStream(file) { text in
+                guard !Task.isCancelled else { return }
+                await preview.update(text)
             }
+            if !Task.isCancelled { preview.clear() }
         }
     }
 
     func dismissHUD(discardPreservedAudio: Bool = true) {
-        if commitPendingDirectPolishIfAny() { return }
         endXASRPreview()
-        draftInterrupted = false
+        if commitPendingDirectPolishIfAny() {
+            return
+        }
         startTask?.cancel()
         startTask = nil
         transcriptionTask?.cancel()
@@ -1546,9 +1527,7 @@ final class AppViewModel: ObservableObject {
     }
 
     func stopRecordingAndTranscribe() {
-        // Freeze the latest text through recognition and polish. The final paste
-        // replaces that range without flashing an empty editor in between.
-        stopXASRUpdates()
+        endXASRPreview()
         // A key-up can arrive while macOS is still resolving microphone access.
         startTask?.cancel()
         startTask = nil
@@ -2595,33 +2574,10 @@ final class AppViewModel: ObservableObject {
                                          target: FocusTarget, automatic: Bool = false) {
         hudController?.setEditable(false)
         let targetName = target.appName
-        var expected = automatic ? recordingFocus : nil
-        let draft = inlinePreview
-        inlinePreview = nil
-        var replacing: XASRInlinePreview?
-        if let draft, !draft.text.isEmpty {
-            if session.target?.matches(target) == true, draft.selectDraft(),
-               let current = TextInjector.inputFocus(for: target), recordingFocus?.matches(current) == true,
-               let start = recordingFocus?.selection?.location, current.selection?.location == start,
-               current.selection?.length == draft.text.utf16.count {
-                expected = current
-                replacing = draft
-            } else {
-                draft.restoreCaretIfSelected()
-                draftInterrupted = true
-            }
-        }
-        if draftInterrupted {
-            draftInterrupted = false
-            setHUDMode(.candidates(session), openPanel: true)
-            showCandidateWarning(uiText("输入框已变化，请检查草稿后再上屏"))
-            return
-        }
         let outcome = injector.insertIntoActiveApp(text, target: target, restoreClipboard: settings.restoreClipboard,
-                                                   expectedFocus: expected, automatic: automatic, replacing: replacing)
+                                                   expectedFocus: automatic ? recordingFocus : nil, automatic: automatic)
         switch outcome {
         case .interrupted:
-            replacing?.restoreCaretIfSelected()
             setHUDMode(.candidates(session), openPanel: true)
             showCandidateWarning(uiText("焦点或剪贴板已变化，未发送粘贴，请确认后重试"))
         case .pasteRequested:
@@ -2642,7 +2598,6 @@ final class AppViewModel: ObservableObject {
                 openPanel: true
             )
         case .noPermission:
-            replacing?.restoreCaretIfSelected()
             fallbackCopyWithError(
                 text: text,
                 session: session,

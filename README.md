@@ -30,7 +30,9 @@ Apple silicon · macOS 14+　/　Windows 10 or 11 · x64 · unsigned
 
 ## What’s new
 
-**Dictate directly into the active text field.** In direct-insert mode, X-ASR writes a draft as you speak. When you stop, your corrections and optional AI polish replace that draft. Press <kbd>Esc</kbd> while recording to remove an untouched draft.
+**Read along as you speak.** On Mac, X-ASR shows a floating preview near the cursor or in the recording bar. Only the final text goes into your app. On Windows, direct insertion updates a draft in supported text fields. Press <kbd>Esc</kbd> during recording to cancel.
+
+**Counseling** is a new optional AI polish tone. It preserves your point of view and puts feelings and needs into words without adding advice.
 
 In **Speech & Style → Local ASR**, choose **X-ASR · Streaming** and turn on **Live preview in the text field**. Unsupported editors receive the final text when you stop. The switch is off by default.
 

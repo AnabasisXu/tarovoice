@@ -198,8 +198,8 @@ async fn unused_loopback_url() -> String {
 
 #[test]
 fn test_i18n_counts_and_lookups() {
-    assert_eq!(translation_count(InterfaceLanguage::En), 1288);
-    assert_eq!(translation_count(InterfaceLanguage::Ja), 1288);
+    assert_eq!(translation_count(InterfaceLanguage::En), 1289);
+    assert_eq!(translation_count(InterfaceLanguage::Ja), 1289);
     assert_eq!(ui_text_for("心理咨询", InterfaceLanguage::En, false), "Counseling");
     assert_eq!(ui_text_for("心理咨询", InterfaceLanguage::Ja, false), "カウンセリング");
     assert_eq!(ui_text_for("AI 润色", InterfaceLanguage::ZhHans, false), "AI 润色");
