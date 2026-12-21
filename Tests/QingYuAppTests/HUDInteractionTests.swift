@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import XCTest
+import QingYuCore
 @testable import QingYuApp
 
 final class HUDInteractionTests: XCTestCase {
@@ -58,6 +59,83 @@ final class HUDInteractionTests: XCTestCase {
         // events only inside this test process, never to the system event tap.
         panel.alphaValue = 0
         try await operation(Fixture(vm: vm, controller: controller, panel: panel))
+    }
+
+    @MainActor
+    func testCompactRecordingAndToastButtonsDoNotDrag() async throws {
+        try await withHUD { hud in
+            let vm = hud.vm
+            vm.hudMode = .recording(appName: "TaroBird", scene: .chat, location: .local)
+            try await hud.present()
+            let rec = hud.panel.frame.size
+            XCTAssertLessThan(rec.width, 435)
+            XCTAssertLessThan(rec.height, 76)
+            let cancel = NSPoint(x: rec.width - 87, y: rec.height / 2)
+            XCTAssertNil(hud.grip(at: cancel))
+            try hud.send(.leftMouseDown, cancel)
+            try hud.send(.leftMouseUp, cancel)
+            guard case .hidden = vm.hudMode else { return XCTFail("Cancel must stop the current recording") }
+            vm.isFloatingPanelVisible = true
+
+            let toast = CommittedToast(text: "Final text", rawText: "Raw", insertedIntoSandbox: false,
+                                       outcomeTitle: "已请求粘贴", outcomeNote: "TaroBird", isClipboardFallback: false,
+                                       previousSandboxText: nil, location: .local)
+            vm.hudMode = .committed(toast)
+            try await hud.present()
+            let size = hud.panel.frame.size
+            XCTAssertLessThan(size.width, 390)
+            XCTAssertLessThan(size.height, 73)
+            XCTAssertNotNil(hud.grip(at: NSPoint(x: 70, y: size.height / 2)))
+            let close = NSPoint(x: size.width - 34, y: size.height / 2)
+            XCTAssertNil(hud.grip(at: close))
+            try hud.send(.leftMouseDown, close)
+            try hud.send(.leftMouseUp, close)
+            guard case .hidden = vm.hudMode else { return XCTFail("Close must dismiss the toast") }
+            XCTAssertFalse(hud.panel.isKeyWindow)
+        }
+    }
+
+    @MainActor
+    func testToastMenuPausesExpiryAndRestartsAfterClosing() async throws {
+        try await withHUD { hud in
+            let vm = hud.vm
+            let toast = CommittedToast(text: "Final", rawText: "Raw", insertedIntoSandbox: true,
+                                       outcomeTitle: "已上屏", outcomeNote: "试写区", isClipboardFallback: false,
+                                       previousSandboxText: "", location: .local)
+            vm.hudMode = .committed(toast)
+            try await hud.present()
+            vm.trackHUDInteraction(false)
+            let menu = NSMenu()
+            menu.addItem(withTitle: uiText("切回原文"), action: nil, keyEquivalent: "")
+            NotificationCenter.default.post(name: NSMenu.didBeginTrackingNotification, object: menu)
+            vm.trackHUDInteraction(false)
+            try await Task.sleep(for: .milliseconds(4200))
+            guard case .committed = vm.hudMode else { return XCTFail("Menu still open") }
+            NotificationCenter.default.post(name: NSMenu.didEndTrackingNotification, object: menu)
+            try await Task.sleep(for: .milliseconds(4300))
+            guard case .hidden = vm.hudMode else { return XCTFail("Toast should resume automatic dismissal") }
+        }
+    }
+
+    @MainActor
+    func testToastKeepsRoomForClipboardRecoveryAndLatePolish() async throws {
+        try await withHUD { hud in
+            let large = QingYuTheme.largeText
+            defer { QingYuTheme.largeText = large }
+            QingYuTheme.largeText = true
+            for fallback in [true, false] {
+                var toast = CommittedToast(text: String(repeating: "输入", count: 200), rawText: "Raw", insertedIntoSandbox: false,
+                                           outcomeTitle: fallback ? "Copied to clipboard" : "Paste requested",
+                                           outcomeNote: fallback ? "自動貼り付けを停止しました。⌘V で貼り付けてください。" : String(repeating: "App", count: 50),
+                                           isClipboardFallback: fallback, previousSandboxText: nil, location: .local)
+                toast.latePolishedText = fallback ? nil : "Polished"
+                hud.vm.hudMode = .committed(toast)
+                try await hud.present()
+                let host = try XCTUnwrap(hud.panel.contentView)
+                XCTAssertLessThanOrEqual(host.fittingSize.width, hud.panel.frame.width + 1)
+                XCTAssertLessThanOrEqual(host.fittingSize.height, hud.panel.frame.height + 1)
+            }
+        }
     }
 
     @MainActor

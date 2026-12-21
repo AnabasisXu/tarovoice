@@ -286,6 +286,7 @@ final class AppViewModel: ObservableObject {
     private var localLLMProbeRequestID = UUID()
     private var localLLMProbeTask: Task<Void, Never>?
     private var trackingHUD = false
+    private weak var activeToastMenu: NSMenu?
     private var toastDismissTask: Task<Void, Never>?
     private var bannerDismissTask: Task<Void, Never>?
 
@@ -1230,6 +1231,7 @@ final class AppViewModel: ObservableObject {
         pasteTask = nil
         toastDismissTask?.cancel()
         if resetDrawer { activeDrawer = nil }
+        activeToastMenu = nil
         hudMode = mode
         let editable: Bool
         switch mode {
@@ -1931,8 +1933,7 @@ final class AppViewModel: ObservableObject {
                         toast.outcomeNote = uiText("AI 改动较大，已用规则版")
                         toast.latePolishedText = rejectedStyled
                         toast.latePolishLabel = res.engineLabel
-                        self.hudMode = .committed(toast)
-                        self.refreshFloatingPanelSizeIfVisible(editable: false)
+                        self.updateCommittedToast(toast)
                     }
                 case .failure(let err):
                     if err is CancellationError { return }
@@ -1981,19 +1982,14 @@ final class AppViewModel: ObservableObject {
                             }
                         }
                     }
-                    self.hudMode = .committed(toast)
-                    self.refreshFloatingPanelSizeIfVisible(editable: false)
-                    self.scheduleToastDismissal()
                 case .failure(let err):
                     if !(err is CancellationError) {
                         self.recordPolishFailure(err)
                     }
-                    self.hudMode = .committed(toast)
-                    self.scheduleToastDismissal()
                 default:
-                    self.hudMode = .committed(toast)
-                    self.scheduleToastDismissal()
+                    break
                 }
+                self.updateCommittedToast(toast)
             }
         }
     }
@@ -2010,8 +2006,7 @@ final class AppViewModel: ObservableObject {
         if case .committed(var toast) = hudMode {
             toast.polishPending = true
             directPolishToastID = toast.id
-            hudMode = .committed(toast)
-            scheduleToastDismissal()
+            updateCommittedToast(toast)
         } else {
             cancelPolishTasks()
         }
@@ -2689,8 +2684,25 @@ final class AppViewModel: ObservableObject {
         guard case .committed(var toast) = hudMode, toast.id == id, toast.isPasteRequest else { return }
         let copied = injector.copyToClipboard(toast.text)
         toast.outcomeNote = copied ? uiText("已复制到剪贴板") : uiText("剪贴板写入失败，请重试")
+        updateCommittedToast(toast)
+    }
+
+    private func updateCommittedToast(_ toast: CommittedToast) {
         hudMode = .committed(toast)
+        refreshFloatingPanelSizeIfVisible(editable: false)
         scheduleToastDismissal()
+    }
+
+    // Keep the toast alive while its overflow menu is open, including during late AI updates.
+    func trackToastMenu(_ menu: NSMenu, active: Bool, id: UUID) {
+        guard case .committed(let toast) = hudMode, toast.id == id else { return }
+        if active {
+            activeToastMenu = menu
+            toastDismissTask?.cancel()
+        } else if activeToastMenu === menu {
+            activeToastMenu = nil
+            if pasteTask == nil { scheduleToastDismissal() }
+        }
     }
 
     func trackHUDInteraction(_ active: Bool) {
@@ -2702,7 +2714,7 @@ final class AppViewModel: ObservableObject {
 
     private func scheduleToastDismissal() {
         toastDismissTask?.cancel()
-        guard !trackingHUD else { return }
+        guard !trackingHUD, activeToastMenu == nil else { return }
         let seconds: UInt64
         if case .committed(let toast) = hudMode {
             if toast.polishPending {

@@ -33,7 +33,7 @@ struct FloatingHUDView: View {
                     Text(verbatim: viewModel.previewFallback)
                         .font(.qingYu(.editor))
                         .lineLimit(1).truncationMode(.head)
-                        .frame(width: 364)
+                        .frame(width: QingYuTheme.largeText ? 314 : 284)
                         .padding(.horizontal, 12).padding(.vertical, 6)
                         .background(Capsule().fill(QingYuTheme.hudBackground))
                 }
@@ -95,10 +95,21 @@ struct FloatingHUDView: View {
                 toast: toast,
                 onCopy: { viewModel.copyCommittedText(id: toast.id) },
                 onUndo: { viewModel.undoLastCommit() },
-                onRevertRaw: { viewModel.revertLastCommitToRaw() },
+                onRevertRaw: {
+                    guard case .committed(let current) = viewModel.hudMode, current.id == toast.id else { return }
+                    viewModel.revertLastCommitToRaw()
+                },
                 onApplyLatePolish: { viewModel.applyLatePolishedCommit() },
                 onClose: { viewModel.dismissHUD() }
             )
+            .onReceive(NotificationCenter.default.publisher(for: NSMenu.didBeginTrackingNotification)) { note in
+                guard let menu = note.object as? NSMenu, menu.item(withTitle: uiText("切回原文")) != nil else { return }
+                viewModel.trackToastMenu(menu, active: true, id: toast.id)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSMenu.didEndTrackingNotification)) { note in
+                guard let menu = note.object as? NSMenu else { return }
+                viewModel.trackToastMenu(menu, active: false, id: toast.id)
+            }
         case .error(let info):
             ErrorRecoveryCard(
                 info: info,
@@ -160,78 +171,90 @@ struct RecordingCapsuleView: View {
     }
 
     var body: some View {
-        let displayLevels = Array(levels.suffix(14))
-        HStack(spacing: 10) {
-            HStack(spacing: 10) {
-                QingYuLogoMark(size: 26, isRecording: true)
+        HStack(spacing: 0) {
+            HStack(spacing: 7) {
+                QingYuLogoMark(size: 22, isRecording: true)
+                Text(uiText("录音中"))
+                    .font(.qingYu(.note, weight: .semibold))
+                    .foregroundStyle(QingYuTheme.danger)
 
-                HStack(spacing: 4) {
-                    Image(systemName: "record.circle.fill")
-                        .font(.qingYu(.caption))
-                    Text(uiText("录音中"))
-                        .font(.qingYu(.action, weight: .semibold))
-                }
-                .foregroundStyle(QingYuTheme.danger)
-                .fixedSize()
-
-                HStack(alignment: .center, spacing: 2.2) {
-                    ForEach(Array(displayLevels.enumerated()), id: \.offset) { _, level in
+                HStack(spacing: 2.2) {
+                    ForEach(Array(levels.suffix(8).enumerated()), id: \.offset) { _, level in
                         Capsule()
                             .fill(QingYuTheme.birdFlame)
-                            .frame(width: 2.8, height: max(4, level * 23))
+                            .frame(width: 2.8, height: max(4, level * 20))
                     }
                 }
-                .frame(height: 24)
+                .frame(width: 38, height: 22, alignment: .trailing)
                 .accessibilityHidden(true)
 
                 Text(formattedElapsed)
-                    .font(.qingYu(.action, weight: .medium, design: .rounded))
+                    .font(.qingYu(.note, weight: .medium, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(QingYuTheme.inkSecondary)
-                    .fixedSize()
             }
+            .padding(.trailing, 9)
+            .frame(minHeight: 30)
             .overlay { HUDDragArea() }
 
-            Rectangle()
-                .fill(QingYuTheme.border)
-                .frame(width: 1, height: 12)
+            Rectangle().fill(QingYuTheme.border).frame(width: 1, height: 14)
 
-            HStack(spacing: 3.5) {
+            HStack(spacing: 3) {
                 Image(systemName: location.symbolName)
-                    .font(.qingYu(.caption, weight: .medium))
                 Text(location.label)
-                    .font(.qingYu(.note, weight: .medium))
             }
+            .font(.qingYu(.caption, weight: .medium))
             .foregroundStyle(locationColor)
-            .fixedSize()
+            .padding(.leading, 9)
             .help(uiText("目标：\(appName)（\(scene.title)）· \(location.detailLabel)"))
 
-            Button(uiText("取消"), action: onCancel)
-                .font(.qingYu(.action, weight: .medium))
-                .foregroundStyle(QingYuTheme.inkSecondary)
-                .buttonStyle(HUDTextStyle())
-                .fixedSize()
-                .accessibilityLabel(uiText("取消录音"))
+            CapsuleCloseButton(label: uiText("取消录音"), action: onCancel)
+                .padding(.horizontal, 3)
 
             Button(action: onStop) {
                 Text(uiText("完成"))
-                    .font(.qingYu(.action, weight: .semibold))
+                    .font(.qingYu(.note, weight: .semibold))
                     .foregroundStyle(QingYuTheme.accentButtonFg)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
+                    .padding(.horizontal, 11)
+                    .frame(minHeight: QingYuTheme.controlHeight - 4)
                     .background(Capsule().fill(QingYuTheme.accentButtonBg))
-                    .fixedSize()
+                    .contentShape(Capsule())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(uiText("停止录音并开始识别"))
         }
+        .fixedSize()
         .padding(.leading, 10)
-        .padding(.trailing, 8)
-        .padding(.vertical, 7)
-        .background(Capsule().fill(QingYuTheme.hudBackground))
-        .overlay(Capsule().strokeBorder(QingYuTheme.border, lineWidth: 0.8))
-        .shadow(color: Color.black.opacity(0.14), radius: 20, y: 8)
-        .shadow(color: Color.black.opacity(0.05), radius: 3, y: 1)
+        .padding(.trailing, 5)
+        .padding(.vertical, 5)
+        .compactCapsule()
+    }
+}
+
+private struct CapsuleCloseButton: View {
+    let label: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "xmark")
+                .font(.system(size: QingYuTheme.largeText ? 13 : 11, weight: .medium))
+                .foregroundStyle(QingYuTheme.inkTertiary)
+                .frame(width: 30, height: 30)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .help(label)
+    }
+}
+
+private extension View {
+    func compactCapsule(border: Color? = nil) -> some View {
+        background(Capsule().fill(QingYuTheme.hudBackground))
+            .overlay(Capsule().strokeBorder(border ?? QingYuTheme.border, lineWidth: 0.8))
+            .shadow(color: .black.opacity(0.115), radius: 9, y: 4)
+            .shadow(color: .black.opacity(0.045), radius: 1.5, y: 1)
     }
 }
 
@@ -957,78 +980,110 @@ struct CommittedToastCapsule: View {
     let onClose: () -> Void
 
     var body: some View {
-        HStack(spacing: 10) {
-            HStack(spacing: 10) {
-                PillTag(
-                    text: toast.outcomeTitle,
-                    foreground: toast.isPasteRequest ? QingYuTheme.accent : QingYuTheme.success,
-                    background: toast.isPasteRequest ? QingYuTheme.accentSoft : QingYuTheme.successSoft,
-                    icon: toast.isPasteRequest ? "arrow.up.right" : "checkmark.circle.fill"
-                )
-
-                VStack(alignment: .leading, spacing: 1) {
+        HStack(spacing: 0) {
+            HStack(spacing: 6) {
+                Image(systemName: toast.isPasteRequest ? "arrow.up.right" : "checkmark.circle.fill")
+                    .font(.qingYu(.caption, weight: .semibold))
+                    .foregroundStyle(toast.isPasteRequest ? QingYuTheme.accent : QingYuTheme.success)
+                Text(toast.outcomeTitle)
+                    .font(.qingYu(.caption, weight: .medium))
+                    .foregroundStyle(QingYuTheme.inkSecondary)
+                Circle().fill(QingYuTheme.inkTertiary.opacity(0.55))
+                    .frame(width: 3, height: 3).padding(.horizontal, 1)
+                if toast.isClipboardFallback {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(toast.outcomeNote)
+                            .font(.qingYu(.note, weight: .medium))
+                            .foregroundStyle(QingYuTheme.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(toast.text)
+                            .font(.qingYu(.caption))
+                            .foregroundStyle(QingYuTheme.inkTertiary)
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: 235, alignment: .leading)
+                } else {
                     Text(toast.outcomeNote)
                         .lineLimit(1)
-                        .frame(maxWidth: 185, alignment: .leading)
-                        .font(.qingYu(.action, weight: .medium))
+                        .font(.qingYu(.note, weight: .semibold))
                         .foregroundStyle(QingYuTheme.ink)
-                    Text(toast.text)
-                        .font(.qingYu(.caption))
-                        .foregroundStyle(QingYuTheme.inkTertiary)
-                        .lineLimit(1)
-                        .frame(maxWidth: 185, alignment: .leading)
+                        .frame(maxWidth: 172, alignment: .leading)
+                        .help(toast.outcomeNote)
                 }
             }
+            .padding(.leading, 15)
+            .padding(.trailing, 12)
+            .frame(minHeight: 30)
             .overlay { HUDDragArea() }
+            Rectangle().fill(QingYuTheme.border).frame(width: 1, height: 16).padding(.trailing, 5)
 
             if toast.isPasteRequest {
                 Button(action: onCopy) {
-                    Image(systemName: "doc.on.doc").frame(width: 26, height: 26)
+                    Image(systemName: "doc.on.doc")
+                        .font(.qingYu(.action, weight: .medium))
+                        .foregroundStyle(QingYuTheme.inkSecondary)
+                        .frame(width: 29, height: 30)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(uiText("复制当前文本"))
                 .help(uiText("未上屏？复制本次听写后手动粘贴"))
             }
-
             if toast.polishPending {
                 HStack(spacing: 4) {
-                    ProgressView().controlSize(.mini).scaleEffect(0.7)
-                    Text(uiText("润色中…"))
-                        .font(.qingYu(.caption, weight: .medium))
+                    ProgressView().controlSize(.mini)
+                    Text(uiText("润色中…")).font(.qingYu(.caption))
                 }
                 .foregroundStyle(QingYuTheme.inkSecondary)
-                .fixedSize()
+                .padding(.horizontal, 5)
             } else if toast.latePolishedText != nil, let onApplyLatePolish {
                 Button(uiText("换成润色版"), action: onApplyLatePolish)
                     .font(.qingYu(.note, weight: .semibold))
                     .foregroundStyle(QingYuTheme.accentButtonFg)
                     .buttonStyle(HUDTextStyle(fill: QingYuTheme.accentButtonBg, compact: true))
             }
-
             if !toast.isClipboardFallback {
-                Button(uiText("撤销"), action: onUndo)
-                    .font(.qingYu(.note, weight: .medium))
-                    .foregroundStyle(QingYuTheme.ink)
-                    .buttonStyle(HUDTextStyle(fill: QingYuTheme.surfaceSubtle, compact: true))
+                Button(action: onUndo) {
+                    Text(uiText("撤销"))
+                        .font(.qingYu(.caption, weight: .medium))
+                        .foregroundStyle(QingYuTheme.ink)
+                        .padding(.horizontal, 6)
+                        .frame(height: 30)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
-
             if toast.text != toast.rawText {
-                Button(toast.isClipboardFallback ? uiText("复制原文") : uiText("切回原文"), action: onRevertRaw)
-                    .font(.qingYu(.note, weight: .semibold))
-                    .foregroundStyle(QingYuTheme.accent)
-                    .buttonStyle(HUDTextStyle(fill: QingYuTheme.accentSoft, compact: true))
+                if toast.isClipboardFallback {
+                    Button(uiText("复制原文"), action: onRevertRaw)
+                        .font(.qingYu(.note, weight: .semibold))
+                        .foregroundStyle(QingYuTheme.accent)
+                        .buttonStyle(HUDTextStyle(fill: QingYuTheme.accentSoft, compact: true))
+                } else {
+                    Menu {
+                        Button(action: onRevertRaw) {
+                            Label(uiText("切回原文"), systemImage: "arrow.uturn.backward")
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.qingYu(.body, weight: .medium))
+                            .foregroundStyle(QingYuTheme.inkSecondary)
+                            .frame(width: 29, height: 30)
+                            .contentShape(Rectangle())
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .frame(width: 29, height: 30)
+                    .accessibilityLabel(uiText("更多选项"))
+                    .help(uiText("切回原文"))
+                }
             }
-
-            Button(uiText("关闭"), action: onClose)
-                .font(.qingYu(.caption))
-                .foregroundStyle(QingYuTheme.inkTertiary)
-                .buttonStyle(HUDTextStyle(compact: true))
+            CapsuleCloseButton(label: uiText("关闭"), action: onClose)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 9)
-        .background(Capsule().fill(QingYuTheme.hudBackground))
-        .overlay(Capsule().strokeBorder(toast.isPasteRequest ? QingYuTheme.border : QingYuTheme.successBorder, lineWidth: 1))
-        .shadow(color: Color.black.opacity(0.16), radius: 16, y: 6)
+        .fixedSize()
+        .padding(.trailing, 6)
+        .padding(.vertical, 4)
+        .compactCapsule(border: toast.isPasteRequest ? QingYuTheme.border : QingYuTheme.successBorder)
     }
 }
 

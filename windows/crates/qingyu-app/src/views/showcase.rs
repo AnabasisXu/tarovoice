@@ -135,6 +135,7 @@ pub fn render_hud_showcase(ctx: &egui::Context, theme: &Theme, state: &AppState)
                             late_polished_text: None,
                             late_polish_label: None,
                             history_record_id: None,
+                            show_more: false,
                             committed_at: Instant::now(),
                         };
                         render_committed_toast(ui, theme, &toast, false, &mut dummy);

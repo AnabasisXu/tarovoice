@@ -164,6 +164,7 @@ pub struct CommittedToast {
     pub late_polished_text: Option<String>,
     pub late_polish_label: Option<String>,
     pub history_record_id: Option<Uuid>,
+    pub show_more: bool,
     pub committed_at: Instant,
 }
 
@@ -3100,6 +3101,7 @@ impl AppState {
                 late_polished_text: None,
                 late_polish_label: None,
                 history_record_id: hid,
+                show_more: false,
                 committed_at: Instant::now(),
             });
             self.sync_pending_draft();
@@ -3193,6 +3195,7 @@ impl AppState {
             late_polished_text: None,
             late_polish_label: None,
             history_record_id: self.last_history_record_id,
+            show_more: false,
             committed_at: Instant::now(),
         });
         self.sync_pending_draft();
@@ -3258,6 +3261,7 @@ impl AppState {
                     late_polished_text: None,
                     late_polish_label: None,
                     history_record_id: hid,
+                    show_more: false,
                     committed_at: Instant::now(),
                 });
                 self.sync_pending_draft();
@@ -3284,6 +3288,7 @@ impl AppState {
                     late_polished_text: None,
                     late_polish_label: None,
                     history_record_id: self.last_history_record_id,
+                    show_more: false,
                     committed_at: Instant::now(),
                 });
                 self.sync_pending_draft();
