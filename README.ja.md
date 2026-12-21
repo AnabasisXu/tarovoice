@@ -8,19 +8,19 @@
 
 返信もメモも、ショートカットを押して話すだけ。**清語**がカーソルの位置に文章を入力します。よく使う人名や用語を覚えさせて、音声認識から文章の整形までパソコンの中で完結できます。
 
-**v0.8.7 の新機能** · [新しい文体「カウンセリング」と X-ASR のリアルタイムプレビュー](#最近の更新)。日本語の音声入力には SenseVoice または Qwen3-ASR をお使いください。
+**v0.8.8 の新機能** · [短い録音バー、1行の貼り付け通知、選びやすくなったローカルモデル](#最近の更新)。
 
-<a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.7/QingYu-v0.8.7-arm64.dmg"><img src="docs/assets/badges/download-ja.svg" width="244" height="56" alt="Mac 版 · Apple シリコン" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.7/QingYu-v0.8.7-win-x64-setup.exe"><img src="docs/assets/badges/download-win-ja.svg" width="244" height="56" alt="Windows x64 版" /></a>
+<a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.8/QingYu-v0.8.8-arm64.dmg"><img src="docs/assets/badges/download-ja.svg" width="244" height="56" alt="Mac 版 · Apple シリコン" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.8/QingYu-v0.8.8-win-x64-setup.exe"><img src="docs/assets/badges/download-win-ja.svg" width="244" height="56" alt="Windows x64 版" /></a>
 
-[Windows ポータブル版](https://github.com/cloveric/tarovoice/releases/download/v0.8.7/QingYu-v0.8.7-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.8.7/QingYu-CLI-v0.8.7-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.8.7/SHA256SUMS.txt) &nbsp; · &nbsp; [リリースノート](https://github.com/cloveric/tarovoice/releases/tag/v0.8.7)
+[Windows ポータブル版](https://github.com/cloveric/tarovoice/releases/download/v0.8.8/QingYu-v0.8.8-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.8.8/QingYu-CLI-v0.8.8-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.8.8/SHA256SUMS.txt) &nbsp; · &nbsp; [リリースノート](https://github.com/cloveric/tarovoice/releases/tag/v0.8.8)
 
 Mac 版は署名・公証済みです。Windows 版は未署名です。
 
 <p>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.7"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.8.7" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.8"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.8.8" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14+" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/windows.svg" height="22" alt="Windows 10 / 11" /></a>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.7"><img src="docs/assets/badges/verified-ja.svg" height="22" alt="Apple 公証済み" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.8"><img src="docs/assets/badges/verified-ja.svg" height="22" alt="Apple 公証済み" /></a>
   <a href="LICENSE"><img src="docs/assets/badges/license.svg" height="22" alt="Apache 2.0" /></a>
 </p>
 
@@ -30,11 +30,11 @@ Mac 版は署名・公証済みです。Windows 版は未署名です。
 
 ## 最近の更新
 
-**話しながら認識結果を確認できます。** Mac ではカーソルのそばか録音バーにプレビューを表示し、確定した文章だけを入力します。Windows の直接入力モードでは、対応する入力欄で下書きが随時更新されます。録音中に <kbd>Esc</kbd> で取り消せます。
+**入力欄が見やすくなりました。** 録音バーを短くし、ドラッグ操作、波形、経過時間の表示を残しました。貼り付け通知は1行にまとまり、コピーと取り消しをすぐに操作できます。文章が変わった場合は「…」から原文に戻せます。
 
-**カウンセリング** を AI 整形の文体に追加しました。話し手の立場や意向を保ち、助言を加えずに気持ちや望みを言葉にします。
+**モデルを選ぶ。** 「認識と文章整形 → ローカル認識」に3つのモデルが並びます。日本語の音声入力には SenseVoice または Qwen3-ASR をお使いください。接続後は「サービスと設定」でポートや設定ガイドを確認できます。
 
-「認識と文章整形 → ローカル認識」で「**X-ASR · ストリーム**」を選び、「**入力欄でリアルタイムプレビュー**」をオンにします。初期設定はオフです。非対応の入力欄には、話し終えてからまとめて入力します。
+**中国語と英語のプレビュー。** X-ASR で「入力欄でリアルタイムプレビュー」をオンにすると、Mac ではカーソルのそばか録音バーに、Windows の直接入力では対応する入力欄に下書きが表示されます。録音中に <kbd>Esc</kbd> で取り消せます。
 
 <p align="center"><a href="docs/assets/engines-xasr-ja.png"><img src="docs/assets/engines-xasr-ja.png" width="736" alt="X-ASR を選ぶと表示される「入力欄でリアルタイムプレビュー」のスイッチ"></a></p>
 

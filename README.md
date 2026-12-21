@@ -8,19 +8,19 @@
 
 Speak a reply, a note or a line of code. **QingYu** types it at your cursor, remembers the names you teach it and can run entirely on your computer.
 
-**New in v0.8.7** · [Try the Counseling tone and live X-ASR previews](#whats-new) on Mac and Windows.
+**New in v0.8.8** · [A shorter recording bar, one-line paste controls and a simpler model picker](#whats-new) for Mac and Windows.
 
-<a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.7/QingYu-v0.8.7-arm64.dmg"><img src="docs/assets/badges/download-en.svg" width="244" height="56" alt="Download for Mac · Apple silicon" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.7/QingYu-v0.8.7-win-x64-setup.exe"><img src="docs/assets/badges/download-win-en.svg" width="244" height="56" alt="Download for Windows x64" /></a>
+<a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.8/QingYu-v0.8.8-arm64.dmg"><img src="docs/assets/badges/download-en.svg" width="244" height="56" alt="Download for Mac · Apple silicon" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.8.8/QingYu-v0.8.8-win-x64-setup.exe"><img src="docs/assets/badges/download-win-en.svg" width="244" height="56" alt="Download for Windows x64" /></a>
 
-[Windows portable ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.8.7/QingYu-v0.8.7-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.8.7/QingYu-CLI-v0.8.7-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.8.7/SHA256SUMS.txt) &nbsp; · &nbsp; [Release notes](https://github.com/cloveric/tarovoice/releases/tag/v0.8.7)
+[Windows portable ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.8.8/QingYu-v0.8.8-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.8.8/QingYu-CLI-v0.8.8-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.8.8/SHA256SUMS.txt) &nbsp; · &nbsp; [Release notes](https://github.com/cloveric/tarovoice/releases/tag/v0.8.8)
 
 Apple silicon · macOS 14+　/　Windows 10 or 11 · x64 · unsigned
 
 <p>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.7"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.8.7" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.8"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.8.8" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14+" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/windows.svg" height="22" alt="Windows 10 / 11" /></a>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.7"><img src="docs/assets/badges/verified-en.svg" height="22" alt="Apple notarized" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.8.8"><img src="docs/assets/badges/verified-en.svg" height="22" alt="Apple notarized" /></a>
   <a href="LICENSE"><img src="docs/assets/badges/license.svg" height="22" alt="Apache 2.0" /></a>
 </p>
 
@@ -30,11 +30,11 @@ Apple silicon · macOS 14+　/　Windows 10 or 11 · x64 · unsigned
 
 ## What’s new
 
-**Read along as you speak.** On Mac, X-ASR shows a floating preview near the cursor or in the recording bar. Only the final text goes into your app. On Windows, direct insertion updates a draft in supported text fields. Press <kbd>Esc</kbd> during recording to cancel.
+**Keep your text in view.** The recording bar takes up less room. You can still drag it, watch the waveform and stop or cancel. After you finish, copy or undo in one click. Open **…** to restore the original wording if it changed.
 
-**Counseling** is a new optional AI polish tone. It preserves your point of view and puts feelings and needs into words without adding advice.
+**Pick a local model.** In **Speech & Style → Local ASR**, compare SenseVoice, X-ASR and Qwen3-ASR side by side. Setup help appears if the service is unavailable. When connected, expand **Service & setup** to check the address or copy setup instructions.
 
-In **Speech & Style → Local ASR**, choose **X-ASR · Streaming** and turn on **Live preview in the text field**. Unsupported editors receive the final text when you stop. The switch is off by default.
+**Read along as you speak.** Choose **X-ASR** and enable **Live preview in the text field**. Mac shows a floating draft near the cursor or in the recording bar. Windows can update supported fields directly. Press <kbd>Esc</kbd> during recording to cancel.
 
 <p align="center"><a href="docs/assets/engines-xasr-en.png"><img src="docs/assets/engines-xasr-en.png" width="736" alt="X-ASR selected in local speech settings, with the Live preview in the text field switch"></a></p>
 
