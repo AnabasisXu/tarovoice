@@ -122,7 +122,7 @@ mod imp {
         COINIT_APARTMENTTHREADED,
     };
     use windows::Win32::System::DataExchange::{
-        CloseClipboard, CountClipboardFormats, EmptyClipboard, EnumClipboardFormats, GetClipboardData, GetClipboardFormatNameW,
+        CloseClipboard, EmptyClipboard, EnumClipboardFormats, GetClipboardData, GetClipboardFormatNameW,
         GetClipboardSequenceNumber, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
     };
     use windows::Win32::System::Memory::{
@@ -481,16 +481,13 @@ mod imp {
         Some(from_wide_slice(&units))
     }
 
-    /// None when nothing on the clipboard can be put back. Empty when there was nothing on it.
+    /// Everything that can be put back. Empty when there is nothing, so the dictated text gets removed.
     fn save_clipboard() -> Option<SavedClipboard> {
         let _guard = ClipboardGuard::open().ok()?;
         let started = Instant::now();
         let mut saved = Vec::new();
         let mut room = MAX_SAVED_BYTES;
         let mut format = 0;
-        if unsafe { CountClipboardFormats() } == 0 {
-            return Some(Arc::new(saved));
-        }
         loop {
             format = unsafe { EnumClipboardFormats(format) };
             // Some programs only produce the data when asked, which can take long.
@@ -512,7 +509,7 @@ mod imp {
         if !saved.iter().any(|(format, _)| *format == text) {
             saved.extend(read_open_clipboard(text, room).map(|bytes| (text, bytes)));
         }
-        (!saved.is_empty()).then(|| Arc::new(saved))
+        Some(Arc::new(saved))
     }
 
     fn write_clipboard_text_raw(text: &str) -> Result<(), String> {
