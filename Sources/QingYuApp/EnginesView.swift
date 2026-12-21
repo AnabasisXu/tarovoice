@@ -7,7 +7,6 @@ struct EnginesView: View {
     @State private var secondaryDraft = ""
     @State private var llmKeyDraft = ""
     @State private var showAdvanced = false
-    @State private var showLocalAdvanced = false
     @State private var showRewriteAdvanced = false
 
     private var activeMode: ASREngineMode { viewModel.settings.asrMode }
@@ -123,9 +122,9 @@ struct EnginesView: View {
 
     private var localConfigPanel: some View {
         VStack(alignment: .leading, spacing: 14) {
-            panelTitle(uiText("本机识别"))
+            panelTitle(activeMode == .localQwenHTTP ? uiText("本机模型") : uiText("本机识别"))
             if activeMode == .localQwenHTTP {
-                LocalSetupView(viewModel: viewModel, compact: true, quietWhenReady: true)
+                LocalSetupView(viewModel: viewModel, compact: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 Text(uiText("语音在这台 Mac 上识别，免费，音频不出电脑。"))
@@ -134,9 +133,10 @@ struct EnginesView: View {
                 primaryButton(uiText("切换到本机识别"), enabled: true) {
                     viewModel.selectASRProvider(.localQwenHTTP)
                 }
+                LocalServiceHeader(expanded: $viewModel.enginesUI.localServiceOpen)
             }
 
-            DisclosureGroup(uiText("服务地址"), isExpanded: $showLocalAdvanced) {
+            if viewModel.enginesUI.localServiceOpen {
                 VStack(alignment: .leading, spacing: 8) {
                     labeledField(uiText("本机服务地址（仅限 127.0.0.1 / localhost）"), text: Binding(
                         get: { viewModel.settings.localQwenURL },
@@ -148,10 +148,9 @@ struct EnginesView: View {
                         Task { await viewModel.refreshEngineHealth() }
                     }
                 }
-                .padding(.top, 8)
+                .font(.qingYu(.action, weight: .medium))
+                .foregroundStyle(QingYuTheme.inkSecondary)
             }
-            .font(.qingYu(.action, weight: .medium))
-            .foregroundStyle(QingYuTheme.inkSecondary)
         }
     }
 

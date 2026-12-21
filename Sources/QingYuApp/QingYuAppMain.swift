@@ -350,6 +350,17 @@ private enum PreviewSnapshotRenderer {
               saveMainWindow(vmOnboard, width: 1220, height: 808,
                              to: dirURL.appendingPathComponent("engines-sensevoice.png")) else { return false }
 
+        vmOnboard.settings.aiPolishEnabled = true
+        guard saveMainWindow(vmOnboard, width: 1220, height: 808,
+                             to: dirURL.appendingPathComponent("engines-local-ready.png")) else { return false }
+        vmOnboard.enginesUI.localServiceOpen = true
+        QingYuTheme.largeText = true
+        guard saveMainWindow(vmOnboard, width: 1040, height: 808, dark: true,
+                             to: dirURL.appendingPathComponent("engines-local-service.png")) else { return false }
+        QingYuTheme.largeText = false
+        vmOnboard.enginesUI.localServiceOpen = false
+        vmOnboard.settings.aiPolishEnabled = false
+
         // Standalone transparent HUD card & recording capsule for README hero banner compositing
         let heroHUD = CompactCandidateHUD(
             session: session,

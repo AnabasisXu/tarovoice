@@ -13,7 +13,7 @@ use crate::state::{
 };
 use crate::theme::{lerp_color, with_alpha, Theme, TypeScale};
 use crate::widgets::{
-    suggestion_chip, text_width, wrapped_height, HintExt,
+    icon_button, suggestion_chip, text_width, HintExt,
     elided_line, hairline_divider, inline_diff_view, logo_mark, pill_tag, set_button_row_height, styled_button, truncate_chars,
     vertical_divider, ButtonStyle,
 };
@@ -36,6 +36,7 @@ pub enum HudAction {
     ManualPolish,
     ResolveFocusMismatch(FocusMismatchResolution),
     UndoCommit,
+    ToggleToastMore,
     RevertCommitToRaw,
     ApplyLatePolish,
     RetryAudio,
@@ -300,41 +301,36 @@ pub fn render_recording_capsule(
         .shadow(theme.floating_shadow(theme.hud_shadow()))
         .inner_margin(Margin {
             left: 10,
-            right: 8,
-            top: 7,
-            bottom: 7,
+            right: 5,
+            top: 5,
+            bottom: 5,
         });
 
     let inner = frame.show(ui, |ui| {
-        set_button_row_height(ui, theme, TypeScale::Action, 32.0);
+        set_button_row_height(ui, theme, TypeScale::Note, 30.0);
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 10.0;
+            ui.spacing_mut().item_spacing.x = 7.0;
             let drag_resp = ui
                 .horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 10.0;
-                    logo_mark(ui, theme, logo, 26.0, true);
+                    ui.spacing_mut().item_spacing.x = 7.0;
+                    logo_mark(ui, theme, logo, 22.0, true);
 
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 4.0;
-                        draw_icon(ui, Icon::RecordDot, 13.0, theme.danger);
-                        ui.label(
-                            RichText::new(ui_text("录音中"))
-                                .font(theme.font_bold(TypeScale::Action))
-                                .color(theme.danger),
-                        );
-                    });
+                    ui.label(
+                        RichText::new(ui_text("录音中"))
+                            .font(theme.font_bold(TypeScale::Note))
+                            .color(theme.danger),
+                    );
 
-                    // 14-bar live waveform in bird_flame matching macOS RecordingCapsuleView
-                    let bar_count = 14usize;
+                    let bar_count = 8usize;
                     let start_idx = levels.len().saturating_sub(bar_count);
                     let slice = &levels[start_idx..];
                     let bars_w = bar_count as f32 * 2.8 + (bar_count - 1) as f32 * 2.2;
-                    let (bars_rect, _) = ui.allocate_exact_size(vec2(bars_w, 24.0), Sense::hover());
+                    let (bars_rect, _) = ui.allocate_exact_size(vec2(bars_w, 22.0), Sense::hover());
                     if ui.is_rect_visible(bars_rect) {
                         let p = ui.painter();
                         for i in 0..bar_count {
                             let lvl = slice.get(i).copied().unwrap_or(0.18).clamp(0.0, 1.0);
-                            let h = (lvl * 23.0).max(4.0);
+                            let h = (lvl * 20.0).max(4.0);
                             let x = bars_rect.left() + i as f32 * 5.0;
                             let r = Rect::from_min_size(pos2(x, bars_rect.center().y - h * 0.5), vec2(2.8, h));
                             p.rect_filled(r, CornerRadius::same(2), theme.bird_flame);
@@ -343,7 +339,7 @@ pub fn render_recording_capsule(
 
                     ui.label(
                         RichText::new(format_elapsed(elapsed))
-                            .font(theme.font(TypeScale::Action))
+                            .font(theme.font(TypeScale::Note))
                             .color(theme.ink_secondary),
                     );
                 })
@@ -361,28 +357,26 @@ pub fn render_recording_capsule(
                 &[app_name, &scene.title(), &location.detail_label()],
             );
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 3.5;
-                draw_icon(ui, icon_for_location(location), 13.5, loc_col);
+                ui.spacing_mut().item_spacing.x = 3.0;
+                draw_icon(ui, icon_for_location(location), 13.0, loc_col);
                 ui.label(
                     RichText::new(location.label())
-                        .font(theme.font(TypeScale::Note))
+                        .font(theme.font(TypeScale::Caption))
                         .color(loc_col),
                 );
             })
             .response
             .hint(loc_tip);
 
-            let mut cancel_style = ButtonStyle::ghost(theme);
-            cancel_style.min_height = 30.0;
-            cancel_style.pad_x = 8.0;
-            if styled_button(ui, theme, &ui_text("取消"), None, None, cancel_style, true).clicked() && interactive {
+            if capsule_icon(ui, theme, Icon::X, "取消录音").clicked() && interactive {
                 actions.push(HudAction::Cancel);
             }
 
             let mut done_style = ButtonStyle::primary(theme);
             done_style.radius = 255;
-            done_style.min_height = 32.0;
-            done_style.pad_x = 13.0;
+            done_style.min_height = 30.0;
+            done_style.scale = TypeScale::Note;
+            done_style.pad_x = 11.0;
             if styled_button(ui, theme, &ui_text("完成"), None, None, done_style, true).clicked() && interactive {
                 actions.push(HudAction::StopRecording);
             }
@@ -1522,6 +1516,11 @@ pub fn render_focus_mismatch_card(
         });
 }
 
+fn capsule_icon(ui: &mut Ui, theme: &Theme, icon: Icon, hint: &str) -> egui::Response {
+    let size = if theme.large_text { 17.0 } else { 15.0 };
+    icon_button(ui, theme, icon, 30.0, size, theme.ink_secondary, Color32::TRANSPARENT, true, &ui_text(hint))
+}
+
 pub fn render_committed_toast(
     ui: &mut Ui,
     theme: &Theme,
@@ -1534,48 +1533,61 @@ pub fn render_committed_toast(
         .stroke(theme.floating_stroke(if toast.is_paste_request() { theme.floating_border() } else { theme.success_border }))
         .corner_radius(theme.floating_radius(28))
         .shadow(theme.floating_shadow(theme.hud_shadow()))
-        .inner_margin(Margin::symmetric(14, 9))
+        .inner_margin(Margin { left: 14, right: 6, top: 4, bottom: 4 })
         .show(ui, |ui| {
+            set_button_row_height(ui, theme, TypeScale::Caption, 30.0);
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 10.0;
-                let text_h = wrapped_height(ui, "Ag", theme.font_bold(TypeScale::Action), f32::INFINITY)
-                    + wrapped_height(ui, "Ag", theme.font(TypeScale::Caption), f32::INFINITY)
-                    + 1.0;
+                ui.spacing_mut().item_spacing.x = 0.0;
                 let drag = ui
-                    .allocate_ui_with_layout(vec2(320.0, text_h), Layout::left_to_right(Align::Center), |ui| {
-                        ui.spacing_mut().item_spacing.x = 10.0;
-                        pill_tag(
-                            ui,
-                            theme,
-                            &toast.outcome_title,
-                            if toast.is_paste_request() { theme.accent } else { theme.success },
-                            if toast.is_paste_request() { theme.accent_soft } else { theme.success_soft },
-                            Color32::TRANSPARENT,
-                            Some(if toast.is_paste_request() { Icon::ArrowUpRight } else { Icon::CheckCircle }),
-                        );
-                        ui.vertical(|ui| {
-                            ui.spacing_mut().item_spacing.y = 1.0;
-                            let max_w = if theme.large_text { 224.0 } else { 195.0 };
-                            elided_line(ui, &toast.outcome_note, theme.font_bold(TypeScale::Action), theme.ink, max_w);
-                            elided_line(ui, &toast.text, theme.font(TypeScale::Caption), theme.ink_tertiary, max_w);
-                        });
+                    .horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        let (icon, color) = if toast.is_paste_request() {
+                            (Icon::ArrowUpRight, theme.accent)
+                        } else {
+                            (Icon::CheckCircle, theme.success)
+                        };
+                        draw_icon(ui, icon, 14.0, color);
+                        elided_line(ui, &toast.outcome_title, theme.font(TypeScale::Caption), theme.ink_secondary, 190.0);
+                        let (dot, _) = ui.allocate_exact_size(vec2(4.0, 12.0), Sense::hover());
+                        ui.painter().circle_filled(dot.center(), 1.5, theme.ink_tertiary);
+                        let font = theme.font_bold(TypeScale::Note);
+                        if toast.is_clipboard_fallback {
+                            ui.vertical(|ui| {
+                                ui.spacing_mut().item_spacing.y = 1.0;
+                                ui.set_max_width(255.0);
+                                ui.label(RichText::new(&toast.outcome_note).font(font).color(theme.ink));
+                                elided_line(ui, &toast.text, theme.font(TypeScale::Caption), theme.ink_tertiary, 255.0);
+                            });
+                        } else {
+                            elided_line(ui, &toast.outcome_note, font, theme.ink, if theme.large_text { 215.0 } else { 178.0 });
+                        }
                     })
                     .response;
                 if is_desktop {
                     attach_hud_drag(ui, drag.rect, Id::new("hud_toast_drag"), true, actions);
                 }
+                ui.add_space(12.0);
+                vertical_divider(ui, 16.0, theme.border);
+                ui.add_space(5.0);
 
-                if toast.is_paste_request() {
-                    let (rect, resp) = ui.allocate_exact_size(vec2(30.0, 30.0), Sense::click());
-                    let resp = resp.on_hover_cursor(CursorIcon::PointingHand)
-                        .hint(ui_text("未上屏？复制本次听写后手动粘贴"));
-                    if resp.hovered() {
-                        ui.painter().rect_filled(rect, CornerRadius::same(7), theme.surface_subtle);
+                let changed = toast.text != toast.raw_text;
+                // A popup would be clipped by this borderless viewport. Reveal the command inline.
+                if changed && (toast.show_more || toast.is_clipboard_fallback) {
+                    let mut st = ButtonStyle::accent_soft(theme);
+                    st.border = Color32::TRANSPARENT;
+                    st.scale = TypeScale::Caption;
+                    st.min_height = 28.0;
+                    st.pad_x = 8.0;
+                    let lbl = ui_text(if toast.is_clipboard_fallback { "复制原文" } else { "切回原文" });
+                    if styled_button(ui, theme, &lbl, None, None, st, true).clicked() {
+                        actions.push(HudAction::RevertCommitToRaw);
                     }
-                    paint_icon(ui.painter(), Rect::from_center_size(rect.center(), vec2(16.0, 16.0)), Icon::Copy, theme.ink);
-                    if resp.clicked() {
-                        actions.push(HudAction::CopyText(toast.text.clone()));
-                    }
+                    ui.add_space(3.0);
+                }
+                if toast.is_paste_request()
+                    && capsule_icon(ui, theme, Icon::Copy, "未上屏？复制本次听写后手动粘贴").clicked()
+                {
+                    actions.push(HudAction::CopyText(toast.text.clone()));
                 }
                 if toast.polish_pending {
                     ui.add(
@@ -1596,29 +1608,21 @@ pub fn render_committed_toast(
                     }
                 }
                 if toast.can_undo && !toast.is_clipboard_fallback {
-                    let mut st = ButtonStyle::subtle(theme);
-                    st.border = Color32::TRANSPARENT;
-                    st.scale = TypeScale::Note;
-                    st.min_height = 28.0;
+                    let mut st = ButtonStyle::ghost(theme);
+                    st.fg = theme.ink;
+                    st.scale = TypeScale::Caption;
+                    st.pad_x = 6.0;
+                    st.min_height = 30.0;
                     if styled_button(ui, theme, &ui_text("撤销"), None, None, st, true).clicked() {
                         actions.push(HudAction::UndoCommit);
                     }
                 }
-                if toast.text != toast.raw_text {
-                    let mut st = ButtonStyle::accent_soft(theme);
-                    st.border = Color32::TRANSPARENT;
-                    st.scale = TypeScale::Note;
-                    st.min_height = 28.0;
-                    let lbl = ui_text(if toast.is_clipboard_fallback { "复制原文" } else { "切回原文" });
-                    if styled_button(ui, theme, &lbl, None, None, st, true).clicked() {
-                        actions.push(HudAction::RevertCommitToRaw);
-                    }
+                if changed && !toast.is_clipboard_fallback
+                    && capsule_icon(ui, theme, Icon::MoreHorizontal, "更多选项").clicked()
+                {
+                    actions.push(HudAction::ToggleToastMore);
                 }
-                let mut cs = ButtonStyle::ghost(theme);
-                cs.fg = theme.ink_tertiary;
-                cs.scale = TypeScale::Caption;
-                cs.min_height = 28.0;
-                if styled_button(ui, theme, &ui_text("关闭"), None, None, cs, true).clicked() {
+                if capsule_icon(ui, theme, Icon::X, "关闭").clicked() {
                     actions.push(HudAction::Cancel);
                 }
             });
@@ -1773,6 +1777,67 @@ pub fn clamp_viewport_rect(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compact_hud_preserves_click_targets_and_overflow_actions() {
+        use egui::{Event, Modifiers, PointerButton};
+        use qingyu_core::AppPalette;
+        let ctx = egui::Context::default();
+        let mut fonts = egui::FontDefinitions::default();
+        let prop = fonts.families[&egui::FontFamily::Proportional].clone();
+        fonts.families.insert(egui::FontFamily::Name(crate::theme::FONT_BOLD.into()), prop);
+        ctx.set_fonts(fonts);
+        let theme = Theme::new(AppPalette::MonoWarmGray, false, false);
+        theme.apply_to_egui_context(&ctx);
+
+        let frame = |mode: &HUDMode, events: Vec<Event>| {
+            let mut rect = Rect::NOTHING;
+            let mut actions = Vec::new();
+            let _ = ctx.run(egui::RawInput { events, ..Default::default() }, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    rect = ui.vertical(|ui| {
+                        actions = render_hud_mode(ui, &theme, None, mode, &[0.5; 24], 3.4, None, true, true);
+                    }).response.rect;
+                });
+            });
+            (rect, actions)
+        };
+        let click = |mode: &HUDMode, pos: Pos2| {
+            let button = |pressed| Event::PointerButton {
+                pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE,
+            };
+            frame(mode, vec![Event::PointerMoved(pos), button(true)]);
+            frame(mode, vec![button(false)]).1
+        };
+        let mut toast = CommittedToast {
+            text: "Edited".into(), raw_text: "Original".into(),
+            inserted_into_sandbox: false, is_clipboard_fallback: false,
+            outcome_title: "Paste requested".into(), outcome_note: "TaroBird".into(),
+            can_undo: true, polish_pending: false, late_polished_text: None, late_polish_label: None,
+            history_record_id: None, show_more: false, committed_at: std::time::Instant::now(),
+        };
+        let mode = HUDMode::Committed(toast.clone());
+        let (bar, _) = frame(&mode, vec![]);
+        assert!(bar.width() < 400.0 && bar.height() < 50.0, "{bar:?}");
+        assert!(matches!(click(&mode, bar.right_center() - vec2(51.0, 0.0)).as_slice(), [HudAction::ToggleToastMore]));
+        assert!(matches!(click(&mode, bar.right_center() - vec2(21.0, 0.0)).as_slice(), [HudAction::Cancel]));
+        toast.show_more = true;
+        let expanded = HUDMode::Committed(toast.clone());
+        let (expanded_bar, _) = frame(&expanded, vec![]);
+        let extra = expanded_bar.width() - bar.width();
+        assert!(extra > 25.0);
+        toast.can_undo = false;
+        toast.show_more = false;
+        toast.raw_text = toast.text.clone();
+        let (plain, _) = frame(&HUDMode::Committed(toast), vec![]);
+        let first_action = plain.right_center() - vec2(66.0, 0.0);
+        frame(&expanded, vec![]);
+        assert!(matches!(click(&expanded, first_action + vec2(extra / 2.0, 0.0)).as_slice(), [HudAction::RevertCommitToRaw]));
+        let rec = HUDMode::Recording { app_name: "Editor".into(), scene: SceneMode::General, location: EngineLocation::Local };
+        let (record, _) = frame(&rec, vec![]);
+        assert!(record.width() < 400.0 && record.height() < 50.0, "{record:?}");
+        assert!(matches!(click(&rec, record.right_center() - vec2(22.0, 0.0)).as_slice(), [HudAction::StopRecording]));
+    }
 
     #[test]
     fn desktop_candidate_editor_moves_cursor_to_end_on_second_session_when_unfocused_initially() {

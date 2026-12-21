@@ -20,7 +20,6 @@ enum LocalSetup {
 struct LocalSetupView: View {
     @ObservedObject var viewModel: AppViewModel
     var compact = false
-    var quietWhenReady = false
     @State private var copied: Bool?
 
     private var health: EngineHealth { viewModel.engineHealth }
@@ -91,67 +90,146 @@ struct LocalSetupView: View {
         return uiText("可请 AI 助手帮你配置，也可以按指南安装。完成后自动检测。")
     }
 
-    var body: some View {
-        VStack(alignment: quietWhenReady ? .leading : .center, spacing: 12) {
-            if standard || dedicated {
-                Picker(uiText("本机识别"), selection: Binding(
-                    get: { xasr ? LocalQwenASRClient.xasrAddress : dedicated ? LocalQwenASRClient.senseVoiceAddress : LocalQwenASRClient.sharedAddress },
-                    set: { address in
-                        // AppKit may deliver a segmented selection while SwiftUI is updating this view.
-                        let previous = viewModel.settings.localQwenURL
-                        guard address != previous else { return }
-                        Task { @MainActor in
-                            guard viewModel.settings.asrMode == .localQwenHTTP,
-                                  viewModel.settings.localQwenURL == previous else { return }
-                            viewModel.settings.localQwenURL = address
-                            viewModel.persistSettings()
-                            await viewModel.refreshEngineHealth()
-                        }
-                    }
-                )) {
-                    Text(uiText("SenseVoice · 轻量")).tag(LocalQwenASRClient.senseVoiceAddress)
-                    Text(uiText("X-ASR · 流式")).tag(LocalQwenASRClient.xasrAddress)
-                    Text(standard && viewModel.localASRLabel != nil ? uiText("共享服务 · 8412") : "Qwen3-ASR").tag(LocalQwenASRClient.sharedAddress)
+    private var selection: Binding<String> {
+        Binding(
+            get: { xasr ? LocalQwenASRClient.xasrAddress : dedicated ? LocalQwenASRClient.senseVoiceAddress : LocalQwenASRClient.sharedAddress },
+            set: { address in
+                // AppKit may deliver a segmented selection while SwiftUI is updating this view.
+                let previous = viewModel.settings.localQwenURL
+                guard address != previous else { return }
+                Task { @MainActor in
+                    guard viewModel.settings.asrMode == .localQwenHTTP,
+                          viewModel.settings.localQwenURL == previous else { return }
+                    viewModel.settings.localQwenURL = address
+                    viewModel.persistSettings()
+                    await viewModel.refreshEngineHealth()
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .controlSize(.large)
-                .frame(maxWidth: 490)
             }
+        )
+    }
+
+    private func modelOption(_ name: String, _ note: String, address: String, label: String) -> some View {
+        let selected = selection.wrappedValue == address
+        return Button {
+            if !selected { selection.wrappedValue = address }
+        } label: {
+            VStack(spacing: 5) {
+                Text(name)
+                    .font(.qingYu(.body, weight: .semibold))
+                    .foregroundStyle(selected ? QingYuTheme.accent : QingYuTheme.ink)
+                Text(note)
+                    .font(.qingYu(.caption))
+                    .foregroundStyle(QingYuTheme.inkTertiary)
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.85)
+            .padding(.horizontal, 6)
+            .frame(maxWidth: .infinity, minHeight: QingYuTheme.largeText ? 84 : 76)
+            .background(selected ? QingYuTheme.accentSoft : QingYuTheme.surfaceSubtle,
+                        in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay {
+                if selected {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(QingYuTheme.accent, lineWidth: 1.5)
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                if selected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(QingYuTheme.accent).padding(6)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    @ViewBuilder private var modelPicker: some View {
+        let shared = standard && viewModel.localASRLabel != nil
+        let sharedLabel = shared ? uiText("共享服务 · 8412") : "Qwen3-ASR"
+        if compact {
+            HStack(spacing: 10) {
+                modelOption("SenseVoice", uiText("轻量快速"), address: LocalQwenASRClient.senseVoiceAddress,
+                            label: uiText("SenseVoice · 轻量"))
+                modelOption("X-ASR", uiText("中英流式"), address: LocalQwenASRClient.xasrAddress,
+                            label: uiText("X-ASR · 流式"))
+                modelOption(shared ? uiText("共享服务") : "Qwen3-ASR", shared ? "8412" : uiText("多语言"),
+                            address: LocalQwenASRClient.sharedAddress, label: sharedLabel)
+            }
+        } else {
+            Picker(uiText("本机识别"), selection: selection) {
+                Text(uiText("SenseVoice · 轻量")).tag(LocalQwenASRClient.senseVoiceAddress)
+                Text(uiText("X-ASR · 流式")).tag(LocalQwenASRClient.xasrAddress)
+                Text(sharedLabel).tag(LocalQwenASRClient.sharedAddress)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .controlSize(.large)
+            .frame(maxWidth: 490)
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: compact ? .leading : .center, spacing: compact ? 16 : 12) {
+            if standard || dedicated { modelPicker }
             if viewModel.canPreviewXASR {
-                Toggle(uiText("在输入框实时预览"), isOn: Binding(
+                let enabled = Binding(
                     get: { viewModel.settings.xasrInlinePreview },
                     set: { viewModel.settings.xasrInlinePreview = $0; viewModel.persistSettings() }
-                ))
-                .toggleStyle(.switch)
-                .accessibilityLabel(uiText("在输入框实时预览"))
-                .font(.qingYu(.action, weight: .medium))
-                .fixedSize()
-                .help(uiText("结束时才写入定稿。无法定位光标时，在录音浮窗预览。"))
-                if viewModel.settings.xasrInlinePreview && health.isHealthy && !health.supportsXASRPreview {
+                )
+                let preview = uiText("在输入框实时预览")
+                let note = uiText("中英混说 · 边说边识别，暂不支持日语。")
+                let help = uiText("结束时才写入定稿。无法定位光标时，在录音浮窗预览。")
+                if compact {
+                    SettingSwitch(preview, note, isOn: enabled)
+                        .padding(.horizontal, -12).padding(.vertical, -6).help(help)
+                } else {
+                    Toggle(preview, isOn: enabled)
+                        .toggleStyle(.switch)
+                        .accessibilityLabel(preview)
+                        .font(.qingYu(.action, weight: .medium))
+                        .fixedSize().help(help)
+                }
+                if enabled.wrappedValue && health.isHealthy && !health.supportsXASRPreview {
                     Link(uiText("请更新本机 X-ASR 服务以启用预览"), destination: LocalSetup.xasrGuideURL)
                         .font(.qingYu(.note))
                 }
-                Text(uiText("中英混说 · 边说边识别，暂不支持日语。"))
-                    .font(.qingYu(.note, weight: .medium))
-                    .foregroundStyle(QingYuTheme.inkSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else if viewModel.usesSenseVoice && !viewModel.settings.aiPolishEnabled && !warning {
+                if !compact {
+                    Text(note)
+                        .font(.qingYu(.note, weight: .medium))
+                        .foregroundStyle(QingYuTheme.inkSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } else if viewModel.usesSenseVoice && !viewModel.settings.aiPolishEnabled && !warning && (!compact || !offline) {
                 let tip = uiText("SenseVoice 出字快，建议开启 AI 润色，帮助纠错和断句。")
                 if compact {
                     Button { viewModel.enginesUI.page = .polish } label: {
-                        HStack(spacing: 4) {
-                            Text(tip)
-                            Image(systemName: "chevron.right").font(.caption2)
+                        HStack(spacing: 10) {
+                            Image(systemName: "sparkles")
+                            Text(tip).fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
+                            Image(systemName: "chevron.right").imageScale(.small)
                         }
-                        .font(.qingYu(.note, weight: .medium))
+                        .font(.qingYu(.action))
                         .foregroundStyle(QingYuTheme.accent)
+                        .frame(minHeight: 32)
+                        .contentShape(Rectangle())
                     }.buttonStyle(.plain).accessibilityLabel(tip)
                 } else {
                     Text(tip).font(.qingYu(.note)).foregroundStyle(QingYuTheme.inkSecondary)
                 }
             }
-            if quietWhenReady && ready && !warning { quietBody } else { setupBody }
+            if compact && ready && !warning {
+                Divider()
+                LocalServiceHeader(expanded: $viewModel.enginesUI.localServiceOpen,
+                                   summary: health.localState == .resident ? uiText("清语常驻中") : uiText("使用已有服务"))
+                if viewModel.enginesUI.localServiceOpen { quietBody }
+            } else {
+                setupBody
+                if compact { LocalServiceHeader(expanded: $viewModel.enginesUI.localServiceOpen) }
+            }
         }
         .onChange(of: viewModel.settings.localQwenURL) { copied = nil }
         .task(id: viewModel.settings.localQwenURL) {
@@ -225,12 +303,14 @@ struct LocalSetupView: View {
                     Button(uiText("关闭清语常驻")) { Task { await viewModel.changeLocalAgent(enable: false) } }
                         .disabled(viewModel.changingAgent)
                 }
-                Button {
-                    viewModel.agentMessage = nil
-                    Task { await viewModel.refreshEngineHealth() }
-                } label: {
-                    Label(viewModel.isCheckingHealth ? uiText("检测中…") : uiText("重新检测"), systemImage: "arrow.clockwise")
-                        .frame(minHeight: 30).contentShape(Rectangle())
+                if !compact {
+                    Button {
+                        viewModel.agentMessage = nil
+                        Task { await viewModel.refreshEngineHealth() }
+                    } label: {
+                        Label(viewModel.isCheckingHealth ? uiText("检测中…") : uiText("重新检测"), systemImage: "arrow.clockwise")
+                            .frame(minHeight: 30).contentShape(Rectangle())
+                    }
                 }
             }
             .font(.qingYu(.action, weight: .medium))
@@ -244,14 +324,14 @@ struct LocalSetupView: View {
 
     private var quietBody: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(hint)
-                .font(.qingYu(.action))
-                .foregroundStyle(QingYuTheme.inkSecondary)
+            if standard && agent.registered {
+                Text(hint).font(.qingYu(.action)).foregroundStyle(QingYuTheme.inkSecondary)
+            }
             Text(health.detail)
                 .font(.qingYu(.caption))
                 .foregroundStyle(QingYuTheme.inkTertiary)
                 .textSelection(.enabled)
-            HStack(spacing: 18) {
+            FlowLayout(spacing: 18) {
                 setupLinks
                 if standard && agent.registered {
                     Button(uiText("关闭清语常驻")) { Task { await viewModel.changeLocalAgent(enable: false) } }
@@ -271,6 +351,35 @@ struct LocalSetupView: View {
             .foregroundStyle(secondary ? QingYuTheme.accent : QingYuTheme.accentButtonFg)
             .background(secondary ? QingYuTheme.accentSoft : QingYuTheme.accentButtonBg, in: RoundedRectangle(cornerRadius: 13))
             .contentShape(Rectangle())
+    }
+}
+
+/// The address editor is kept outside this header so a health update can't interrupt typing.
+struct LocalServiceHeader: View {
+    @Binding var expanded: Bool
+    var summary: String? = nil
+
+    var body: some View {
+        let title = summary == nil ? uiText("服务地址") : uiText("服务与安装")
+        Button { expanded.toggle() } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "slider.horizontal.3")
+                Text(title).fontWeight(.medium)
+                Spacer(minLength: 0)
+                if let summary {
+                    Text(summary).font(.qingYu(.caption)).foregroundStyle(QingYuTheme.inkTertiary)
+                }
+                Image(systemName: expanded ? "chevron.down" : "chevron.right").imageScale(.small)
+            }
+            .font(.qingYu(.action))
+            .foregroundStyle(QingYuTheme.inkSecondary)
+            .frame(minHeight: 32)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityValue(summary ?? "")
+        .accessibilityHint(expanded ? uiText("收起") : uiText("展开"))
     }
 }
 

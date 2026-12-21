@@ -1,15 +1,77 @@
 use std::time::Instant;
 
-use egui::{vec2, Align, Color32, CursorIcon, Layout, RichText, Sense, Ui};
+use egui::{pos2, vec2, Align, Align2, Color32, CursorIcon, Layout, Rect, RichText, Sense, Stroke, StrokeKind, Ui};
 use qingyu_core::{
     setup_prompt, ui_text, EngineLocation, LocalQwenASRClient, LocalServiceState, LOCAL_ASR_GUIDE_URL,
     sense_voice_setup_prompt, xasr_setup_prompt, XASR_MODEL_URL, MODEL_DOWNLOAD_URL, SENSE_VOICE_MODEL_URL,
 };
 
-use crate::icons::{draw_icon, Icon};
+use crate::icons::{draw_icon, paint_icon, Icon};
 use crate::state::{local_is_default_address, AppState};
 use crate::theme::{lerp_color, Theme, TypeScale};
-use crate::widgets::{compact_switch, pill_tag, segmented_control, styled_button, ButtonStyle};
+use crate::widgets::{
+    compact_switch, disclosure_header, elided_galley, hairline_divider, pill_tag, segmented_control,
+    setting_row, styled_button, ButtonStyle,
+};
+
+fn model_picker(ui: &mut Ui, theme: &Theme, selected: &mut &'static str, shared: bool) -> bool {
+    let choices = [
+        (LocalQwenASRClient::SENSE_VOICE_ADDRESS, "SenseVoice".to_owned(), ui_text("轻量快速")),
+        (LocalQwenASRClient::XASR_ADDRESS, "X-ASR".to_owned(), ui_text("中英流式")),
+        if shared {
+            (LocalQwenASRClient::SHARED_ADDRESS, ui_text("共享服务"), "8412".to_owned())
+        } else {
+            (LocalQwenASRClient::SHARED_ADDRESS, "Qwen3-ASR".to_owned(), ui_text("多语言"))
+        },
+    ];
+    let mut picked = None;
+    let width = (ui.available_width() - 20.0) / 3.0;
+    let height = if theme.large_text { 84.0 } else { 76.0 };
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 10.0;
+        for (url, name, note) in choices {
+            let active = url == *selected;
+            let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
+            let response = response.on_hover_cursor(CursorIcon::PointingHand);
+            if response.clicked() && !active { picked = Some(url); }
+            let p = ui.painter();
+            let bg = if active { theme.accent_soft } else if response.hovered() {
+                lerp_color(theme.surface_subtle, theme.accent, 0.06)
+            } else { theme.surface_subtle };
+            p.rect_filled(rect, 12, bg);
+            let fg = if active { theme.accent } else { theme.ink };
+            let name = elided_galley(p, &name, theme.font_bold(TypeScale::Body), fg, width - 10.0);
+            let note = elided_galley(p, &note, theme.font(TypeScale::Caption), theme.ink_tertiary, width - 10.0);
+            if active {
+                p.rect_stroke(rect, 12, Stroke::new(1.5_f32, theme.accent), StrokeKind::Inside);
+                let mark = Rect::from_center_size(rect.right_top() + vec2(-13.0, 12.0), vec2(15.0, 15.0));
+                paint_icon(p, mark, Icon::CheckCircle, theme.accent);
+            }
+            let y = rect.center().y + 2.0;
+            p.galley(pos2(rect.center().x - name.size().x / 2.0, y - name.size().y), name, fg);
+            p.galley(pos2(rect.center().x - note.size().x / 2.0, y + 4.0), note, theme.ink_tertiary);
+        }
+    });
+    if let Some(url) = picked { *selected = url; }
+    picked.is_some()
+}
+
+fn service_header(ui: &mut Ui, theme: &Theme, expanded: &mut bool, resident: bool) {
+    hairline_divider(ui, theme.border);
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::click());
+    if response.on_hover_cursor(CursorIcon::PointingHand).clicked() { *expanded = !*expanded; }
+    let p = ui.painter();
+    let fg = theme.ink_secondary;
+    let icon = if *expanded { Icon::ChevronDown } else { Icon::ChevronRight };
+    paint_icon(p, Rect::from_center_size(rect.left_center() + vec2(8.0, 0.0), vec2(16.0, 16.0)), Icon::Sliders, fg);
+    paint_icon(p, Rect::from_center_size(rect.right_center() - vec2(6.0, 0.0), vec2(12.0, 12.0)), icon, fg);
+    let label = p.text(rect.left_center() + vec2(26.0, 0.0), Align2::LEFT_CENTER,
+                       ui_text("服务与安装"), theme.font(TypeScale::Action), fg);
+    let summary = if resident { ui_text("清语常驻中") } else { ui_text("使用已有服务") };
+    let note = elided_galley(p, &summary, theme.font(TypeScale::Caption), theme.ink_tertiary,
+                            (rect.right() - label.right() - 32.0).max(1.0));
+    p.galley(rect.right_center() - vec2(note.size().x + 22.0, note.size().y / 2.0), note, theme.ink_tertiary);
+}
 
 /// `quiet_when_ready` drops the headline once the service works and aligns everything to the left.
 pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, compact: bool, quiet_when_ready: bool) {
@@ -112,7 +174,7 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
 
     let avail_w = ui.available_width().max(260.0);
     let quiet = quiet_when_ready && ready && !warning;
-    let align = if quiet { Align::LEFT } else { Align::Center };
+    let align = if compact { Align::LEFT } else { Align::Center };
     ui.with_layout(Layout::top_down(align), |ui| {
         ui.spacing_mut().item_spacing.y = if compact { 11.0 } else { 14.0 };
 
@@ -124,33 +186,49 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
             } else {
                 LocalQwenASRClient::SHARED_ADDRESS
             };
-            let shared_name = if standard && (state.uses_sense_voice() || state.uses_xasr()) {
-                ui_text("共享服务 · 8412")
+            let shared = standard && (state.uses_sense_voice() || state.uses_xasr());
+            let changed = if compact {
+                model_picker(ui, theme, &mut url, shared)
             } else {
-                "Qwen3-ASR".to_owned()
+                let shared_name = if shared { ui_text("共享服务 · 8412") } else { "Qwen3-ASR".to_owned() };
+                let choices = [
+                    (LocalQwenASRClient::SENSE_VOICE_ADDRESS, ui_text("SenseVoice · 轻量")),
+                    (LocalQwenASRClient::XASR_ADDRESS, ui_text("X-ASR · 流式")),
+                    (LocalQwenASRClient::SHARED_ADDRESS, shared_name),
+                ];
+                segmented_control(ui, theme, &mut url, &choices, avail_w.min(490.0), 36.0)
             };
-            let choices = [
-                (LocalQwenASRClient::SENSE_VOICE_ADDRESS, ui_text("SenseVoice · 轻量")),
-                (LocalQwenASRClient::XASR_ADDRESS, ui_text("X-ASR · 流式")),
-                (LocalQwenASRClient::SHARED_ADDRESS, shared_name),
-            ];
-            if segmented_control(ui, theme, &mut url, &choices, avail_w.min(490.0), 36.0) {
-                if state.settings.set_local_qwen_url(url) == Ok(true) {
-                    state.persist_settings();
-                    state.refresh_engine_health();
-                }
+            if changed && state.settings.set_local_qwen_url(url) == Ok(true) {
+                state.persist_settings();
+                state.refresh_engine_health();
             }
         }
 
         if state.can_preview_xasr() {
             let mut enabled = state.settings.xasr_inline_preview;
-            ui.horizontal(|ui| {
-                let label = ui.add(egui::Label::new(RichText::new(ui_text("在输入框实时预览"))
-                    .font(theme.font(TypeScale::Action)).color(theme.ink)).sense(Sense::click()));
-                let switch = compact_switch(ui, theme, "xasr_preview", &mut enabled);
-                if label.clicked() { enabled = !enabled; }
-                label.union(switch).on_hover_text(ui_text("听写时直接写入当前输入框。说完后定稿。不支持时仍在结束后上屏。"));
-            });
+            let preview = ui_text("在输入框实时预览");
+            let note = ui_text("中英混说 · 边说边识别，暂不支持日语。");
+            let help = ui_text("听写时直接写入当前输入框。说完后定稿。不支持时仍在结束后上屏。");
+            if compact {
+                let row = ui.vertical(|ui| {
+                    setting_row(ui, theme, &preview, &note, vec2(40.0, 22.0), |ui| {
+                        compact_switch(ui, theme, "xasr_preview", &mut enabled);
+                    });
+                }).response;
+                let label = Rect::from_min_max(row.rect.min, row.rect.max - vec2(48.0, 0.0));
+                if ui.interact(label, row.id.with("preview-label"), Sense::click())
+                    .on_hover_cursor(CursorIcon::PointingHand).on_hover_text(help).clicked() {
+                    enabled = !enabled;
+                }
+            } else {
+                ui.horizontal(|ui| {
+                    let label = ui.add(egui::Label::new(RichText::new(preview)
+                        .font(theme.font(TypeScale::Action)).color(theme.ink)).sense(Sense::click()));
+                    let switch = compact_switch(ui, theme, "xasr_preview", &mut enabled);
+                    if label.clicked() { enabled = !enabled; }
+                    label.union(switch).on_hover_text(help);
+                });
+            }
             if enabled != state.settings.xasr_inline_preview {
                 state.settings.xasr_inline_preview = enabled;
                 state.persist_settings();
@@ -159,17 +237,30 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
                 && ui.link(ui_text("请更新本机 X-ASR 服务以启用预览")).clicked() {
                 state.open_external_url(&format!("{LOCAL_ASR_GUIDE_URL}#x-asr"));
             }
-            ui.label(RichText::new(ui_text("中英混说 · 边说边识别，暂不支持日语。"))
-                .font(theme.font(TypeScale::Note)).color(theme.ink_secondary));
-        } else if state.uses_sense_voice() && !state.settings.ai_polish_enabled && !warning {
+            if !compact {
+                ui.label(RichText::new(note).font(theme.font(TypeScale::Note)).color(theme.ink_secondary));
+            }
+        } else if state.uses_sense_voice() && !state.settings.ai_polish_enabled && !warning && (!compact || !offline) {
             let tip = ui_text("SenseVoice 出字快，建议开启 AI 润色，帮助纠错和断句。");
             if compact {
-                if ui.link(RichText::new(format!("{tip} ›")).font(theme.font(TypeScale::Note)).color(theme.accent)).clicked() {
+                let text = ui.painter().layout(tip, theme.font(TypeScale::Action), theme.accent, avail_w - 50.0);
+                let (rect, response) = ui.allocate_exact_size(vec2(avail_w, text.size().y.max(32.0)), Sense::click());
+                let p = ui.painter();
+                paint_icon(p, Rect::from_center_size(rect.left_center() + vec2(8.0, 0.0), vec2(16.0, 16.0)), Icon::Sparkles, theme.accent);
+                paint_icon(p, Rect::from_center_size(rect.right_center() - vec2(6.0, 0.0), vec2(12.0, 12.0)), Icon::ChevronRight, theme.accent);
+                p.galley(rect.left_center() + vec2(26.0, -text.size().y / 2.0), text, theme.accent);
+                if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
                     state.engines_ui.page = crate::state::EnginesPage::Polish;
                 }
             } else {
                 ui.label(RichText::new(tip).font(theme.font(TypeScale::Note)).color(theme.ink_secondary));
             }
+        }
+
+        if quiet {
+            service_header(ui, theme, &mut state.engine_show_local_advanced,
+                           local_state == Some(LocalServiceState::Resident));
+            if !state.engine_show_local_advanced { return; }
         }
 
         // Status badge when ready or conflict/loading/failed
@@ -207,7 +298,7 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
                 .color(if warning { theme.warning } else { theme.ink_secondary }),
         );
 
-        if !hint.is_empty() {
+        if !hint.is_empty() && (!quiet || (standard && autostart)) {
             ui.add(
                 egui::Label::new(
                     RichText::new(hint)
@@ -325,8 +416,12 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
         let recheck_lbl = ui_text(if state.is_checking_health { "检测中…" } else { "重新检测" });
         let font = theme.font(TypeScale::Action);
         let measure = |s: &str| ui.painter().layout_no_wrap(s.to_string(), font.clone(), theme.accent).size().x;
-        let mut links_w = measure(&guide_lbl) + measure(&recheck_lbl) + 17.0;
-        let mut link_count = 2usize;
+        let mut links_w = measure(&guide_lbl);
+        let mut link_count = 1usize;
+        if !compact {
+            links_w += measure(&recheck_lbl) + 17.0;
+            link_count += 1;
+        }
         if show_prompt_link {
             links_w += measure(&prompt_lbl);
             link_count += 1;
@@ -342,7 +437,7 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
         links_w += (link_count.saturating_sub(1) as f32) * 18.0 + 4.0;
         let row_w = links_w.min(avail_w);
 
-        ui.allocate_ui_with_layout(vec2(row_w, 24.0), Layout::left_to_right(Align::Center), |ui| {
+        ui.allocate_ui_with_layout(vec2(row_w, 24.0), Layout::left_to_right(Align::Center).with_main_wrap(true), |ui| {
             ui.spacing_mut().item_spacing = vec2(18.0, 6.0);
             let link_btn = |ui: &mut Ui, text: &str, icon: Option<Icon>| -> bool {
                 ui.horizontal(|ui| {
@@ -375,7 +470,7 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
                     clicked_stop = true;
                 }
             }
-            if link_btn(ui, &recheck_lbl, Some(Icon::Refresh)) {
+            if !compact && link_btn(ui, &recheck_lbl, Some(Icon::Refresh)) {
                 clicked_recheck = true;
             }
         });
@@ -397,6 +492,9 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
         }
         if clicked_recheck {
             state.recheck_engine();
+        }
+        if quiet_when_ready && !quiet {
+            disclosure_header(ui, theme, &mut state.engine_show_local_advanced, &ui_text("服务地址"));
         }
     });
 }

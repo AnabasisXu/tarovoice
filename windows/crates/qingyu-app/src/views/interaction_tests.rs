@@ -280,9 +280,9 @@ fn local_switch_persists_and_never_enables_uploads() {
     use qingyu_core::LocalQwenASRClient;
     let mut page = Page::open(AppTab::Engines);
     assert_eq!(page.stored().local_qwen_url, LocalQwenASRClient::SHARED_ADDRESS);
-    assert!(page.rect("SenseVoice · 轻量").right() < page.rect("X-ASR · 流式").left());
-    assert!(page.rect("X-ASR · 流式").right() < page.rect("Qwen3-ASR").left());
-    page.click("X-ASR · 流式");
+    assert!(page.rect("SenseVoice").right() < page.rect("X-ASR").left());
+    assert!(page.rect("X-ASR").right() < page.rect("Qwen3-ASR").left());
+    page.click("X-ASR");
     assert_eq!(page.stored().local_qwen_url, LocalQwenASRClient::XASR_ADDRESS);
     assert_eq!(page.state.current_asr_title(), "X-ASR");
     assert!(page.shows("中英混说 · 边说边识别，暂不支持日语。"));
@@ -290,14 +290,14 @@ fn local_switch_persists_and_never_enables_uploads() {
     page.click("在输入框实时预览");
     assert!(page.stored().xasr_inline_preview);
     assert!(!page.stored().allow_external_audio_upload);
-    page.click("SenseVoice · 轻量");
+    page.click("SenseVoice");
     assert_eq!(page.stored().local_qwen_url, LocalQwenASRClient::SENSE_VOICE_ADDRESS);
     assert_eq!(page.state.current_asr_title(), "SenseVoice");
     assert!(!page.shows("在输入框实时预览"));
     assert!(!page.state.can_preview_xasr());
     assert!(page.stored().xasr_inline_preview);
     assert!(page.shows("SenseVoice"));
-    let tip = "SenseVoice 出字快，建议开启 AI 润色，帮助纠错和断句。 ›";
+    let tip = "SenseVoice 出字快，建议开启 AI 润色，帮助纠错和断句。";
     page.click(tip);
     assert_eq!(page.state.engines_ui.page, EnginesPage::Polish);
     assert!(!page.stored().ai_polish_enabled);
@@ -318,9 +318,9 @@ fn local_switch_persists_and_never_enables_uploads() {
 
 #[test]
 fn sense_voice_setup_links_follow_service_state_even_with_qwen_installed() {
-    use qingyu_core::{EngineHealth, EngineLocation, LocalServiceState};
+    use qingyu_core::{EngineHealth, EngineLocation, LocalServiceState, LocalQwenASRClient};
     let mut page = Page::open(AppTab::Engines);
-    page.click("SenseVoice · 轻量");
+    page.click("SenseVoice");
     page.state.local_install.model = Some("qwen".into());
     page.state.local_install.python = Some("python".into());
     for state in [LocalServiceState::Offline, LocalServiceState::Conflict, LocalServiceState::Failed, LocalServiceState::Shared] {
@@ -330,8 +330,24 @@ fn sense_voice_setup_links_follow_service_state_even_with_qwen_installed() {
         page.state.engine_health.is_sense_voice = ready;
         page.frame(Vec::new());
         page.frame(Vec::new());
+        assert_eq!(page.find("重新检测").len(), 1);
+        assert_eq!(page.shows("SenseVoice 出字快，建议开启 AI 润色，帮助纠错和断句。"), ready);
+        if ready {
+            assert!(!page.shows("复制安装提示词"));
+            assert!(!page.shows("127.0.0.1:18413"));
+            page.click("服务与安装");
+            assert!(page.shows("127.0.0.1:18413"));
+            assert!(page.shows("恢复默认地址"));
+        } else {
+            assert!(page.shows("服务地址"));
+        }
         assert!(page.shows("复制安装提示词"));
         assert_eq!(page.shows("模型下载页"), !ready);
+        if ready {
+            page.click("服务与安装");
+            assert!(!page.shows("127.0.0.1:18413"));
+            assert_eq!(page.stored().local_qwen_url, LocalQwenASRClient::SENSE_VOICE_ADDRESS);
+        }
         assert!(!page.shows("选择模型文件夹") && !page.shows("开启常驻"));
     }
     page.state.local_prompt_copied_at = Some(std::time::Instant::now());

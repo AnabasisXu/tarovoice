@@ -273,10 +273,27 @@ final class SettingsInteractionTests: XCTestCase {
                 vm.engineHealth = EngineHealth(isHealthy: ready, title: "ASR", detail: "127.0.0.1:18413", localState: state)
                 vm.engineHealth.isSenseVoice = ready
                 try await page.settle()
+                let tipShown = try await page.isShown(tip, expecting: ready)
+                XCTAssertEqual(tipShown, ready)
+                if ready {
+                    let hidden = try await page.isShown(uiText("复制安装提示词"), expecting: false)
+                    XCTAssertFalse(hidden)
+                    XCTAssertFalse(page.showsText("127.0.0.1:18413"))
+                    try await page.click(uiText("服务与安装"))
+                    XCTAssertTrue(page.showsText("127.0.0.1:18413"))
+                    _ = try await page.controlFrame(uiText("恢复默认地址"))
+                } else {
+                    _ = try await page.controlFrame(uiText("服务地址"))
+                }
                 let prompt = try await page.isShown(uiText("复制安装提示词"))
                 let download = try await page.isShown(uiText("模型下载页"), expecting: !ready)
                 XCTAssertTrue(prompt)
                 XCTAssertEqual(download, !ready)
+                if ready {
+                    try await page.click(uiText("服务与安装"))
+                    XCTAssertFalse(page.showsText("127.0.0.1:18413"))
+                    XCTAssertEqual(saved(page).localQwenURL, LocalQwenASRClient.senseVoiceAddress)
+                }
             }
             XCTAssertEqual(vm.settings.asrMode, .localQwenHTTP)
             XCTAssertFalse(vm.settings.allowExternalAudioUpload)
