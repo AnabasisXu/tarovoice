@@ -30,9 +30,9 @@ Apple silicon · macOS 14+　/　Windows 10 or 11 · x64 · unsigned
 
 ## What’s new
 
-**Preview a draft at the cursor.** You can finish a sentence before you decide to keep it. Press <kbd>Esc</kbd> to discard the draft. When you stop, QingYu inserts the final text once with your usual corrections and optional AI polish.
+**Dictate directly into the active text field.** In direct-insert mode, X-ASR writes a draft as you speak. When you stop, your corrections and optional AI polish replace that draft. Press <kbd>Esc</kbd> while recording to remove an untouched draft.
 
-In **Speech & Style → Local ASR**, choose **X-ASR · Streaming** and turn on **Live preview in the text field**. If the app cannot locate the caret, the recording bar shows the draft. The switch is off by default.
+In **Speech & Style → Local ASR**, choose **X-ASR · Streaming** and turn on **Live preview in the text field**. Unsupported editors receive the final text when you stop. The switch is off by default.
 
 <p align="center"><a href="docs/assets/engines-xasr-en.png"><img src="docs/assets/engines-xasr-en.png" width="736" alt="X-ASR selected in local speech settings, with the Live preview in the text field switch"></a></p>
 

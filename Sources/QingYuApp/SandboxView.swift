@@ -131,16 +131,6 @@ struct SandboxView: View {
                     .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(QingYuTheme.surfaceSubtle.opacity(0.75)))
                     .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(QingYuTheme.border, lineWidth: 1))
 
-                    .overlay(alignment: .bottomLeading) {
-                        if !viewModel.sandboxPreview.isEmpty {
-                            Text(verbatim: viewModel.sandboxPreview)
-                                .font(.qingYu(.editor)).foregroundStyle(QingYuTheme.inkSecondary)
-                                .lineLimit(1).truncationMode(.head)
-                                .padding(10).background(QingYuTheme.surface)
-                                .allowsHitTesting(false)
-                        }
-                    }
-
                 HStack(spacing: 8) {
                     Button {
                         viewModel.simulateRawText(viewModel.sandboxRawInput, scene: viewModel.sandboxScene)

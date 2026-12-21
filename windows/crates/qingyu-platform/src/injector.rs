@@ -99,7 +99,7 @@ mod imp {
     };
     use windows::Win32::System::Variant::VT_I4;
     use windows::Win32::UI::Accessibility::{
-        CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationTextPattern,
+        CUIAutomation, CUIAutomation8, IUIAutomation, IUIAutomationElement, IUIAutomationTextPattern,
         TextPatternRangeEndpoint_End, TextPatternRangeEndpoint_Start, TextUnit_Character,
         UIA_TextPatternId,
     };
@@ -289,13 +289,18 @@ mod imp {
         Some(CaretRange { location, length })
     }
 
+    // The old client uses an MSAA proxy for standard Edit controls, losing TextPattern.
+    fn automation_client() -> Option<IUIAutomation> {
+        unsafe {
+            CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER)
+                .or_else(|_| CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER))
+                .ok()
+        }
+    }
+
     fn query_uia_focus() -> (bool, Option<Vec<i32>>, Option<CaretRange>) {
         let _com = ComGuard::init_sta();
-        let uia: IUIAutomation =
-            match unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) } {
-                Ok(v) => v,
-                Err(_) => return (false, None, None),
-            };
+        let Some(uia) = automation_client() else { return (false, None, None) };
         let Ok(elem) = (unsafe { uia.GetFocusedElement() }) else {
             return (false, None, None);
         };
@@ -306,7 +311,7 @@ mod imp {
         let caret = if is_password {
             None
         } else {
-            read_caret_range(&elem)
+            read_caret_range(&elem).or_else(|| draft::legacy_caret(&elem))
         };
         (is_password, runtime_id, caret)
     }
@@ -377,69 +382,10 @@ mod imp {
         })
     }
 
-    // UI Automation calls run on a background worker. Use the caret rectangle
-    // only for the element and selection locked at recording start.
-    pub(super) fn preview_anchor(expected: &FocusSnapshot) -> crate::inline_preview::Anchor {
-        use crate::inline_preview::Anchor;
-        use windows::Win32::Foundation::{POINT, RECT};
-        use windows::Win32::Graphics::Gdi::ClientToScreen;
-        use windows::Win32::UI::WindowsAndMessaging::{GetGUIThreadInfo, GetWindowRect, GUITHREADINFO};
-        if expected.is_password || foreground_hwnd() != expected.hwnd {
-            return Anchor::Hidden;
-        }
-        let _com = ComGuard::init_sta();
-        unsafe {
-            let hwnd = GetForegroundWindow();
-            let mut pid = 0;
-            let tid = GetWindowThreadProcessId(hwnd, Some(&mut pid));
-            if tid == 0 || pid != expected.target.pid as u32 { return Anchor::Hidden; }
-            let Ok(uia) = CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER)
-                else { return Anchor::Fallback };
-            let Ok(elem) = uia.GetFocusedElement() else { return Anchor::Fallback };
-            if elem.CurrentIsPassword().is_ok_and(|flag| flag.as_bool())
-                || expected.element_runtime_id.is_some() && expected.element_runtime_id != read_runtime_id(&elem)
-                || expected.caret.is_some() && expected.caret != read_caret_range(&elem) {
-                return Anchor::Hidden;
-            }
-            let mut info = GUITHREADINFO { cbSize: std::mem::size_of::<GUITHREADINFO>() as u32, ..Default::default() };
-            if GetGUIThreadInfo(tid, &mut info).is_ok() && !info.hwndCaret.0.is_null()
-                && info.hwndCaret == info.hwndFocus && info.rcCaret.bottom > info.rcCaret.top {
-                let mut origin = POINT {x: info.rcCaret.left, y: info.rcCaret.top};
-                let mut field = RECT::default();
-                if ClientToScreen(info.hwndCaret, &mut origin).as_bool()
-                    && GetWindowRect(info.hwndCaret, &mut field).is_ok() {
-                    return Anchor::at(origin.x, origin.y, info.rcCaret.bottom - info.rcCaret.top, field);
-                }
-            }
-            let Ok(field) = elem.CurrentBoundingRectangle() else { return Anchor::Fallback };
-            let Some([x,y,_,h]) = selection_bounds(&elem) else { return Anchor::Fallback };
-            Anchor::at(x as i32, y as i32, h as i32, field)
-        }
+    mod draft {
+        include!("inline_preview.rs");
     }
-
-    fn selection_bounds(elem: &IUIAutomationElement) -> Option<[f64; 4]> {
-        use windows::Win32::System::Ole::{SafeArrayGetDim, SafeArrayGetElement};
-        use windows::Win32::System::Variant::VT_R8;
-        unsafe {
-            let pattern: IUIAutomationTextPattern = elem.GetCurrentPatternAs(UIA_TextPatternId).ok()?;
-            let active = pattern.GetSelection().ok()?.GetElement(0).ok()?;
-            let bounds = active.GetBoundingRectangles().ok()?;
-            if bounds.is_null() { return None; }
-            let rect = (|| {
-                if SafeArrayGetDim(bounds) != 1 || SafeArrayGetVartype(bounds).ok()? != VT_R8
-                    || SafeArrayGetElemsize(bounds) != 8 { return None; }
-                let start = SafeArrayGetLBound(bounds, 1).ok()?;
-                let mut coords = [0f64; 4];
-                for (i, coord) in coords.iter_mut().enumerate() {
-                    let index = start.checked_add(i as i32)?;
-                    SafeArrayGetElement(bounds, &index, (coord as *mut f64).cast()).ok()?;
-                }
-                Some(coords)
-            })();
-            let _ = SafeArrayDestroy(bounds);
-            rect
-        }
-    }
+    pub(super) use draft::replace_draft;
 
     pub(super) fn foreground_hwnd() -> usize {
         unsafe { GetForegroundWindow() }.0 as usize
@@ -843,11 +789,12 @@ impl TextInjector {
         }
     }
 
-    pub fn preview_anchor(expected: &FocusSnapshot) -> crate::inline_preview::Anchor {
+    /// Compare the original control, caret and our exact draft immediately before editing.
+    pub fn replace_draft(expected: &FocusSnapshot, old: &str, new: &str) -> bool {
         #[cfg(windows)]
-        { imp::preview_anchor(expected) }
+        { imp::replace_draft(expected, old, new) }
         #[cfg(not(windows))]
-        { let _ = expected; crate::inline_preview::Anchor::Fallback }
+        { let _ = (expected, old, new); false }
     }
 
     pub fn activate_window(hwnd: usize) -> bool {

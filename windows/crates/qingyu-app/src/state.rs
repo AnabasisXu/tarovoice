@@ -186,7 +186,6 @@ fn append_sandbox_text(previous: &str, text: &str) -> String {
 pub enum HUDMode {
     Hidden,
     Recording {
-        preview: String,
         app_name: String,
         scene: SceneMode,
         location: EngineLocation,
@@ -649,6 +648,7 @@ pub struct AppState {
     pub frame_had_popup: bool,
     pub candidate_warning: Option<(String, Instant)>,
     xasr_preview: Option<crate::xasr_preview::XasrPreview>,
+    draft_interrupted: bool,
     pub locked_focus: Option<FocusSnapshot>,
     pub recording_destination: Option<AudioDestination>,
     pub recording_in_sandbox: bool,
@@ -893,6 +893,7 @@ impl AppState {
             frame_had_popup: false,
             candidate_warning: None,
             xasr_preview: None,
+            draft_interrupted: false,
             locked_focus: None,
             recording_destination: None,
             recording_in_sandbox: true,
@@ -1454,13 +1455,15 @@ impl AppState {
     }
 
     pub fn persist_settings(&mut self) {
-        if !self.settings.xasr_inline_preview { self.end_xasr_preview(); }
+        if self.xasr_preview.is_some() && (!self.can_preview_xasr() || !self.settings.xasr_inline_preview
+            || self.settings.commit_style != CommitStyle::DirectWithUndo
+            || self.recording_destination.as_ref().is_some_and(|d| !d.permits(&self.current_audio_destination(self.recording_in_sandbox)))) {
+            self.end_xasr_preview();
+        }
         if let Ok(mut guard) = self.store.lock() {
             if guard.settings.local_qwen_url != self.settings.local_qwen_url
                 || guard.settings.asr_mode != self.settings.asr_mode
             {
-                self.xasr_preview = None;
-                if let HUDMode::Recording { preview, .. } = &mut self.hud_mode { preview.clear(); }
                 self.health_request_id = Uuid::new_v4();
                 if self.hud_recheck_for.take() == Some(self.active_request_id) {
                     if let HUDMode::Error(info) = &mut self.hud_mode {
@@ -1528,11 +1531,15 @@ impl AppState {
 
     pub fn tick(&mut self, ctx: &egui::Context) {
         self.drain_messages(ctx);
-        if let Some(live) = &mut self.xasr_preview {
-            if let HUDMode::Recording { preview, .. } = &mut self.hud_mode {
-                live.refresh(preview);
-            } else {
-                self.xasr_preview = None;
+        if self.xasr_preview.is_some() {
+            match self.hud_mode {
+                HUDMode::Recording { .. } => {
+                    if let Some(live) = &mut self.xasr_preview {
+                        live.refresh(&mut self.sandbox_raw_input);
+                    }
+                }
+                HUDMode::Transcribing { .. } => {}
+                _ => self.end_xasr_preview(),
             }
         }
         self.sync_cancel_key();
@@ -2372,6 +2379,8 @@ impl AppState {
     }
 
     fn begin_recording(&mut self, in_sandbox: bool, preferred_hwnd: Option<usize>) {
+        self.end_xasr_preview();
+        self.draft_interrupted = false;
         self.preserve_pending_direct_polish();
         self.clear_preserved_audio();
         let focus = if in_sandbox {
@@ -2467,9 +2476,11 @@ impl AppState {
         if destination.mode == ASREngineMode::LocalQwenHTTP && self.uses_xasr() {
             if let Some(path) = self.recorder.current_path() {
                 let client = LocalQwenASRClient::new(&self.settings.local_qwen_url, 3.0, false);
-                if self.can_preview_xasr() && self.settings.xasr_inline_preview {
+                if self.can_preview_xasr() && self.settings.xasr_inline_preview
+                    && (in_sandbox || (self.settings.commit_style == CommitStyle::DirectWithUndo
+                        && !is_private_target && focus.is_some())) {
                     self.xasr_preview = Some(crate::xasr_preview::XasrPreview::start(
-                        &self.runtime, client, path, focus.clone()));
+                        &self.runtime, client, path, focus.clone(), in_sandbox.then(|| self.sandbox_raw_input.clone())));
                 } else {
                     self.runtime.spawn(async move { client.start_xasr_stream(&path).await });
                 }
@@ -2485,7 +2496,6 @@ impl AppState {
         self.abort_active_task();
         self.abort_polish_task();
         self.hud_mode = HUDMode::Recording {
-            preview: String::new(),
             app_name,
             scene,
             location,
@@ -2507,12 +2517,15 @@ impl AppState {
     }
 
     fn end_xasr_preview(&mut self) {
-        self.xasr_preview = None;
-        if let HUDMode::Recording { preview, .. } = &mut self.hud_mode { preview.clear(); }
+        if let Some(live) = self.xasr_preview.take() {
+            if !live.withdraw(&mut self.sandbox_raw_input) {
+                self.draft_interrupted = true;
+            }
+        }
     }
 
     pub fn stop_recording_and_transcribe(&mut self) {
-        self.end_xasr_preview();
+        if let Some(live) = &mut self.xasr_preview { live.freeze(); }
         if !self.recorder.is_recording() {
             return;
         }
@@ -3032,6 +3045,13 @@ impl AppState {
         in_sandbox: bool,
         is_manual: bool,
     ) {
+        self.end_xasr_preview();
+        if std::mem::take(&mut self.draft_interrupted) && !in_sandbox {
+            self.hud_mode = HUDMode::Candidates {session, active_drawer: None, committed_once: false};
+            self.candidate_warning = Some((ui_text("输入框已变化，请检查草稿后再上屏"), Instant::now()));
+            self.is_floating_panel_visible = true;
+            return;
+        }
         if text.trim().is_empty() {
             if let HUDMode::Candidates { ref mut committed_once, .. } = self.hud_mode { *committed_once = false; }
             self.show_banner(ui_text("当前内容为空，已取消上屏"), false);
