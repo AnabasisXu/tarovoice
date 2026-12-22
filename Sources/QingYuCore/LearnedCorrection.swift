@@ -45,7 +45,7 @@ public struct LexiconDoubt: Identifiable, Equatable, Sendable {
 
     /// Goes through the lexicon and recent history. Runs on this computer only.
     public static func find(entries: [LexiconEntry], history: [HistoryRecord], learned: [LearnedCorrection],
-                            words: CommonWords) -> [LexiconDoubt] {
+                            words: CommonWords, fixesSoundAlikes: Bool = true) -> [LexiconDoubt] {
         func key(_ a: String, _ b: String) -> String { a.lowercased() + "\u{1f}" + b.lowercased() }
         let settled = Set(learned.filter { $0.state != .waiting }.map { key($0.from, $0.to) })
         var out: [LexiconDoubt] = []
@@ -60,19 +60,25 @@ public struct LexiconDoubt: Identifiable, Equatable, Sendable {
         }
         // Unknown words that keep coming back and resemble a term, but not closely enough to be changed unasked.
         let taken = Set(entries.flatMap { [$0.term.lowercased()] + $0.aliases.map { $0.lowercased() } })
-        var seen: [String: (text: String, count: Int)] = [:]
+        var seen: [String: (text: String, sentence: String, count: Int)] = [:]
         for record in history {
             for token in Set(TextDiff.tokenize(record.rawText)) where (4...24).contains(token.count)
                 && token.allSatisfy({ $0.isASCII && $0.isLetter }) && !words.contains(token) && !taken.contains(token.lowercased()) {
-                seen[token.lowercased(), default: (token, 0)].count += 1
+                seen[token.lowercased(), default: (token, record.rawText, 0)].count += 1
             }
         }
         let terms = entries.filter { $0.enabled && $0.term.count >= 5 && $0.term.allSatisfy { $0.isASCII && $0.isLetter } }
+        // Judged in its sentence: a lone unknown word passes for a foreign language and is left alone there.
+        func fixed(_ word: String, in sentence: String) -> Bool {
+            fixesSoundAlikes && SoundAlike.edits(in: sentence, entries: entries, words: words, excluding: [])
+                .contains { $0.original.localizedCaseInsensitiveContains(word) }
+        }
         for (_, hit) in seen.sorted(by: { ($1.value.count, $0.key) < ($0.value.count, $1.key) }) where hit.count >= 2 {
             let heard = SoundAlike.letters(hit.text)
             let near = terms.map { ($0, SoundAlike.distance(heard, SoundAlike.letters($0.term))) }.min { $0.1 < $1.1 }
             guard let (entry, score) = near, score <= 0.42, !settled.contains(key(hit.text, entry.term)),
-                  entry.rejectedAliases?.contains(where: { $0.lowercased() == hit.text.lowercased() }) != true else { continue }
+                  entry.rejectedAliases?.contains(where: { $0.lowercased() == hit.text.lowercased() }) != true,
+                  !fixed(hit.text, in: hit.sentence) else { continue }
             let doubt = LexiconDoubt(kind: .misheard(from: hit.text, to: entry.term), count: hit.count)
             if !out.contains(where: { $0.id == doubt.id }) { out.append(doubt) }
         }

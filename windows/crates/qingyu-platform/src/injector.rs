@@ -104,7 +104,7 @@ fn caret_matches_undo(current: Option<CaretRange>, want: CaretRange) -> bool {
 }
 
 #[cfg(windows)]
-pub(crate) use imp::mask_alt_menu;
+pub(crate) use imp::{field_reader, mask_alt_menu};
 
 #[cfg(windows)]
 mod imp {
@@ -431,6 +431,11 @@ mod imp {
         include!("inline_preview.rs");
     }
     pub(super) use draft::replace_draft;
+
+    mod fields {
+        include!("field_reader.rs");
+    }
+    pub(crate) use fields::field_reader;
 
     pub(super) fn foreground_hwnd() -> usize {
         unsafe { GetForegroundWindow() }.0 as usize

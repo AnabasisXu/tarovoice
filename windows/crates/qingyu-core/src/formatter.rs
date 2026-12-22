@@ -5,6 +5,7 @@ use std::sync::OnceLock;
 use fancy_regex::Regex as FancyRegex;
 use regex::Regex;
 
+use crate::common_words::CommonWords;
 use crate::dictation_action::DictationAction;
 use crate::diff::{DiffSegment, TextDiff};
 use crate::i18n::{ui_text, ui_text_fmt};
@@ -443,6 +444,19 @@ impl ChineseFormatter {
         external_polished_text: Option<&str>,
         action: Option<DictationAction>,
     ) -> FormatOutput {
+        let words = CommonWords::shared();
+        Self::format_with_words(raw_text, scene, settings, entries, external_polished_text, action, words)
+    }
+
+    pub(crate) fn format_with_words(
+        raw_text: &str,
+        scene: SceneMode,
+        settings: &AppSettings,
+        entries: &[LexiconEntry],
+        external_polished_text: Option<&str>,
+        action: Option<DictationAction>,
+        words: Option<&CommonWords>,
+    ) -> FormatOutput {
         let trimmed_raw = raw_text.trim();
         if trimmed_raw.is_empty() {
             return FormatOutput {
@@ -482,6 +496,16 @@ impl ChineseFormatter {
             e.applied = !((e.risk == EditRisk::High && !settings.auto_apply_high_risk_edits)
                 || (coding_mode && is_case_only_ascii));
             edits.push(e);
+        }
+        // Near misses of a known name ("terroberg") are corrected too. Ordinary words never are.
+        if let Some(words) = words.filter(|_| settings.fix_sound_alikes) {
+            let mut taken = protected_ranges(&working);
+            taken.extend(name_byte_ranges(&working, &HashSet::new()));
+            taken.extend(edits.iter().flat_map(|e| e.alias_ranges.iter().flatten()));
+            for mut item in crate::sound_alike::edits(&working, entries, words, &taken) {
+                item.id = next_id("sound");
+                edits.push(item);
+            }
         }
         working = applying_aliases(&edits, &working);
         let after_safe_aliases = working.clone();

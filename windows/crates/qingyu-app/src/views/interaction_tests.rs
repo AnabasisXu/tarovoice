@@ -817,3 +817,34 @@ fn dictionary_editor_accepts_typing_after_dismissing_the_backdrop() {
     assert!(page.state.lexicon_editor.is_none());
     assert!(page.state.entries.iter().any(|e| e.id == entry.id && e.term == "清语测试"));
 }
+
+#[test]
+fn learned_words_and_doubts_are_settled_with_one_click() {
+    let mut page = Page::open(AppTab::Lexicon);
+    page.state.seed_learning_preview();
+    page.frame(Vec::new());
+    let aliases = |page: &Page, term: &str| {
+        page.state.entries.iter().find(|e| e.term == term).map(|e| e.aliases.clone()).unwrap_or_default()
+    };
+    assert!(aliases(&page, "TaroBird").contains(&"terroberg".to_owned()));
+    // The first one is on the chip. The same term is further down in the list.
+    let close = page.rect("TaroBird").right_center() + vec2(2.0 + 14.0, 0.0);
+    page.click_at(close);
+    assert!(!page.shows("terroberg") && !aliases(&page, "TaroBird").contains(&"terroberg".to_owned()));
+    assert!(page.shows("以后不再把「terroberg」改成「TaroBird」"));
+
+    page.click("删掉");
+    assert!(aliases(&page, "WorkBuddy").is_empty() && !page.shows("这条规则像是学错了"));
+    page.click("是，以后都改");
+    assert!(aliases(&page, "Bot").contains(&"boat".to_owned()) && !page.shows("是不是听错了？"));
+    assert!(page.state.doubts.is_empty());
+    page.state.undo_lexicon_action();
+    assert!(!aliases(&page, "Bot").contains(&"boat".to_owned()));
+
+    let half = page.rect("我改过的词自动记住");
+    let line = page.rect("读音很像的词直接改对").left() - 16.0;
+    page.click_at(pos2(line - 16.0 - 20.0, half.center().y));
+    assert!(!page.stored().learn_from_edits && page.stored().fix_sound_alikes);
+    page.click_at(pos2(SCREEN.x - 24.0 - 1.0 - 16.0 - 20.0, half.center().y));
+    assert!(!page.stored().fix_sound_alikes);
+}

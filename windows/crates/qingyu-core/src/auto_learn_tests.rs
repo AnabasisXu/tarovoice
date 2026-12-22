@@ -1,0 +1,325 @@
+use std::sync::OnceLock;
+
+use chrono::Utc;
+use serde::Deserialize;
+use serde_json::Value;
+use uuid::Uuid;
+
+use crate::*;
+
+fn words() -> &'static CommonWords {
+    static WORDS: OnceLock<CommonWords> = OnceLock::new();
+    WORDS.get_or_init(|| {
+        CommonWords::new(include_bytes!("../../../../Sources/QingYuApp/Resources/common-words.txt")).unwrap()
+    })
+}
+
+#[derive(Deserialize)]
+struct Cases {
+    learn: Vec<LearnCase>,
+    sound: Vec<SoundCase>,
+}
+
+#[derive(Deserialize)]
+struct LearnCase {
+    name: String,
+    before: String,
+    after: String,
+    #[serde(default)]
+    raw: String,
+    #[serde(default)]
+    terms: Vec<String>,
+    pairs: Vec<Vec<Value>>,
+}
+
+#[derive(Deserialize)]
+struct SoundCase {
+    text: String,
+    terms: Vec<String>,
+    result: String,
+}
+
+/// The same file drives the macOS tests.
+fn cases() -> Cases {
+    serde_json::from_str(include_str!("../../../../eval/auto_learn_cases.json")).unwrap()
+}
+
+/// "Term<learned alias" and "Term!rejected alias".
+fn entry(spec: &str) -> LexiconEntry {
+    let (term, alias) = spec.split_once(['<', '!']).unwrap_or((spec, ""));
+    let mut entry = LexiconEntry::new(term);
+    entry.category = LexiconCategory::Custom;
+    if spec.contains('<') {
+        entry.aliases = vec![alias.into()];
+        entry.history_aliases = vec![alias.into()];
+    } else if spec.contains('!') {
+        entry.rejected_aliases = vec![alias.into()];
+    }
+    entry
+}
+
+fn store() -> LexiconStore {
+    LexiconStore::open(Some(std::env::temp_dir().join(format!("autolearn-{}", Uuid::new_v4()))), false)
+}
+
+fn format(text: &str, settings: &AppSettings, entries: &[LexiconEntry]) -> FormatOutput {
+    ChineseFormatter::format_with_words(text, SceneMode::General, settings, entries, None, None, Some(words()))
+}
+
+#[test]
+fn word_list() {
+    for word in ["the", "terrible", "Boat", "商会", "测试", "a"] {
+        assert_eq!(words().kind(word), Some(WordKind::Word), "{word}");
+    }
+    for name in ["GitHub", "groq"] {
+        assert_eq!(words().kind(name), Some(WordKind::Name), "{name}");
+    }
+    for unknown in ["terroberg", "gutuup", "云栖木", "清语", "", "zzzz", "aaaa"] {
+        assert_eq!(words().kind(unknown), None, "{unknown}");
+    }
+    assert!(CommonWords::new(b"one block").is_none());
+    let windows = CommonWords::new(b"boat\r\nthe\r\n\r\ngithub\r\n\r\n\xE6\xB5\x8B\xE8\xAF\x95\r\n").unwrap();
+    assert!(windows.contains("the") && windows.contains("GitHub") && windows.contains("测试") && !windows.contains("he"));
+}
+
+#[test]
+fn learn_cases() {
+    for c in cases().learn {
+        let entries: Vec<_> = c.terms.iter().map(|t| entry(t)).collect();
+        let want: Vec<_> = c.pairs.iter().map(|p| EditPair {
+            from: p[0].as_str().unwrap().into(),
+            to: p[1].as_str().unwrap().into(),
+            certain: p[2].as_bool().unwrap(),
+            reverts: p.len() > 3,
+        }).collect();
+        assert_eq!(edit_pairs(&c.before, &c.after, &c.raw, &entries, words()), want, "{}", c.name);
+    }
+}
+
+#[test]
+fn sound_cases() {
+    for c in cases().sound {
+        let entries: Vec<_> = c.terms.iter().map(|t| entry(t)).collect();
+        // Spacing between scripts is the typographer's business, not this test's.
+        let plain = |s: &str| s.replace(' ', "").trim_matches(|c: char| !c.is_alphanumeric()).to_owned();
+        let out = format(&c.text, &AppSettings::default(), &entries);
+        assert_eq!(plain(&out.primary_text), plain(&c.result), "{}", c.text);
+    }
+}
+
+#[test]
+fn sound_alike_can_be_switched_off_and_undone() {
+    let text = "先看 terroberg 的问题";
+    let entries = [entry("TaroBird")];
+    let mut settings = AppSettings::default();
+    let on = format(text, &settings, &entries);
+    assert_eq!(on.applied_replacements.iter().map(|r| r.original.as_str()).collect::<Vec<_>>(), ["terroberg"]);
+    let mut edits = on.edits;
+    edits.iter_mut().filter(|e| e.original == "terroberg").for_each(|e| e.applied = false);
+    assert!(ChineseFormatter::recompute_text(text, &edits, &settings, SceneMode::General).contains("terroberg"));
+    settings.fix_sound_alikes = false;
+    assert!(format(text, &settings, &entries).primary_text.contains("terroberg"));
+}
+
+#[test]
+fn store_learns_undoes_and_persists() {
+    let mut s = store();
+    let sure = [EditPair::new("terroberg", "TaroBird", true)];
+    assert_eq!(s.learn(&sure, false)[0].to, "TaroBird");
+    assert_eq!(s.entries[0].aliases, ["terroberg"]);
+    assert!(s.learn(&sure, false).is_empty(), "already learned");
+
+    let mut reloaded = LexiconStore::open(Some(s.data_directory.clone()), false);
+    assert_eq!(reloaded.learned[0].state, LearnedState::Learned);
+    reloaded.undo_learned(&[reloaded.learned[0].id]);
+    assert!(reloaded.entries.is_empty(), "the entry only existed because of the mistake");
+    assert!(reloaded.learn(&sure, false).is_empty(), "undone once means never again");
+    assert!(reloaded.entries.is_empty());
+}
+
+#[test]
+fn ordinary_and_hasty_words_need_two_corrections() {
+    let mut s = store();
+    let boat = [EditPair::new("boat", "Bot", false)];
+    assert!(s.learn(&boat, false).is_empty());
+    assert!(s.entries.is_empty());
+    assert_eq!(s.learn(&boat, false)[0].from, "boat");
+    assert_eq!(s.entries[0].term, "Bot");
+
+    assert!(s.learn(&[EditPair::new("gutuup", "GitHu", true)], true).is_empty(), "the last letter may be missing");
+    s.clear_history();
+    assert!(s.learned.iter().all(|i| i.state != LearnedState::Waiting));
+}
+
+#[test]
+fn changing_back_removes_the_rule() {
+    let mut s = store();
+    s.replace_entries(vec![entry("TaroBird<Telegram")]);
+    let back = [EditPair { reverts: true, ..EditPair::new("TaroBird", "Telegram", true) }];
+    assert_eq!(s.learn(&back, false)[0].state, LearnedState::Undone);
+    assert!(s.entries[0].aliases.is_empty());
+    assert_eq!(s.entries[0].rejected_aliases, ["Telegram"]);
+    assert!(s.learn(&back, false).is_empty());
+    // Editing the entry by hand keeps the refusal, unless the owner adds the word again.
+    let mut edited = s.entries[0].clone();
+    edited.note = "x".into();
+    s.upsert_entry(edited.clone());
+    assert_eq!(s.entries[0].rejected_aliases, ["Telegram"]);
+    edited.aliases = vec!["Telegram".into()];
+    s.upsert_entry(edited);
+    assert!(s.entries[0].rejected_aliases.is_empty());
+}
+
+#[test]
+fn doubts() {
+    let mut s = store();
+    let mut odd = entry("tarobird<Telegram");
+    odd.aliases.push("terroberg".into());
+    odd.history_aliases.push("terroberg".into());
+    s.replace_entries(vec![odd, entry("WorkBuddy"), entry("TaroVoice")]);
+    s.learn(&[EditPair::new("boat", "Bot", false)], false);
+    for _ in 0..2 {
+        s.append_history(HistoryRecord {
+            id: Uuid::new_v4(), timestamp: Utc::now(), active_app_name: String::new(), scene: SceneMode::General,
+            raw_text: "打开 walkbunny 和 terrovoice 看看".into(), final_text: String::new(), revised_text: None,
+            selected_style: CandidateStyle::Raw, asr_engine_label: String::new(), engine_location: EngineLocation::Local,
+            asr_latency_ms: 0, applied_replacements: vec![], applied_edits: vec![],
+        });
+    }
+    let find = |s: &LexiconStore| LexiconDoubt::find(&s.entries, &s.history, &s.learned, words(), true);
+    let unfixed = LexiconDoubt::find(&s.entries, &s.history, &s.learned, words(), false);
+    assert_eq!(unfixed.len(), find(&s).len() + 1, "what is corrected anyway is no question");
+    let found: Vec<_> = find(&s).into_iter().map(|d| (d.from, d.to, d.odd_rule)).collect();
+    assert_eq!(found, [
+        ("Telegram".into(), "tarobird".into(), true), ("boat".into(), "Bot".into(), false),
+        ("walkbunny".into(), "WorkBuddy".into(), false),
+    ]);
+    s.resolve_doubt(&find(&s)[0], true);
+    assert_eq!(s.entries.iter().find(|e| e.term == "tarobird").unwrap().aliases, ["terroberg"]);
+    s.resolve_doubt(&find(&s)[0], false);
+    s.resolve_doubt(&find(&s)[0], true);
+    assert_eq!(s.entries.iter().find(|e| e.term == "WorkBuddy").unwrap().aliases, ["walkbunny"]);
+    assert!(find(&s).is_empty());
+}
+
+// MARK: - Following the field
+
+fn see(t: &mut EditTracker, text: &str, now: f64) -> Vec<String> {
+    t.update(field_units(&text.encode_utf16().collect::<Vec<_>>()), now).into_iter().map(|r| r.kept).collect()
+}
+
+fn settle(t: &mut EditTracker, now: f64) -> Vec<String> {
+    t.settle(now).into_iter().map(|r| r.kept).collect()
+}
+
+#[test]
+fn tracker_follows_the_typed_text() {
+    let mut t = EditTracker::default();
+    see(&mut t, "前面 先看 terroberg 吧 后面", 0.0);
+    assert!(t.adopt("先看 terroberg 吧", "raw", Some(17)));
+    see(&mut t, "更前面 先看 terroberg 吧 后面", 1.0);
+    see(&mut t, "更前面 先看  吧 后面", 2.0);
+    see(&mut t, "更前面 先看 TaroBird 吧 后面还有", 3.0);
+    assert_eq!(t.settle(5.0), [EditResult {
+        typed: "先看 terroberg 吧".into(), raw: "raw".into(), kept: "先看 TaroBird 吧".into(), hasty: false,
+    }]);
+    assert!(t.settle(6.0).is_empty(), "each change is reported once");
+}
+
+#[test]
+fn tracker_reports_the_text_before_it_was_sent() {
+    let mut t = EditTracker::default();
+    see(&mut t, "看 terroberg", 0.0);
+    assert!(t.adopt("看 terroberg", "", None));
+    see(&mut t, "看 TaroBird", 2.0);
+    assert_eq!(see(&mut t, "", 4.0), ["看 TaroBird"]);
+    assert!(t.is_empty());
+
+    see(&mut t, "看 terroberg", 10.0);
+    assert!(t.adopt("看 terroberg", "", None));
+    see(&mut t, "看 TaroBir", 12.0);
+    assert!(t.update(Vec::new(), 12.1)[0].hasty);
+
+    see(&mut t, "没改过", 20.0);
+    assert!(t.adopt("没改过", "", None));
+    assert!(see(&mut t, "", 22.0).is_empty());
+
+    see(&mut t, "看 terroberg", 30.0);
+    assert!(t.adopt("看 terroberg", "", None));
+    see(&mut t, "看 TaroBird", 32.0);
+    assert_eq!(see(&mut t, "Message Claude…", 34.0), ["看 TaroBird"], "a chat box shows its hint again");
+    assert!(see(&mut t, "", 36.0).iter().all(|kept| kept == "Message Claude…"));
+}
+
+#[test]
+fn tracker_handles_two_dictations_and_another_draft() {
+    let mut t = EditTracker::default();
+    see(&mut t, "一 gutuup。", 0.0);
+    assert!(t.adopt("一 gutuup。", "", Some(9)));
+    see(&mut t, "一 gutuup。二 opas。", 2.0);
+    assert!(t.adopt("二 opas。", "", Some(16)));
+    see(&mut t, "一 GitHub。二 opas。", 4.0);
+    see(&mut t, "一 GitHub。二 Opus。", 6.0);
+    assert_eq!(see(&mut t, "别的聊天里的草稿", 9.0), ["一 GitHub。", "二 Opus。"]);
+    assert!(t.is_empty());
+}
+
+#[test]
+fn tracker_separates_a_correction_from_the_next_dictation() {
+    let mut t = EditTracker::default();
+    see(&mut t, "先看 terroberg 的问题", 0.0);
+    assert!(t.adopt("先看 terroberg 的问题", "", Some(16)));
+    see(&mut t, "先看 TaroBird 的问题。再看 opas", 3.0);
+    assert!(t.adopt("。再看 opas", "", Some(23)));
+    assert_eq!(settle(&mut t, 5.0), ["先看 TaroBird 的问题"]);
+    see(&mut t, "先看 TaroBird 的问题。再看 Opus", 6.0);
+    assert_eq!(settle(&mut t, 8.0), ["。再看 Opus"]);
+}
+
+#[test]
+fn tracker_needs_an_unambiguous_place() {
+    let mut t = EditTracker::default();
+    see(&mut t, "好 好", 0.0);
+    assert!(!t.adopt("好", "", None));
+    assert!(!t.adopt("不在里面", "", Some(3)));
+    assert!(t.adopt("好", "", Some(3)));
+}
+
+#[test]
+fn tracker_reads_windows_line_ends() {
+    let mut t = EditTracker::default();
+    see(&mut t, "前\r\n先看 terroberg\r\n再说\r", 0.0);
+    assert!(t.adopt("先看 terroberg\n再说", "", None));
+    see(&mut t, "前\r\n先看\u{a0}TaroBird\r\n再说\r", 2.0);
+    assert_eq!(settle(&mut t, 3.0), ["先看 TaroBird\n再说"]);
+}
+
+/// Random edits never panic, and text outside our stretch is never reported.
+#[test]
+fn tracker_survives_random_edits() {
+    let mut seed = 7u64;
+    let mut random = |n: usize| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed % n.max(1) as u64) as usize
+    };
+    for _ in 0..3_000 {
+        let mut t = EditTracker::default();
+        let mut text: Vec<char> = "私密前文 先看 terroberg 吧 私密后文".chars().collect();
+        see(&mut t, &text.iter().collect::<String>(), 0.0);
+        assert!(t.adopt("先看 terroberg 吧", "", Some(19)));
+        for step in 1..12 {
+            let (a, n) = (random(text.len() + 1), random(6));
+            let b = (a + n).min(text.len());
+            let new: Vec<char> = "Taro 吧😀\n先看".chars().skip(random(9)).take(random(5)).collect();
+            text.splice(a..b, new);
+            let now = step as f64;
+            see(&mut t, &text.iter().collect::<String>(), now);
+            t.settle(now + 0.5);
+            if random(5) == 0 {
+                t.adopt("先看", "", Some(random(30)));
+            }
+        }
+    }
+}

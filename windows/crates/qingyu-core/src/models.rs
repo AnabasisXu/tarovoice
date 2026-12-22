@@ -301,6 +301,9 @@ pub struct LexiconEntry {
     pub aliases: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub history_aliases: Vec<String>,
+    /// Words the owner changed back. Never corrected to this term again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rejected_aliases: Vec<String>,
     #[serde(default = "default_one")]
     pub frequency: i64,
     #[serde(default, with = "iso8601_utc_opt", skip_serializing_if = "Option::is_none")]
@@ -356,6 +359,7 @@ impl LexiconEntry {
             category,
             aliases: dedup_aliases,
             history_aliases: Vec::new(),
+            rejected_aliases: Vec::new(),
             frequency: frequency.max(0),
             last_used_at,
             pinned,
@@ -1940,6 +1944,10 @@ pub struct AppSettings {
     pub enable_associations: bool,
     pub max_associations: usize,
     pub auto_learn_corrections: bool,
+    /// Watch the text we just typed for a short while and remember the words the owner replaces.
+    pub learn_from_edits: bool,
+    /// Correct words that sound almost like a lexicon term, unless they are ordinary words.
+    pub fix_sound_alikes: bool,
     pub restore_clipboard: bool,
     pub terminal_paste: TerminalPaste,
     pub guard_focus_change: bool,
@@ -2015,6 +2023,8 @@ impl Default for AppSettings {
             enable_associations: true,
             max_associations: 5,
             auto_learn_corrections: false,
+            learn_from_edits: true,
+            fix_sound_alikes: true,
             restore_clipboard: true,
             terminal_paste: TerminalPaste::default(),
             guard_focus_change: true,
@@ -2594,6 +2604,12 @@ impl<'de> Deserialize<'de> for AppSettings {
         if let Some(x) = decode_field(obj, "autoLearnCorrections") {
             s.auto_learn_corrections = x;
         }
+        if let Some(x) = decode_field(obj, "learnFromEdits") {
+            s.learn_from_edits = x;
+        }
+        if let Some(x) = decode_field(obj, "fixSoundAlikes") {
+            s.fix_sound_alikes = x;
+        }
         if let Some(x) = decode_field(obj, "restoreClipboard") {
             s.restore_clipboard = x;
         }
@@ -2638,6 +2654,9 @@ pub struct UiPreferences {
     pub last_release_check: Option<DateTime<Utc>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cached_release: Option<crate::update_check::ReleaseInfo>,
+    /// When the owner was last asked about doubtful words.
+    #[serde(with = "iso8601_utc_opt", skip_serializing_if = "Option::is_none")]
+    pub learning_doubts_asked_at: Option<DateTime<Utc>>,
 }
 
 impl Default for UiPreferences {
@@ -2648,6 +2667,7 @@ impl Default for UiPreferences {
             automatically_check_for_updates: true,
             last_release_check: None,
             cached_release: None,
+            learning_doubts_asked_at: None,
         }
     }
 }

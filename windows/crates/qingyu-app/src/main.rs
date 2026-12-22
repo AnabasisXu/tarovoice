@@ -4,6 +4,7 @@ mod fonts;
 mod hud;
 mod icons;
 mod invitation;
+mod learning;
 mod local_setup;
 mod onboarding;
 mod quick_panel;
@@ -39,7 +40,7 @@ use crate::state::{AppState, HUDMode, LauncherState, PreviewConfig, PreviewRunne
 use crate::theme::FloatingChrome;
 use crate::views::main_window::render_main_window;
 use crate::views::sandbox::apply_hud_actions;
-use crate::views::showcase::{render_hud_showcase, render_panels_showcase, render_shortcuts_showcase};
+use crate::views::showcase::{render_hud_showcase, render_learning_showcase, render_panels_showcase, render_shortcuts_showcase};
 
 const MAIN_WINDOW_TITLE: &str = "清语输入法 — TaroVoice";
 const MAIN_WINDOW_TITLES: &[&str] = &[
@@ -612,10 +613,9 @@ impl eframe::App for QingYuEframeApp {
             }
         }
 
-        // Uncloak / raise if tray, quick panel, or HUD requested opening rewrite settings.
-        if self.state.open_main_for_rewrite_requested {
-            self.state.open_main_for_rewrite_requested = false;
-            self.state.selected_tab = crate::state::AppTab::Engines;
+        // Uncloak / raise if tray, quick panel, or HUD requested one of our pages.
+        if let Some(tab) = self.state.open_main_tab.take() {
+            self.state.selected_tab = tab;
             if self.state.launcher == LauncherState::Expanded {
                 self.state.launcher = LauncherState::Compact;
             }
@@ -664,6 +664,7 @@ impl eframe::App for QingYuEframeApp {
                 "hud_showcase" => render_hud_showcase(ctx, &theme, &self.state),
                 "panels_showcase" => render_panels_showcase(ctx, &theme, &self.state),
                 "hud_shortcuts" => render_shortcuts_showcase(ctx, &theme, &self.state),
+                "learning_notice" => render_learning_showcase(ctx, &theme, &self.state),
                 _ => render_main_window(ctx, &theme, &mut self.state),
             }
             self.step_preview_runner(ctx);
@@ -1090,7 +1091,7 @@ impl QingYuEframeApp {
                 QuickPanelAction::SetAIPolish(on) => {
                     let open_settings = self.state.toggle_ai_polish(on);
                     if open_settings {
-                        self.state.open_main_for_rewrite_requested = true;
+                        self.state.open_main_tab = Some(crate::state::AppTab::Engines);
                         self.state.close_tray_popover();
                     }
                 }

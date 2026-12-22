@@ -369,6 +369,11 @@ public struct EditTracker: Sendable {
                     if let result = result(region, hasty: hasty) { gone.append(result) }
                     return nil
                 }
+                // Replaced in one go. A chat box does that when the message was sent and its hint is shown again.
+                if a == s, b == e, let result = result(region, hasty: hasty) {
+                    gone.append(result)
+                    region.settled = Array(value[s..<e])
+                }
                 region.range = start..<end
                 // Two places changed between two looks. Our text still ends where its last characters are.
                 if b > e, let tail = anchor(value[max(s, a, e - 6)..<e], in: next[a..<c]) { region.range = start..<tail.upperBound }

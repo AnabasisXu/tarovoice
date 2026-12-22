@@ -474,6 +474,7 @@ pub fn apply_hud_actions(state: &mut AppState, actions: Vec<HudAction>, ctx: Opt
             HudAction::ManualPolish => state.trigger_manual_polish(),
             HudAction::ResolveFocusMismatch(r) => state.resolve_focus_mismatch(r),
             HudAction::UndoCommit => state.undo_last_commit(),
+            HudAction::ActOnNotice => state.act_on_notice(),
             HudAction::ToggleToastMore => {
                 if let HUDMode::Committed(toast) = &mut state.hud_mode {
                     toast.show_more = !toast.show_more;

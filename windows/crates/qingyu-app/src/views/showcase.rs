@@ -8,8 +8,9 @@ use qingyu_platform::FocusSnapshot;
 
 use crate::hud::{
     render_candidate_hud, render_committed_toast, render_error_card, render_focus_mismatch_card,
-    render_recording_capsule, render_transcribing_capsule,
+    render_learning_notice, render_recording_capsule, render_transcribing_capsule,
 };
+use crate::learning::{LearningNews, LearningNotice};
 use crate::quick_panel::{render_floating_launcher, render_quick_panel};
 use crate::state::{
     AppState, CommittedToast, FocusMismatchPrompt, HUDDrawer, HUDErrorInfo, HUDErrorKind,
@@ -218,6 +219,22 @@ pub fn render_shortcuts_showcase(ctx: &egui::Context, theme: &Theme, state: &App
                 }
             });
         });
+}
+
+pub fn render_learning_showcase(ctx: &egui::Context, theme: &Theme, state: &AppState) {
+    let learned: Vec<_> =
+        state.learned.iter().filter(|i| i.state == qingyu_core::LearnedState::Learned).cloned().collect();
+    let news = [
+        LearningNews::Learned(learned.iter().take(1).cloned().collect()),
+        LearningNews::Learned(learned),
+        LearningNews::Doubts(3),
+    ];
+    egui::CentralPanel::default().frame(Frame::new().fill(theme.canvas).inner_margin(Margin::same(24))).show(ctx, |ui| {
+        ui.spacing_mut().item_spacing.y = 16.0;
+        for (i, news) in news.into_iter().enumerate() {
+            ui.push_id(i, |ui| render_learning_notice(ui, theme, &LearningNotice::new(news), false, &mut Vec::new()));
+        }
+    });
 }
 
 pub fn render_panels_showcase(ctx: &egui::Context, theme: &Theme, state: &AppState) {

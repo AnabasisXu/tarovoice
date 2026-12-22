@@ -1,13 +1,16 @@
 pub mod asr;
 pub mod cloud_asr;
+pub mod common_words;
 pub mod dictation_action;
 pub mod diff;
+pub mod edit_learning;
 pub mod focus_guard;
 pub mod formatter;
 pub mod history;
 pub mod hud_position;
 pub mod i18n;
 mod i18n_windows;
+pub mod learned;
 pub mod local_install;
 pub mod models;
 pub mod pinyin;
@@ -16,6 +19,7 @@ pub mod rewrite;
 pub mod rewrite_presets;
 pub mod rewrite_quality;
 pub mod scene;
+mod sound_alike;
 pub mod store;
 pub mod update_check;
 
@@ -25,7 +29,9 @@ pub use cloud_asr::{
     GoogleGeminiASRClient, OpenAICompatibleASRClient, VolcengineDoubaoASRClient, WavPcm16Info,
     MAX_AUDIO_BYTES,
 };
+pub use common_words::{CommonWords, WordKind};
 pub use diff::{merging_toggle, DiffSegment, DiffSegmentKind, TextDiff};
+pub use edit_learning::{edit_pairs, field_units, EditPair, EditResult, EditTracker};
 pub use focus_guard::{FocusGuard, FocusTarget, InsertionDecision};
 pub use formatter::{
     format_chinese_cardinal, parse_chinese_cardinal, ChineseFormatter, FormatOutput,
@@ -37,6 +43,7 @@ pub use i18n::{
     set_interface_language, set_system_languages, set_windows_terminology, translation_count, ui_text, ui_text_fmt,
     ui_text_fmt_for, ui_text_for, windows_terminology_enabled, InterfaceLanguage,
 };
+pub use learned::{LearnedCorrection, LearnedState, Learning, LexiconDoubt};
 pub use local_install::{
     is_valid_model_dir, sense_voice_setup_prompt, setup_prompt, SENSE_VOICE_MODEL_URL, LocalASRInstallation, LOCAL_ASR_GUIDE_URL,
     MODEL_DOWNLOAD_URL, PARAFORMER_MODEL_URL, paraformer_setup_prompt, XASR_MODEL_URL, xasr_setup_prompt,
@@ -84,5 +91,7 @@ pub use update_check::{
     RELEASE_PAGE_URL, RELEASE_REPOSITORY,
 };
 
+#[cfg(test)]
+mod auto_learn_tests;
 #[cfg(test)]
 mod tests;

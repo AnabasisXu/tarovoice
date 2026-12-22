@@ -10,7 +10,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 // WinForms TextBox may expose only the MSAA proxy even to CUIAutomation8.
 // Keep all legacy messages bound to its actual focused child HWND.
-fn legacy_edit(elem: &IUIAutomationElement) -> Option<HWND> {
+pub(super) fn legacy_edit(elem: &IUIAutomationElement) -> Option<HWND> {
     unsafe {
         let hwnd = elem.CurrentNativeWindowHandle().ok()?;
         if hwnd.0.is_null() || elem.CurrentIsPassword().ok()?.as_bool() {
@@ -38,7 +38,7 @@ fn legacy_edit(elem: &IUIAutomationElement) -> Option<HWND> {
     }
 }
 
-unsafe fn edit_message(hwnd: HWND, msg: u32, w: usize, l: isize) -> Option<usize> {
+pub(super) unsafe fn edit_message(hwnd: HWND, msg: u32, w: usize, l: isize) -> Option<usize> {
     let mut result = 0;
     (SendMessageTimeoutW(
         hwnd,
@@ -53,7 +53,7 @@ unsafe fn edit_message(hwnd: HWND, msg: u32, w: usize, l: isize) -> Option<usize
         .then_some(result)
 }
 
-fn edit_selection(hwnd: HWND) -> Option<CaretRange> {
+pub(super) fn edit_selection(hwnd: HWND) -> Option<CaretRange> {
     let packed = unsafe { edit_message(hwnd, EM_GETSEL, 0, 0)? } as u32;
     if packed == u32::MAX {
         return None;

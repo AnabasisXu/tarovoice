@@ -8,6 +8,7 @@ use qingyu_core::{
 };
 
 use crate::icons::{draw_icon, icon_for_location, paint_icon, paint_spinner, Icon};
+use crate::learning::LearningNotice;
 use crate::state::{
     CommittedToast, FocusMismatchPrompt, FocusMismatchResolution, HUDDrawer, HUDErrorInfo, HUDMode,
 };
@@ -36,6 +37,7 @@ pub enum HudAction {
     ManualPolish,
     ResolveFocusMismatch(FocusMismatchResolution),
     UndoCommit,
+    ActOnNotice,
     ToggleToastMore,
     RevertCommitToRaw,
     ApplyLatePolish,
@@ -275,6 +277,9 @@ pub fn render_hud_mode(
         }
         HUDMode::Committed(toast) => {
             render_committed_toast(ui, theme, toast, is_desktop, &mut actions);
+        }
+        HUDMode::Notice(notice) => {
+            render_learning_notice(ui, theme, notice, is_desktop, &mut actions);
         }
         HUDMode::Error(info) => {
             render_error_card(ui, theme, info, is_desktop, &mut actions);
@@ -1669,6 +1674,55 @@ pub fn render_committed_toast(
                     && capsule_icon(ui, theme, Icon::MoreHorizontal, "更多选项").clicked()
                 {
                     actions.push(HudAction::ToggleToastMore);
+                }
+                if capsule_icon(ui, theme, Icon::X, "关闭").clicked() {
+                    actions.push(HudAction::Cancel);
+                }
+            });
+        });
+}
+
+pub fn render_learning_notice(
+    ui: &mut Ui,
+    theme: &Theme,
+    notice: &LearningNotice,
+    is_desktop: bool,
+    actions: &mut Vec<HudAction>,
+) {
+    Frame::new()
+        .fill(theme.hud_background)
+        .stroke(theme.floating_stroke(theme.floating_border()))
+        .corner_radius(theme.floating_radius(28))
+        .shadow(theme.floating_shadow(theme.hud_shadow()))
+        .inner_margin(Margin { left: 14, right: 6, top: 4, bottom: 4 })
+        .show(ui, |ui| {
+            set_button_row_height(ui, theme, TypeScale::Caption, 30.0);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                let text = ui
+                    .horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        draw_icon(ui, notice.icon(), 14.0, theme.accent);
+                        elided_line(ui, &notice.title(), theme.font(TypeScale::Caption), theme.ink_secondary, 190.0);
+                        let detail = notice.detail();
+                        if !detail.is_empty() {
+                            elided_line(ui, &detail, theme.font_bold(TypeScale::Note), theme.ink, 260.0);
+                        }
+                    })
+                    .response;
+                if is_desktop {
+                    attach_hud_drag(ui, text.rect, Id::new("hud_notice_drag"), true, actions);
+                }
+                ui.add_space(12.0);
+                vertical_divider(ui, 16.0, theme.border);
+                ui.add_space(5.0);
+                let mut st = ButtonStyle::ghost(theme);
+                st.fg = theme.ink;
+                st.scale = TypeScale::Caption;
+                st.pad_x = 6.0;
+                st.min_height = 30.0;
+                if styled_button(ui, theme, &notice.action_title(), None, None, st, true).clicked() {
+                    actions.push(HudAction::ActOnNotice);
                 }
                 if capsule_icon(ui, theme, Icon::X, "关闭").clicked() {
                     actions.push(HudAction::Cancel);
