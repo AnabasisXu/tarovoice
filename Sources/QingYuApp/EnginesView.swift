@@ -574,7 +574,7 @@ struct EnginesView: View {
                             }
                         }
                     } label: {
-                        popupLabel(icon: toneIconName(tone), iconColor: toneIconColor(tone), text: tone.title, minWidth: 150)
+                        popupLabel(icon: tone.symbolName, iconColor: toneIconColor(tone), text: tone.title, minWidth: 150)
                     }
                     .menuStyle(.button)
                     .buttonStyle(.plain)
@@ -756,19 +756,6 @@ struct EnginesView: View {
         case .duration:
             let secs = viewModel.settings.rewriteMinDurationSeconds
             return uiText("满 \(secs) 秒语音触发")
-        }
-    }
-
-    private func toneIconName(_ style: RewriteToneStyle) -> String {
-        switch style {
-        case .none: return "minus.circle"
-        case .warm: return "sun.max.fill"
-        case .counseling: return "ear"
-        case .poetic: return "leaf.fill"
-        case .cold: return "snowflake"
-        case .strict: return "briefcase.fill"
-        case .romantic: return "heart.fill"
-        case .humorous: return "face.smiling.fill"
         }
     }
 

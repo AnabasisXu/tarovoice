@@ -92,6 +92,9 @@ final class HotkeyManager {
     var onHoldEnd: (() -> Void)?
     /// The key turned out to be part of an ordinary combination such as ⌥←.
     var onHoldCancel: (() -> Void)?
+    /// Other shortcuts of this app that may be pressed while this one is held, such as ⌥Space during ⌥.
+    var companions: [CustomHotkey] = []
+    var isHolding: Bool { keyHeld && holdMode && !cancelledHold }
 
     nonisolated(unsafe) private var hotKeyRef: EventHotKeyRef?
     nonisolated(unsafe) private var eventHandlerRef: EventHandlerRef?
@@ -187,6 +190,13 @@ final class HotkeyManager {
 
     func cancelHeldPress() {
         cancelledHold = keyHeld && holdMode
+        cleanTap = false
+        controlTaps = RightControlTaps()
+    }
+
+    /// Another shortcut of this app was used. The system may hide that key press from the monitors here,
+    /// and releasing its modifier would then look like a clean tap.
+    func forgetTap() {
         cleanTap = false
         controlTaps = RightControlTaps()
     }
@@ -288,6 +298,8 @@ final class HotkeyManager {
         }
         guard event.type == .flagsChanged, event.keyCode == modifierCode else {
             cleanTap = false
+            if event.type == .keyDown, let pressed = CustomHotkey.capture(event),
+               companions.contains(where: { $0.key == pressed.key && $0.modifiers == pressed.modifiers }) { return }
             let pressed = event.type == .keyDown || event.type == .flagsChanged && CustomHotkey.modifierIsDown(event)
             if holdMode, keyHeld, !cancelledHold, pressed, event.timestamp - heldSince < 0.5 {
                 cancelledHold = true

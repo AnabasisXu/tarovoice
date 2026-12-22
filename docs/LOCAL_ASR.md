@@ -1,6 +1,6 @@
 # 本机语音识别
 
-在欢迎页或「识别与润色 → 本机识别」选择引擎。默认沿用 Qwen3-ASR。需要中英流式听写时，可选 [X-ASR](#x-asr)。需要在 CPU 上运行轻量模型时，可选 [SenseVoice](#sensevoice)。切换只修改清语连接的本机地址，原来的服务和模型都会保留。
+在欢迎页或「识别与润色 → 本机识别」选择引擎。默认沿用 Qwen3-ASR。需要中英流式听写时，可选 [X-ASR](#x-asr)。需要在 CPU 上运行轻量模型时，可选 [SenseVoice](#sensevoice)。电脑较旧或内存较小时，可选 [Paraformer](#paraformer)。切换只修改清语连接的本机地址，原来的服务和模型都会保留。
 
 服务就绪后，展开「服务与安装」可查看实际模型、端口和安装指南。未连接时，安装步骤会直接显示，地址可在「服务地址」中修改。使用自定义地址时，点「恢复默认地址」可回到预设选择。
 
@@ -145,6 +145,34 @@ try {
 
 用同一批合成音做对比时，给 `eval/run_eval.py` 传入 `--base-url http://127.0.0.1:18413`。脚本会对所选端口的进程采样。数字写法不同也可能影响得分，例如「一千二百」与「1200」，请结合逐条输出判断。
 
+## Paraformer
+
+Paraformer 小模型适合较旧或内存较小的电脑，Mac 和 Windows 都能用，与清语手机版的 Paraformer 是同一个模型。以中文为主，能认基础英文，**不支持日语和粤语，也不加标点**。
+
+**强烈建议同时开启 AI 润色**，由它补标点、断句和纠错。在「识别与润色 → AI 润色」设置。电脑内存较小时，在线润色比在本机再运行一个大模型更合适。常说日语、粤语请选其他引擎，中英混说较多时可选 X-ASR。
+
+| 在一台 M5 Pro 的 Mac 上实测 | Paraformer | SenseVoice |
+| --- | --- | --- |
+| 模型文件 | 约 82 MB | 约 239 MB |
+| 加载后多占的内存 | 约 0.3 GB | 约 0.8 GB |
+| 识别 3 秒的话 | 约 0.02 秒 | 约 0.04 秒 |
+| 识别 13 秒的话 | 约 0.07 秒 | 约 0.15 秒 |
+| 240 句真人录音的错误率 | 6.9% | 6.0% |
+| 其中中英混说的错误率 | 12.7% | 12.0% |
+
+旧电脑会慢一些，两者的差距也会更明显。
+
+### 配置与验收
+
+在欢迎页或「识别与润色 → 本机识别」选「Paraformer」，点「复制安装提示词」后可把文字交给本机 AI 助手。助手只需执行本节，跳过千问、SenseVoice 和 X-ASR 的安装步骤。
+
+1. **先复用。** 检测 `http://127.0.0.1:18415/health`。兼容服务返回 `ok=true`，模型名包含 Paraformer。端口被其他程序占用时，先告知用户，保留原服务，另选空闲的回环端口，并在本机识别设置中填入对应地址。共享端口 `8412` 上已有 Paraformer 时，也可直接选共享地址。
+2. **准备模型。** 下载 [Paraformer 中文小模型](https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-paraformer-zh-small-2024-03-09.tar.bz2)，压缩包约 74 MB，SHA-256 为 `da92b3db5218c5be53aad53e57d1b6e63e7fc98a0e054fbdd6dbe18e9c6b1450`。解压后选择直接包含 `model.int8.onnx` 和 `tokens.txt` 的目录。
+3. **启动服务。** 与 SenseVoice 共用[同一个服务脚本](../scripts/sensevoice-worker.cjs)，需要 Node.js 和当前环境可加载的 `sherpa-onnx-node`（实测 1.13.8）。在仓库根目录执行 `node scripts/sensevoice-worker.cjs "模型目录" 18415 paraformer`，看到 `Paraformer ready` 后保持终端运行，按 Ctrl+C 停止。需要登录后常驻时，Mac 用当前用户的 LaunchAgent（[设置优先级](#mac-登录启动项的优先级)），Windows 用当前用户的登录任务，使用绝对路径并保留运行时所需的模块搜索路径。清语自带的千问常驻开关不管理 Paraformer。
+4. **验收。** 点「重新检测」，确认显示 Paraformer。用一条普通话合成音测试 `POST /transcribe`，做法同上文。再试一段 30 秒以上的录音，核对中间没有漏句。最后告知实际端口、模型位置、启动方式和停用方法。
+
+服务脚本最多使用 4 个线程，再多只会多占处理器，不会更快。一次听太长时，这个模型会漏掉整句。40 秒的朗读整段识别，错误率达到 72%。脚本会在 10 至 15 秒之间最安静的地方切开，错误率回到 5% 左右。自己写服务时请照此处理，并在最后一段后面补 0.4 秒静音，避免丢掉尾字。
+
 ## X-ASR
 
 X-ASR 480 ms INT8 支持中文、英文和中英混说，**暂不支持日语**。需要日语听写时请选择 SenseVoice 或 Qwen3-ASR。切换引擎不改变界面语言和润色设置。录音时本机服务会提前处理已经写入的音频。松手后，清语把完整结果交给原有词库和润色流程，最后只上屏一次。
@@ -166,7 +194,7 @@ X-ASR 480 ms INT8 支持中文、英文和中英混说，**暂不支持日语**�
 3. **启动服务。** [本机服务脚本](../scripts/xasr-worker.cjs) 需要 Node.js 和可加载 `OnlineRecognizer` 的 `sherpa-onnx-node`（实测 1.13.8）。模型和运行时单独准备。在仓库根目录执行 `node scripts/xasr-worker.cjs "模型目录" 18414`。服务只监听本机，手动启动时保持终端运行，按 Ctrl+C 停止。需要登录后常驻时，可用当前用户的 macOS LaunchAgent（[设置优先级](#mac-登录启动项的优先级)）或 Windows 登录任务启动同一个脚本，使用绝对路径并保留运行时所需的模块搜索路径。先停止手动启动的副本。清语自带的千问常驻开关不管理 X-ASR。
 4. **验收。** 点「重新检测」，确认显示 X-ASR。已连接时可展开「服务与安装」核对实际端口。用中英文合成 WAV 听写，核对句尾、取消后重录以及重复提交。若配置了常驻，重新启动该任务再验收一次，告诉用户服务位置和停用方式。
 
-Mac 和 Windows 的 CLI 可临时指定本机预设，Windows 上使用 `qingyu-cli.exe`。参数 `--local-engine qwen|sensevoice|xasr` 仅影响本次 `health` 或 `transcribe`，不更改桌面端配置。X-ASR 预设对应 18414。
+Mac 和 Windows 的 CLI 可临时指定本机预设，Windows 上使用 `qingyu-cli.exe`。参数 `--local-engine qwen|sensevoice|paraformer|xasr` 仅影响本次 `health` 或 `transcribe`，不更改桌面端配置。Paraformer 预设对应 18415，X-ASR 预设对应 18414。
 
 ~~~sh
 qingyu-cli providers --json
@@ -185,6 +213,6 @@ qingyu-cli transcribe "sample.wav" --local-engine xasr --json
 ## 已有服务的接口约定
 
 - TaroBird 内置服务的 GET /health 返回 HTTP 200 和纯文本 `ok`。清语再读同一服务的 GET /status，检查 JSON 中的服务标识、协议版本和运行状态。重启中、请求超时或暂时繁忙时稍后复检。若 TaroBird 的标准登录项已登记，清语常驻会在连续两次无法连接时为它预留约 18 秒加载时间，期间一旦检测到就绪即可复用。
-- 兼容其他本机服务的 GET /health 返回 HTTP 200 和 JSON，示例为 {"ok":true,"model":"Qwen3-ASR-0.6B"}。加载时返回 {"ok":false,"state":"loading"}。模型名称可用完整路径。默认共享地址支持 Qwen ASR、SenseVoice 和带有上述服务标识的 X-ASR，单独的 ok 标记不能证明可以听写。
+- 兼容其他本机服务的 GET /health 返回 HTTP 200 和 JSON，示例为 {"ok":true,"model":"Qwen3-ASR-0.6B"}。加载时返回 {"ok":false,"state":"loading"}。模型名称可用完整路径。默认共享地址支持 Qwen ASR、SenseVoice、Paraformer 和带有上述服务标识的 X-ASR，单独的 ok 标记不能证明可以听写。
 - POST /transcribe 接收 application/json，请求体示例为 {"path":"/tmp/qingyu-recording.wav"}。文件是本机 WAV 绝对路径，录音格式为 16 kHz 单声道 PCM16。返回 HTTP 200 和 UTF-8 纯文本。无语音可返回空文本，或 4xx 及 empty transcript。
 - 服务只绑定本机回环地址。清语不会接受本机接口的 HTTP 重定向。使用 OpenAI multipart 上传协议的服务可在「自定义兼容」中配置。

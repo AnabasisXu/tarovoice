@@ -412,6 +412,8 @@ pub struct OpenAICompatibleLLMRewriteProvider {
     pub intensity: crate::rewrite_presets::RewriteIntensity,
     pub tone_style: crate::rewrite_presets::RewriteToneStyle,
     pub custom_instruction: String,
+    /// The shortcut has its own language and tone. Extra polish instructions may ask for another language.
+    pub translation: Option<crate::dictation_action::TranslationLanguage>,
     pub formatting_settings: AppSettings,
     legacy_missing_env_name: Option<String>,
 }
@@ -454,6 +456,7 @@ impl OpenAICompatibleLLMRewriteProvider {
             intensity,
             tone_style,
             custom_instruction,
+            translation: None,
             formatting_settings: settings,
             legacy_missing_env_name: if uses_legacy { Some(env_name) } else { None },
         }
@@ -479,6 +482,7 @@ impl OpenAICompatibleLLMRewriteProvider {
             intensity: crate::rewrite_presets::RewriteIntensity::Natural,
             tone_style: crate::rewrite_presets::RewriteToneStyle::None,
             custom_instruction: String::new(),
+            translation: None,
             formatting_settings: AppSettings::default(),
             legacy_missing_env_name: None,
         }
@@ -543,14 +547,17 @@ impl OpenAICompatibleLLMRewriteProvider {
         }
         obj.insert(
             "messages".to_string(),
-            build_rewrite_messages_full(
-                prepared_text,
-                scene,
-                matched_terms,
-                self.intensity,
-                self.tone_style,
-                &self.custom_instruction,
-            ),
+            match self.translation {
+                Some(translation) => translation.messages(prepared_text, scene, matched_terms),
+                None => build_rewrite_messages_full(
+                    prepared_text,
+                    scene,
+                    matched_terms,
+                    self.intensity,
+                    self.tone_style,
+                    &self.custom_instruction,
+                ),
+            },
         );
 
         let mut applied_patch = false;

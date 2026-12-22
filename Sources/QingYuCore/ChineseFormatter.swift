@@ -184,7 +184,8 @@ public enum ChineseFormatter {
         scene: SceneMode,
         settings: AppSettings,
         entries: [LexiconEntry],
-        externalPolishedText: String? = nil
+        externalPolishedText: String? = nil,
+        action: DictationAction? = nil
     ) -> FormatOutput {
         let trimmedRaw = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedRaw.isEmpty else {
@@ -200,6 +201,9 @@ public enum ChineseFormatter {
             )
         }
 
+        let language = action?.language
+        var settings = settings
+        if let tone = action?.tone { settings.rewriteToneStyle = tone }
         let effectiveScene: SceneMode = (scene == .auto) ? .general : scene
         let codingMode = (effectiveScene == .coding)
 
@@ -349,25 +353,37 @@ public enum ChineseFormatter {
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
             return trimmed.isEmpty ? nil : finalizeTypography(trimmed, settings: settings, codingMode: codingMode)
         }
+        // Never put a Chinese spelling back into a translation, where the name is written differently on purpose.
+        let spellings = language == nil ? entries : entries.filter { !$0.term.unicodeScalars.contains(where: PinyinHelper.isCJKScalar) }
         let restorations = normalizedAI.map { result in
-            spellingEdits(in: result, prepared: afterSafeAliases, entries: entries, coding: codingMode)
+            spellingEdits(in: result, prepared: afterSafeAliases, entries: spellings, coding: codingMode)
         } ?? []
+        let aiPunct = settings.effectivePunctuationStyle(for: effectiveScene, action: action)
         let externalNormalized = normalizedAI.map { applyingAliases(restorations, to: $0) }
         let externalClean = externalNormalized.map { norm -> String in
-            effectivePunct == .standard ? norm : applyPunctuationStyle(norm, style: effectivePunct)
+            aiPunct == .standard ? norm : applyPunctuationStyle(norm, style: aiPunct)
         }
         var llmApplied = false
-        if let extNorm = externalNormalized, let ext = externalClean, !ext.isEmpty, ext != ruleWorking || !restorations.isEmpty {
-            let qualityNote = languageReviewNote(
-                from: afterSafeAliases, to: extNorm, instruction: settings.rewriteCustomInstruction
-            ) ?? (settings.rewriteStrictGuard
-                ? llmRewriteQualityNote(
-                    from: afterSafeAliases,
-                    to: extNorm,
-                    intensity: settings.rewriteIntensity,
-                    toneStyle: settings.rewriteToneStyle
-                )
-                : (effectiveCharCount(extNorm) == 0 ? uiText("润色结果为空") : nil))
+        if action != nil, let ext = externalClean, ext == ruleWorking,
+           language.flatMap({ translationReviewNote(ext, language: $0) }) == nil {
+            llmApplied = true // Asked for, and it already reads that way.
+        } else if let extNorm = externalNormalized, let ext = externalClean, !ext.isEmpty, ext != ruleWorking || !restorations.isEmpty {
+            let qualityNote: String?
+            if let language {
+                // Length, numerals and negation words all change between languages, so only the language is checked.
+                qualityNote = translationReviewNote(extNorm, language: language)
+            } else {
+                qualityNote = languageReviewNote(
+                    from: afterSafeAliases, to: extNorm, instruction: settings.rewriteCustomInstruction
+                ) ?? (settings.rewriteStrictGuard
+                    ? llmRewriteQualityNote(
+                        from: afterSafeAliases,
+                        to: extNorm,
+                        intensity: settings.rewriteIntensity,
+                        toneStyle: settings.rewriteToneStyle
+                    )
+                    : (effectiveCharCount(extNorm) == 0 ? uiText("润色结果为空") : nil))
+            }
             let isAcceptable = (qualityNote == nil)
             edits.append(TextEditItem(
                 id: nextID("llm"),
@@ -375,7 +391,8 @@ public enum ChineseFormatter {
                 risk: .high,
                 original: ruleWorking,
                 replacement: isAcceptable ? (normalizedAI ?? extNorm) : extNorm,
-                reason: isAcceptable ? uiText("AI 语义润色") : uiText("AI 润色（\(qualityNote!)）"),
+                reason: language.map { isAcceptable ? uiText("翻译成 \($0.title)") : uiText("翻译（\(qualityNote!)）") }
+                    ?? (isAcceptable ? uiText("AI 语义润色") : uiText("AI 润色（\(qualityNote!)）")),
                 applied: isAcceptable,
                 protectionNote: qualityNote
             ))
@@ -386,14 +403,14 @@ public enum ChineseFormatter {
                     correction.reason = correction.kind.label
                     edits.append(correction)
                 }
-                if effectivePunct != .standard && !addedPunctStyleEdit && ext != extNorm {
+                if aiPunct != .standard && !addedPunctStyleEdit && ext != extNorm {
                     edits.append(TextEditItem(
                         id: nextID("punct"),
                         kind: .tonePolish,
                         risk: .low,
                         original: extNorm,
                         replacement: ext,
-                        reason: effectivePunct == .spaced ? uiText("空格断句（聊天风）") : uiText("极简留空（无标点）"),
+                        reason: aiPunct == .spaced ? uiText("空格断句（聊天风）") : uiText("极简留空（无标点）"),
                         applied: true
                     ))
                 }
@@ -403,7 +420,9 @@ public enum ChineseFormatter {
         }
 
         // Step 8: Homophone & near-homophone suggestions (NEVER silently applied)
-        let corrections = settings.enableHomophoneHints
+        // Both hints below read Chinese speech. A translation was written, not heard.
+        let translated = language != nil && llmApplied
+        let corrections = settings.enableHomophoneHints && !translated
             ? findCorrectionHints(in: working, entries: entries, allowFuzzy: settings.enableFuzzyPinyin)
             : []
         for hint in corrections {
@@ -427,7 +446,7 @@ public enum ChineseFormatter {
         }
 
         // ITN is intentionally suggestion-only, even with automatic high-risk edits enabled.
-        for var suggestion in spokenNumberSuggestions(in: working, addSpacing: settings.autoSpaceCJK) {
+        for var suggestion in translated ? [] : spokenNumberSuggestions(in: working, addSpacing: settings.autoSpaceCJK) {
             suggestion.id = nextID("number")
             edits.append(suggestion)
         }
@@ -449,16 +468,16 @@ public enum ChineseFormatter {
         let styledSelfCorrected = selfCorrectedPreview.map(styleForAlt)
 
         var rawCandidates: [(CandidateStyle, String, Bool, String?)] = [
-            (primaryStyle, primaryText, false, llmApplied ? uiText("AI 润色") : buildPrimaryNote(edits: edits))
+            (primaryStyle, primaryText, false, translated ? uiText("译文") : llmApplied ? uiText("AI 润色") : buildPrimaryNote(edits: edits))
         ]
         if llmApplied && ruleWorking != primaryText {
-            rawCandidates.append((.polished, ruleWorking, false, uiText("本地规则整理")))
+            rawCandidates.append((.polished, ruleWorking, false, translated ? uiText("未翻译") : uiText("本地规则整理")))
         }
         if let sc = styledSelfCorrected {
             rawCandidates.append((.selfCorrected, sc, true, uiText("已删除改口前句 · 请核对原意")))
         }
         if let ext = externalClean, !ext.isEmpty, !llmApplied {
-            rawCandidates.append((.aiPolished, ext, true, uiText("AI 润色 · 请核对")))
+            rawCandidates.append((.aiPolished, ext, true, language == nil ? uiText("AI 润色 · 请核对") : uiText("译文 · 请核对")))
         }
         if let b = styledBulleted, b != primaryText {
             rawCandidates.append((.bulleted, b, false, uiText("分点列表")))
@@ -474,6 +493,10 @@ public enum ChineseFormatter {
         }
         if trimmedRaw != primaryText {
             rawCandidates.append((.raw, trimmedRaw, false, uiText("原始听写")))
+        }
+        if translated {
+            // Rewordings of the original are no alternative to a translation. The original itself stays.
+            rawCandidates.removeAll { [.selfCorrected, .bulleted, .concise, .formal, .corrected].contains($0.0) }
         }
 
         var items: [CandidateItem] = []
@@ -523,7 +546,8 @@ public enum ChineseFormatter {
         rawText: String,
         edits: [TextEditItem],
         settings: AppSettings,
-        scene: SceneMode
+        scene: SceneMode,
+        action: DictationAction? = nil
     ) -> String {
         var text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard edits.contains(where: \.applied) else { return rawText }
@@ -535,7 +559,7 @@ public enum ChineseFormatter {
             for edit in edits where edit.applied && edit.kind == .homophone {
                 text = replaceExactOnceOrAll(in: text, original: edit.original, replacement: edit.replacement)
             }
-            let effectivePunct = settings.effectivePunctuationStyle(for: scene)
+            let effectivePunct = settings.effectivePunctuationStyle(for: scene, action: action)
             if effectivePunct != .standard {
                 let toneEdit = edits.first(where: { $0.kind == .tonePolish })
                 if toneEdit == nil || toneEdit?.applied == true {

@@ -103,8 +103,9 @@ where
                 local_engine = Some(match raw.get(i).map(|v| v.to_ascii_lowercase()).as_deref() {
                     Some("xasr") => LocalQwenASRClient::XASR_ADDRESS,
                     Some("sensevoice") => LocalQwenASRClient::SENSE_VOICE_ADDRESS,
+                    Some("paraformer") => LocalQwenASRClient::PARAFORMER_ADDRESS,
                     Some("qwen") => LocalQwenASRClient::SHARED_ADDRESS,
-                    _ => return Err("请指定 --local-engine qwen|sensevoice|xasr".into()),
+                    _ => return Err("请指定 --local-engine qwen|sensevoice|paraformer|xasr".into()),
                 });
             }
             "--data-dir" => {
@@ -202,7 +203,7 @@ fn usage_text() -> &'static str {
   qingyu-cli stop-local-service   停止清语的本机识别常驻服务
 可选参数:
   --data-dir <目录>   指定独立词库与配置目录
-  --local-engine qwen|sensevoice|xasr  仅对本次 health 或 transcribe 生效
+  --local-engine qwen|sensevoice|paraformer|xasr  仅对本次 health 或 transcribe 生效
   --local-agent       本机默认地址不可用时检测清语常驻服务
   -h, --help          显示帮助信息
   -V, --version       显示版本号"
@@ -376,10 +377,11 @@ async fn main() -> ExitCode {
                 print_json(&json!({ "providers": list, "localPresets": {
                     "qwen": LocalQwenASRClient::SHARED_ADDRESS,
                     "sensevoice": LocalQwenASRClient::SENSE_VOICE_ADDRESS,
+                    "paraformer": LocalQwenASRClient::PARAFORMER_ADDRESS,
                     "xasr": LocalQwenASRClient::XASR_ADDRESS
                 }}));
             } else {
-                println!("本机选项 --local-engine qwen | sensevoice | xasr（中英流式，暂不支持日语）");
+                println!("本机选项 --local-engine qwen | sensevoice | paraformer | xasr（中英流式，暂不支持日语）");
                 for mode in ASREngineMode::ALL {
                     let cfg = mode.default_config();
                     let kind = if mode.is_cloud() { "云端" } else { "本机" };
@@ -559,6 +561,8 @@ mod tests {
 
         let x = parse_args(["health", "--local-engine", "xasr", "--json"]).unwrap();
         assert_eq!(x.local_engine, Some(LocalQwenASRClient::XASR_ADDRESS));
+        let small = parse_args(["transcribe", "a.wav", "--local-engine", "paraformer"]).unwrap();
+        assert_eq!(small.local_engine, Some(LocalQwenASRClient::PARAFORMER_ADDRESS));
         assert!(parse_args(["transcribe", "a.wav", "--local-engine", "other"]).is_err());
         assert_eq!(parse_args(["stop-local-service"]).unwrap().command, Command::StopLocalService);
         let p = parse_args(["providers", "--json"]).unwrap();

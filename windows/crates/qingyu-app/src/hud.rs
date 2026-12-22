@@ -3,7 +3,7 @@ use egui::{
     Pos2, Rect, RichText, ScrollArea, Sense, Stroke, StrokeKind, TextEdit, TextureHandle, Ui,
 };
 use qingyu_core::{
-    ui_text, ui_text_fmt, AssociationItem, CandidateItem, CandidateSession, EditKind, EditRisk,
+    ui_text, ui_text_fmt, AssociationItem, CandidateItem, CandidateSession, DictationAction, EditKind, EditRisk,
     EngineLocation, HUDPosition, SceneMode, ScreenRect, TextEditItem,
 };
 
@@ -204,6 +204,7 @@ pub fn render_hud_mode(
     theme: &Theme,
     logo: Option<&TextureHandle>,
     mode: &HUDMode,
+    action: Option<DictationAction>,
     meter_bars: &[f32],
     elapsed_secs: f32,
     warning: Option<&str>,
@@ -225,6 +226,7 @@ pub fn render_hud_mode(
                 app_name,
                 *scene,
                 *location,
+                action,
                 elapsed_secs,
                 meter_bars,
                 is_desktop,
@@ -244,6 +246,7 @@ pub fn render_hud_mode(
                 engine_label,
                 *location,
                 *is_polishing,
+                action,
                 is_desktop,
                 interactive,
                 &mut actions,
@@ -280,6 +283,28 @@ pub fn render_hud_mode(
     actions
 }
 
+pub fn action_icon(action: DictationAction) -> Icon {
+    if action.language().is_some() { Icon::Globe } else { Icon::Wand }
+}
+
+/// Shows at a glance what a feature shortcut will do with this dictation.
+fn action_badge(ui: &mut Ui, theme: &Theme, action: DictationAction) {
+    let icon = action_icon(action);
+    let text = if action.language().is_some() { format!("→ {}", action.choice()) } else { action.choice() };
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 3.0;
+        // The candidate header fills from the right.
+        let reversed = ui.layout().prefer_right_to_left();
+        if !reversed { draw_icon(ui, icon, 12.5, theme.accent); }
+        ui.add(egui::Label::new(
+            RichText::new(text).font(theme.font(TypeScale::Caption)).color(theme.accent),
+        ).selectable(false));
+        if reversed { draw_icon(ui, icon, 12.5, theme.accent); }
+    })
+    .response
+    .hint(action.title());
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn render_recording_capsule(
     ui: &mut Ui,
@@ -288,6 +313,7 @@ pub fn render_recording_capsule(
     app_name: &str,
     scene: SceneMode,
     location: EngineLocation,
+    action: Option<DictationAction>,
     elapsed: f32,
     levels: &[f32],
     is_desktop: bool,
@@ -350,6 +376,7 @@ pub fn render_recording_capsule(
             }
 
             vertical_divider(ui, 12.0, theme.border);
+            if let Some(action) = action { action_badge(ui, theme, action); }
 
             let loc_col = location_color(theme, location);
             let loc_tip = ui_text_fmt(
@@ -393,6 +420,7 @@ pub fn render_transcribing_capsule(
     engine_label: &str,
     location: EngineLocation,
     is_polishing: bool,
+    action: Option<DictationAction>,
     is_desktop: bool,
     interactive: bool,
     actions: &mut Vec<HudAction>,
@@ -416,10 +444,15 @@ pub fn render_transcribing_capsule(
                     let t = ui.input(|i| i.time);
                     paint_spinner(ui.painter(), sp_rect, theme.ink_secondary, t);
                     ui.label(
-                        RichText::new(ui_text(if is_polishing { "AI 润色中…" } else { "识别中…" }))
+                        RichText::new(ui_text(match (is_polishing, action.and_then(DictationAction::language)) {
+                            (false, _) => "识别中…",
+                            (true, None) => "AI 润色中…",
+                            (true, Some(_)) => "翻译中…",
+                        }))
                             .font(theme.font(TypeScale::Action))
                             .color(theme.ink),
                     );
+                    if let Some(action) = action { action_badge(ui, theme, action); }
                 })
                 .response;
 
@@ -636,17 +669,28 @@ pub fn render_candidate_hud(
                         draw_icon(ui, icon_for_location(session.engine_location), 13.0, loc_col)
                             .hint(&tip);
 
+                        let translating = session.action.and_then(DictationAction::language).is_some();
                         if session.is_polishing {
                             ui.add_space(4.0);
                             pill_tag(
                                 ui,
                                 theme,
-                                &ui_text("AI 润色中…"),
+                                &ui_text(if translating { "翻译中…" } else { "AI 润色中…" }),
                                 theme.accent,
                                 theme.accent_soft,
                                 Color32::TRANSPARENT,
-                                Some(Icon::Sparkles),
+                                Some(session.action.map_or(Icon::Sparkles, action_icon)),
                             );
+                        } else if let Some(action) = session.action {
+                            ui.add_space(4.0);
+                            if session.primary_style == qingyu_core::CandidateStyle::AiPolished {
+                                action_badge(ui, theme, action);
+                            } else {
+                                ui.add(egui::Label::new(
+                                    RichText::new(ui_text(if translating { "未翻译" } else { "未润色" })).font(theme.font(TypeScale::Caption)).color(theme.warning),
+                                ).selectable(false));
+                                draw_icon(ui, Icon::AlertTriangle, 11.5, theme.warning);
+                            }
                         } else if session.primary_style == qingyu_core::CandidateStyle::AiPolished {
                             ui.add_space(4.0);
                             ui.add(
@@ -973,14 +1017,18 @@ pub fn render_candidate_hud(
                                 s
                             };
                             ps.bold = false;
-                            let plbl = ui_text(if session.is_polishing {
-                                "取消润色"
-                            } else if session.cached_llm_polish.is_some() {
-                                "重新润色"
-                            } else {
-                                "深度整理"
+                            let translating = session.action.and_then(DictationAction::language).is_some();
+                            let plbl = ui_text(match (session.is_polishing, session.cached_llm_polish.is_some(), translating) {
+                                (true, _, false) => "取消润色",
+                                (true, _, true) => "取消翻译",
+                                (false, true, false) => "重新润色",
+                                (false, true, true) => "重新翻译",
+                                (false, false, false) if session.action.is_some() => "AI 润色",
+                                (false, false, false) => "深度整理",
+                                (false, false, true) => "翻译",
                             });
-                            let pic = if session.is_polishing { Icon::X } else { Icon::Sparkles };
+                            let pic = if session.is_polishing { Icon::X } else { session.action.map_or(Icon::Sparkles, action_icon) };
+                            let hint = if session.action.is_some() { plbl.clone() } else { ui_text("使用 AI 后端润色当前听写（不限字数）") };
                             let galley = ui.painter().layout_no_wrap(
                                 plbl.clone(),
                                 theme.font(TypeScale::Caption),
@@ -989,7 +1037,7 @@ pub fn render_candidate_hud(
                             let full_w = galley.size().x + 14.0 + 6.0 + ps.pad_x * 2.0 + 6.0;
                             if ui.available_width() >= full_w {
                                 if styled_button(ui, theme, &plbl, Some(pic), None, ps, true)
-                                    .hint(ui_text("使用 AI 后端润色当前听写（不限字数）"))
+                                    .hint(hint)
                                     .clicked()
                                     && interactive
                                 {
@@ -999,7 +1047,7 @@ pub fn render_candidate_hud(
                                 let (pr, presp) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::click());
                                 let presp = presp
                                     .on_hover_cursor(CursorIcon::PointingHand)
-                                    .hint(format!("{plbl} · {}", ui_text("使用 AI 后端润色当前听写（不限字数）")));
+                                    .hint(if session.action.is_some() { hint } else { format!("{plbl} · {hint}") });
                                 let bg = if presp.hovered() { ps.bg_hover } else { ps.bg };
                                 ui.painter().rect_filled(pr, CornerRadius::same(14), bg);
                                 paint_icon(
@@ -1796,7 +1844,7 @@ mod tests {
             let _ = ctx.run(egui::RawInput { events, ..Default::default() }, |ctx| {
                 egui::CentralPanel::default().show(ctx, |ui| {
                     rect = ui.vertical(|ui| {
-                        actions = render_hud_mode(ui, &theme, None, mode, &[0.5; 24], 3.4, None, true, true);
+                        actions = render_hud_mode(ui, &theme, None, mode, None, &[0.5; 24], 3.4, None, true, true);
                     }).response.rect;
                 });
             });
@@ -1879,6 +1927,7 @@ mod tests {
                 polish_rejected: false,
                 cached_llm_polish: None,
                 llm_status_note: None,
+                action: None,
                 created_at: Utc::now(),
             }
         }

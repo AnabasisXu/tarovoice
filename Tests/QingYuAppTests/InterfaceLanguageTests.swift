@@ -83,6 +83,9 @@ final class InterfaceLanguageTests: XCTestCase {
         XCTAssertEqual(formatted(), expected)
         let enSenseVoice = LocalSetup.senseVoicePrompt
         XCTAssertTrue(enSenseVoice.contains("18413") && enSenseVoice.contains("#sensevoice"))
+        let enParaformer = LocalSetup.paraformerPrompt
+        XCTAssertTrue(enParaformer.contains("18415") && enParaformer.contains("#paraformer"))
+        XCTAssertFalse(enParaformer.contains("配置"))
         let enPrompt = LocalSetup.prompt
         vm.selectLanguage(.japanese, defaults: defaults)
         XCTAssertEqual(InterfaceLanguage.saved(in: defaults), .japanese)
@@ -91,6 +94,7 @@ final class InterfaceLanguageTests: XCTestCase {
         XCTAssertNotEqual(enPrompt, LocalSetup.prompt)
         XCTAssertNotEqual(enSenseVoice, LocalSetup.senseVoicePrompt)
         XCTAssertTrue(LocalSetup.senseVoicePrompt.contains("#sensevoice"))
+        XCTAssertNotEqual(enParaformer, LocalSetup.paraformerPrompt)
         XCTAssertTrue(LocalSetup.prompt.contains(LocalSetup.guideURL.absoluteString))
         XCTAssertEqual(formatted(), expected)
         XCTAssertEqual(vm.selectedSection, .lexicon)

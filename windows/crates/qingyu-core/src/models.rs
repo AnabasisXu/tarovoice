@@ -12,6 +12,7 @@ use crate::diff::{DiffSegment, TextDiff};
 use crate::focus_guard::FocusTarget;
 use crate::i18n::{ui_text, ui_text_fmt, InterfaceLanguage};
 use crate::pinyin::PinyinHelper;
+use crate::dictation_action::{DictationAction, DictationShortcut, TranslationLanguage};
 
 /// ISO-8601 UTC serde matching Swift's `JSONEncoder.DateEncodingStrategy.iso8601`
 /// (whole seconds with `Z` suffix on serialize; accepts fractional seconds on deserialize).
@@ -921,6 +922,9 @@ pub struct CandidateSession {
     pub cached_llm_polish: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub llm_status_note: Option<String>,
+    /// Set when a feature shortcut asked for a translation or a style.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<DictationAction>,
     #[serde(with = "iso8601_utc")]
     pub created_at: DateTime<Utc>,
 }
@@ -1611,6 +1615,18 @@ impl CustomHotkey {
         }
     }
 
+    /// Modifiers that stay down while this key is held to talk.
+    pub fn held_modifiers(self) -> u8 {
+        if !self.hold { return 0; }
+        match self.key {
+            162 | 163 => 1,
+            164 | 165 => 2,
+            160 | 161 => 4,
+            91 | 92 => 8,
+            _ => self.modifiers,
+        }
+    }
+
     pub fn title(self) -> String {
         let mut label = String::new();
         for (mask, name) in [(1, "Ctrl+"), (2, "Alt+"), (4, "Shift+"), (8, "Win+")] {
@@ -1933,6 +1949,8 @@ pub struct AppSettings {
     pub custom_hotkey: Option<CustomHotkey>,
     pub cancel_hotkey: Option<CustomHotkey>,
     pub use_custom_hotkey: bool,
+    /// Extra keys that dictate straight into a translation or a style. None has a key until the user records one.
+    pub dictation_shortcuts: Vec<DictationShortcut>,
     #[serde(rename = "showFloatingHUD")]
     pub show_floating_hud: bool,
     pub has_completed_onboarding: bool,
@@ -2006,6 +2024,7 @@ impl Default for AppSettings {
             custom_hotkey: None,
             cancel_hotkey: None,
             use_custom_hotkey: false,
+            dictation_shortcuts: DictationShortcut::STANDARD.to_vec(),
             show_floating_hud: true,
             has_completed_onboarding: false,
         }
@@ -2014,7 +2033,14 @@ impl Default for AppSettings {
 
 impl AppSettings {
     pub fn effective_punctuation_style(&self, scene: SceneMode) -> PunctuationStyle {
-        if self.punctuation_style == PunctuationStyle::Standard {
+        self.punctuation_style_for(scene, None)
+    }
+
+    /// Dropping punctuation is a Chinese chat habit. Other languages keep theirs.
+    pub fn punctuation_style_for(&self, scene: SceneMode, action: Option<DictationAction>) -> PunctuationStyle {
+        if self.punctuation_style == PunctuationStyle::Standard
+            || action.and_then(DictationAction::language).is_some_and(|l| l != TranslationLanguage::Chinese)
+        {
             return PunctuationStyle::Standard;
         }
         if scene == SceneMode::Coding {
@@ -2584,6 +2610,9 @@ impl<'de> Deserialize<'de> for AppSettings {
             .filter(|k| k.is_valid()).map(|k| CustomHotkey { hold: false, ..k });
         s.custom_hotkey = decode_field::<CustomHotkey>(obj, "customHotkey").filter(|k| k.is_valid());
         s.use_custom_hotkey = s.custom_hotkey.is_some() && decode_field(obj, "useCustomHotkey").unwrap_or(false);
+        if let Some(saved) = decode_field(obj, "dictationShortcuts") {
+            s.dictation_shortcuts = DictationShortcut::restored(saved);
+        }
         s.hotkey_mode = if s.active_hotkey().map_or(s.hotkey_preset == HotkeyPreset::RightOptionHold, |k| k.hold) {
             HotkeyTriggerMode::PushToTalk
         } else {
@@ -2651,6 +2680,8 @@ pub struct EngineHealth {
     pub is_sense_voice: bool,
     #[serde(default)]
     pub is_xasr: bool,
+    #[serde(default)]
+    pub is_paraformer: bool,
     #[serde(skip)]
     pub supports_xasr_preview: bool,
     pub is_healthy: bool,
@@ -2676,6 +2707,7 @@ impl EngineHealth {
             local_state,
             is_sense_voice: false,
             is_xasr: false,
+            is_paraformer: false,
             supports_xasr_preview: false,
             is_healthy,
             location,
@@ -2683,6 +2715,19 @@ impl EngineHealth {
             detail: detail.into(),
             latency_ms,
             checked_at: Utc::now(),
+        }
+    }
+
+    /// Product name of the model that answered. `None` for Qwen3-ASR and cloud services.
+    pub fn model_label(&self) -> Option<&'static str> {
+        if self.is_xasr {
+            Some("X-ASR")
+        } else if self.is_paraformer {
+            Some("Paraformer")
+        } else if self.is_sense_voice {
+            Some("SenseVoice")
+        } else {
+            None
         }
     }
 

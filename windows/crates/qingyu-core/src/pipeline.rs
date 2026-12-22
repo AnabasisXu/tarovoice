@@ -9,6 +9,7 @@ use uuid::Uuid;
 
 use crate::asr::{ASRClient, ASRClientFactory};
 use crate::cloud_asr::CloudASRSupport;
+use crate::dictation_action::DictationAction;
 use crate::focus_guard::FocusTarget;
 use crate::formatter::ChineseFormatter;
 use crate::i18n::{ui_text, ui_text_fmt};
@@ -44,6 +45,7 @@ pub struct RuleSessionOptions {
     pub polish_rejected: bool,
     pub llm_status_note: Option<String>,
     pub session_id: Option<Uuid>,
+    pub action: Option<DictationAction>,
 }
 
 #[derive(Clone, Debug)]
@@ -461,7 +463,7 @@ impl DictationPipeline {
     }
 
     /// The online services this dictation may use: only those the user has authorised and configured.
-    pub(crate) fn online_endpoints(&self, bundle_id: &str) -> (Option<String>, Option<String>) {
+    pub(crate) fn online_endpoints(&self, bundle_id: &str, requested: bool) -> (Option<String>, Option<String>) {
         let settings = self.store.lock().expect("store lock").settings.clone();
         if settings.is_private_app(bundle_id) {
             return (None, None);
@@ -472,7 +474,8 @@ impl DictationPipeline {
             && settings.is_upload_consented(mode)
             && mode.accepts_endpoint(&cfg.endpoint)
             && self.resolve_credentials(mode, Some(&cfg), true).has_primary;
-        let polish = (settings.ai_polish_enabled
+        let polish = (requested
+            || settings.ai_polish_enabled
             || settings.rewrite_mode == RewriteEngineMode::OpenAICompatibleLLM)
             && self.is_rewrite_configured(None, None);
         (
@@ -484,8 +487,8 @@ impl DictationPipeline {
     /// Call when recording starts. Opens the connections while the user is still speaking, so that
     /// the upload does not wait for DNS and TLS. The requests carry no audio, text, key or cookie,
     /// and a failure only means the usual connection setup later.
-    pub async fn preconnect(&self, bundle_id: &str) {
-        let (speech, polish) = self.online_endpoints(bundle_id);
+    pub async fn preconnect(&self, bundle_id: &str, requested: bool) {
+        let (speech, polish) = self.online_endpoints(bundle_id, requested);
         let open = |endpoint: Option<String>, speech: bool| async move {
             let Some(origin) = endpoint.as_deref().and_then(online_origin) else { return };
             let client = if speech {
@@ -596,6 +599,13 @@ impl DictationPipeline {
         self.is_rewrite_configured(None, None)
     }
 
+    /// Asked for by pressing its key, so the switch and thresholds for automatic polish do not apply.
+    pub fn should_run_action(&self, raw_text: &str, active_bundle_id: &str) -> bool {
+        !self.is_private_app(active_bundle_id)
+            && ChineseFormatter::effective_char_count(raw_text) > 0
+            && self.is_rewrite_configured(None, None)
+    }
+
     fn asr_destination_changed(old: &AppSettings, new: &AppSettings) -> bool {
         old.asr_mode != new.asr_mode
             || old.local_qwen_url != new.local_qwen_url
@@ -663,7 +673,9 @@ impl DictationPipeline {
         scene: SceneMode,
         active_bundle_id: &str,
         timeout: Duration,
+        action: Option<DictationAction>,
     ) -> Result<Option<RewriteResult>, RewriteError> {
+        let timeout = action.map_or(timeout, |_| timeout.max(DictationAction::timeout(raw_text)));
         if self.is_private_app(active_bundle_id) {
             return Ok(None);
         }
@@ -682,7 +694,11 @@ impl DictationPipeline {
         if prepared.is_empty() {
             return Ok(None);
         }
-        let rewriter = self.make_openai_rewriter(None, None, timeout);
+        let mut rewriter = self.make_openai_rewriter(None, None, timeout);
+        rewriter.translation = action.and_then(DictationAction::language);
+        if let Some(tone) = action.and_then(DictationAction::tone) {
+            rewriter.tone_style = tone;
+        }
         rewriter
             .rewrite_with_timeout(&prepared, scene, &matched_terms, active_bundle_id, Some(timeout))
             .await
@@ -728,12 +744,13 @@ impl DictationPipeline {
         let settings_clone = settings.clone();
         let ext_clone = effective_external.clone();
         let (formatted, associations) = tokio::task::spawn_blocking(move || {
-            let formatted = ChineseFormatter::format(
+            let formatted = ChineseFormatter::format_for_action(
                 &raw_clone,
                 effective_scene,
                 &settings_clone,
                 &entries,
                 ext_clone.as_deref(),
+                opts.action,
             );
             let associations = if settings_clone.enable_associations {
                 ChineseFormatter::predict_associations(
@@ -801,6 +818,7 @@ impl DictationPipeline {
             polish_rejected: opts.polish_rejected,
             cached_llm_polish: effective_external,
             llm_status_note: opts.llm_status_note,
+            action: opts.action,
             created_at: Utc::now(),
         }
     }
@@ -829,6 +847,7 @@ impl DictationPipeline {
                     effective_scene,
                     &active_bundle_id,
                     Duration::from_secs(12),
+                    None,
                 )
                 .await
             {
@@ -891,6 +910,7 @@ impl DictationPipeline {
                 polish_rejected: session.polish_rejected,
                 llm_status_note: session.llm_status_note.clone(),
                 session_id: Some(session.id),
+                action: session.action,
             },
         )
         .await

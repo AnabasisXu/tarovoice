@@ -427,6 +427,7 @@ fn render_candidate_stage(ui: &mut Ui, theme: &Theme, state: &mut AppState, _wid
             theme,
             state.logo_texture.as_ref(),
             &state.hud_mode,
+            state.recording_action,
             &bars,
             elapsed,
             warning,
@@ -482,7 +483,7 @@ pub fn apply_hud_actions(state: &mut AppState, actions: Vec<HudAction>, ctx: Opt
             HudAction::RevertCommitToRaw => state.revert_last_commit_to_raw(),
             HudAction::ApplyLatePolish => state.apply_late_polished_commit(),
             HudAction::RetryAudio => state.retry_preserved_audio(),
-            HudAction::RetryRecording => state.start_recording(state.preserved_audio_sandbox),
+            HudAction::RetryRecording => state.retry_recording(),
             HudAction::OpenMicSettings => state.open_mic_settings(),
             HudAction::RecheckEngine => state.recheck_engine(),
             HudAction::CopyText(t) => {

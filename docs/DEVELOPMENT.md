@@ -30,13 +30,13 @@ cd tarovoice
 # 2. 启动应用（数据独立存于 ./data，不污染其他目录）
 ./scripts/run.sh
 
-# 3.（可选）打包成可直接拖拽安装的 DMG（dist/QingYu-v0.9.0-arm64.dmg）
-./scripts/build-dmg.sh 0.9.0
+# 3.（可选）打包成可直接拖拽安装的 DMG（dist/QingYu-v0.9.1-arm64.dmg）
+./scripts/build-dmg.sh 0.9.1
 
 # 4.（可选，维护者发布）使用本机 Apple Developer ID 签名并公证
 # SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" \
 # NOTARY_PROFILE="your-notarytool-profile" \
-#   ./scripts/build-dmg.sh 0.9.0
+#   ./scripts/build-dmg.sh 0.9.1
 ```
 
 ---
@@ -63,7 +63,7 @@ macOS 可从[发布页](https://github.com/cloveric/tarovoice/releases/latest)�
 
 ---
 
-本机预设参数 `--local-engine qwen|sensevoice|xasr` 只在本次 health 或 transcribe 命令中生效。[X-ASR 安装和流式回归测试](LOCAL_ASR.md#x-asr)使用单独的本机服务。
+本机预设参数 `--local-engine qwen|sensevoice|paraformer|xasr` 只在本次 health 或 transcribe 命令中生效。[X-ASR 安装和流式回归测试](LOCAL_ASR.md#x-asr)使用单独的本机服务。
 
 ## 评测基线与验证状态
 

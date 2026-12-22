@@ -628,6 +628,8 @@ public struct CandidateSession: Identifiable, Equatable, Sendable {
     public var polishRejected: Bool
     public var cachedLLMPolish: String?
     public var llmStatusNote: String?
+    /// Set when a feature shortcut asked for a translation or a style.
+    public var action: DictationAction?
     public var createdAt: Date
 
     public init(
@@ -659,6 +661,7 @@ public struct CandidateSession: Identifiable, Equatable, Sendable {
         polishRejected: Bool = false,
         cachedLLMPolish: String? = nil,
         llmStatusNote: String? = nil,
+        action: DictationAction? = nil,
         createdAt: Date = Date()
     ) {
         let initialText = editedText ?? candidates.first?.text ?? rawText
@@ -690,6 +693,7 @@ public struct CandidateSession: Identifiable, Equatable, Sendable {
         self.polishRejected = polishRejected
         self.cachedLLMPolish = cachedLLMPolish
         self.llmStatusNote = llmStatusNote
+        self.action = action
         self.createdAt = createdAt
     }
 
@@ -1337,6 +1341,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var customHotkey: CustomHotkey?
     public var cancelHotkey: CustomHotkey?
     public var useCustomHotkey = false
+    /// Extra keys that dictate straight into a translation or a style. None has a key until the user records one.
+    public var dictationShortcuts = DictationShortcut.standard
     public var hotkeyMode: HotkeyTriggerMode = .toggle
     public var hotkeyPreset: HotkeyPreset = .optionSpace
     public var showFloatingHUD: Bool = true
@@ -1402,8 +1408,10 @@ public struct AppSettings: Codable, Equatable, Sendable {
         RewritePresetCatalog.shared.preset(id: rewritePresetID)
     }
 
-    public func effectivePunctuationStyle(for scene: SceneMode) -> PunctuationStyle {
+    public func effectivePunctuationStyle(for scene: SceneMode, action: DictationAction? = nil) -> PunctuationStyle {
         guard punctuationStyle != .standard else { return .standard }
+        // The chat styles drop Chinese punctuation. Other languages need theirs to be readable.
+        if let language = action?.language, language != .chinese { return .standard }
         if scene == .coding { return .standard }
         if punctuationChatOnly && scene != .chat { return .standard }
         return punctuationStyle
@@ -1599,6 +1607,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
             cancel.hold = false
             cancelHotkey = cancel
         }
+        if let saved = try? c.decode([DictationShortcut.Lenient].self, forKey: .dictationShortcuts) {
+            dictationShortcuts = DictationShortcut.restored(saved.compactMap(\.value))
+        }
         hotkeyMode = (activeHotkey?.hold ?? (hotkeyPreset == .rightOptionHold)) ? .pushToTalk : .toggle
         showFloatingHUD = (try? c.decodeIfPresent(Bool.self, forKey: .showFloatingHUD)) ?? d.showFloatingHUD
         hasCompletedOnboarding = (try? c.decodeIfPresent(Bool.self, forKey: .hasCompletedOnboarding)) ?? d.hasCompletedOnboarding
@@ -1615,7 +1626,10 @@ public struct EngineHealth: Equatable, Sendable {
     public var localState: LocalServiceState?
     public var isSenseVoice: Bool = false
     public var isXASR: Bool = false
+    public var isParaformer = false
     public var supportsXASRPreview = false
+    /// The name of a local model other than Qwen.
+    public var modelLabel: String? { isXASR ? "X-ASR" : isParaformer ? "Paraformer" : isSenseVoice ? "SenseVoice" : nil }
     public var isHealthy: Bool
     public var location: EngineLocation
     public var title: String

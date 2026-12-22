@@ -2,7 +2,7 @@ import Foundation
 
 /// The on-disk key identifier is a Windows virtual key. AppKit translates physical
 /// key positions, so a shortcut does not depend on the active IME or input source.
-public struct CustomHotkey: Codable, Equatable, Sendable {
+public struct CustomHotkey: Codable, Hashable, Sendable {
     public let key: UInt16
     public let modifiers: UInt8 // Ctrl, Option/Alt, Shift, Command/Win
     public var hold: Bool
@@ -34,6 +34,17 @@ public struct CustomHotkey: Codable, Equatable, Sendable {
     public static let escape = CustomHotkey(key: 27, modifiers: 0, hold: false)
     public var macCode: UInt16? { key == 27 ? 53 : Self.macKeys.first { $0.value == key }?.key }
     public var isModifier: Bool { (160...165).contains(key) || key == 91 || key == 92 }
+    /// Modifiers that stay down while this key is held to talk.
+    public var heldModifiers: UInt8 {
+        guard hold else { return 0 }
+        switch key {
+        case 162, 163: return 1
+        case 164, 165: return 2
+        case 160, 161: return 4
+        case 91, 92: return 8
+        default: return modifiers
+        }
+    }
     public var isValid: Bool { key != 27 && macCode != nil && modifiers < 16 && (!isModifier || modifiers == 0) }
     public var title: String {
         let prefix = [(1,"⌃"), (2,"⌥"), (4,"⇧"), (8,"⌘")].compactMap {
@@ -86,17 +97,7 @@ public extension AppSettings {
     }
 
     /// The user may still be holding the dictation key when they press Cancel.
-    var heldTriggerModifiers: UInt8 {
-        let trigger = triggerBinding
-        guard trigger.hold else { return 0 }
-        switch trigger.key {
-        case 162, 163: return 1
-        case 164, 165: return 2
-        case 160, 161: return 4
-        case 91, 92: return 8
-        default: return trigger.modifiers
-        }
-    }
+    var heldTriggerModifiers: UInt8 { triggerBinding.heldModifiers }
 
     var hotkeyTitle: String { activeHotkey?.title ?? hotkeyPreset.title }
     var hotkeyHint: String {

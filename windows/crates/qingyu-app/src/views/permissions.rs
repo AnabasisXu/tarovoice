@@ -1,16 +1,17 @@
 use egui::{vec2, Align, Color32, Frame, Layout, RichText, ScrollArea, Ui};
 use qingyu_core::{
     default_private_apps, is_bundle_identifier, normalize_private_app_entry,
-    private_app_display_order, ui_text, ui_text_fmt, CommitStyle, HotkeyPreset, TerminalPaste,
+    private_app_display_order, ui_text, ui_text_fmt, CommitStyle, DictationAction, HotkeyPreset, TerminalPaste,
 };
 use qingyu_platform::MicPermissionStatus;
 
+use crate::hud::action_icon;
 use crate::icons::{draw_icon, Icon};
 use crate::state::{mic_permission_label, AppState, UpdateDownloadState, APP_VERSION};
 use crate::theme::{Theme, TypeScale};
 use crate::widgets::{
-    centered_row, checkbox_row, choice_card, compact_switch, keycap_badge, matched_card,
-    page_subtitle, page_title_bar, pill_size, pill_tag, primary_button, radio_mark, removable_chip,
+    centered_row, checkbox_row, choice_card, compact_switch, hairline_divider, keycap_badge, matched_card,
+    page_subtitle, page_title_bar, picker, picker_width, pill_size, pill_tag, primary_button, radio_mark, removable_chip,
     secondary_button, section_card, segmented_control, set_button_row_height, setting_row, styled_button,
     styled_text_edit, text_width, title_row, wrapped_height, ButtonStyle, PAGE_MARGIN,
 };
@@ -18,12 +19,12 @@ use crate::widgets::{
 const PRESET_ORDER: [HotkeyPreset; 4] = HotkeyPreset::ALL;
 
 pub fn shortcut_editor(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
-    let recording = state.capturing_hotkey && !state.capturing_cancel_key;
+    let recording = state.capturing_hotkey && !state.capturing_cancel_key && state.capturing_action.is_none();
     let draft = if recording { state.hotkey_draft } else { state.settings.custom_hotkey };
     let active = !recording && state.settings.active_hotkey().is_some();
     set_button_row_height(ui, theme, TypeScale::Action, theme.control_height());
     ui.horizontal_wrapped(|ui| {
-        if state.capturing_cancel_key { ui.disable(); }
+        if state.capturing_hotkey && !recording { ui.disable(); }
         ui.spacing_mut().item_spacing.x = 10.0;
         if let Some(mut k) = draft.filter(|k| k.is_valid()) {
             let color = if active { theme.accent } else { theme.ink };
@@ -60,6 +61,112 @@ pub fn shortcut_editor(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
     });
     if recording && draft.is_some_and(|k| k.is_valid() && k.modifiers == 0 && !k.is_modifier() && !(112..=131).contains(&k.key)) {
         ui.label(RichText::new(ui_text("单独用这个键会影响正常打字，建议加修饰键。")).font(theme.font(TypeScale::Note)).color(theme.warning));
+    }
+}
+
+/// Extra dictation keys. Each one gives its text one treatment: a translation or a style.
+/// One of each is always listed. More can be added below them.
+fn action_shortcuts(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
+    for shortcut in state.settings.main_shortcuts() {
+        action_key_editor(ui, theme, state, shortcut.action, true);
+    }
+    let unready = !state.capturing_hotkey && state.settings.dictation_shortcuts.iter().any(|s| s.hotkey.is_some())
+        && !state.is_rewrite_configured_cached(None, None);
+    let (hint, color) = if unready {
+        ("AI 润色服务还没有配置好，这些快捷键暂时用不了。", theme.warning)
+    } else {
+        ("用这些键说话，说完直接得到译文或对应的风格，原来的快捷键不受影响。由「识别与润色」里的 AI 润色服务生成。", theme.ink_secondary)
+    };
+    ui.horizontal_wrapped(|ui| {
+        ui.label(RichText::new(ui_text(hint)).font(theme.font(TypeScale::Note)).color(color));
+        if unready && ui.link(RichText::new(ui_text("去设置")).font(theme.font(TypeScale::Note)).color(theme.accent)).clicked() {
+            state.open_rewrite_settings();
+        }
+    });
+
+    let listed = |action| state.settings.dictation_shortcuts.iter().any(|s| s.action == action);
+    let choices: Vec<_> = DictationAction::all().filter(|a| !listed(*a)).map(|a| (a, a.title(), false)).collect();
+    let adding = state.capturing_action.filter(|a| !listed(*a));
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(ui_text("更多快捷键")).font(theme.font_bold(TypeScale::Action)).color(theme.ink));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if state.capturing_hotkey || choices.is_empty() { ui.disable(); }
+            let width = picker_width(ui, theme, &choices, 130.0);
+            if let Some(action) = picker(ui, theme, "add_shortcut", width, &ui_text("添加翻译或风格"), &choices) {
+                state.begin_action_capture(action);
+            }
+        });
+    });
+    for action in state.settings.added_shortcuts().into_iter().map(|s| s.action).chain(adding) {
+        action_key_editor(ui, theme, state, action, false);
+    }
+}
+
+fn action_key_editor(ui: &mut Ui, theme: &Theme, state: &mut AppState, action: DictationAction, main: bool) {
+    let recording = state.capturing_action == Some(action);
+    let saved = state.settings.hotkey_for(action);
+    let key = if recording { state.hotkey_draft } else { saved };
+    let problem = key.and_then(|k| state.settings.shortcut_problem(k, action));
+    set_button_row_height(ui, theme, TypeScale::Action, theme.control_height());
+    ui.push_id(("shortcut", action.title()), |ui| ui.horizontal_wrapped(|ui| {
+        if state.capturing_hotkey && !recording { ui.disable(); }
+        ui.spacing_mut().item_spacing.x = 10.0;
+        draw_icon(ui, action_icon(action), 17.0, theme.ink_secondary);
+        let kinds = [ui_text("翻译"), ui_text("风格")];
+        let kind = &kinds[usize::from(action.language().is_none())];
+        // The same widths in every row, so the keys line up.
+        let kind_width = kinds.iter().map(|k| text_width(ui, k, theme.font(TypeScale::Action))).fold(0.0, f32::max).ceil();
+        let row = ui.spacing().interact_size.y;
+        ui.allocate_ui_with_layout(vec2(kind_width, row), Layout::left_to_right(Align::Center), |ui| {
+            ui.set_min_width(kind_width);
+            ui.label(RichText::new(kind).font(theme.font(TypeScale::Action)).color(theme.ink));
+        });
+        let every: Vec<_> = DictationAction::all().map(|a| (a, a.choice(), false)).collect();
+        let choice_width = picker_width(ui, theme, &every, 74.0);
+        // Leaves out what other rows already do.
+        let choices: Vec<_> = DictationAction::all()
+            .filter(|a| *a == action || a.is_same_kind(action) && !state.settings.dictation_shortcuts.iter().any(|s| s.action == *a))
+            .map(|a| (a, a.choice(), a == action)).collect();
+        ui.add_enabled_ui(!recording, |ui| {
+            if let Some(next) = picker(ui, theme, "choice", choice_width, &action.choice(), &choices) {
+                state.change_shortcut(action, next);
+            }
+        });
+        if let Some(mut k) = key.filter(|k| k.is_valid()) {
+            ui.label(RichText::new(k.title()).font(theme.font_bold(TypeScale::Body)).color(theme.accent));
+            let modes = [(true, ui_text("按住说话")), (false, ui_text("按键切换"))];
+            let width = crate::widgets::segmented_width(ui, theme, &modes, 86.0);
+            if segmented_control(ui, theme, &mut k.hold, &modes, width, theme.control_height()) {
+                if recording { state.hotkey_draft = Some(k); } else { state.select_action_key(action, k); }
+            }
+        } else {
+            let (text, color) = if recording { ("按下快捷键，Esc 取消", theme.accent) } else { ("未设置", theme.ink_tertiary) };
+            ui.label(RichText::new(ui_text(text)).font(theme.font(TypeScale::Action)).color(color));
+        }
+        if recording {
+            if secondary_button(ui, theme, &ui_text("取消"), None).clicked() {
+                state.end_hotkey_capture();
+            }
+            if let Some(k) = key.filter(|_| problem.is_none()) {
+                if primary_button(ui, theme, &ui_text("保存"), None).clicked() {
+                    state.select_action_key(action, k);
+                }
+            }
+        } else {
+            let label = ui_text(if saved.is_some() { "更改按键" } else { "录制快捷键" });
+            if secondary_button(ui, theme, &label, None).clicked() {
+                state.begin_action_capture(action);
+            }
+            if (saved.is_some() || !main) && secondary_button(ui, theme, &ui_text(if main { "清除" } else { "删除" }), None).clicked() {
+                state.remove_shortcut(action);
+            }
+        }
+    }));
+    let note = |ui: &mut Ui, text: String| ui.label(RichText::new(text).font(theme.font(TypeScale::Note)).color(theme.warning));
+    if let Some(problem) = problem {
+        note(ui, problem);
+    } else if recording && key.is_some_and(|k| k.modifiers == 0 && !k.is_modifier() && !(112..=131).contains(&k.key)) {
+        note(ui, ui_text("单独用这个键会影响正常打字，建议加修饰键。"));
     }
 }
 
@@ -232,6 +339,9 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                     }
 
                     crate::views::permissions::shortcut_editor(ui, theme, state);
+                    hairline_divider(ui, theme.border);
+                    action_shortcuts(ui, theme, state);
+                    hairline_divider(ui, theme.border);
                     cancel_key_editor(ui, theme, state);
                     if state.hotkey_registration_failed {
                         ui.horizontal(|ui| {

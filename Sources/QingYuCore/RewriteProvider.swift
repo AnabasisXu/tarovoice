@@ -224,8 +224,13 @@ public enum RewritePromptBuilder {
         matchedTerms: [String],
         intensity: RewriteIntensity = .natural,
         toneStyle: RewriteToneStyle = .none,
-        customInstruction: String = ""
+        customInstruction: String = "",
+        translation: TranslationLanguage? = nil
     ) -> [[String: String]] {
+        // Polish settings stay out of a translation. The extra instructions may even ask for another language.
+        if let translation {
+            return translationMessages(preparedText: preparedText, scene: scene, matchedTerms: matchedTerms, target: translation)
+        }
         var userLines: [String] = ["场景：\(scene.promptTitle)（\(scene.promptSubtitle)）"]
         let terms = matchedTerms
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -312,6 +317,7 @@ public final class OpenAICompatibleRewriter: TextRewriting {
     public let intensity: RewriteIntensity
     public let toneStyle: RewriteToneStyle
     public let customInstruction: String
+    public let translation: TranslationLanguage?
     public let formattingSettings: AppSettings
     private let session: URLSession
     private let dropCache: ThinkingPatchDropCache
@@ -359,6 +365,7 @@ public final class OpenAICompatibleRewriter: TextRewriting {
         intensity: RewriteIntensity = .natural,
         toneStyle: RewriteToneStyle = .none,
         customInstruction: String = "",
+        translation: TranslationLanguage? = nil,
         settings: AppSettings = AppSettings(),
         session: URLSession = OpenAICompatibleRewriter.sharedSession,
         dropCache: ThinkingPatchDropCache = .shared,
@@ -374,6 +381,7 @@ public final class OpenAICompatibleRewriter: TextRewriting {
         self.intensity = intensity
         self.toneStyle = toneStyle
         self.customInstruction = customInstruction
+        self.translation = translation
         self.formattingSettings = settings
         self.session = session
         self.dropCache = dropCache
@@ -408,7 +416,8 @@ public final class OpenAICompatibleRewriter: TextRewriting {
                 matchedTerms: matchedTerms,
                 intensity: intensity,
                 toneStyle: toneStyle,
-                customInstruction: customInstruction
+                customInstruction: customInstruction,
+                translation: translation
             )
         ]
         if includeTemperature {

@@ -981,7 +981,7 @@ pub fn segmented_control<T: Copy + PartialEq>(
     let seg_w = |label_w: f32| if equal { (effective_width - gaps) / n as f32 } else { label_w + spare }.max(28.0);
     let seg_h = (height - pad * 2.0).max(20.0);
 
-    let (outer, _) = ui.allocate_exact_size(vec2(effective_width, height), Sense::hover());
+    let (outer, track) = ui.allocate_exact_size(vec2(effective_width, height), Sense::hover());
     // In dark mode `surface` is darker than the track, which made the selection look sunken.
     let raised = if theme.dark { lerp_color(theme.surface_subtle, Color32::WHITE, 0.11) } else { theme.surface };
     if ui.is_rect_visible(outer) {
@@ -991,11 +991,12 @@ pub fn segmented_control<T: Copy + PartialEq>(
     }
 
     let mut x = outer.left() + pad;
-    for ((val, label), label_w) in items.iter().zip(label_ws) {
+    for (i, ((val, label), label_w)) in items.iter().zip(label_ws).enumerate() {
         let seg_rect = Rect::from_min_size(pos2(x, outer.top() + pad), vec2(seg_w(label_w), seg_h));
         x = seg_rect.right() + gap;
+        // Already allocated with the track. Allocating again would push the rest of a row down.
         let resp = ui
-            .allocate_rect(seg_rect, Sense::click())
+            .interact(seg_rect, track.id.with(i), Sense::click())
             .on_hover_cursor(CursorIcon::PointingHand);
         let selected = *current == *val;
         if resp.clicked() && !selected {

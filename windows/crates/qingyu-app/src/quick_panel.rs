@@ -462,13 +462,7 @@ fn render_engine_dropdown(
                 let sel = mode == state.settings.asr_mode;
                 ui.horizontal(|ui| {
                     draw_icon(ui, icon_for_provider(mode), 13.0, if sel { theme.accent } else { theme.ink_secondary });
-                    let label = if mode == ASREngineMode::LocalQwenHTTP && state.uses_xasr() {
-                        "X-ASR".to_owned()
-                    } else if mode == ASREngineMode::LocalQwenHTTP && state.uses_sense_voice() {
-                        "SenseVoice".to_owned()
-                    } else {
-                        mode.short_title()
-                    };
+                    let label = state.local_asr_label(mode).map_or_else(|| mode.short_title(), str::to_owned);
                     if ui
                         .selectable_label(sel, RichText::new(label).font(theme.font(TypeScale::Action)))
                         .clicked()

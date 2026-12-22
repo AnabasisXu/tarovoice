@@ -2,8 +2,9 @@ use std::time::Instant;
 
 use egui::{pos2, vec2, Align, Align2, Color32, CursorIcon, Layout, Rect, RichText, Sense, Stroke, StrokeKind, Ui};
 use qingyu_core::{
-    setup_prompt, ui_text, EngineLocation, LocalQwenASRClient, LocalServiceState, LOCAL_ASR_GUIDE_URL,
-    sense_voice_setup_prompt, xasr_setup_prompt, XASR_MODEL_URL, MODEL_DOWNLOAD_URL, SENSE_VOICE_MODEL_URL,
+    paraformer_setup_prompt, setup_prompt, ui_text, ui_text_fmt, ASREngineMode, EngineLocation, LocalQwenASRClient,
+    LocalServiceState, LOCAL_ASR_GUIDE_URL, sense_voice_setup_prompt, xasr_setup_prompt, XASR_MODEL_URL,
+    MODEL_DOWNLOAD_URL, PARAFORMER_MODEL_URL, SENSE_VOICE_MODEL_URL,
 };
 
 use crate::icons::{draw_icon, paint_icon, Icon};
@@ -17,6 +18,7 @@ use crate::widgets::{
 fn model_picker(ui: &mut Ui, theme: &Theme, selected: &mut &'static str, shared: bool) -> bool {
     let choices = [
         (LocalQwenASRClient::SENSE_VOICE_ADDRESS, "SenseVoice".to_owned(), ui_text("轻量快速")),
+        (LocalQwenASRClient::PARAFORMER_ADDRESS, "Paraformer".to_owned(), ui_text("省内存")),
         (LocalQwenASRClient::XASR_ADDRESS, "X-ASR".to_owned(), ui_text("中英流式")),
         if shared {
             (LocalQwenASRClient::SHARED_ADDRESS, ui_text("共享服务"), "8412".to_owned())
@@ -25,7 +27,7 @@ fn model_picker(ui: &mut Ui, theme: &Theme, selected: &mut &'static str, shared:
         },
     ];
     let mut picked = None;
-    let width = (ui.available_width() - 20.0) / 3.0;
+    let width = (ui.available_width() - 10.0 * (choices.len() - 1) as f32) / choices.len() as f32;
     let height = if theme.large_text { 84.0 } else { 76.0 };
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 10.0;
@@ -43,7 +45,7 @@ fn model_picker(ui: &mut Ui, theme: &Theme, selected: &mut &'static str, shared:
             let name = elided_galley(p, &name, theme.font_bold(TypeScale::Body), fg, width - 10.0);
             let note = elided_galley(p, &note, theme.font(TypeScale::Caption), theme.ink_tertiary, width - 10.0);
             if active {
-                p.rect_stroke(rect, 12, Stroke::new(1.5_f32, theme.accent), StrokeKind::Inside);
+                p.rect_stroke(rect, 12, Stroke::new(1.0_f32, theme.accent_border), StrokeKind::Inside);
                 let mark = Rect::from_center_size(rect.right_top() + vec2(-13.0, 12.0), vec2(15.0, 15.0));
                 paint_icon(p, mark, Icon::CheckCircle, theme.accent);
             }
@@ -77,7 +79,10 @@ fn service_header(ui: &mut Ui, theme: &Theme, expanded: &mut bool, resident: boo
 pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, compact: bool, quiet_when_ready: bool) {
     let standard = local_is_default_address(&state.settings.local_qwen_url);
     let xasr = LocalQwenASRClient::is_xasr_address(&state.settings.local_qwen_url);
-    let dedicated = xasr || LocalQwenASRClient::is_sense_voice_address(&state.settings.local_qwen_url);
+    let paraformer = LocalQwenASRClient::is_paraformer_address(&state.settings.local_qwen_url);
+    let dedicated_name = LocalQwenASRClient::dedicated_name(&state.settings.local_qwen_url);
+    let dedicated = dedicated_name.is_some();
+    let running_name = state.local_asr_label(ASREngineMode::LocalQwenHTTP);
     let local_state = state.engine_health.local_state;
     let offline = local_state == Some(LocalServiceState::Offline);
     let ready = state.engine_health.is_healthy && state.engine_health.location == EngineLocation::Local;
@@ -96,18 +101,12 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
 
     let title = if ready && local_state == Some(LocalServiceState::ResidentWithConflict) {
         ui_text("端口冲突，已切换到清语常驻")
-    } else if ready && state.uses_xasr() {
-        ui_text("X-ASR 已就绪")
-    } else if xasr && offline {
-        ui_text("设置本机 X-ASR")
-    } else if xasr && local_state.is_none() {
-        ui_text("正在检测 X-ASR")
-    } else if ready && state.uses_sense_voice() {
-        ui_text("SenseVoice 已就绪")
-    } else if dedicated && offline {
-        ui_text("设置本机 SenseVoice")
-    } else if dedicated && local_state.is_none() {
-        ui_text("正在检测 SenseVoice")
+    } else if let Some(name) = running_name.filter(|_| ready) {
+        ui_text_fmt("{0} 已就绪", &[name])
+    } else if let Some(name) = dedicated_name.filter(|_| offline) {
+        ui_text_fmt("设置本机 {0}", &[name])
+    } else if let Some(name) = dedicated_name.filter(|_| local_state.is_none()) {
+        ui_text_fmt("正在检测 {0}", &[name])
     } else if ready {
         if local_state == Some(LocalServiceState::Resident) {
             ui_text("本机千问常驻中")
@@ -181,19 +180,22 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
         if standard || dedicated {
             let mut url = if xasr {
                 LocalQwenASRClient::XASR_ADDRESS
+            } else if paraformer {
+                LocalQwenASRClient::PARAFORMER_ADDRESS
             } else if dedicated {
                 LocalQwenASRClient::SENSE_VOICE_ADDRESS
             } else {
                 LocalQwenASRClient::SHARED_ADDRESS
             };
-            let shared = standard && (state.uses_sense_voice() || state.uses_xasr());
+            let shared = standard && running_name.is_some();
             let changed = if compact {
                 model_picker(ui, theme, &mut url, shared)
             } else {
                 let shared_name = if shared { ui_text("共享服务 · 8412") } else { "Qwen3-ASR".to_owned() };
                 let choices = [
-                    (LocalQwenASRClient::SENSE_VOICE_ADDRESS, ui_text("SenseVoice · 轻量")),
-                    (LocalQwenASRClient::XASR_ADDRESS, ui_text("X-ASR · 流式")),
+                    (LocalQwenASRClient::SENSE_VOICE_ADDRESS, "SenseVoice".to_owned()),
+                    (LocalQwenASRClient::PARAFORMER_ADDRESS, "Paraformer".to_owned()),
+                    (LocalQwenASRClient::XASR_ADDRESS, "X-ASR".to_owned()),
                     (LocalQwenASRClient::SHARED_ADDRESS, shared_name),
                 ];
                 segmented_control(ui, theme, &mut url, &choices, avail_w.min(490.0), 36.0)
@@ -240,8 +242,14 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
             if !compact {
                 ui.label(RichText::new(note).font(theme.font(TypeScale::Note)).color(theme.ink_secondary));
             }
-        } else if state.uses_sense_voice() && !state.settings.ai_polish_enabled && !warning && (!compact || !offline) {
-            let tip = ui_text("SenseVoice 出字快，建议开启 AI 润色，帮助纠错和断句。");
+        } else if running_name.is_some() && !state.settings.ai_polish_enabled && !warning
+            && (!compact || !offline || paraformer)
+        {
+            let tip = if state.uses_paraformer() {
+                ui_text("适合旧电脑，以中文为主。不加标点，强烈建议开启 AI 润色。")
+            } else {
+                ui_text("SenseVoice 出字快，建议开启 AI 润色，帮助纠错和断句。")
+            };
             if compact {
                 let text = ui.painter().layout(tip, theme.font(TypeScale::Action), theme.accent, avail_w - 50.0);
                 let (rect, response) = ui.allocate_exact_size(vec2(avail_w, text.size().y.max(32.0)), Sense::click());
@@ -352,7 +360,7 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
                         if styled_button(ui, theme, &ui_text("模型下载页"), Some(Icon::ArrowUpRight), None, sstyle, true)
                             .clicked()
                         {
-                            state.open_external_url(if xasr { XASR_MODEL_URL } else if dedicated { SENSE_VOICE_MODEL_URL } else { MODEL_DOWNLOAD_URL });
+                            state.open_external_url(if xasr { XASR_MODEL_URL } else if paraformer { PARAFORMER_MODEL_URL } else if dedicated { SENSE_VOICE_MODEL_URL } else { MODEL_DOWNLOAD_URL });
                         }
                     }
                 },
@@ -409,7 +417,7 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
         let mut clicked_stop = false;
         let mut clicked_recheck = false;
         let guide_lbl = ui_text("安装指南");
-        let show_prompt_link = ready && (state.uses_sense_voice() || state.uses_xasr());
+        let show_prompt_link = ready && running_name.is_some();
         let prompt_lbl = ui_text(if state.local_prompt_copied_at.is_some() { "已复制提示词" } else { "复制安装提示词" });
         let model_lbl = ui_text("选择模型文件夹");
         let stop_lbl = ui_text("关闭清语常驻");
@@ -478,6 +486,8 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
         if clicked_guide {
             if state.uses_xasr() {
                 state.open_external_url(&format!("{LOCAL_ASR_GUIDE_URL}#x-asr"));
+            } else if state.uses_paraformer() {
+                state.open_external_url(&format!("{LOCAL_ASR_GUIDE_URL}#paraformer"));
             } else if state.uses_sense_voice() {
                 state.open_external_url(&format!("{LOCAL_ASR_GUIDE_URL}#sensevoice"));
             } else {
@@ -500,7 +510,7 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
 }
 
 fn copy_setup_prompt(state: &mut AppState, sense_voice: bool) {
-    let prompt = if state.uses_xasr() { xasr_setup_prompt() } else if sense_voice { sense_voice_setup_prompt() } else { setup_prompt() };
+    let prompt = if state.uses_xasr() { xasr_setup_prompt() } else if state.uses_paraformer() { paraformer_setup_prompt() } else if sense_voice { sense_voice_setup_prompt() } else { setup_prompt() };
     if state.copy_text(&prompt) {
         state.local_prompt_copied_at = Some(Instant::now());
         state.show_banner(ui_text("已复制安装提示词"), false);

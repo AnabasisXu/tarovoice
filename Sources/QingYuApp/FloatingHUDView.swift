@@ -43,6 +43,7 @@ struct FloatingHUDView: View {
                     location: location,
                     elapsed: viewModel.recorder.elapsedSeconds,
                     levels: viewModel.recorder.levels,
+                    action: viewModel.recordingAction,
                     onStop: { viewModel.stopRecordingAndTranscribe() },
                     onCancel: { viewModel.dismissHUD() }
                 )
@@ -52,6 +53,7 @@ struct FloatingHUDView: View {
                 engineLabel: engineLabel,
                 location: location,
                 isPolishing: isPolishing,
+                action: viewModel.recordingAction,
                 onCancel: { viewModel.cancelTranscription() }
             )
         case .candidates(let session):
@@ -151,6 +153,7 @@ struct RecordingCapsuleView: View {
     let location: EngineLocation
     let elapsed: TimeInterval
     let levels: [CGFloat]
+    var action: DictationAction?
     let onStop: () -> Void
     let onCancel: () -> Void
 
@@ -199,6 +202,10 @@ struct RecordingCapsuleView: View {
 
             Rectangle().fill(QingYuTheme.border).frame(width: 1, height: 14)
 
+            if let action {
+                ActionBadge(action: action).padding(.leading, 9)
+            }
+
             HStack(spacing: 3) {
                 Image(systemName: location.symbolName)
                 Text(location.label)
@@ -228,6 +235,23 @@ struct RecordingCapsuleView: View {
         .padding(.trailing, 5)
         .padding(.vertical, 5)
         .compactCapsule()
+    }
+}
+
+/// Shows at a glance what a feature shortcut will do with this dictation.
+struct ActionBadge: View {
+    let action: DictationAction
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Image(systemName: action.symbolName)
+            Text(verbatim: action.language == nil ? action.choice : "→ \(action.choice)")
+        }
+        .font(.qingYu(.caption, weight: .medium))
+        .foregroundStyle(QingYuTheme.accent)
+        .fixedSize()
+        .help(action.title)
+        .accessibilityLabel(action.title)
     }
 }
 
@@ -264,6 +288,7 @@ struct TranscribingCapsuleView: View {
     let engineLabel: String
     let location: EngineLocation
     var isPolishing: Bool = false
+    var action: DictationAction?
     let onCancel: () -> Void
 
     private var locationColor: Color {
@@ -281,10 +306,11 @@ struct TranscribingCapsuleView: View {
                 ProgressView()
                     .controlSize(.regular)
                     .scaleEffect(0.8)
-                Text(uiText(isPolishing ? "AI 润色中…" : "识别中…"))
+                Text(isPolishing ? action?.progress ?? uiText("AI 润色中…") : uiText("识别中…"))
                     .font(.qingYu(.action, weight: .medium))
                     .foregroundStyle(QingYuTheme.ink)
                     .fixedSize()
+                if let action { ActionBadge(action: action) }
             }
             .overlay { HUDDragArea() }
 
@@ -301,7 +327,7 @@ struct TranscribingCapsuleView: View {
                 .font(.qingYu(.note, weight: .medium))
                 .foregroundStyle(QingYuTheme.inkTertiary)
                 .buttonStyle(HUDTextStyle())
-                .accessibilityLabel(isPolishing ? uiText("取消当前润色") : uiText("取消当前识别"))
+                .accessibilityLabel(!isPolishing ? uiText("取消当前识别") : action?.language == nil ? uiText("取消当前润色") : uiText("取消翻译"))
         }
         .padding(.horizontal, 13)
         .padding(.vertical, 8)
@@ -470,13 +496,22 @@ struct CompactCandidateHUD: View {
             if session.isPolishing {
                 HStack(spacing: 4) {
                     ProgressView().controlSize(.mini).scaleEffect(0.75)
-                    Text(uiText("AI 润色中…"))
+                    Text(session.action?.progress ?? uiText("AI 润色中…"))
                         .font(.qingYu(.caption, weight: .medium))
                 }
                 .foregroundStyle(QingYuTheme.accent)
                 .padding(.horizontal, 7).padding(.vertical, 2)
                 .background(Capsule().fill(QingYuTheme.accentSoft))
                 .fixedSize()
+            } else if let action = session.action {
+                if session.primaryStyle == .aiPolished {
+                    ActionBadge(action: action).help(session.rewriteEngineLabel)
+                } else {
+                    Label(action.language == nil ? uiText("未润色") : uiText("未翻译"), systemImage: "exclamationmark.triangle.fill")
+                        .font(.qingYu(.caption, weight: .medium))
+                        .foregroundStyle(QingYuTheme.warning)
+                        .fixedSize()
+                }
             } else if session.primaryStyle == .aiPolished {
                 HStack(spacing: 3) {
                     Image(systemName: "sparkles").font(.qingYu(.caption))
@@ -572,7 +607,11 @@ struct CompactCandidateHUD: View {
     }
 
     private var polishLabel: String {
-        session.isPolishing ? uiText("取消润色") : session.cachedLLMPolish != nil ? uiText("重新润色") : uiText("深度整理")
+        if session.action?.language != nil {
+            return session.isPolishing ? uiText("取消翻译") : session.cachedLLMPolish != nil ? uiText("重新翻译") : uiText("翻译")
+        }
+        return session.isPolishing ? uiText("取消润色") : session.cachedLLMPolish != nil ? uiText("重新润色")
+            : session.action == nil ? uiText("深度整理") : uiText("AI 润色")
     }
 
     private func candidateFooter(inlineDrawers: [HUDDrawer], overflowDrawers: [HUDDrawer], alternativeCount: Int) -> some View {
@@ -616,7 +655,7 @@ struct CompactCandidateHUD: View {
 
             if !session.isPrivateApp, let onManualPolish {
                 Button(action: onManualPolish) {
-                    let icon = Image(systemName: session.isPolishing ? "xmark" : "sparkles")
+                    let icon = Image(systemName: session.isPolishing ? "xmark" : session.action?.symbolName ?? "sparkles")
                         .font(.qingYu(.caption, weight: .semibold))
                     // The label is dropped rather than cut off when the footer is full.
                     ViewThatFits(in: .horizontal) {
@@ -632,7 +671,7 @@ struct CompactCandidateHUD: View {
                     .background(Capsule().fill(session.isPolishing ? QingYuTheme.warningSoft : QingYuTheme.accentSoft))
                 }
                 .buttonStyle(.plain)
-                .help(uiText("使用 AI 后端润色当前听写（不限字数）"))
+                .help(session.action == nil ? uiText("使用 AI 后端润色当前听写（不限字数）") : polishLabel)
                 .accessibilityLabel(polishLabel)
             }
 
@@ -956,7 +995,7 @@ struct FocusMismatchCard: View {
         .clipShape(RoundedRectangle(cornerRadius: QingYuTheme.panelRadius, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: QingYuTheme.panelRadius, style: .continuous)
-                .strokeBorder(QingYuTheme.warningBorder, lineWidth: 1.2)
+                .strokeBorder(QingYuTheme.warningBorder, lineWidth: 1)
         )
         .shadow(color: Color.black.opacity(0.20), radius: 20, y: 8)
     }
@@ -1160,7 +1199,7 @@ struct ErrorRecoveryCard: View {
         .clipShape(RoundedRectangle(cornerRadius: QingYuTheme.panelRadius, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: QingYuTheme.panelRadius, style: .continuous)
-                .strokeBorder(QingYuTheme.dangerBorder, lineWidth: 1.2)
+                .strokeBorder(QingYuTheme.dangerBorder, lineWidth: 1)
         )
         .shadow(color: Color.black.opacity(0.18), radius: 18, y: 8)
     }

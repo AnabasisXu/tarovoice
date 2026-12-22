@@ -1234,14 +1234,14 @@
 
 "本机识别" = "Local ASR";
 "切换到本机识别" = "Use local ASR";
-"SenseVoice 已就绪" = "SenseVoice is ready";
-"正在检测 SenseVoice" = "Checking SenseVoice";
+"{0} 已就绪" = "{0} is ready";
+"正在检测 {0}" = "Checking {0}";
 "共享服务 · 8412" = "Shared · 8412";
 "SenseVoice · 轻量" = "SenseVoice · Lite";
 "无法连接 {0}，请确认本机语音服务正在运行" = "Can’t connect to {0}. Check that local ASR is running.";
 
 "请按 {0} 配置本机 SenseVoice，先复用，默认 18413，冲突先告知，按需常驻，合成音验收。" = "Use {0} to set up local SenseVoice. Reuse services first, default to port 18413, flag conflicts, offer login startup and test with synthetic speech.";
-"设置本机 SenseVoice" = "Set up local SenseVoice";
+"设置本机 {0}" = "Set up local {0}";
 "把提示词发给本机 AI 助手，或按指南启动服务。" = "Send the prompt to a local AI assistant or follow the guide to start the service.";
 
 "右 Ctrl × 2" = "Right Ctrl × 2";
@@ -1289,9 +1289,6 @@
 "听写时直接写入当前输入框。说完后定稿。不支持时仍在结束后上屏。" = "Type drafts directly into the active field. Unsupported fields receive only the final text.";
 "输入框已变化，请检查草稿后再上屏" = "The text field changed. Check the draft before inserting.";
 "请更新本机 X-ASR 服务以启用预览" = "Update the local X-ASR service to enable previews";
-"X-ASR 已就绪" = "X-ASR is ready";
-"设置本机 X-ASR" = "Set up local X-ASR";
-"正在检测 X-ASR" = "Checking X-ASR";
 "中英混说 · 边说边识别，暂不支持日语。" = "Streams Chinese and English, including mixed speech. Japanese is not supported.";
 "请按 {0} 配置本机 X-ASR 中英流式识别，先复用，默认 18414，冲突先告知，按需常驻，合成音验收。" = "Use {0} to set up local X-ASR for streaming Chinese and English. Reuse existing services, try port 18414, flag conflicts, offer login startup and verify with synthetic speech.";
 "轻量快速" = "Fast and light";
@@ -1334,3 +1331,47 @@
 "已删除联想「{0}」（可撤销）" = "Deleted prediction “{0}”. You can undo this.";
 "换个词试试，或清除搜索。" = "Try another word or clear the search.";
 "已在列表中" = "Already in the list";
+
+/* Paraformer */
+"省内存" = "Low memory";
+"Paraformer · 省内存" = "Paraformer · Small";
+"适合旧电脑，以中文为主。不加标点，强烈建议开启 AI 润色。" = "Runs on older computers. Mainly Chinese. No punctuation, so use AI polish.";
+"请按 {0} 配置本机 Paraformer，先复用，默认 18415，冲突先告知，按需常驻，合成音验收。" = "Use {0} to set up local Paraformer. Reuse services first, default to port 18415, flag conflicts, offer login startup and test with synthetic speech.";
+
+/* Translation and style shortcuts */
+"译文为空" = "The translation is empty";
+"译文语种不对" = "The result is in the wrong language";
+"与取消听写的按键重复" = "Already used to cancel dictation";
+"翻译成 {0}" = "Translate into {0}";
+"翻译（{0}）" = "Translation ({0})";
+"译文" = "Translation";
+"未翻译" = "Not translated";
+"译文 · 请核对" = "Translation · Please check";
+"已取消翻译" = "Translation cancelled";
+"{0}，这是原文" = "{0}. Showing the original.";
+"隐私应用里的内容不发给大模型" = "Text from private apps is never sent to a language model";
+"请先在「识别与润色」的 AI 润色里选好服务并填写 Key" = "Choose an AI polish service and add its key in Speech & Style first";
+"现在不能翻译" = "Can’t translate right now";
+"未开始录音。{0}。" = "Recording did not start. {0}.";
+"翻译失败（{0}）" = "Translation failed ({0})";
+"翻译失败" = "Translation failed";
+"翻译已完成，可在「其他候选」中切换" = "Translation ready under Alternatives";
+"译文语种不对，已放在「其他候选」供核对" = "The result is in the wrong language. Check it under Alternatives.";
+"翻译中…" = "Translating…";
+"取消翻译" = "Cancel translation";
+"重新翻译" = "Translate again";
+"翻译" = "Translate";
+"未设置" = "Not set";
+"风格" = "Tone";
+"去设置" = "Set up";
+"风格：{0}" = "Tone: {0}";
+"与「{0}」的按键重复" = "Already used for “{0}”";
+"未润色" = "Not polished";
+"现在不能润色" = "Can’t polish right now";
+"润色失败（{0}）" = "Polish failed ({0})";
+"识别设置刚刚变了，这段没有发给大模型" = "Speech settings changed, so this was not sent to the language model";
+"AI 改动较大" = "AI changed too much";
+"更多快捷键" = "More shortcuts";
+"添加翻译或风格" = "Add translation or tone";
+"用这些键说话，说完直接得到译文或对应的风格，原来的快捷键不受影响。由「识别与润色」里的 AI 润色服务生成。" = "Speak with one of these keys to get a translation or a tone straight away. Your usual shortcut works as before. The AI polish service in Speech & Style writes the result.";
+"AI 润色服务还没有配置好，这些快捷键暂时用不了。" = "These shortcuts need AI polish, which is not set up yet.";
