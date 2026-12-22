@@ -8,19 +8,19 @@
 
 回消息、记想法、写代码，按下快捷键就能说。**清语**把文字写到光标处，还能记住你教过的人名和术语。识别与整理都可以留在本机。
 
-**v0.9.1 更新** · [翻译键和风格键，以及适合旧电脑的小模型](#最近更新)。
+**v0.9.2 更新** · [翻译键和风格键，以及推荐的本机模型 Paraformer](#最近更新)。
 
-<a href="https://github.com/cloveric/tarovoice/releases/download/v0.9.1/QingYu-v0.9.1-arm64.dmg"><img src="docs/assets/badges/download-zh.svg" width="244" height="56" alt="下载 Mac 版 · Apple 芯片" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.9.1/QingYu-v0.9.1-win-x64-setup.exe"><img src="docs/assets/badges/download-win-zh.svg" width="244" height="56" alt="下载 Windows x64 安装包" /></a>
+<a href="https://github.com/cloveric/tarovoice/releases/download/v0.9.2/QingYu-v0.9.2-arm64.dmg"><img src="docs/assets/badges/download-zh.svg" width="244" height="56" alt="下载 Mac 版 · Apple 芯片" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.9.2/QingYu-v0.9.2-win-x64-setup.exe"><img src="docs/assets/badges/download-win-zh.svg" width="244" height="56" alt="下载 Windows x64 安装包" /></a>
 
-[Windows 免安装版](https://github.com/cloveric/tarovoice/releases/download/v0.9.1/QingYu-v0.9.1-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.9.1/QingYu-CLI-v0.9.1-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.9.1/SHA256SUMS.txt) &nbsp; · &nbsp; [版本说明](https://github.com/cloveric/tarovoice/releases/tag/v0.9.1)
+[Windows 免安装版](https://github.com/cloveric/tarovoice/releases/download/v0.9.2/QingYu-v0.9.2-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.9.2/QingYu-CLI-v0.9.2-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.9.2/SHA256SUMS.txt) &nbsp; · &nbsp; [版本说明](https://github.com/cloveric/tarovoice/releases/tag/v0.9.2)
 
 Mac 版已签名并公证，适用于 macOS 14 及以上。Windows 版暂未签名。
 
 <p>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.9.1"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.9.1" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.9.2"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.9.2" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14+" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/windows.svg" height="22" alt="Windows 10 / 11" /></a>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.9.1"><img src="docs/assets/badges/verified-zh.svg" height="22" alt="Apple 已公证" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.9.2"><img src="docs/assets/badges/verified-zh.svg" height="22" alt="Apple 已公证" /></a>
   <a href="LICENSE"><img src="docs/assets/badges/license.svg" height="22" alt="Apache 2.0" /></a>
 </p>
 
@@ -34,11 +34,11 @@ Mac 版已签名并公证，适用于 macOS 14 及以上。Windows 版暂未签�
 
 <p align="center"><a href="docs/assets/shortcuts.png"><img src="docs/assets/shortcuts.png" width="736" alt="快捷键设置：一个翻译键、一个风格键，下面又添加了两个"></a></p>
 
-**旧电脑可选 Paraformer。** 这个本机小模型的内存占用不到 SenseVoice 的一半。以中文为主，不加标点，强烈建议同时开启 AI 润色。[安装 Paraformer](docs/LOCAL_ASR.md#paraformer)
+**本机推荐 Paraformer。** 出字快，内存占用不到 SenseVoice 的一半，旧电脑也能用。以中文为主，不加标点，强烈建议同时开启 AI 润色。[安装 Paraformer](docs/LOCAL_ASR.md#paraformer)
 
 **说过的话不丢。** 上一段还在识别时可以直接说下一段。麦克风断开、电脑睡眠或程序意外退出后，录音可以重试，最多保留 7 天。隐私应用里的录音不保留。
 
-**选模型更直观。** 在「识别与润色 → 本机识别」并排比较 SenseVoice、Paraformer、X-ASR 和千问。服务未连接时直接显示设置方法，连好后展开「服务与安装」可查看端口或复制安装提示词。
+**选模型更直观。** 在「识别与润色 → 本机识别」并排比较 Paraformer、SenseVoice、X-ASR 和千问。服务未连接时直接显示设置方法，连好后展开「服务与安装」可查看端口或复制安装提示词。
 
 **边说边看草稿。** 选择 **X-ASR** 并打开「在输入框实时预览」。Mac 在光标旁或录音浮窗显示，说完才写入定稿。Windows 开启直接上屏后，可在支持的输入框里实时更新。录音时按 <kbd>Esc</kbd> 可取消。
 
@@ -50,7 +50,7 @@ Mac 版已签名并公证，适用于 macOS 14 及以上。Windows 版暂未签�
 
 ## 开始使用
 
-1. **选一个识别引擎。** 已在用 TaroBird 的本机服务，先点「重新检测」。新用户可选 SenseVoice、Paraformer、X-ASR 或千问，点「复制安装提示词」交给本机 AI 助手配置和测试。模型与运行环境需要单独安装。也可以照着[本机安装指南](docs/LOCAL_ASR.md)操作。
+1. **选一个识别引擎。** 已在用 TaroBird 的本机服务，先点「重新检测」。新用户可选 Paraformer、SenseVoice、X-ASR 或千问，点「复制安装提示词」交给本机 AI 助手配置和测试。模型与运行环境需要单独安装。也可以照着[本机安装指南](docs/LOCAL_ASR.md)操作。
 2. **打开麦克风权限。** Mac 跨应用上屏还需要辅助功能权限。在输入框里按 <kbd>Option</kbd> + <kbd>Space</kbd>，Windows 上按 <kbd>Alt</kbd> + <kbd>Space</kbd>。说完再按一次。
 3. **接着写就行。** 新安装默认直接上屏。需要先检查文字，在浮标弹出栏关掉「直接上屏」。浮窗挡住光标时，把它移到顺手的位置，本次使用期间会记住。
 
@@ -71,12 +71,12 @@ Mac 版已签名并公证，适用于 macOS 14 及以上。Windows 版暂未签�
 
 ## 选择识别引擎
 
-常说日语，选 SenseVoice 或千问。中英文混说，想边说边看，选 X-ASR。电脑较旧，选 Paraformer。四个本机引擎都需要另行配置模型和服务。
+常说日语，选 SenseVoice 或千问。中英文混说，想边说边看，选 X-ASR。平时说中文或电脑较旧，推荐 Paraformer。Paraformer、SenseVoice 和 X-ASR 都建议开启 AI 润色。四个本机引擎都需要另行配置模型和服务。
 
 | 你想怎么用 | 建议选择 | 连接方式 |
 | --- | --- | --- |
 | 短消息快速出字 | [SenseVoice · 轻量](docs/LOCAL_ASR.md#sensevoice) | 可在 CPU 上运行，独立服务使用 `18413`，可与千问同时运行。 |
-| 旧电脑或内存较小 | [Paraformer](docs/LOCAL_ASR.md#paraformer) | 内存占用不到 SenseVoice 的一半。以中文为主，不加标点，强烈建议开启 AI 润色。默认端口 `18415`。 |
+| 平时说中文（推荐），或电脑较旧 | [Paraformer](docs/LOCAL_ASR.md#paraformer) | 内存占用不到 SenseVoice 的一半。以中文为主，不加标点，强烈建议开启 AI 润色。默认端口 `18415`。 |
 | 中英混说，边录边识别 | [X-ASR](docs/LOCAL_ASR.md#x-asr) | 可在光标处实时预览。默认端口 `18414`，暂不支持日语。 |
 | 复用 TaroBird 的服务 | [Qwen3-ASR](docs/LOCAL_ASR.md) | 默认检查 `8412`。清语可选的千问常驻服务使用 `18412`。 |
 | 已有云端 API Key | [八种在线接入方式](docs/PROVIDERS.md) | 阿里千问、豆包、Gemini、Google STT、OpenAI、Groq、Deepgram 或兼容接口，费用以服务商为准。 |
