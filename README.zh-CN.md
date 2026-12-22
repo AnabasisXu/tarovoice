@@ -111,7 +111,7 @@ Mac 版已签名并公证，适用于 macOS 14 及以上。Windows 版暂未签�
 
 浮窗的「已请求粘贴」表示清语已经发出粘贴快捷键。终端没出字时，点浮窗上的复制图标取回本次文字，手动粘贴。Windows 可为[常用终端和远程桌面](windows/README.md)单独选择 **Ctrl+V**、**Ctrl+Shift+V** 或 **Shift+Insert**。清语不会替你按回车。
 
-[欢迎页快捷键](docs/assets/shortcuts.png) · [浅色浮窗](docs/assets/hud-light.png) · [深色浮窗](docs/assets/hud-dark.png) · [词库](docs/assets/lexicon-light.png) · [试写区](docs/assets/sandbox-light.png)
+[快捷键设置](docs/assets/shortcuts.png) · [浅色浮窗](docs/assets/hud-light.png) · [深色浮窗](docs/assets/hud-dark.png) · [词库](docs/assets/lexicon-light.png) · [试写区](docs/assets/sandbox-light.png)
 
 ## 其他常用功能
 
