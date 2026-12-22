@@ -1,4 +1,6 @@
 pub mod audio;
+#[cfg_attr(not(windows), allow(dead_code))]
+pub mod edit_observer;
 pub mod hotkey;
 pub mod injector;
 pub mod local_service;
@@ -12,6 +14,7 @@ pub mod window_style;
 pub(crate) mod win_util;
 
 pub use audio::{AudioLevelSample, AudioRecorder, MicPermissionStatus, RecordedAudio};
+pub use edit_observer::EditObserver;
 pub use hotkey::{HotkeyEvent, HotkeyManager};
 pub use injector::{CaretRange, FocusSnapshot, InjectionOutcome, TextInjector};
 pub use local_service::{LocalServiceController, LocalServiceStatus};

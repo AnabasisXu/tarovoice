@@ -1572,6 +1572,7 @@ async fn test_pipeline_privacy_and_rewrite() {
         automatically_check_for_updates: false,
         last_release_check: Some(Utc::now()),
         cached_release: None,
+        learning_doubts_asked_at: None,
     };
     let pj = serde_json::to_string(&prefs).unwrap();
     let pb: UiPreferences = serde_json::from_str(&pj).unwrap();

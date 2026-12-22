@@ -3393,10 +3393,10 @@ final class AppViewModel: ObservableObject {
     func refreshDoubts() {
         guard let words = CommonWords.shared else { return }
         doubtsTask?.cancel()
-        let (entries, history, learned) = (store.entries, store.history, store.learned)
+        let (entries, history, learned, fixes) = (store.entries, store.history, store.learned, settings.fixSoundAlikes)
         doubtsTask = Task { [weak self] in
             let found = await Task.detached(priority: .utility) {
-                LexiconDoubt.find(entries: entries, history: history, learned: learned, words: words)
+                LexiconDoubt.find(entries: entries, history: history, learned: learned, words: words, fixesSoundAlikes: fixes)
             }.value
             guard !Task.isCancelled, let self else { return }
             if self.doubts != found { self.doubts = found }

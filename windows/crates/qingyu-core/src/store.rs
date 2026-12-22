@@ -10,8 +10,10 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::diff::TextDiff;
+use crate::edit_learning::EditPair;
 use crate::formatter::ChineseFormatter;
 use crate::i18n::{ui_text, ui_text_fmt};
+use crate::learned::{LearnedCorrection, LearnedState, Learning, LexiconDoubt};
 use crate::local_install::replace_file_atomically;
 use crate::models::{
     AppSettings, AssociationRule, AssociationSource, CandidateStyle, ConflictSeverity,
@@ -27,6 +29,7 @@ const ASSOCIATIONS_FILE: &str = "associations.json";
 const HISTORY_FILE: &str = "history.json";
 const SETTINGS_FILE: &str = "settings.json";
 const UI_PREFERENCES_FILE: &str = "ui-preferences.json";
+const LEARNED_FILE: &str = "learned.json";
 const PENDING_DRAFT_FILE: &str = "pending-draft.json";
 const MAX_PENDING_DRAFT_BYTES: u64 = 256 * 1024;
 
@@ -74,6 +77,8 @@ pub struct LexiconStore {
     pub entries: Vec<LexiconEntry>,
     pub associations: Vec<AssociationRule>,
     pub history: Vec<HistoryRecord>,
+    /// What automatic learning has seen, newest first.
+    pub learned: Vec<LearnedCorrection>,
     pub settings: AppSettings,
     pub ui_preferences: UiPreferences,
     pub last_persistence_error: Option<String>,
@@ -102,6 +107,7 @@ impl LexiconStore {
             entries: Vec::new(),
             associations: Vec::new(),
             history: Vec::new(),
+            learned: Vec::new(),
             settings: AppSettings::default(),
             ui_preferences: UiPreferences::default(),
             last_persistence_error: None,
@@ -136,6 +142,7 @@ impl LexiconStore {
         } else {
             self.history = Vec::new();
         }
+        self.learned = self.read_rows(LEARNED_FILE).unwrap_or_default();
 
         if let Some(loaded) = self.read_json::<AppSettings>(SETTINGS_FILE) {
             self.settings = loaded;
@@ -800,6 +807,8 @@ impl LexiconStore {
             if normalized.term == self.entries[idx].term {
                 normalized.history_aliases = self.entries[idx].history_aliases.iter()
                     .filter(|alias| normalized.aliases.contains(alias)).cloned().collect();
+                normalized.rejected_aliases = self.entries[idx].rejected_aliases.iter()
+                    .filter(|alias| !normalized.aliases.contains(alias)).cloned().collect();
             }
             self.entries[idx] = normalized;
         } else if let Some(idx) = self
@@ -1012,6 +1021,41 @@ impl LexiconStore {
     pub fn clear_history(&mut self) {
         self.history.clear();
         self.save_history();
+        // Words still waiting for a second correction are leftovers of the same texts.
+        self.change_learning(|l| l.log.retain(|i| i.state != LearnedState::Waiting));
+    }
+
+    // MARK: - Automatic learning
+
+    fn change_learning<T>(&mut self, change: impl FnOnce(&mut Learning) -> T) -> T {
+        let mut next = Learning { entries: self.entries.clone(), log: self.learned.clone() };
+        let result = change(&mut next);
+        next.log.truncate(200);
+        if next.entries != self.entries {
+            if !self.write_json(&next.entries, ENTRIES_FILE) {
+                return result;
+            }
+            self.entries = next.entries;
+        }
+        if next.log != self.learned && self.write_json(&next.log, LEARNED_FILE) {
+            self.learned = next.log;
+        }
+        result
+    }
+
+    /// Applies what the owner just corrected. Returns only what changed the lexicon.
+    pub fn learn(&mut self, pairs: &[EditPair], hasty: bool) -> Vec<LearnedCorrection> {
+        self.change_learning(|l| l.learn(pairs, hasty))
+    }
+
+    /// Takes learned words back, and remembers not to learn them again.
+    pub fn undo_learned(&mut self, ids: &[Uuid]) {
+        self.change_learning(|l| ids.iter().for_each(|id| l.undo(*id)));
+    }
+
+    /// The owner answered a doubtful pair.
+    pub fn resolve_doubt(&mut self, doubt: &LexiconDoubt, accept: bool) {
+        self.change_learning(|l| if accept { l.accept(doubt) } else { l.dismiss(doubt) });
     }
 
     pub fn save_pending_draft(&self, draft: &PendingDraft) -> bool {

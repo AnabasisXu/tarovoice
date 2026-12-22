@@ -15,10 +15,10 @@ use qingyu_core::{
     set_interface_language, should_auto_check, ui_text,
     ui_text_fmt, ASREngineMode, ASRError, AppPalette, AppSettings, AppearanceMode, AssociationItem,
     AssociationRule, CandidateItem, CandidateSession, CandidateStyle, ChineseFormatter,
-    CloudASRConfig, CommitStyle, CredentialStorageMode, DictationAction, DictationPipeline, EditKind,
+    CloudASRConfig, CommitStyle, CredentialStorageMode, DictationAction, DictationPipeline, EditKind, EditResult,
     EngineEndpoint, EngineHealth, EngineLocation, FocusGuard, FocusTarget, FormatOutput, HUDPosition,
     HistoryRecord, CustomHotkey, HotkeyPreset, ImportPreviewResult, InsertionDecision, InterfaceLanguage,
-    LexiconCategory, LexiconEntry, LexiconStore, LocalASRInstallation, LocalLLMProbeResult,
+    LearnedCorrection, LexiconCategory, LexiconDoubt, LexiconEntry, LexiconStore, LocalASRInstallation, LocalLLMProbeResult,
     LocalQwenASRClient, LocalServiceState, OpenAICompatibleLLMRewriteProvider, PendingDraft, ProcessTextRequest,
     ReleaseInfo, RewriteError, RewritePresetCatalog, RewriteProviderConfig, RewriteResult,
     RewriteTestOutcome, RewriteTriggerMode, RuleSessionOptions, SceneMode, SecretSlot, SecretStore,
@@ -30,13 +30,14 @@ use qingyu_platform::{
     is_persistent_store_available, is_shell_taskbar_window, last_external_foreground_window,
     launch_windows_silent_installer, open_folder, open_system_mic_settings, open_url,
     request_show_main_window, set_app_autostart, system_prefers_dark, take_tray_captured_window,
-    wake_window_paint, AudioRecorder, CaretRange, FocusSnapshot, HotkeyEvent,
+    wake_window_paint, AudioRecorder, CaretRange, EditObserver, FocusSnapshot, HotkeyEvent,
     HotkeyManager, InjectionOutcome, LocalServiceController, MicPermissionStatus, MonitorInfo,
     NativeWindowId, RecordedAudio, SystemTray, TextInjector, TrayEvent,
 };
 
 use crate::fonts::LOCAL_WORKER_PY;
 use crate::icons::Icon;
+use crate::learning::{LearningNews, LearningNotice};
 use crate::theme::Theme;
 use crate::widgets::{extract_host, is_loopback_host};
 
@@ -203,6 +204,7 @@ pub enum HUDMode {
     },
     FocusMismatch(FocusMismatchPrompt),
     Committed(CommittedToast),
+    Notice(LearningNotice),
     Error(HUDErrorInfo),
 }
 
@@ -536,6 +538,12 @@ pub enum AppMsg {
         installer_path: PathBuf,
         result: Result<(), String>,
     },
+    /// What became of the text we typed, reported by the edit observer.
+    Corrected(Vec<EditResult>),
+    DoubtsFound {
+        request: u64,
+        doubts: Vec<LexiconDoubt>,
+    },
     Hotkey(HotkeyEvent),
     Tray(TrayEvent),
 }
@@ -609,6 +617,7 @@ impl PreviewRunner {
             "engines_counseling",
             "engines_model",
             "lexicon",
+            "lexicon_learning",
             "onboarding",
             "hud_showcase",
             "panels_showcase",
@@ -620,6 +629,7 @@ impl PreviewRunner {
             "history_revision",
             "hud_shortcuts",
             "permissions_shortcuts",
+            "learning_notice",
         ];
         Self {
             output_dir,
@@ -641,6 +651,7 @@ impl PreviewRunner {
             "hud_showcase" => egui::vec2(1190.0, 1148.0),
             "panels_showcase" => egui::vec2(960.0, 680.0),
             "hud_shortcuts" => egui::vec2(1190.0, 560.0),
+            "learning_notice" => egui::vec2(520.0, 230.0),
             "permissions_shortcuts" => egui::vec2(1180.0, 1000.0),
             "onboarding" => egui::vec2(980.0, 740.0),
             "sandbox" => crate::MAIN_WINDOW_SIZE,
@@ -654,7 +665,7 @@ impl PreviewRunner {
             size += egui::vec2(120.0, 130.0);
         }
         match (screen, self.page_height) {
-            ("sandbox" | "onboarding" | "hud_showcase" | "hud_shortcuts" | "panels_showcase", _) | (_, None) => size,
+            ("sandbox" | "onboarding" | "hud_showcase" | "hud_shortcuts" | "learning_notice" | "panels_showcase", _) | (_, None) => size,
             (_, Some(height)) => egui::vec2(size.x, height),
         }
     }
@@ -692,6 +703,7 @@ pub struct AppState {
     pub entries: Vec<LexiconEntry>,
     pub associations: Vec<AssociationRule>,
     pub history: Vec<HistoryRecord>,
+    pub learned: Vec<LearnedCorrection>,
     pub data_directory: PathBuf,
     pub temp_preview_dir: Option<PathBuf>,
 
@@ -769,6 +781,14 @@ pub struct AppState {
     pub lexicon_editor: Option<LexiconEditorModal>,
     pub lexicon_import: Option<LexiconImportModal>,
 
+    // Automatic learning
+    pub(crate) edit_observer: Option<EditObserver>,
+    /// Words only the owner can decide about.
+    pub doubts: Vec<LexiconDoubt>,
+    pub(crate) doubts_request: u64,
+    pub(crate) waiting_notice: Option<LearningNews>,
+    pub(crate) lexicon_was_open: bool,
+
     // Associations
     pub assoc_search: String,
     pub assoc_category_filter: Option<String>,
@@ -804,7 +824,8 @@ pub struct AppState {
     pub local_llm_probe_request_id: Uuid,
     pub local_llm_probe_task: Option<tokio::task::JoinHandle<()>>,
     pub local_llm_probe_result: Option<LocalLLMProbeResult>,
-    pub open_main_for_rewrite_requested: bool,
+    /// Asks for the main window with this page.
+    pub open_main_tab: Option<AppTab>,
 
     // History
     pub history_draft: Option<(Uuid, String, Vec<qingyu_core::history::Correction>)>,
@@ -887,6 +908,7 @@ impl AppState {
         let entries = raw_store.entries.clone();
         let associations = raw_store.associations.clone();
         let history = raw_store.history.clone();
+        let learned = raw_store.learned.clone();
         let data_directory = raw_store.data_directory.clone();
         let show_onboarding = !is_preview && !settings.has_completed_onboarding;
 
@@ -949,6 +971,7 @@ impl AppState {
             entries,
             associations,
             history,
+            learned,
             data_directory,
             temp_preview_dir,
             dark_override,
@@ -1015,6 +1038,11 @@ impl AppState {
             lexicon_undo_stack: Vec::new(),
             lexicon_editor: None,
             lexicon_import: None,
+            edit_observer: None,
+            doubts: Vec::new(),
+            doubts_request: 0,
+            waiting_notice: None,
+            lexicon_was_open: false,
             assoc_search: String::new(),
             assoc_category_filter: None,
             assoc_preview_input: "明天下午三点半开产品评审会。".to_string(),
@@ -1045,7 +1073,7 @@ impl AppState {
             local_llm_probe_request_id: Uuid::new_v4(),
             local_llm_probe_task: None,
             local_llm_probe_result: None,
-            open_main_for_rewrite_requested: false,
+            open_main_tab: None,
             history_draft: None,
             history_query: String::new(),
             history_diff_ids: std::collections::HashSet::new(),
@@ -1174,6 +1202,7 @@ impl AppState {
             );
             self.system_tray = Some(tray);
         }
+        self.start_edit_observer();
     }
 
     pub fn is_dark(&self) -> bool {
@@ -1517,10 +1546,14 @@ impl AppState {
                     None,
                 );
             }
-            "lexicon" => {
+            "learning_notice" => {}
+            "lexicon" | "lexicon_learning" => {
                 self.settings.ai_polish_enabled = false;
                 self.selected_tab = AppTab::Lexicon;
                 self.selected_lexicon_id = self.entries.get(2).map(|e| e.id);
+                if screen == "lexicon_learning" {
+                    self.seed_learning_preview();
+                }
                 self.settings.asr_mode = ASREngineMode::LocalQwenHTTP;
                 self.engine_health = EngineHealth::new(
                     true,
@@ -1604,6 +1637,7 @@ impl AppState {
             self.entries = guard.entries.clone();
             self.associations = guard.associations.clone();
             self.history = guard.history.clone();
+            self.learned = guard.learned.clone();
         }
     }
 
@@ -1755,6 +1789,8 @@ impl AppState {
             self.is_floating_panel_visible = false;
         }
 
+        self.tick_learning(now);
+
         // Poll system theme every 2s when following system
         if self.system_hooks_enabled && self.dark_override.is_none() && now.duration_since(self.last_theme_poll) >= Duration::from_secs(2) {
             self.last_theme_poll = now;
@@ -1785,7 +1821,7 @@ impl AppState {
         match self.hud_mode {
             HUDMode::Recording { .. } => ctx.request_repaint_after(Duration::from_millis(33)),
             HUDMode::Transcribing { .. } => ctx.request_repaint_after(Duration::from_millis(80)),
-            HUDMode::Committed(_) => ctx.request_repaint_after(Duration::from_millis(250)),
+            HUDMode::Committed(_) | HUDMode::Notice(_) => ctx.request_repaint_after(Duration::from_millis(250)),
             _ => {
                 if self.status_banner.is_some() || self.copied_history_id.is_some() {
                     ctx.request_repaint_after(Duration::from_millis(250));
@@ -2461,6 +2497,8 @@ impl AppState {
                         }
                     }
                 }
+                AppMsg::Corrected(results) => self.learn_from(results),
+                AppMsg::DoubtsFound { request, doubts } => self.doubts_found(request, doubts),
                 AppMsg::Hotkey(ev) => match ev {
                     HotkeyEvent::CancelCapture => self.end_hotkey_capture(),
                     HotkeyEvent::CancelDictation(session) => {
@@ -2600,6 +2638,7 @@ impl AppState {
     }
 
     fn begin_recording(&mut self, in_sandbox: bool, preferred_hwnd: Option<usize>, action: Option<DictationAction>) {
+        self.settle_edits();
         self.end_xasr_preview();
         self.draft_interrupted = false;
         let focus = if in_sandbox {
@@ -3654,6 +3693,10 @@ impl AppState {
                 self.record_commit_history(&session, &raw_text, &text, style);
                 let hid = self.last_history_record_id;
                 let note = target.target.app_name.clone();
+                // Corrections of a translation say nothing about what was heard.
+                if session.action.and_then(DictationAction::language).is_none() && !session.is_private_app {
+                    self.watch_edits(&text, &raw_text, &target);
+                }
                 self.last_injection = Some(LastInjection {
                     inserted_into_sandbox: false,
                     previous_sandbox_text: None,
@@ -3863,7 +3906,9 @@ impl AppState {
         }
         if last.can_undo {
             if let Some(ref target) = last.target {
-                let _ = TextInjector::undo_last(target, last.expected_after_caret);
+                if TextInjector::undo_last(target, last.expected_after_caret).unwrap_or(false) {
+                    self.forget_edits();
+                }
             }
         }
         self.dismiss_hud();
@@ -3969,6 +4014,7 @@ impl AppState {
         if last.can_undo {
             if let Some(ref target) = last.target {
                 if TextInjector::undo_last(target, last.expected_after_caret).unwrap_or(false) {
+                    self.forget_edits();
                     std::thread::sleep(Duration::from_millis(50));
                     let outcome = TextInjector::paste_text(
                         replacement,
@@ -3977,6 +4023,7 @@ impl AppState {
                         self.settings.terminal_paste,
                     );
                     if matches!(outcome, InjectionOutcome::PasteRequested { .. }) {
+                        self.watch_edits(replacement, &last.raw_text, target);
                         if let Some(hid) = last.history_record_id {
                             self.update_history_record(hid, replacement, history_style);
                         }
@@ -4078,6 +4125,9 @@ impl AppState {
     }
 
     pub fn cancel_transcription(&mut self) {
+        if self.close_notice().is_some() {
+            return;
+        }
         if let HUDMode::Transcribing { location, is_polishing: false, .. } = self.hud_mode {
             if let Some((path, duration_ms, in_sandbox, dest)) = self.active_transcription_audio.take() {
                 let was_owned = self.in_flight_owned_audio.remove(&path);
@@ -4344,7 +4394,7 @@ impl AppState {
 
     // MARK: - Lexicon & Associations & History CRUD
 
-    fn push_undo_entries(&mut self, label: impl Into<String>) {
+    pub(crate) fn push_undo_entries(&mut self, label: impl Into<String>) {
         self.push_undo(|store| store.snapshot_entries(label));
     }
 
@@ -4927,7 +4977,7 @@ impl AppState {
             self.view_rewrite_preset(None);
             self.engines_ui.model_picker_open = true;
         }
-        self.open_main_for_rewrite_requested = true;
+        self.open_main_tab = Some(AppTab::Engines);
     }
 
     /// Toggles AI backend polishing. Returns `true` if the main window should be raised to finish setup.
@@ -5922,6 +5972,7 @@ impl AppState {
     }
 
     pub fn shutdown(&mut self) {
+        self.edit_observer = None;
         self.end_xasr_preview();
         self.preserve_pending_direct_polish();
         self.set_aside_unfinished();

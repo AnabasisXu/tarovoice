@@ -1,0 +1,413 @@
+//! Automatic learning in the running app: what the owner corrects after a dictation is remembered,
+//! and one short line says so. The rules themselves live in `qingyu_core`.
+
+use std::time::{Duration, Instant};
+
+use chrono::Utc;
+use qingyu_core::{
+    edit_pairs, ui_text, ui_text_fmt, CommonWords, EditResult, LearnedCorrection, LearnedState, LexiconDoubt,
+};
+use qingyu_platform::{wake_window_paint, EditObserver, FocusSnapshot};
+
+use crate::icons::Icon;
+use crate::state::{AppMsg, AppState, AppTab, HUDMode};
+
+/// Shared with the Mac app.
+static COMMON_WORDS: &[u8] = include_bytes!("../../../../Sources/QingYuApp/Resources/common-words.txt");
+const NOTICE_TIME: Duration = Duration::from_secs(6);
+/// Doubtful words are collected, and asked about at most once a day.
+const DOUBTS_TO_ASK: usize = 3;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum LearningNews {
+    Learned(Vec<LearnedCorrection>),
+    /// The owner changed our correction back.
+    Forgotten(LearnedCorrection),
+    Doubts(usize),
+}
+
+/// What automatic learning has to say, in one line.
+#[derive(Clone, Debug)]
+pub struct LearningNotice {
+    pub news: LearningNews,
+    pub shown_at: Instant,
+}
+
+impl LearningNotice {
+    pub fn new(news: LearningNews) -> Self {
+        Self { news, shown_at: Instant::now() }
+    }
+
+    pub fn icon(&self) -> Icon {
+        match self.news {
+            LearningNews::Learned(_) => Icon::CheckCircle,
+            LearningNews::Forgotten(_) => Icon::Undo,
+            LearningNews::Doubts(_) => Icon::HelpCircle,
+        }
+    }
+
+    pub fn title(&self) -> String {
+        match &self.news {
+            LearningNews::Learned(_) => ui_text("已记住"),
+            LearningNews::Forgotten(_) => ui_text("以后不改成"),
+            LearningNews::Doubts(count) => ui_text_fmt("有 {0} 个词拿不准", &[&count.to_string()]),
+        }
+    }
+
+    pub fn detail(&self) -> String {
+        match &self.news {
+            LearningNews::Learned(items) => {
+                let mut terms: Vec<&str> = Vec::new();
+                for item in items {
+                    if !terms.contains(&item.to.as_str()) {
+                        terms.push(&item.to);
+                    }
+                }
+                terms.join(&ui_text("、"))
+            }
+            LearningNews::Forgotten(item) => item.to.clone(),
+            LearningNews::Doubts(_) => String::new(),
+        }
+    }
+
+    pub fn action_title(&self) -> String {
+        ui_text(if matches!(self.news, LearningNews::Learned(_)) { "撤销" } else { "看一下" })
+    }
+}
+
+impl AppState {
+    pub(crate) fn start_edit_observer(&mut self) {
+        CommonWords::install(COMMON_WORDS);
+        let send = self.background_sender();
+        self.edit_observer = EditObserver::start(move |results| send(AppMsg::Corrected(results)));
+    }
+
+    /// Sends a message from another thread, and wakes the interface even while its window is hidden.
+    fn background_sender(&self) -> impl Fn(AppMsg) + Send + 'static {
+        let (tx, ctx) = (self.tx.clone(), std::sync::Arc::clone(&self.repaint_ctx));
+        let hwnd = std::sync::Arc::clone(&self.main_hwnd_shared);
+        move |msg| {
+            let _ = tx.send(msg);
+            if let Some(ctx) = ctx.lock().ok().and_then(|g| g.clone()) {
+                ctx.request_repaint();
+            }
+            wake_window_paint(hwnd.load(std::sync::atomic::Ordering::SeqCst));
+        }
+    }
+
+    fn watches_edits(&self, target: &FocusSnapshot) -> bool {
+        self.settings.learn_from_edits && !target.is_password && !self.settings.is_private_app(&target.target.bundle_id)
+    }
+
+    pub(crate) fn watch_edits(&self, text: &str, raw: &str, target: &FocusSnapshot) {
+        if let Some(observer) = self.edit_observer.as_ref().filter(|_| self.watches_edits(target)) {
+            observer.pasted(text, raw, target.hwnd);
+        }
+    }
+
+    /// A new recording begins: whatever was corrected so far is final.
+    pub(crate) fn settle_edits(&self) {
+        if let Some(observer) = &self.edit_observer {
+            observer.settle();
+        }
+    }
+
+    pub(crate) fn forget_edits(&self) {
+        if let Some(observer) = &self.edit_observer {
+            observer.forget();
+        }
+    }
+
+    pub(crate) fn learn_from(&mut self, results: Vec<EditResult>) {
+        let Some(words) = CommonWords::shared().filter(|_| self.settings.learn_from_edits) else { return };
+        let mut news = Vec::new();
+        if let Ok(mut store) = self.store.lock() {
+            for result in results {
+                let pairs = edit_pairs(&result.typed, &result.kept, &result.raw, &store.entries, words);
+                news.extend(store.learn(&pairs, result.hasty));
+            }
+        }
+        if news.is_empty() {
+            return;
+        }
+        self.sync_from_store();
+        let learned: Vec<_> = news.iter().filter(|i| i.state == LearnedState::Learned).cloned().collect();
+        self.waiting_notice = Some(match (learned.is_empty(), news.into_iter().next()) {
+            (true, Some(undone)) => LearningNews::Forgotten(undone),
+            _ => LearningNews::Learned(learned),
+        });
+        self.refresh_doubts();
+    }
+
+    pub(crate) fn tick_learning(&mut self, now: Instant) {
+        if let HUDMode::Notice(notice) = &mut self.hud_mode {
+            if self.is_dragging_hud {
+                notice.shown_at = now;
+            } else if now.duration_since(notice.shown_at) >= NOTICE_TIME {
+                self.close_notice();
+            }
+        }
+        // A notice never replaces a dictation in progress. It waits until the panel is free.
+        if self.hud_mode.is_hidden() && !self.recorder.is_recording() {
+            if let Some(news) = self.waiting_notice.take().filter(|_| self.settings.show_floating_hud) {
+                self.hud_mode = HUDMode::Notice(LearningNotice::new(news));
+                self.is_floating_panel_visible = true;
+            }
+        }
+        let open = self.showing_lexicon();
+        if open && !self.lexicon_was_open {
+            self.refresh_doubts();
+        }
+        self.lexicon_was_open = open;
+    }
+
+    /// Returns what the notice said, or `None` when there is none on screen.
+    pub(crate) fn close_notice(&mut self) -> Option<LearningNews> {
+        let HUDMode::Notice(notice) = &self.hud_mode else { return None };
+        let news = notice.news.clone();
+        self.hud_mode = HUDMode::Hidden;
+        self.is_floating_panel_visible = false;
+        Some(news)
+    }
+
+    pub(crate) fn act_on_notice(&mut self) {
+        let Some(news) = self.close_notice() else { return };
+        if let LearningNews::Learned(items) = news {
+            let ids: Vec<_> = items.iter().map(|i| i.id).collect();
+            if let Ok(mut store) = self.store.lock() {
+                store.undo_learned(&ids);
+            }
+            self.sync_from_store();
+            self.refresh_doubts();
+        } else {
+            self.open_main_tab = Some(AppTab::Lexicon);
+        }
+    }
+
+    pub fn undo_learned(&mut self, item: &LearnedCorrection) {
+        self.push_undo_entries(ui_text_fmt("撤销「{0} → {1}」", &[&item.from, &item.to]));
+        if let Ok(mut store) = self.store.lock() {
+            store.undo_learned(&[item.id]);
+        }
+        self.sync_from_store();
+        self.show_banner(ui_text_fmt("以后不再把「{0}」改成「{1}」", &[&item.from, &item.to]), true);
+        self.refresh_doubts();
+    }
+
+    pub fn resolve_doubt(&mut self, doubt: &LexiconDoubt, accept: bool) {
+        self.push_undo_entries(ui_text("处理拿不准的词"));
+        if let Ok(mut store) = self.store.lock() {
+            store.resolve_doubt(doubt, accept);
+        }
+        self.sync_from_store();
+        self.doubts.retain(|d| d != doubt);
+    }
+
+    /// Looks through the lexicon and the history for words only the owner can decide about.
+    pub(crate) fn refresh_doubts(&mut self) {
+        let Some(words) = CommonWords::shared().filter(|_| self.system_hooks_enabled) else { return };
+        self.doubts_request += 1;
+        let request = self.doubts_request;
+        let (entries, history, learned) = (self.entries.clone(), self.history.clone(), self.learned.clone());
+        let (send, fixes) = (self.background_sender(), self.settings.fix_sound_alikes);
+        self.runtime.spawn_blocking(move || {
+            send(AppMsg::DoubtsFound { request, doubts: LexiconDoubt::find(&entries, &history, &learned, words, fixes) });
+        });
+    }
+
+    pub(crate) fn doubts_found(&mut self, request: u64, doubts: Vec<LexiconDoubt>) {
+        if request != self.doubts_request {
+            return;
+        }
+        self.doubts = doubts;
+        let asked = self.ui_preferences.learning_doubts_asked_at;
+        if !self.settings.learn_from_edits
+            || self.doubts.len() < DOUBTS_TO_ASK
+            || self.showing_lexicon()
+            || asked.is_some_and(|at| Utc::now().signed_duration_since(at) < chrono::Duration::hours(24))
+        {
+            return;
+        }
+        self.ui_preferences.learning_doubts_asked_at = Some(Utc::now());
+        self.persist_ui_preferences();
+        self.waiting_notice.get_or_insert(LearningNews::Doubts(self.doubts.len()));
+    }
+
+    fn showing_lexicon(&self) -> bool {
+        self.main_window_visible && self.selected_tab == AppTab::Lexicon
+    }
+}
+
+/// Sample data for preview pictures and interface tests.
+impl AppState {
+    pub(crate) fn seed_learning_preview(&mut self) {
+        CommonWords::install(COMMON_WORDS);
+        let pair = |from: &str, to: &str, certain| qingyu_core::EditPair {
+            from: from.into(), to: to.into(), certain, reverts: false,
+        };
+        if let Ok(mut store) = self.store.lock() {
+            if !store.learned.is_empty() {
+                return;
+            }
+            let mut odd = qingyu_core::LexiconEntry::new("WorkBuddy");
+            odd.category = qingyu_core::LexiconCategory::Custom;
+            odd.aliases = vec!["Telegram".into()];
+            odd.history_aliases = odd.aliases.clone();
+            store.entries.insert(0, odd);
+            store.learn(&[
+                pair("terroberg", "TaroBird", true), pair("gutuup", "GitHub", true),
+                pair("云栖录", "云栖木", true), pair("boat", "Bot", false),
+            ], false);
+        }
+        self.sync_from_store();
+        if let Some(words) = CommonWords::shared() {
+            self.doubts = LexiconDoubt::find(&self.entries, &[], &self.learned, words, true);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::PreviewConfig;
+    use qingyu_core::{AppPalette, EngineLocation, InterfaceLanguage};
+
+    fn app() -> AppState {
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let mut state = AppState::new(Some(dir), Some(PreviewConfig {
+            dark: false,
+            language: InterfaceLanguage::ZhHans,
+            palette: AppPalette::MonoWarmGray,
+            large_text: false,
+            page_height: None,
+        }), false);
+        CommonWords::install(COMMON_WORDS);
+        state.hud_mode = HUDMode::Hidden;
+        state.is_floating_panel_visible = false;
+        state
+    }
+
+    fn corrected(state: &mut AppState, typed: &str, kept: &str) {
+        let result = EditResult { typed: typed.into(), raw: typed.into(), kept: kept.into(), hasty: false };
+        let _ = state.tx.send(AppMsg::Corrected(vec![result]));
+        state.tick(&egui::Context::default());
+    }
+
+    fn knows(state: &AppState, from: &str, to: &str) -> bool {
+        state.entries.iter().any(|e| e.term == to && e.aliases.iter().any(|a| a == from))
+    }
+
+    fn news(state: &AppState) -> Option<&LearningNews> {
+        match &state.hud_mode {
+            HUDMode::Notice(notice) => Some(&notice.news),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn a_correction_is_learned_announced_and_can_be_undone() {
+        let mut state = app();
+        corrected(&mut state, "打开 terroberg 看看", "打开 TaroBird 看看");
+        assert!(knows(&state, "terroberg", "TaroBird") && state.is_floating_panel_visible);
+        assert!(matches!(news(&state), Some(LearningNews::Learned(items)) if items.len() == 1));
+        state.act_on_notice();
+        assert!(!knows(&state, "terroberg", "TaroBird"));
+        assert!(state.hud_mode.is_hidden() && !state.is_floating_panel_visible);
+        corrected(&mut state, "打开 terroberg 看看", "打开 TaroBird 看看");
+        assert!(!knows(&state, "terroberg", "TaroBird") && news(&state).is_none(), "undone once means never again");
+    }
+
+    #[test]
+    fn a_notice_waits_for_the_dictation_and_goes_away_by_itself() {
+        let mut state = app();
+        let busy = HUDMode::Transcribing { engine_label: "test".into(), location: EngineLocation::Local, is_polishing: false };
+        state.hud_mode = busy;
+        corrected(&mut state, "打开 terroberg 看看", "打开 TaroBird 看看");
+        assert!(knows(&state, "terroberg", "TaroBird") && matches!(state.hud_mode, HUDMode::Transcribing { .. }));
+        state.hud_mode = HUDMode::Hidden;
+        state.tick(&egui::Context::default());
+        assert!(news(&state).is_some());
+        if let HUDMode::Notice(notice) = &mut state.hud_mode {
+            notice.shown_at = Instant::now().checked_sub(NOTICE_TIME).unwrap();
+        }
+        state.is_dragging_hud = true;
+        state.tick(&egui::Context::default());
+        assert!(news(&state).is_some(), "it stays while it is being moved");
+        state.is_dragging_hud = false;
+        state.preserved_audio_path = Some("kept.wav".into());
+        state.cancel_transcription();
+        assert!(state.hud_mode.is_hidden() && state.preserved_audio_path.is_some(), "closing it touches nothing else");
+        state.hud_mode = HUDMode::Notice(LearningNotice::new(LearningNews::Doubts(3)));
+        if let HUDMode::Notice(notice) = &mut state.hud_mode {
+            notice.shown_at = Instant::now().checked_sub(NOTICE_TIME).unwrap();
+        }
+        state.tick(&egui::Context::default());
+        assert!(state.hud_mode.is_hidden() && !state.is_floating_panel_visible);
+    }
+
+    #[test]
+    fn changing_our_correction_back_takes_the_rule_away() {
+        let mut state = app();
+        corrected(&mut state, "打开 terroberg 看看", "打开 TaroBird 看看");
+        state.hud_mode = HUDMode::Hidden;
+        let result = EditResult {
+            typed: "打开 TaroBird 看看".into(), raw: "打开 terroberg 看看".into(),
+            kept: "打开 terroberg 看看".into(), hasty: false,
+        };
+        state.learn_from(vec![result]);
+        state.tick(&egui::Context::default());
+        assert!(!knows(&state, "terroberg", "TaroBird"));
+        assert!(matches!(news(&state), Some(LearningNews::Forgotten(item)) if item.to == "TaroBird"));
+        state.act_on_notice();
+        assert_eq!(state.open_main_tab, Some(AppTab::Lexicon));
+    }
+
+    #[test]
+    fn nothing_is_learned_or_shown_against_the_settings() {
+        let mut state = app();
+        state.settings.show_floating_hud = false;
+        state.persist_settings();
+        corrected(&mut state, "打开 terroberg 看看", "打开 TaroBird 看看");
+        assert!(knows(&state, "terroberg", "TaroBird") && state.hud_mode.is_hidden() && state.waiting_notice.is_none());
+        state.settings.learn_from_edits = false;
+        state.persist_settings();
+        corrected(&mut state, "看 gutuup 吧", "看 GitHub 吧");
+        assert!(!knows(&state, "gutuup", "GitHub"));
+
+        let mut target = FocusSnapshot {
+            target: qingyu_core::FocusTarget::new(1, "notepad.exe", "Notepad"),
+            is_password: false, element_runtime_id: None, caret: None, hwnd: 1, is_elevated: false,
+        };
+        assert!(!state.watches_edits(&target));
+        state.settings.learn_from_edits = true;
+        assert!(state.watches_edits(&target));
+        target.is_password = true;
+        assert!(!state.watches_edits(&target));
+        target.is_password = false;
+        target.target.bundle_id = "keepass.exe".into();
+        assert!(!state.watches_edits(&target));
+    }
+
+    #[test]
+    fn doubts_are_asked_about_once_a_day_and_not_on_their_own_page() {
+        let mut state = app();
+        let doubts: Vec<_> = ["a", "b", "c"]
+            .map(|from| LexiconDoubt { from: from.into(), to: "Bot".into(), odd_rule: false, count: 1 })
+            .into();
+        state.doubts_found(9, doubts.clone());
+        assert!(state.doubts.is_empty(), "an outdated answer is ignored");
+        state.selected_tab = AppTab::Lexicon;
+        state.doubts_found(0, doubts.clone());
+        assert!(state.doubts.len() == 3 && state.waiting_notice.is_none());
+        state.selected_tab = AppTab::Sandbox;
+        state.doubts_found(0, doubts[..2].to_vec());
+        assert!(state.waiting_notice.is_none());
+        state.doubts_found(0, doubts.clone());
+        assert_eq!(state.waiting_notice.take(), Some(LearningNews::Doubts(3)));
+        state.doubts_found(0, doubts.clone());
+        assert!(state.waiting_notice.is_none());
+        state.ui_preferences.learning_doubts_asked_at = Some(Utc::now() - chrono::Duration::hours(25));
+        state.doubts_found(0, doubts);
+        assert!(state.waiting_notice.is_some());
+    }
+}

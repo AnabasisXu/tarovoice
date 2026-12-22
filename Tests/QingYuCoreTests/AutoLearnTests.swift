@@ -126,20 +126,24 @@ final class AutoLearnTests: XCTestCase {
         var odd = LexiconEntry(term: "tarobird", category: .custom, aliases: ["Telegram", "terroberg"])
         odd.historyAliases = ["Telegram", "terroberg"]
         let s = store()
-        s.replaceEntries([odd, LexiconEntry(term: "WorkBuddy", category: .custom)])
+        s.replaceEntries([odd, LexiconEntry(term: "WorkBuddy", category: .custom),
+                          LexiconEntry(term: "TaroVoice", category: .custom)])
         s.learn([EditPair(from: "boat", to: "Bot", certain: false)])
         for _ in 0..<2 {
-            s.appendHistory(HistoryRecord(activeAppName: "", scene: .general, rawText: "打开 worgbadi 看看", finalText: "",
+            s.appendHistory(HistoryRecord(activeAppName: "", scene: .general, rawText: "打开 walkbunny 和 terrovoice 看看", finalText: "",
                                           selectedStyle: .raw, asrEngineLabel: "", engineLocation: .local, asrLatencyMs: 0))
         }
-        func find() -> [LexiconDoubt] { LexiconDoubt.find(entries: s.entries, history: s.history, learned: s.learned, words: Self.words) }
+        func find(fixes: Bool = true) -> [LexiconDoubt] {
+            LexiconDoubt.find(entries: s.entries, history: s.history, learned: s.learned, words: Self.words, fixesSoundAlikes: fixes)
+        }
+        XCTAssertEqual(find(fixes: false).count, find().count + 1, "what is corrected anyway is no question")
         XCTAssertEqual(find().map(\.kind), [.oddRule(from: "Telegram", to: "tarobird"), .misheard(from: "boat", to: "Bot"),
-                                            .misheard(from: "worgbadi", to: "WorkBuddy")])
+                                            .misheard(from: "walkbunny", to: "WorkBuddy")])
         XCTAssertTrue(s.acceptDoubt(find()[0]))
         XCTAssertEqual(s.entries.first { $0.term == "tarobird" }?.aliases, ["terroberg"])
         s.dismissDoubt(find()[0])
         XCTAssertTrue(s.acceptDoubt(find()[0]))
-        XCTAssertEqual(s.entries.first { $0.term == "WorkBuddy" }?.aliases, ["worgbadi"])
+        XCTAssertEqual(s.entries.first { $0.term == "WorkBuddy" }?.aliases, ["walkbunny"])
         XCTAssertTrue(find().isEmpty)
     }
 
@@ -172,6 +176,12 @@ final class AutoLearnTests: XCTestCase {
         _ = t.update("没改过", at: 20)
         XCTAssertTrue(t.adopt("没改过", raw: "", caret: nil))
         XCTAssertTrue(t.update("", at: 22).isEmpty)
+
+        _ = t.update("看 terroberg", at: 30)
+        XCTAssertTrue(t.adopt("看 terroberg", raw: "", caret: nil))
+        _ = t.update("看 TaroBird", at: 32)
+        XCTAssertEqual(t.update("Message Claude…", at: 34).map(\.kept), ["看 TaroBird"], "a chat box shows its hint again")
+        XCTAssertTrue(t.update("", at: 36).allSatisfy { $0.kept == "Message Claude…" })
     }
 
     func testTrackerHandlesTwoDictationsAndAnotherDraft() {

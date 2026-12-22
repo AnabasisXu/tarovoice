@@ -124,6 +124,7 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
         ui.spacing_mut().item_spacing.y = 14.0;
 
         page_subtitle(ui, theme, &ui_text("管理常用词和别名，高风险替换只作建议。"));
+        super::learning_card::render(ui, theme, state);
 
         // 2. Conflict banner
         if !all_conflicts.is_empty() {
