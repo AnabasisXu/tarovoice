@@ -1290,6 +1290,7 @@
 "输入框已变化，请检查草稿后再上屏" = "The text field changed. Check the draft before inserting.";
 "请更新本机 X-ASR 服务以启用预览" = "Update the local X-ASR service to enable previews";
 "中英混说 · 边说边识别，暂不支持日语。" = "Streams Chinese and English, including mixed speech. Japanese is not supported.";
+"中英混说 · 边说边识别，暂不支持日语。建议开启 AI 润色。" = "Streams Chinese and English, no Japanese. Best with AI polish.";
 "请按 {0} 配置本机 X-ASR 中英流式识别，先复用，默认 18414，冲突先告知，按需常驻，合成音验收。" = "Use {0} to set up local X-ASR for streaming Chinese and English. Reuse existing services, try port 18414, flag conflicts, offer login startup and verify with synthetic speech.";
 "轻量快速" = "Fast and light";
 "中英流式" = "ZH/EN streaming";
@@ -1333,9 +1334,10 @@
 "已在列表中" = "Already in the list";
 
 /* Paraformer */
-"省内存" = "Low memory";
-"Paraformer · 省内存" = "Paraformer · Small";
-"适合旧电脑，以中文为主。不加标点，强烈建议开启 AI 润色。" = "Runs on older computers. Mainly Chinese. No punctuation, so use AI polish.";
+"推荐 · 省内存" = "Top pick · Small";
+"建议开润色" = "Best with AI polish";
+"Paraformer · 推荐" = "Paraformer · Recommended";
+"出字快、省内存，以中文为主。不加标点，强烈建议开启 AI 润色。" = "Fast and light on memory. Mainly Chinese. No punctuation, so use AI polish.";
 "请按 {0} 配置本机 Paraformer，先复用，默认 18415，冲突先告知，按需常驻，合成音验收。" = "Use {0} to set up local Paraformer. Reuse services first, default to port 18415, flag conflicts, offer login startup and test with synthetic speech.";
 
 /* Translation and style shortcuts */
