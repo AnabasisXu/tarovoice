@@ -8,19 +8,19 @@
 
 回消息、记想法、写代码，按下快捷键就能说。**清语**把文字写到光标处，还能记住你教过的人名和术语。识别与整理都可以留在本机。
 
-**v0.9.2 更新** · [翻译键和风格键，以及省内存的小模型 Paraformer](#最近更新)。
+**v0.9.3 更新** · [在输入框里改过的词，清语自动记住](#最近更新)（Mac）。
 
-<a href="https://github.com/cloveric/tarovoice/releases/download/v0.9.2/QingYu-v0.9.2-arm64.dmg"><img src="docs/assets/badges/download-zh.svg" width="244" height="56" alt="下载 Mac 版 · Apple 芯片" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.9.2/QingYu-v0.9.2-win-x64-setup.exe"><img src="docs/assets/badges/download-win-zh.svg" width="244" height="56" alt="下载 Windows x64 安装包" /></a>
+<a href="https://github.com/cloveric/tarovoice/releases/download/v0.9.3/QingYu-v0.9.3-arm64.dmg"><img src="docs/assets/badges/download-zh.svg" width="244" height="56" alt="下载 Mac 版 · Apple 芯片" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.9.3/QingYu-v0.9.3-win-x64-setup.exe"><img src="docs/assets/badges/download-win-zh.svg" width="244" height="56" alt="下载 Windows x64 安装包" /></a>
 
-[Windows 免安装版](https://github.com/cloveric/tarovoice/releases/download/v0.9.2/QingYu-v0.9.2-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.9.2/QingYu-CLI-v0.9.2-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.9.2/SHA256SUMS.txt) &nbsp; · &nbsp; [版本说明](https://github.com/cloveric/tarovoice/releases/tag/v0.9.2)
+[Windows 免安装版](https://github.com/cloveric/tarovoice/releases/download/v0.9.3/QingYu-v0.9.3-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.9.3/QingYu-CLI-v0.9.3-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.9.3/SHA256SUMS.txt) &nbsp; · &nbsp; [版本说明](https://github.com/cloveric/tarovoice/releases/tag/v0.9.3)
 
 Mac 版已签名并公证，适用于 macOS 14 及以上。Windows 版暂未签名。
 
 <p>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.9.2"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.9.2" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.9.3"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.9.3" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14+" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/windows.svg" height="22" alt="Windows 10 / 11" /></a>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.9.2"><img src="docs/assets/badges/verified-zh.svg" height="22" alt="Apple 已公证" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.9.3"><img src="docs/assets/badges/verified-zh.svg" height="22" alt="Apple 已公证" /></a>
   <a href="LICENSE"><img src="docs/assets/badges/license.svg" height="22" alt="Apache 2.0" /></a>
 </p>
 
@@ -29,6 +29,10 @@ Mac 版已签名并公证，适用于 macOS 14 及以上。Windows 版暂未签�
 </div>
 
 ## 最近更新
+
+**改一次就记住（Mac）。** 听错的词直接在输入框里改对，发出去或开始说下一段时，清语就记住了，还会提示「已记住」，点「撤销」就不再学。读音很像词库里的词，例如把 GitHub 听成 gutuup，会直接写对。两个开关都在「词库管理」顶部。Windows 版暂时没有。
+
+<p align="center"><a href="docs/assets/learning.png"><img src="docs/assets/learning.png" width="736" alt="词库管理顶部的自动学词：两个开关、最近记住的词，以及等你确认的纠正"></a></p>
 
 **每种语言、每种风格都有自己的键。** 按一个键说话，出来的是英语、日语、韩语或中文译文；按另一个键，出来的是温暖亲和或严谨专业的语气。在「权限与快捷键」里设置，原来的听写键不变。
 
@@ -89,7 +93,7 @@ Mac 版已签名并公证，适用于 macOS 14 及以上。Windows 版暂未签�
 
 打开 **历史记录 → 修订**，对照原始识别与上屏结果。把 `HY` 改回 `AGY`，勾选想记住的纠正。之后遇到匹配的词就可以用新写法，`WHY` 里的字母不会跟着变。
 
-只改一个字也会考虑上下文。例如把「时机测试」改成「实机测试」，可以连着「测试」一起记。修订后仍能补选词条，也能撤销学习、保留修订。已经发出去的消息不受影响。
+只改一个字也会考虑上下文。例如把「时机测试」改成「实机测试」，可以连着「测试」一起记。修订后仍能补选词条，也能撤销学习、保留修订。已经发出去的消息不受影响。在 Mac 上，直接在输入框里改对就行，不用回到历史记录。
 
 ## AI 润色
 
@@ -128,6 +132,7 @@ Mac 版已签名并公证，适用于 macOS 14 及以上。Windows 版暂未签�
 
 - 选择本机识别时，**声音留在设备上**。云端识别要逐家授权，识别请求不附个人词库。
 - 启用在线润色后会发送本机纠正过的正文，拼写提示最多重复正文中已经出现的 10 个词条。如需全程离线，可选本机润色。
+- **自动记住你的修改（Mac）**：为了看出你改了哪个词，清语在上屏后约一分钟内读取当前输入框，你还在改时最长三分钟。内容只在本机内存里比对，存下来的只有「听错的词 → 正确的词」。密码框和隐私应用不读，可在「词库管理」关闭。
 - 隐私应用使用本机识别与规则整理，不记录历史，上屏前先确认。密钥可存系统凭据库、仅在本次会话使用，或通过环境变量读取。详见[数据处理说明](SECURITY.md)。
 
 ## 从源码构建
