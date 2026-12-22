@@ -8,19 +8,19 @@
 
 回消息、记想法、写代码，按下快捷键就能说。**清语**把文字写到光标处，还能记住你教过的人名和术语。识别与整理都可以留在本机。
 
-**v0.9.0 更新** · [本机识别更快，录音不丢，更新更安全](#最近更新)。
+**v0.9.1 更新** · [翻译键和风格键，以及适合旧电脑的小模型](#最近更新)。
 
-<a href="https://github.com/cloveric/tarovoice/releases/download/v0.9.0/QingYu-v0.9.0-arm64.dmg"><img src="docs/assets/badges/download-zh.svg" width="244" height="56" alt="下载 Mac 版 · Apple 芯片" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.9.0/QingYu-v0.9.0-win-x64-setup.exe"><img src="docs/assets/badges/download-win-zh.svg" width="244" height="56" alt="下载 Windows x64 安装包" /></a>
+<a href="https://github.com/cloveric/tarovoice/releases/download/v0.9.1/QingYu-v0.9.1-arm64.dmg"><img src="docs/assets/badges/download-zh.svg" width="244" height="56" alt="下载 Mac 版 · Apple 芯片" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.9.1/QingYu-v0.9.1-win-x64-setup.exe"><img src="docs/assets/badges/download-win-zh.svg" width="244" height="56" alt="下载 Windows x64 安装包" /></a>
 
-[Windows 免安装版](https://github.com/cloveric/tarovoice/releases/download/v0.9.0/QingYu-v0.9.0-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.9.0/QingYu-CLI-v0.9.0-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.9.0/SHA256SUMS.txt) &nbsp; · &nbsp; [版本说明](https://github.com/cloveric/tarovoice/releases/tag/v0.9.0)
+[Windows 免安装版](https://github.com/cloveric/tarovoice/releases/download/v0.9.1/QingYu-v0.9.1-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.9.1/QingYu-CLI-v0.9.1-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.9.1/SHA256SUMS.txt) &nbsp; · &nbsp; [版本说明](https://github.com/cloveric/tarovoice/releases/tag/v0.9.1)
 
 Mac 版已签名并公证，适用于 macOS 14 及以上。Windows 版暂未签名。
 
 <p>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.9.0"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.9.0" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.9.1"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.9.1" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14+" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/windows.svg" height="22" alt="Windows 10 / 11" /></a>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.9.0"><img src="docs/assets/badges/verified-zh.svg" height="22" alt="Apple 已公证" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.9.1"><img src="docs/assets/badges/verified-zh.svg" height="22" alt="Apple 已公证" /></a>
   <a href="LICENSE"><img src="docs/assets/badges/license.svg" height="22" alt="Apache 2.0" /></a>
 </p>
 
@@ -30,7 +30,11 @@ Mac 版已签名并公证，适用于 macOS 14 及以上。Windows 版暂未签�
 
 ## 最近更新
 
-**等得更短，文字不变。** 清语自带的千问常驻服务识别 3 秒的话，从约 1.1 秒降到 0.5 秒。在线识别在你说话时就建立连接，不提前发送内容。
+**每种语言、每种风格都有自己的键。** 按一个键说话，出来的是英语、日语、韩语或中文译文；按另一个键，出来的是温暖亲和或严谨专业的语气。在「权限与快捷键」里设置，原来的听写键不变。
+
+<p align="center"><a href="docs/assets/shortcuts.png"><img src="docs/assets/shortcuts.png" width="736" alt="快捷键设置：一个翻译键、一个风格键，下面又添加了两个"></a></p>
+
+**旧电脑可选 Paraformer。** 这个本机小模型的内存占用不到 SenseVoice 的一半。以中文为主，不加标点，强烈建议同时开启 AI 润色。[安装 Paraformer](docs/LOCAL_ASR.md#paraformer)
 
 **说过的话不丢。** 上一段还在识别时可以直接说下一段。麦克风断开、电脑睡眠或程序意外退出后，录音可以重试，最多保留 7 天。隐私应用里的录音不保留。
 

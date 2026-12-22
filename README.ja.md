@@ -8,19 +8,19 @@
 
 返信もメモも、ショートカットを押して話すだけ。**清語**がカーソルの位置に文章を入力します。よく使う人名や用語を覚えさせて、音声認識から文章の整形までパソコンの中で完結できます。
 
-**v0.9.0 の新機能** · [ローカル認識の高速化、録音の復元、より安全な更新](#最近の更新)。
+**v0.9.1 の新機能** · [翻訳キーと口調キー、古いパソコン向けの小型モデル](#最近の更新)。
 
-<a href="https://github.com/cloveric/tarovoice/releases/download/v0.9.0/QingYu-v0.9.0-arm64.dmg"><img src="docs/assets/badges/download-ja.svg" width="244" height="56" alt="Mac 版 · Apple シリコン" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.9.0/QingYu-v0.9.0-win-x64-setup.exe"><img src="docs/assets/badges/download-win-ja.svg" width="244" height="56" alt="Windows x64 版" /></a>
+<a href="https://github.com/cloveric/tarovoice/releases/download/v0.9.1/QingYu-v0.9.1-arm64.dmg"><img src="docs/assets/badges/download-ja.svg" width="244" height="56" alt="Mac 版 · Apple シリコン" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.9.1/QingYu-v0.9.1-win-x64-setup.exe"><img src="docs/assets/badges/download-win-ja.svg" width="244" height="56" alt="Windows x64 版" /></a>
 
-[Windows ポータブル版](https://github.com/cloveric/tarovoice/releases/download/v0.9.0/QingYu-v0.9.0-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.9.0/QingYu-CLI-v0.9.0-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.9.0/SHA256SUMS.txt) &nbsp; · &nbsp; [リリースノート](https://github.com/cloveric/tarovoice/releases/tag/v0.9.0)
+[Windows ポータブル版](https://github.com/cloveric/tarovoice/releases/download/v0.9.1/QingYu-v0.9.1-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.9.1/QingYu-CLI-v0.9.1-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.9.1/SHA256SUMS.txt) &nbsp; · &nbsp; [リリースノート](https://github.com/cloveric/tarovoice/releases/tag/v0.9.1)
 
 Mac 版は署名・公証済みです。Windows 版は未署名です。
 
 <p>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.9.0"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.9.0" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.9.1"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.9.1" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14+" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/windows.svg" height="22" alt="Windows 10 / 11" /></a>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.9.0"><img src="docs/assets/badges/verified-ja.svg" height="22" alt="Apple 公証済み" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.9.1"><img src="docs/assets/badges/verified-ja.svg" height="22" alt="Apple 公証済み" /></a>
   <a href="LICENSE"><img src="docs/assets/badges/license.svg" height="22" alt="Apache 2.0" /></a>
 </p>
 
@@ -30,7 +30,11 @@ Mac 版は署名・公証済みです。Windows 版は未署名です。
 
 ## 最近の更新
 
-**待ち時間を短縮。** 清語の Qwen 常駐サービスは、3 秒の音声を約 0.5 秒で認識します（以前は約 1.1 秒）。認識結果は変わりません。オンライン認識は話している間に接続を準備し、内容を先に送ることはありません。
+**言語や口調ごとに専用のキー。** 1 つのキーで話すと英語、中国語、韓国語、日本語の訳文に、別のキーではやさしい口調やフォーマルな文章になります。「権限とキー設定」で設定でき、いつもの音声入力キーはそのままです。
+
+<p align="center"><a href="docs/assets/shortcuts-ja.png"><img src="docs/assets/shortcuts-ja.png" width="736" alt="翻訳キーと口調キー、追加した 2 つのキーが並ぶ設定画面"></a></p>
+
+**古いパソコン向けの Paraformer。** メモリ使用量が SenseVoice の半分以下の小さなローカルモデルです。中国語向けで句読点は付かないため、AI 整形の併用をおすすめします。日本語には対応していません。[Paraformer の設定方法](docs/LOCAL_ASR.md#paraformer)
 
 **話した内容を失いません。** 前の音声を処理している間も次の録音を始められます。マイクの切断、スリープ、異常終了のあとも、録音を最長 7 日間再試行できます。保護対象アプリの録音は保存しません。
 
