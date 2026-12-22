@@ -112,8 +112,10 @@ struct LocalSetupView: View {
         )
     }
 
-    private func modelOption(_ name: String, _ note: String, address: String, label: String) -> some View {
+    /// Every local model but Qwen reads better after AI polish, so its card says so.
+    private func modelOption(_ name: String, _ note: String, address: String, label: String, advisesPolish: Bool = true) -> some View {
         let selected = selection.wrappedValue == address
+        let advice = advisesPolish ? uiText("建议开润色") : nil
         return Button {
             if !selected { selection.wrappedValue = address }
         } label: {
@@ -124,11 +126,16 @@ struct LocalSetupView: View {
                 Text(note)
                     .font(.qingYu(.caption))
                     .foregroundStyle(QingYuTheme.inkTertiary)
+                if let advice {
+                    Text(advice)
+                        .font(.qingYu(.caption))
+                        .foregroundStyle(QingYuTheme.accent)
+                }
             }
             .lineLimit(1)
             .minimumScaleFactor(0.85)
             .padding(.horizontal, 6)
-            .frame(maxWidth: .infinity, minHeight: QingYuTheme.largeText ? 84 : 76)
+            .frame(maxWidth: .infinity, minHeight: QingYuTheme.largeText ? 104 : 94)
             .background(selected ? QingYuTheme.accentSoft : QingYuTheme.surfaceSubtle,
                         in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay {
@@ -148,6 +155,7 @@ struct LocalSetupView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
+        .accessibilityHint(advice ?? "")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -156,20 +164,20 @@ struct LocalSetupView: View {
         let sharedLabel = shared ? uiText("共享服务 · 8412") : "Qwen3-ASR"
         if compact {
             HStack(spacing: 10) {
+                modelOption("Paraformer", uiText("推荐 · 省内存"), address: LocalQwenASRClient.paraformerAddress,
+                            label: uiText("Paraformer · 推荐"))
                 modelOption("SenseVoice", uiText("轻量快速"), address: LocalQwenASRClient.senseVoiceAddress,
                             label: uiText("SenseVoice · 轻量"))
-                modelOption("Paraformer", uiText("省内存"), address: LocalQwenASRClient.paraformerAddress,
-                            label: uiText("Paraformer · 省内存"))
                 modelOption("X-ASR", uiText("中英流式"), address: LocalQwenASRClient.xasrAddress,
                             label: uiText("X-ASR · 流式"))
                 modelOption(shared ? uiText("共享服务") : "Qwen3-ASR", shared ? "8412" : uiText("多语言"),
-                            address: LocalQwenASRClient.sharedAddress, label: sharedLabel)
+                            address: LocalQwenASRClient.sharedAddress, label: sharedLabel, advisesPolish: false)
             }
         } else {
             Picker(uiText("本机识别"), selection: selection) {
                 // Names only. Four labels with notes are wider than the welcome card in English and Japanese.
-                Text("SenseVoice").tag(LocalQwenASRClient.senseVoiceAddress)
                 Text("Paraformer").tag(LocalQwenASRClient.paraformerAddress)
+                Text("SenseVoice").tag(LocalQwenASRClient.senseVoiceAddress)
                 Text("X-ASR").tag(LocalQwenASRClient.xasrAddress)
                 Text(sharedLabel).tag(LocalQwenASRClient.sharedAddress)
             }
@@ -189,7 +197,9 @@ struct LocalSetupView: View {
                     set: { viewModel.settings.xasrInlinePreview = $0; viewModel.persistSettings() }
                 )
                 let preview = uiText("在输入框实时预览")
-                let note = uiText("中英混说 · 边说边识别，暂不支持日语。")
+                let note = compact || viewModel.settings.aiPolishEnabled
+                    ? uiText("中英混说 · 边说边识别，暂不支持日语。")
+                    : uiText("中英混说 · 边说边识别，暂不支持日语。建议开启 AI 润色。")
                 let help = uiText("结束时才写入定稿。无法定位光标时，在录音浮窗预览。")
                 if compact {
                     SettingSwitch(preview, note, isOn: enabled)
@@ -209,11 +219,12 @@ struct LocalSetupView: View {
                     Text(note)
                         .font(.qingYu(.note, weight: .medium))
                         .foregroundStyle(QingYuTheme.inkSecondary)
+                        .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             } else if (viewModel.usesSenseVoice || viewModel.usesParaformer) && !viewModel.settings.aiPolishEnabled && !warning && (!compact || !offline || paraformer) {
                 let tip = viewModel.usesParaformer
-                    ? uiText("适合旧电脑，以中文为主。不加标点，强烈建议开启 AI 润色。")
+                    ? uiText("出字快、省内存，以中文为主。不加标点，强烈建议开启 AI 润色。")
                     : uiText("SenseVoice 出字快，建议开启 AI 润色，帮助纠错和断句。")
                 if compact {
                     Button { viewModel.enginesUI.page = .polish } label: {

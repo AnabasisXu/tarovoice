@@ -17,8 +17,8 @@ use crate::widgets::{
 
 fn model_picker(ui: &mut Ui, theme: &Theme, selected: &mut &'static str, shared: bool) -> bool {
     let choices = [
+        (LocalQwenASRClient::PARAFORMER_ADDRESS, "Paraformer".to_owned(), ui_text("推荐 · 省内存")),
         (LocalQwenASRClient::SENSE_VOICE_ADDRESS, "SenseVoice".to_owned(), ui_text("轻量快速")),
-        (LocalQwenASRClient::PARAFORMER_ADDRESS, "Paraformer".to_owned(), ui_text("省内存")),
         (LocalQwenASRClient::XASR_ADDRESS, "X-ASR".to_owned(), ui_text("中英流式")),
         if shared {
             (LocalQwenASRClient::SHARED_ADDRESS, ui_text("共享服务"), "8412".to_owned())
@@ -28,7 +28,8 @@ fn model_picker(ui: &mut Ui, theme: &Theme, selected: &mut &'static str, shared:
     ];
     let mut picked = None;
     let width = (ui.available_width() - 10.0 * (choices.len() - 1) as f32) / choices.len() as f32;
-    let height = if theme.large_text { 84.0 } else { 76.0 };
+    let height = if theme.large_text { 104.0 } else { 94.0 };
+    let advice = ui_text("建议开润色");
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 10.0;
         for (url, name, note) in choices {
@@ -49,9 +50,18 @@ fn model_picker(ui: &mut Ui, theme: &Theme, selected: &mut &'static str, shared:
                 let mark = Rect::from_center_size(rect.right_top() + vec2(-13.0, 12.0), vec2(15.0, 15.0));
                 paint_icon(p, mark, Icon::CheckCircle, theme.accent);
             }
-            let y = rect.center().y + 2.0;
-            p.galley(pos2(rect.center().x - name.size().x / 2.0, y - name.size().y), name, fg);
-            p.galley(pos2(rect.center().x - note.size().x / 2.0, y + 4.0), note, theme.ink_tertiary);
+            // Every local model but Qwen reads better after AI polish, so its card says so.
+            let advice = (url != LocalQwenASRClient::SHARED_ADDRESS)
+                .then(|| elided_galley(p, &advice, theme.font(TypeScale::Caption), theme.accent, width - 10.0));
+            let lines = [Some((name, fg)), Some((note, theme.ink_tertiary)), advice.map(|text| (text, theme.accent))];
+            let gap = 5.0;
+            let block: f32 = lines.iter().flatten().map(|(text, _)| text.size().y + gap).sum::<f32>() - gap;
+            let mut y = rect.center().y - block / 2.0;
+            for (text, color) in lines.into_iter().flatten() {
+                let size = text.size();
+                p.galley(pos2(rect.center().x - size.x / 2.0, y), text, color);
+                y += size.y + gap;
+            }
         }
     });
     if let Some(url) = picked { *selected = url; }
@@ -193,8 +203,8 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
             } else {
                 let shared_name = if shared { ui_text("共享服务 · 8412") } else { "Qwen3-ASR".to_owned() };
                 let choices = [
-                    (LocalQwenASRClient::SENSE_VOICE_ADDRESS, "SenseVoice".to_owned()),
                     (LocalQwenASRClient::PARAFORMER_ADDRESS, "Paraformer".to_owned()),
+                    (LocalQwenASRClient::SENSE_VOICE_ADDRESS, "SenseVoice".to_owned()),
                     (LocalQwenASRClient::XASR_ADDRESS, "X-ASR".to_owned()),
                     (LocalQwenASRClient::SHARED_ADDRESS, shared_name),
                 ];
@@ -209,7 +219,11 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
         if state.can_preview_xasr() {
             let mut enabled = state.settings.xasr_inline_preview;
             let preview = ui_text("在输入框实时预览");
-            let note = ui_text("中英混说 · 边说边识别，暂不支持日语。");
+            let note = if compact || state.settings.ai_polish_enabled {
+                ui_text("中英混说 · 边说边识别，暂不支持日语。")
+            } else {
+                ui_text("中英混说 · 边说边识别，暂不支持日语。建议开启 AI 润色。")
+            };
             let help = ui_text("听写时直接写入当前输入框。说完后定稿。不支持时仍在结束后上屏。");
             if compact {
                 let row = ui.vertical(|ui| {
@@ -246,7 +260,7 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
             && (!compact || !offline || paraformer)
         {
             let tip = if state.uses_paraformer() {
-                ui_text("适合旧电脑，以中文为主。不加标点，强烈建议开启 AI 润色。")
+                ui_text("出字快、省内存，以中文为主。不加标点，强烈建议开启 AI 润色。")
             } else {
                 ui_text("SenseVoice 出字快，建议开启 AI 润色，帮助纠错和断句。")
             };

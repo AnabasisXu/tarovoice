@@ -340,14 +340,15 @@ fn local_switch_persists_and_never_enables_uploads() {
     use qingyu_core::LocalQwenASRClient;
     let mut page = Page::open(AppTab::Engines);
     assert_eq!(page.stored().local_qwen_url, LocalQwenASRClient::SHARED_ADDRESS);
-    assert!(page.rect("SenseVoice").right() < page.rect("Paraformer").left());
-    assert!(page.rect("Paraformer").right() < page.rect("X-ASR").left());
+    assert!(page.rect("Paraformer").right() < page.rect("SenseVoice").left());
+    assert!(page.rect("SenseVoice").right() < page.rect("X-ASR").left());
+    assert!(page.shows("推荐 · 省内存") && page.shows("建议开润色"));
     assert!(page.rect("X-ASR").right() < page.rect("Qwen3-ASR").left());
     page.click("Paraformer");
     assert_eq!(page.stored().local_qwen_url, LocalQwenASRClient::PARAFORMER_ADDRESS);
     assert_eq!(page.state.current_asr_title(), "Paraformer");
     // No punctuation from this model, so the polish hint stays up even before the service runs.
-    let polish_tip = "适合旧电脑，以中文为主。不加标点，强烈建议开启 AI 润色。";
+    let polish_tip = "出字快、省内存，以中文为主。不加标点，强烈建议开启 AI 润色。";
     for ready in [false, true] {
         page.state.engine_health = qingyu_core::EngineHealth::new(ready, qingyu_core::EngineLocation::Local,
             "Paraformer", "127.0.0.1:18415", None,
