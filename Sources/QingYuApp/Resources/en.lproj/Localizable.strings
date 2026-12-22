@@ -1334,9 +1334,9 @@
 "已在列表中" = "Already in the list";
 
 /* Paraformer */
-"推荐 · 省内存" = "Top pick · Small";
+"省内存" = "Low memory";
 "建议开润色" = "Best with AI polish";
-"Paraformer · 推荐" = "Paraformer · Recommended";
+"Paraformer · 省内存" = "Paraformer · Low memory";
 "出字快、省内存，以中文为主。不加标点，强烈建议开启 AI 润色。" = "Fast and light on memory. Mainly Chinese. No punctuation, so use AI polish.";
 "请按 {0} 配置本机 Paraformer，先复用，默认 18415，冲突先告知，按需常驻，合成音验收。" = "Use {0} to set up local Paraformer. Reuse services first, default to port 18415, flag conflicts, offer login startup and test with synthetic speech.";
 
@@ -1377,3 +1377,27 @@
 "添加翻译或风格" = "Add translation or tone";
 "用这些键说话，说完直接得到译文或对应的风格，原来的快捷键不受影响。由「识别与润色」里的 AI 润色服务生成。" = "Speak with one of these keys to get a translation or a tone straight away. Your usual shortcut works as before. The AI polish service in Speech & Style writes the result.";
 "AI 润色服务还没有配置好，这些快捷键暂时用不了。" = "These shortcuts need AI polish, which is not set up yet.";
+"读音和词库里的「{0}」很像" = "Sounds like “{0}” in your dictionary";
+"已记住" = "Remembered";
+"以后不改成" = "No longer changed to";
+"有 {0} 个词拿不准" = "{0} words to check";
+"以后听到「{0}」会写成「{1}」" = "“{0}” will be written as “{1}” from now on";
+"「{0}」不再改成「{1}」" = "“{0}” is no longer changed to “{1}”";
+"在「词库管理」里选对还是不对" = "Decide in Dictionary";
+"看一下" = "Review";
+"撤销「{0} → {1}」" = "Undo “{0} → {1}”";
+"以后不再把「{0}」改成「{1}」" = "“{0}” will no longer be changed to “{1}”";
+"处理拿不准的词" = "Checked a doubtful word";
+"我改过的词自动记住" = "Remember the words I correct";
+"上屏后留意约一分钟，只在本机处理。密码框和隐私应用不读。" = "Watches the typed text for about a minute, on this computer only. Password fields and private apps are never read.";
+"读音很像的词直接改对" = "Fix words that sound alike";
+"对照词库里的词。常见的词不动，每处都能撤销。" = "Compares with your dictionary. Ordinary words stay as they are, and every change can be undone.";
+"最近记住" = "Lately";
+"撤销，以后也不再学" = "Undo and never learn this again";
+"是不是听错了？" = "Misheard?";
+"出现 {0} 次" = "{0} times";
+"是，以后都改" = "Yes, always fix";
+"不用改" = "No";
+"这条规则像是学错了" = "This rule looks wrong";
+"删掉" = "Remove";
+"保留" = "Keep";

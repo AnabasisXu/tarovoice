@@ -125,7 +125,51 @@ enum HUDMode: Equatable {
     case candidates(CandidateSession)
     case focusMismatch(FocusMismatchPrompt)
     case committed(CommittedToast)
+    case notice(LearningNotice)
     case error(HUDErrorInfo)
+}
+
+/// What automatic learning has to say, in one line.
+struct LearningNotice: Equatable {
+    enum Kind: Equatable {
+        case learned([LearnedCorrection])
+        case forgotten(LearnedCorrection)
+        case doubts(Int)
+    }
+    let kind: Kind
+
+    var symbolName: String {
+        switch kind {
+        case .learned: "text.badge.checkmark"
+        case .forgotten: "arrow.uturn.backward"
+        case .doubts: "questionmark.circle"
+        }
+    }
+    var title: String {
+        switch kind {
+        case .learned: uiText("已记住")
+        case .forgotten: uiText("以后不改成")
+        case .doubts(let count): uiText("有 \(count) 个词拿不准")
+        }
+    }
+    var detail: String {
+        switch kind {
+        case .learned(let items): items.map(\.to).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+            .joined(separator: uiText("、"))
+        case .forgotten(let item): item.to
+        case .doubts: ""
+        }
+    }
+    var hint: String {
+        switch kind {
+        case .learned(let items): items.map { uiText("以后听到「\($0.from)」会写成「\($0.to)」") }.joined(separator: "\n")
+        case .forgotten(let item): uiText("「\(item.from)」不再改成「\(item.to)」")
+        case .doubts: uiText("在「词库管理」里选对还是不对")
+        }
+    }
+    var actionTitle: String {
+        if case .learned = kind { uiText("撤销") } else { uiText("看一下") }
+    }
 }
 
 struct LexiconUndoItem: Identifiable {
@@ -363,6 +407,10 @@ final class AppViewModel: ObservableObject {
     private var preservedAudioDurationMs: Int = 0
     private var preservedAudioSandbox: Bool = true
     private var cancellables = Set<AnyCancellable>()
+    let editObserver = EditObserver()
+    @Published var doubts: [LexiconDoubt] = []
+    private var doubtsTask: Task<Void, Never>?
+    private var waitingNotice: LearningNotice?
 
     static var demoSamples: [DemoSample] { [
         DemoSample(
@@ -428,7 +476,9 @@ final class AppViewModel: ObservableObject {
         }
 
         if let problem = store.lastPersistenceError { showBanner(problem) }
+        editObserver.onChange = { [weak self] in self?.learn(from: $0) }
         if enableSystemHooks {
+            Self.installCommonWords()
             syncLocalAgent()
             restoreCachedRelease()
             if CommandLine.arguments.contains("--update-failed") {
@@ -484,6 +534,7 @@ final class AppViewModel: ObservableObject {
     }
 
     func shutDown(keepsUnfinishedAudio: Bool? = nil) {
+        editObserver.shutDown()
         let keepsAudio = keepsUnfinishedAudio ?? systemHooksEnabled
         // Speech that has no text yet stays on disk and is offered again at the next launch.
         // Recordings from private apps are never kept.
@@ -1380,6 +1431,7 @@ final class AppViewModel: ObservableObject {
         if resetDrawer { activeDrawer = nil }
         activeToastMenu = nil
         hudMode = mode
+        if mode == .hidden { presentWaitingNotice() }
         let editable: Bool
         switch mode {
         case .candidates: editable = true
@@ -1797,6 +1849,8 @@ final class AppViewModel: ObservableObject {
                 }
                 refreshPermissions()
                 setHUDMode(.recording(appName: appName, scene: scene, location: loc), openPanel: true)
+                // After the focus was recorded above, so waking the app cannot change what a paste is checked against.
+                if let target = capturedTarget, watchesEdits(in: target, isPrivate: isPrivate) { editObserver.prepare(for: target) }
                 if systemHooksEnabled { pipeline.preconnect(for: bundleID, requested: action != nil) }
                 if (settings.aiPolishEnabled || action != nil) && !pipeline.isPrivateApp(bundleID: bundleID) {
                     let preset = settings.activeRewritePreset
@@ -2950,6 +3004,10 @@ final class AppViewModel: ObservableObject {
             actualSession.activeAppName = target.appName
             actualSession.isPrivateApp = session.isPrivateApp || pipeline.isPrivateApp(bundleID: target.bundleID)
             recordHistory(text: text, session: actualSession, style: style)
+            // Corrections of a translation say nothing about what was heard.
+            if session.action?.language == nil, watchesEdits(in: target, isPrivate: actualSession.isPrivateApp) {
+                editObserver.pasted(text, raw: session.rawText, into: target)
+            }
             presentCommittedToast(
                 target: target,
                 text: text,
@@ -3130,6 +3188,7 @@ final class AppViewModel: ObservableObject {
             showBanner(uiText("已撤销上次上屏"))
         } else {
             cancelPolishTasks()
+            editObserver.forget()
             if let target = toast.target, !injector.sendUndo(to: target) {
                 preserveForManualEdit(toast.rawText, location: toast.location)
                 return
@@ -3216,6 +3275,7 @@ final class AppViewModel: ObservableObject {
             recordUpdated()
             showBanner(sandboxBanner)
         } else if let target = toast.target, injector.sendUndo(to: target) {
+            editObserver.forget()
             toastDismissTask?.cancel()
             let toastID = toast.id
             pasteTask = Task {
@@ -3229,6 +3289,9 @@ final class AppViewModel: ObservableObject {
                 let outcome = injector.insertIntoActiveApp(replacement, target: target,
                                                            restoreClipboard: settings.restoreClipboard, expectedFocus: focus)
                 if case .pasteRequested = outcome {
+                    if watchesEdits(in: target, isPrivate: false) {
+                        editObserver.pasted(replacement, raw: toast.rawText, into: target)
+                    }
                     recordUpdated()
                     showBanner(pasteBanner)
                 } else {
@@ -3246,6 +3309,108 @@ final class AppViewModel: ObservableObject {
             return
         }
         setHUDMode(.hidden, openPanel: false)
+    }
+
+    // MARK: - Automatic learning
+
+    /// The list of ordinary words is only needed by the running app. Tests and previews install it themselves.
+    static func installCommonWords() {
+        guard CommonWords.shared == nil,
+              let url = Bundle.module.url(forResource: "common-words", withExtension: "txt"),
+              let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return }
+        CommonWords.install(CommonWords(data))
+    }
+
+    private func watchesEdits(in target: FocusTarget, isPrivate: Bool) -> Bool {
+        settings.learnFromEdits && systemHooksEnabled && !isPrivate && !pipeline.isPrivateApp(bundleID: target.bundleID)
+    }
+
+    func learn(from results: [EditTracker.Result]) {
+        guard settings.learnFromEdits, let words = CommonWords.shared else { return }
+        var news: [LearnedCorrection] = []
+        for result in results {
+            let pairs = EditLearning.pairs(before: result.typed, after: result.kept, raw: result.raw,
+                                           entries: store.entries, words: words)
+            news += store.learn(pairs, hasty: result.hasty)
+        }
+        guard !news.isEmpty else { return }
+        syncFromStore()
+        let learned = news.filter { $0.state == .learned }
+        if !learned.isEmpty {
+            show(LearningNotice(kind: .learned(learned)))
+        } else if let undone = news.first {
+            show(LearningNotice(kind: .forgotten(undone)))
+        }
+        refreshDoubts()
+    }
+
+    /// A notice never replaces a dictation in progress. It waits until the panel is free.
+    private func show(_ notice: LearningNotice) {
+        waitingNotice = notice
+        if hudMode == .hidden { presentWaitingNotice() }
+    }
+
+    private func presentWaitingNotice() {
+        guard waitingNotice != nil else { return }
+        // One turn later, so that a new recording that is just closing the old panel goes first.
+        Task { [weak self] in
+            guard let self, self.hudMode == .hidden, !self.hasActiveDictation, let notice = self.waitingNotice else { return }
+            self.waitingNotice = nil
+            self.setHUDMode(.notice(notice), openPanel: true)
+            self.toastDismissTask = Task {
+                try? await Task.sleep(for: .seconds(6))
+                if !Task.isCancelled, self.hudMode == .notice(notice) { self.setHUDMode(.hidden, openPanel: false) }
+            }
+        }
+    }
+
+    func actOnLearningNotice(_ notice: LearningNotice) {
+        setHUDMode(.hidden, openPanel: false)
+        if case .learned(let items) = notice.kind {
+            for item in items { store.undoLearned(item.id) }
+            syncFromStore()
+            refreshDoubts()
+        } else {
+            selectedSection = .lexicon
+            NSApp?.activate(ignoringOtherApps: true)
+            reopenMainWindow?()
+        }
+    }
+
+    func undoLearned(_ item: LearnedCorrection) {
+        pushLexiconUndo(uiText("撤销「\(item.from) → \(item.to)」"))
+        changeStore(uiText("以后不再把「\(item.from)」改成「\(item.to)」")) { store.undoLearned(item.id) }
+        refreshDoubts()
+    }
+
+    func resolve(_ doubt: LexiconDoubt, accept: Bool) {
+        pushLexiconUndo(uiText("处理拿不准的词"))
+        changeStore { if accept { store.acceptDoubt(doubt) } else { store.dismissDoubt(doubt) } }
+        doubts.removeAll { $0.id == doubt.id }
+    }
+
+    /// Looks through the lexicon and the history for words only the owner can decide about.
+    func refreshDoubts() {
+        guard let words = CommonWords.shared else { return }
+        doubtsTask?.cancel()
+        let (entries, history, learned) = (store.entries, store.history, store.learned)
+        doubtsTask = Task { [weak self] in
+            let found = await Task.detached(priority: .utility) {
+                LexiconDoubt.find(entries: entries, history: history, learned: learned, words: words)
+            }.value
+            guard !Task.isCancelled, let self else { return }
+            if self.doubts != found { self.doubts = found }
+            self.askAboutDoubts()
+        }
+    }
+
+    /// Asks once a few have come together, at most once a day.
+    private func askAboutDoubts() {
+        let key = "learningDoubtsAskedAt"
+        guard systemHooksEnabled, settings.learnFromEdits, doubts.count >= 3, selectedSection != .lexicon,
+              Date().timeIntervalSince1970 - UserDefaults.standard.double(forKey: key) > 86_400 else { return }
+        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: key)
+        if waitingNotice == nil { show(LearningNotice(kind: .doubts(doubts.count))) }
     }
 
     // MARK: - Lexicon & Association Mutations (with Undo Stack)

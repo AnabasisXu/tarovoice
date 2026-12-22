@@ -105,6 +105,8 @@ struct LexiconView: View {
             VStack(alignment: .leading, spacing: 14) {
                 PageSubtitle(uiText("管理常用词和别名，高风险替换只作建议。"))
 
+                LearningCard(viewModel: viewModel)
+
                 // Global conflict banner (when any duplicate/alias collision exists)
                 if !allConflicts.isEmpty {
                     HStack(spacing: 10) {
@@ -270,7 +272,10 @@ struct LexiconView: View {
             }
             .pageMargins()
         }
-        .onAppear { listFocused = true }
+        .onAppear {
+            listFocused = true
+            viewModel.refreshDoubts()
+        }
         // The button that turns the filter off goes away with the last conflict.
         .onChange(of: conflicts.isEmpty) { _, none in if none { showConflictsOnly = false } }
         .sheet(isPresented: $isAddingNew) {

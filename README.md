@@ -8,7 +8,7 @@
 
 Speak a reply, a note or a line of code. **QingYu** types it at your cursor, remembers the names you teach it and can run entirely on your computer.
 
-**New in v0.9.2** · [Keys that translate or change your tone, and Paraformer as our top local pick](#whats-new) for Mac and Windows.
+**New in v0.9.2** · [Keys that translate or change your tone, and Paraformer, a small local model](#whats-new) for Mac and Windows.
 
 <a href="https://github.com/cloveric/tarovoice/releases/download/v0.9.2/QingYu-v0.9.2-arm64.dmg"><img src="docs/assets/badges/download-en.svg" width="244" height="56" alt="Download for Mac · Apple silicon" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.9.2/QingYu-v0.9.2-win-x64-setup.exe"><img src="docs/assets/badges/download-win-en.svg" width="244" height="56" alt="Download for Windows x64" /></a>
 
@@ -34,7 +34,7 @@ Apple silicon · macOS 14+　/　Windows 10 or 11 · x64 · unsigned
 
 <p align="center"><a href="docs/assets/shortcuts-en.png"><img src="docs/assets/shortcuts-en.png" width="736" alt="Shortcut settings with a translation key, a tone key and two more added below"></a></p>
 
-**Our local pick for Chinese: Paraformer.** It is fast, needs less than half the memory of SenseVoice and runs well on older computers. It adds no punctuation, so turn on AI polish as well. [Set up Paraformer](docs/LOCAL_ASR.md#paraformer)
+**Paraformer, a small local model for Chinese.** It is fast, needs less than half the memory of SenseVoice and runs well on older computers. It adds no punctuation, so turn on AI polish as well. [Set up Paraformer](docs/LOCAL_ASR.md#paraformer)
 
 **Nothing gets lost.** Start the next dictation while the last one is processing. After a disconnected microphone, sleep or a crash, retry the recording for up to 7 days. Recordings from private apps are not kept.
 
@@ -71,12 +71,12 @@ Apple silicon · macOS 14+　/　Windows 10 or 11 · x64 · unsigned
 
 ## Pick an engine
 
-For Japanese, choose SenseVoice or Qwen3-ASR. For a bilingual chat in Chinese and English, X-ASR can show a live draft. For Chinese or an older computer, start with Paraformer. Paraformer, SenseVoice and X-ASR all work best with AI polish. Each local engine needs a separate model and service.
+For Japanese, choose SenseVoice or Qwen3-ASR. For a bilingual chat in Chinese and English, X-ASR can show a live draft. For Chinese or an older computer, try Paraformer. Paraformer, SenseVoice and X-ASR all work best with AI polish. Each local engine needs a separate model and service.
 
 | What you want | What to choose | How to connect |
 | --- | --- | --- |
 | Lightweight CPU dictation | [SenseVoice · Lite](docs/LOCAL_ASR.md#sensevoice) | Dedicated local service on `18413`. Can run alongside Qwen. |
-| Mostly Chinese (our pick), or an older computer | [Paraformer](docs/LOCAL_ASR.md#paraformer) | Uses less than half the memory of SenseVoice. Mainly Chinese, with no punctuation, so we strongly recommend AI polish. Uses port `18415` by default. |
+| Mostly Chinese, or an older computer | [Paraformer](docs/LOCAL_ASR.md#paraformer) | Uses less than half the memory of SenseVoice. Mainly Chinese, with no punctuation, so we strongly recommend AI polish. Uses port `18415` by default. |
 | Streaming in Chinese and English | [X-ASR](docs/LOCAL_ASR.md#x-asr) | Optional live preview at the caret. Uses port `18414` by default. No Japanese recognition. |
 | Reuse a TaroBird installation | [Qwen3-ASR](docs/LOCAL_ASR.md) | The default checks `8412` for a compatible service. QingYu’s optional local Qwen worker uses `18412`. |
 | Use an API key | [Eight API options](docs/PROVIDERS.md) | Alibaba Qwen, Doubao, Gemini, Google Cloud STT, OpenAI, Groq, Deepgram or a compatible endpoint. Provider fees may apply. |

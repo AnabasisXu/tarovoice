@@ -112,6 +112,12 @@ struct FloatingHUDView: View {
                 guard let menu = note.object as? NSMenu else { return }
                 viewModel.trackToastMenu(menu, active: false, id: toast.id)
             }
+        case .notice(let notice):
+            LearningNoticeCapsule(
+                notice: notice,
+                onAction: { viewModel.actOnLearningNotice(notice) },
+                onClose: { viewModel.dismissHUD() }
+            )
         case .error(let info):
             ErrorRecoveryCard(
                 info: info,
@@ -1019,6 +1025,53 @@ struct FocusMismatchCard: View {
 }
 
 // MARK: - 5. Committed Toast Capsule
+
+/// “Remembered TaroBird · Undo”. Appears by itself, takes no focus and goes away by itself.
+struct LearningNoticeCapsule: View {
+    let notice: LearningNotice
+    let onAction: () -> Void
+    let onClose: () -> Void
+
+    var body: some View {
+        HStack(spacing: 0) {
+            HStack(spacing: 6) {
+                Image(systemName: notice.symbolName)
+                    .font(.qingYu(.caption, weight: .semibold))
+                    .foregroundStyle(QingYuTheme.accent)
+                Text(notice.title)
+                    .font(.qingYu(.caption, weight: .medium))
+                    .foregroundStyle(QingYuTheme.inkSecondary)
+                if !notice.detail.isEmpty {
+                    Text(verbatim: notice.detail)
+                        .font(.qingYu(.note, weight: .semibold))
+                        .foregroundStyle(QingYuTheme.ink)
+                        .lineLimit(1)
+                        .frame(maxWidth: 260, alignment: .leading)
+                }
+            }
+            .padding(.leading, 15)
+            .padding(.trailing, 12)
+            .frame(minHeight: 30)
+            .overlay { HUDDragArea() }
+            .help(notice.hint)
+            Rectangle().fill(QingYuTheme.border).frame(width: 1, height: 16).padding(.trailing, 5)
+            Button(action: onAction) {
+                Text(notice.actionTitle)
+                    .font(.qingYu(.caption, weight: .medium))
+                    .foregroundStyle(QingYuTheme.ink)
+                    .padding(.horizontal, 6)
+                    .frame(height: 30)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            CapsuleCloseButton(label: uiText("关闭"), action: onClose)
+        }
+        .fixedSize()
+        .padding(.trailing, 6)
+        .padding(.vertical, 5)
+        .compactCapsule()
+    }
+}
 
 struct CommittedToastCapsule: View {
     let toast: CommittedToast

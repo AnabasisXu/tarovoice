@@ -17,7 +17,7 @@ use crate::widgets::{
 
 fn model_picker(ui: &mut Ui, theme: &Theme, selected: &mut &'static str, shared: bool) -> bool {
     let choices = [
-        (LocalQwenASRClient::PARAFORMER_ADDRESS, "Paraformer".to_owned(), ui_text("推荐 · 省内存")),
+        (LocalQwenASRClient::PARAFORMER_ADDRESS, "Paraformer".to_owned(), ui_text("省内存")),
         (LocalQwenASRClient::SENSE_VOICE_ADDRESS, "SenseVoice".to_owned(), ui_text("轻量快速")),
         (LocalQwenASRClient::XASR_ADDRESS, "X-ASR".to_owned(), ui_text("中英流式")),
         if shared {

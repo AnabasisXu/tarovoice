@@ -232,6 +232,14 @@ public enum ChineseFormatter {
             }
             edits.append(e)
         }
+        // Near misses of a known name (“terroberg”) are corrected too. Ordinary words never are.
+        if settings.fixSoundAlikes, let words = CommonWords.shared {
+            let taken = protectedRanges(working) + nameRanges(in: working) + aliasPlan.flatMap { $0.aliasRanges ?? [] }
+            for var item in SoundAlike.edits(in: working, entries: entries, words: words, excluding: taken) {
+                item.id = nextID("sound")
+                edits.append(item)
+            }
+        }
 
         working = applyingAliases(edits, to: working)
         let afterSafeAliases = working

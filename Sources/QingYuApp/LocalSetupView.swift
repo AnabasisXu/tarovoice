@@ -164,8 +164,8 @@ struct LocalSetupView: View {
         let sharedLabel = shared ? uiText("共享服务 · 8412") : "Qwen3-ASR"
         if compact {
             HStack(spacing: 10) {
-                modelOption("Paraformer", uiText("推荐 · 省内存"), address: LocalQwenASRClient.paraformerAddress,
-                            label: uiText("Paraformer · 推荐"))
+                modelOption("Paraformer", uiText("省内存"), address: LocalQwenASRClient.paraformerAddress,
+                            label: uiText("Paraformer · 省内存"))
                 modelOption("SenseVoice", uiText("轻量快速"), address: LocalQwenASRClient.senseVoiceAddress,
                             label: uiText("SenseVoice · 轻量"))
                 modelOption("X-ASR", uiText("中英流式"), address: LocalQwenASRClient.xasrAddress,

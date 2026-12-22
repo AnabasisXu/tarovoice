@@ -203,6 +203,39 @@ private enum PreviewSnapshotRenderer {
         vmSandbox.activeDrawer = nil
         let r4 = saveMainWindow(vmLex, width: 1180, height: 740, to: dirURL.appendingPathComponent("v03-lexicon-light.png"))
 
+        // Automatic learning: something remembered, something only the owner can decide, and the one-line notice.
+        AppViewModel.installCommonWords()
+        let vmLearn = AppViewModel(dataDirectory: tempData.appendingPathComponent("learning"), enableSystemHooks: false)
+        vmLearn.engineHealth = vmSandbox.engineHealth
+        vmLearn.selectedSection = .lexicon
+        var odd = LexiconEntry(term: "WorkBuddy", category: .custom, aliases: ["Telegram"])
+        odd.historyAliases = ["Telegram"]
+        vmLearn.store.upsertEntry(odd)
+        vmLearn.store.replaceEntries([odd] + vmLearn.store.entries.filter { $0.term != odd.term })
+        let learned = vmLearn.store.learn([
+            EditPair(from: "terroberg", to: "TaroBird", certain: true), EditPair(from: "gutuup", to: "GitHub", certain: true),
+            EditPair(from: "云栖录", to: "云栖木", certain: true), EditPair(from: "boat", to: "Bot", certain: false)
+        ])
+        vmLearn.syncFromStore()
+        if let words = CommonWords.shared {
+            vmLearn.doubts = LexiconDoubt.find(entries: vmLearn.store.entries, history: [], learned: vmLearn.store.learned, words: words)
+        }
+        guard saveMainWindow(vmLearn, width: 1180, height: 800, to: dirURL.appendingPathComponent("lexicon-learning.png")),
+              saveMainWindow(vmLearn, width: 1180, height: 800, dark: true, to: dirURL.appendingPathComponent("lexicon-learning-dark.png"))
+        else { return false }
+        let notices = VStack(spacing: 14) {
+            ForEach(0..<3, id: \.self) { i in
+                LearningNoticeCapsule(notice: [
+                    LearningNotice(kind: .learned(Array(learned.prefix(1)))),
+                    LearningNotice(kind: .learned(learned)),
+                    LearningNotice(kind: .doubts(3))
+                ][i], onAction: {}, onClose: {})
+            }
+        }
+        .padding(24).frame(width: 460, height: 220).background(QingYuTheme.canvas)
+        guard saveOffscreenWindow(notices, size: NSSize(width: 460, height: 220), dark: false,
+                                  to: dirURL.appendingPathComponent("learning-notice.png")) else { return false }
+
         // Multi-provider EnginesView (empty key field, zero secrets, Aliyun Qwen selected)
         let vmEngines = AppViewModel(dataDirectory: tempData, enableSystemHooks: false)
         vmEngines.settings.asrMode = .aliyunQwen
