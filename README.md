@@ -8,19 +8,19 @@
 
 Speak a reply, a note or a line of code. **QingYu** types it at your cursor, remembers the names you teach it and can run entirely on your computer.
 
-**New in v0.9.2** · [Keys that translate or change your tone, and Paraformer, a small local model](#whats-new) for Mac and Windows.
+**New in v0.9.3** · [Fix a word where you type and QingYu remembers it](#whats-new), on Mac.
 
-<a href="https://github.com/cloveric/tarovoice/releases/download/v0.9.2/QingYu-v0.9.2-arm64.dmg"><img src="docs/assets/badges/download-en.svg" width="244" height="56" alt="Download for Mac · Apple silicon" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.9.2/QingYu-v0.9.2-win-x64-setup.exe"><img src="docs/assets/badges/download-win-en.svg" width="244" height="56" alt="Download for Windows x64" /></a>
+<a href="https://github.com/cloveric/tarovoice/releases/download/v0.9.3/QingYu-v0.9.3-arm64.dmg"><img src="docs/assets/badges/download-en.svg" width="244" height="56" alt="Download for Mac · Apple silicon" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.9.3/QingYu-v0.9.3-win-x64-setup.exe"><img src="docs/assets/badges/download-win-en.svg" width="244" height="56" alt="Download for Windows x64" /></a>
 
-[Windows portable ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.9.2/QingYu-v0.9.2-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.9.2/QingYu-CLI-v0.9.2-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.9.2/SHA256SUMS.txt) &nbsp; · &nbsp; [Release notes](https://github.com/cloveric/tarovoice/releases/tag/v0.9.2)
+[Windows portable ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.9.3/QingYu-v0.9.3-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.9.3/QingYu-CLI-v0.9.3-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.9.3/SHA256SUMS.txt) &nbsp; · &nbsp; [Release notes](https://github.com/cloveric/tarovoice/releases/tag/v0.9.3)
 
 Apple silicon · macOS 14+　/　Windows 10 or 11 · x64 · unsigned
 
 <p>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.9.2"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.9.2" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.9.3"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.9.3" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14+" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/windows.svg" height="22" alt="Windows 10 / 11" /></a>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.9.2"><img src="docs/assets/badges/verified-en.svg" height="22" alt="Apple notarized" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.9.3"><img src="docs/assets/badges/verified-en.svg" height="22" alt="Apple notarized" /></a>
   <a href="LICENSE"><img src="docs/assets/badges/license.svg" height="22" alt="Apache 2.0" /></a>
 </p>
 
@@ -29,6 +29,10 @@ Apple silicon · macOS 14+　/　Windows 10 or 11 · x64 · unsigned
 </div>
 
 ## What’s new
+
+**Fix it once, right where you type (Mac).** Correct a misheard word in the text field, then send it or start your next sentence. QingYu remembers the word and shows **Remembered**, with **Undo** if you change your mind. Words that sound like one in your dictionary, such as “gutuup” for GitHub, are corrected before they are inserted. Both switches are at the top of **Dictionary**. Not available on Windows yet.
+
+<p align="center"><a href="docs/assets/learning-en.png"><img src="docs/assets/learning-en.png" width="736" alt="Two switches for automatic learning at the top of the dictionary, with recently remembered words and corrections to confirm"></a></p>
 
 **A key for each language and tone.** Hold one key and your words arrive in English, Japanese, Korean or Chinese. Hold another and they come out warm or formal. Set them up under **Permissions**. Your usual dictation key stays the same.
 
@@ -89,7 +93,7 @@ For Japanese, choose SenseVoice or Qwen3-ASR. For a bilingual chat in Chinese an
 
 Open **History → Edit** to compare what the model heard with what was inserted. Fix `HY` to `AGY` and check the correction you want to remember. The next matching word can use your spelling. `WHY` stays intact.
 
-A one-character change can use the words around it. You can also reopen a saved edit, add a missed term or undo the learning while keeping the revised text. Existing messages stay unchanged.
+A one-character change can use the words around it. You can also reopen a saved edit, add a missed term or undo the learning while keeping the revised text. Existing messages stay unchanged. On Mac, you can simply correct the word in the text field you are typing in.
 
 ## AI polish
 
@@ -128,6 +132,7 @@ Prefer a preset? Hold **right Option** on Mac or **right Alt** on Windows. On ke
 
 - **Audio** stays on your device with a local engine. Cloud transcription needs consent for each provider. Recognition requests omit your personal dictionary.
 - **Text** can go to a separate service when you enable online AI polish. Spelling hints repeat at most ten matching terms already in the corrected transcript. Choose a local model for offline polish.
+- **Your corrections (Mac).** To see which word you replaced, QingYu reads the text field for about a minute after inserting text, up to three while you keep editing. The comparison stays in memory on your Mac. Only the misheard word and its correction are saved. Password fields and private apps are never read. Turn it off in **Dictionary**.
 - **Private apps** use local recognition and formatting, skip history and ask before insertion. Keys can live in the system credential store, the current session or environment variables. [Data handling](SECURITY.md)
 
 ## Build
