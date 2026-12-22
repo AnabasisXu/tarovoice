@@ -8,19 +8,19 @@
 
 返信もメモも、ショートカットを押して話すだけ。**清語**がカーソルの位置に文章を入力します。よく使う人名や用語を覚えさせて、音声認識から文章の整形までパソコンの中で完結できます。
 
-**v0.9.3 の新機能** · [入力欄で直した語を自動で覚えます](#最近の更新)（Mac）。
+**v0.9.4 の新機能** · [入力欄で直した語を自動で覚えます](#最近の更新)。Windows 版も対応しました。
 
-<a href="https://github.com/cloveric/tarovoice/releases/download/v0.9.3/QingYu-v0.9.3-arm64.dmg"><img src="docs/assets/badges/download-ja.svg" width="244" height="56" alt="Mac 版 · Apple シリコン" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.9.3/QingYu-v0.9.3-win-x64-setup.exe"><img src="docs/assets/badges/download-win-ja.svg" width="244" height="56" alt="Windows x64 版" /></a>
+<a href="https://github.com/cloveric/tarovoice/releases/download/v0.9.4/QingYu-v0.9.4-arm64.dmg"><img src="docs/assets/badges/download-ja.svg" width="244" height="56" alt="Mac 版 · Apple シリコン" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.9.4/QingYu-v0.9.4-win-x64-setup.exe"><img src="docs/assets/badges/download-win-ja.svg" width="244" height="56" alt="Windows x64 版" /></a>
 
-[Windows ポータブル版](https://github.com/cloveric/tarovoice/releases/download/v0.9.3/QingYu-v0.9.3-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.9.3/QingYu-CLI-v0.9.3-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.9.3/SHA256SUMS.txt) &nbsp; · &nbsp; [リリースノート](https://github.com/cloveric/tarovoice/releases/tag/v0.9.3)
+[Windows ポータブル版](https://github.com/cloveric/tarovoice/releases/download/v0.9.4/QingYu-v0.9.4-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.9.4/QingYu-CLI-v0.9.4-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.9.4/SHA256SUMS.txt) &nbsp; · &nbsp; [リリースノート](https://github.com/cloveric/tarovoice/releases/tag/v0.9.4)
 
 Mac 版は署名・公証済みです。Windows 版は未署名です。
 
 <p>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.9.3"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.9.3" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.9.4"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.9.4" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14+" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/windows.svg" height="22" alt="Windows 10 / 11" /></a>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.9.3"><img src="docs/assets/badges/verified-ja.svg" height="22" alt="Apple 公証済み" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.9.4"><img src="docs/assets/badges/verified-ja.svg" height="22" alt="Apple 公証済み" /></a>
   <a href="LICENSE"><img src="docs/assets/badges/license.svg" height="22" alt="Apache 2.0" /></a>
 </p>
 
@@ -30,7 +30,7 @@ Mac 版は署名・公証済みです。Windows 版は未署名です。
 
 ## 最近の更新
 
-**一度直せば覚えます（Mac）。** 聞き間違えた語を入力欄でそのまま直し、送信するか次の音声入力を始めると、清語がその語を覚えて「覚えました」と表示します。「取り消す」を押せば、以後は学習しません。GitHub が gutuup になるような、辞書の語と発音が近い間違いはその場で直します。どちらも「辞書」の上部でオフにできます。Windows 版は未対応です。
+**一度直せば覚えます。** 聞き間違えた語を入力欄でそのまま直し、送信するか次の音声入力を始めると、清語がその語を覚えて「覚えました」と表示します。「取り消す」を押せば、以後は学習しません。GitHub が gutuup になるような、辞書の語と発音が近い間違いはその場で直します。どちらも「辞書」の上部でオフにできます。Mac と Windows の両方で使えます。
 
 <p align="center"><a href="docs/assets/learning-ja.png"><img src="docs/assets/learning-ja.png" width="736" alt="辞書の上部にある自動学習：2 つのスイッチ、最近覚えた語、確認待ちの修正"></a></p>
 
@@ -93,7 +93,7 @@ Mac 版は署名・公証済みです。Windows 版は未署名です。
 
 **履歴 → 修正** で元の認識結果と入力された文章を比較できます。`HY` を `AGY` に直し、覚えさせたい修正にチェックを入れます。次回から一致する単語を修正し、`WHY` の中の文字はそのまま残します。
 
-一文字だけの修正には周囲の語も使えます。後から辞書に追加したり、修正文を残して学習だけを取り消したりできます。送信済みのメッセージは変わりません。Mac では、入力欄でそのまま直すだけでも覚えます。
+一文字だけの修正には周囲の語も使えます。後から辞書に追加したり、修正文を残して学習だけを取り消したりできます。送信済みのメッセージは変わりません。入力欄でそのまま直すだけでも覚えます。
 
 ## AI 整形
 
@@ -132,7 +132,7 @@ Mac では右 Option、Windows では右 Alt の長押しも選べます。右 C
 
 - ローカル認識では音声は端末内に留まります。クラウド認識には接続先ごとの許可が必要です。認識リクエストに個人辞書は添付されません。
 - オンラインの AI 整形を有効にすると、端末で修正した本文が送信されます。表記のヒントには本文に登場する語を最大 10 件使用します。オフラインで使う場合はローカルモデルを選んでください。
-- **修正の学習（Mac）**：どの語を直したかを知るため、入力後の約 1 分間（編集が続く間は最長 3 分）、その入力欄を読み取ります。比較は端末のメモリ内だけで行い、保存するのは「聞き間違えた語 → 正しい語」だけです。パスワード欄とプライベートアプリは読み取りません。「辞書」でオフにできます。
+- **修正の学習**：どの語を直したかを知るため、入力後の約 1 分間（編集が続く間は最長 3 分）、その入力欄を読み取ります。比較は端末のメモリ内だけで行い、保存するのは「聞き間違えた語 → 正しい語」だけです。パスワード欄とプライベートアプリは読み取りません。「辞書」でオフにできます。
 - プライベートアプリでは端末内で認識と整形を行い、履歴を残さず、入力前に確認します。キーは OS の資格情報ストア、セッションのみ、環境変数のいずれかで管理できます。[詳細](SECURITY.md)
 
 ## ビルド
