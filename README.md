@@ -8,19 +8,19 @@
 
 Speak a reply, a note or a line of code. **QingYu** types it at your cursor, remembers the names you teach it and can run entirely on your computer.
 
-**New in v0.9.0** · [Faster local recognition, recordings you can recover and safer updates](#whats-new) for Mac and Windows.
+**New in v0.9.1** · [Keys that translate or change your tone, and a small model for older computers](#whats-new) for Mac and Windows.
 
-<a href="https://github.com/cloveric/tarovoice/releases/download/v0.9.0/QingYu-v0.9.0-arm64.dmg"><img src="docs/assets/badges/download-en.svg" width="244" height="56" alt="Download for Mac · Apple silicon" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.9.0/QingYu-v0.9.0-win-x64-setup.exe"><img src="docs/assets/badges/download-win-en.svg" width="244" height="56" alt="Download for Windows x64" /></a>
+<a href="https://github.com/cloveric/tarovoice/releases/download/v0.9.1/QingYu-v0.9.1-arm64.dmg"><img src="docs/assets/badges/download-en.svg" width="244" height="56" alt="Download for Mac · Apple silicon" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.9.1/QingYu-v0.9.1-win-x64-setup.exe"><img src="docs/assets/badges/download-win-en.svg" width="244" height="56" alt="Download for Windows x64" /></a>
 
-[Windows portable ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.9.0/QingYu-v0.9.0-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.9.0/QingYu-CLI-v0.9.0-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.9.0/SHA256SUMS.txt) &nbsp; · &nbsp; [Release notes](https://github.com/cloveric/tarovoice/releases/tag/v0.9.0)
+[Windows portable ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.9.1/QingYu-v0.9.1-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.9.1/QingYu-CLI-v0.9.1-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.9.1/SHA256SUMS.txt) &nbsp; · &nbsp; [Release notes](https://github.com/cloveric/tarovoice/releases/tag/v0.9.1)
 
 Apple silicon · macOS 14+　/　Windows 10 or 11 · x64 · unsigned
 
 <p>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.9.0"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.9.0" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.9.1"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.9.1" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14+" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/windows.svg" height="22" alt="Windows 10 / 11" /></a>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.9.0"><img src="docs/assets/badges/verified-en.svg" height="22" alt="Apple notarized" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.9.1"><img src="docs/assets/badges/verified-en.svg" height="22" alt="Apple notarized" /></a>
   <a href="LICENSE"><img src="docs/assets/badges/license.svg" height="22" alt="Apache 2.0" /></a>
 </p>
 
@@ -30,7 +30,11 @@ Apple silicon · macOS 14+　/　Windows 10 or 11 · x64 · unsigned
 
 ## What’s new
 
-**Less waiting, same words.** QingYu's own Qwen service handles a 3-second clip in about 0.5 s, down from 1.1 s. Online services connect while you speak, without sending anything early.
+**A key for each language and tone.** Hold one key and your words arrive in English, Japanese, Korean or Chinese. Hold another and they come out warm or formal. Set them up under **Permissions**. Your usual dictation key stays the same.
+
+<p align="center"><a href="docs/assets/shortcuts-en.png"><img src="docs/assets/shortcuts-en.png" width="736" alt="Shortcut settings with a translation key, a tone key and two more added below"></a></p>
+
+**Paraformer for older computers.** This small local model needs less than half the memory of SenseVoice. It is best for Chinese and adds no punctuation, so turn on AI polish as well. [Set up Paraformer](docs/LOCAL_ASR.md#paraformer)
 
 **Nothing gets lost.** Start the next dictation while the last one is processing. After a disconnected microphone, sleep or a crash, retry the recording for up to 7 days. Recordings from private apps are not kept.
 
@@ -107,7 +111,7 @@ Prefer a preset? Hold **right Option** on Mac or **right Alt** on Windows. On ke
 
 **Paste requested** means the app sent the shortcut. If a terminal didn’t receive the text, use the copy icon on the floating bar and paste manually. Windows users can choose **Ctrl+V**, **Ctrl+Shift+V** or **Shift+Insert** for [supported terminal and remote clients](windows/README.md). QingYu adds no Enter keystroke.
 
-[Shortcut picker](docs/assets/shortcuts-en.png) · [Light HUD](docs/assets/hud-light-en.png) · [Dark HUD](docs/assets/hud-dark-en.png) · [Dictionary](docs/assets/lexicon-light-en.png) · [Practice area](docs/assets/sandbox-light-en.png)
+[Shortcut settings](docs/assets/shortcuts-en.png) · [Light HUD](docs/assets/hud-light-en.png) · [Dark HUD](docs/assets/hud-dark-en.png) · [Dictionary](docs/assets/lexicon-light-en.png) · [Practice area](docs/assets/sandbox-light-en.png)
 
 ## Everyday extras
 
