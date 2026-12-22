@@ -129,6 +129,7 @@ class ResidentTests(unittest.TestCase):
         for code, body, expected in [(200, b'{"ok":true,"model":"Qwen3-ASR-0.6B"}', "ready"),
                                      (200, b'{"ok":true,"model":"SenseVoiceSmall-int8"}', "ready"),
                                      (200, b'{"ok":true,"model":"sherpa-onnx-sense-voice-zh-en"}', "ready"),
+                                     (200, b'{"ok":true,"model":"Paraformer-zh-small-int8"}', "ready"),
                                      (200, b'{"ok":true,"model":"other"}', "unconfirmed"),
                                      (200, b'{"ok":false}', "busy"), (503, b'', "busy"),
                                      (200, b'{"ok":true}', "unconfirmed"), (200, b'{}', "foreign"),

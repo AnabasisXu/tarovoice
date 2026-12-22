@@ -262,7 +262,20 @@ private enum PreviewSnapshotRenderer {
                   $0.settings.punctuationStyle = .spaced
                   $0.settings.autoApplyHighRiskEdits = true
               }),
-              settingsShot("permissions", section: .permissions, height: 1000) else { return false }
+              settingsShot("permissions", section: .permissions, height: 1000),
+              settingsShot("permissions-shortcuts", section: .permissions, height: 1180, {
+                  $0.settings.setHotkey(.init(key: 49, modifiers: 2, hold: false), for: .translate(.english))
+                  $0.settings.setHotkey(.init(key: 50, modifiers: 2, hold: false), for: .translate(.japanese))
+                  $0.settings.setHotkey(.init(key: 51, modifiers: 2, hold: true), for: .style(.warm))
+                  $0.settings.setHotkey(.init(key: 52, modifiers: 2, hold: false), for: .style(.strict))
+              }),
+              settingsShot("permissions-shortcuts-unready", section: .permissions, height: 1100, {
+                  $0.settings.rewritePresetID = "qwen"
+                  $0.settings.setHotkey(.init(key: 49, modifiers: 2, hold: false), for: .translate(.english))
+                  $0.beginHotkeyCapture(for: .action(.style(.poetic)))
+              }),
+              actionShot(store: store, dark: false, to: dirURL),
+              actionShot(store: store, dark: true, to: dirURL) else { return false }
 
         // 3-step beginner-friendly OnboardingView framed on warm-stone surface
         let vmOnboard = AppViewModel(dataDirectory: tempData, enableSystemHooks: false)
@@ -336,6 +349,18 @@ private enum PreviewSnapshotRenderer {
         vmOnboard.engineHealth.supportsXASRPreview = true
         guard saveMainWindow(vmOnboard, width: 1220, height: 808,
                              to: dirURL.appendingPathComponent("engines-xasr.png")) else { return false }
+
+        vmOnboard.settings.localQwenURL = LocalQwenASRClient.paraformerAddress
+        vmOnboard.engineHealth = EngineHealth(isHealthy: false, title: uiText("服务未启动"),
+            detail: uiText("未连接到 \("127.0.0.1:18415")"), localState: .offline)
+        guard localWelcome("welcome-paraformer-setup"),
+              saveMainWindow(vmOnboard, width: 1220, height: 808,
+                             to: dirURL.appendingPathComponent("engines-paraformer-setup.png")) else { return false }
+        vmOnboard.engineHealth = EngineHealth(isHealthy: true, title: uiText("本机已就绪"),
+            detail: "Paraformer-zh-small-int8 · 127.0.0.1:18415", localState: .shared)
+        vmOnboard.engineHealth.isParaformer = true
+        guard saveMainWindow(vmOnboard, width: 1220, height: 808,
+                             to: dirURL.appendingPathComponent("engines-paraformer.png")) else { return false }
 
         vmOnboard.settings.localQwenURL = LocalQwenASRClient.senseVoiceAddress
         vmOnboard.engineHealth = EngineHealth(isHealthy: false, title: uiText("服务未启动"),
@@ -720,6 +745,41 @@ private enum PreviewSnapshotRenderer {
         .padding(26)
         .frame(width: 1190, height: 1140, alignment: .topLeading)
         .background(bg)
+    }
+
+    private static func actionShot(store: LexiconStore, dark: Bool, to dirURL: URL) -> Bool {
+        let raw = "嗯，明天下午三点半我们开产品评审会，记得带上资料。"
+        func session(_ action: DictationAction, _ result: String?) -> CandidateSession {
+            let out = ChineseFormatter.format(rawText: raw, scene: .chat, settings: store.settings, entries: store.entries,
+                                              externalPolishedText: result, action: action)
+            return CandidateSession(rawText: raw, editedText: out.primaryText, primaryStyle: out.primaryStyle, asrLatencyMs: 410,
+                                    scene: .chat, activeAppName: uiText("微信"), candidates: out.candidates, edits: out.edits,
+                                    engineLocation: .local, rewriteEngineLabel: "DeepSeek", cachedLLMPolish: result, action: action)
+        }
+        func column(_ action: DictationAction, _ result: String) -> some View {
+            VStack(alignment: .leading, spacing: 18) {
+                RecordingCapsuleView(appName: uiText("微信"), scene: .chat, location: .local, elapsed: 3.4,
+                                     levels: [0.34, 0.50, 0.78, 0.60, 0.28, 0.22, 0.46, 0.68], action: action,
+                                     onStop: {}, onCancel: {})
+                TranscribingCapsuleView(engineLabel: "DeepSeek", location: .cloud, isPolishing: true, action: action, onCancel: {})
+                ForEach([session(action, result), session(action, nil)]) { session in
+                    CompactCandidateHUD(session: session, activeDrawer: nil, onToggleDrawer: { _ in }, onEditText: { _ in },
+                                        onSwitchScene: { _ in }, onToggleEdit: { _ in }, onLearnPair: { _, _ in }, onRestoreRaw: {},
+                                        onUseAlternative: { _ in }, onApplyAssociation: { _ in }, onCopy: {}, onCancel: {}, onCommit: {},
+                                        onManualPolish: {})
+                        .frame(width: QingYuTheme.hudWidth)
+                }
+            }
+        }
+        let view = HStack(alignment: .top, spacing: 26) {
+            column(.translate(.english), "We're having the product review tomorrow at 3:30 p.m. Don't forget to bring your materials.")
+            column(.style(.warm), "明天下午三点半我们一起开产品评审会哦，记得带上资料。")
+        }
+        .padding(26)
+        .frame(width: 1190, height: 520, alignment: .topLeading)
+        .background(dark ? Color(red: 0.04, green: 0.04, blue: 0.04) : Color(red: 0.91, green: 0.89, blue: 0.87))
+        return saveOffscreenWindow(view, size: NSSize(width: 1190, height: 520), dark: dark,
+                                   to: dirURL.appendingPathComponent("shortcut-actions\(dark ? "-dark" : "").png"))
     }
 
     private static func sectionTag(_ text: String) -> some View {

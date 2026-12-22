@@ -690,6 +690,34 @@ extension CloudASRProviderTests {
         XCTAssertEqual(StubURLProtocol.captured.map { $0.0.url?.port }, [18413])
     }
 
+    func testParaformerIsSharedOnTheCommonPortAndAloneOnItsOwn() async throws {
+        let ready = #"{"ok":true,"model":"Paraformer-zh-small-int8"}"#
+        for address in [LocalQwenASRClient.sharedAddress, LocalQwenASRClient.paraformerAddress + "/"] {
+            let client = localClient(address: address, primary: ready, backup: agentReply)
+            let status = await client.checkHealth()
+            XCTAssertEqual(status.localState, .shared)
+            XCTAssertTrue(status.isHealthy && status.isParaformer && !status.isSenseVoice && !status.isXASR)
+            let result = try await client.transcribe(audioFileURL: wavURL, contextHints: [], language: nil)
+            XCTAssertEqual(result.engineLabel, "Paraformer")
+            XCTAssertTrue(StubURLProtocol.captured.allSatisfy { $0.0.url?.port == URL(string: address)?.port })
+        }
+        XCTAssertEqual(LocalQwenASRClient(baseURLString: LocalQwenASRClient.paraformerAddress).displayName, "Paraformer")
+        for (address, reply) in [(LocalQwenASRClient.paraformerAddress, sharedReply),
+                                 (LocalQwenASRClient.paraformerAddress, #"{"ok":true,"model":"SenseVoiceSmall-int8"}"#),
+                                 (LocalQwenASRClient.paraformerAddress, "ok"),
+                                 (LocalQwenASRClient.senseVoiceAddress, ready), (LocalQwenASRClient.xasrAddress, ready)] {
+            let client = localClient(address: address, primary: reply, backup: agentReply)
+            let status = await client.checkHealth()
+            XCTAssertEqual(status.localState, .conflict, "\(address) \(reply)")
+            do {
+                _ = try await client.transcribe(audioFileURL: wavURL, contextHints: [], language: nil)
+                XCTFail("Used another model on a reserved port")
+            } catch {
+                XCTAssertTrue(StubURLProtocol.captured.allSatisfy { $0.0.url?.path == "/health" })
+            }
+        }
+    }
+
     func testSenseVoicePresetDoesNotUseAnotherEngineOnItsPort() async {
         for reply in [sharedReply, agentReply, "ok", #"{"ok":true,"model":"unrelated"}"#] {
             let client = localClient(address: LocalQwenASRClient.senseVoiceAddress, primary: reply, backup: agentReply)

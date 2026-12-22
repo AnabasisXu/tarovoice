@@ -151,6 +151,39 @@ enum EnginesPage: String, CaseIterable, Identifiable {
     var symbolName: String { self == .speech ? "waveform" : "sparkles" }
 }
 
+enum ShortcutRole: Equatable { case dictation, cancel, action(DictationAction) }
+
+extension RewriteToneStyle {
+    var symbolName: String {
+        switch self {
+        case .none: return "minus.circle"
+        case .warm: return "sun.max.fill"
+        case .counseling: return "ear"
+        case .poetic: return "leaf.fill"
+        case .cold: return "snowflake"
+        case .strict: return "briefcase.fill"
+        case .romantic: return "heart.fill"
+        case .humorous: return "face.smiling.fill"
+        }
+    }
+}
+
+extension DictationAction {
+    var symbolName: String { tone?.symbolName ?? "character.bubble" }
+    var choice: String { language?.title ?? tone?.title ?? "" }
+    var progress: String { language == nil ? uiText("AI 润色中…") : uiText("翻译中…") }
+    var cancelled: String { language == nil ? uiText("已取消润色") : uiText("已取消翻译") }
+    var emptyResult: String { language == nil ? uiText("润色结果为空") : uiText("译文为空") }
+    var rejected: String {
+        language == nil ? uiText("AI 润色改动较大，已保留在「其他候选」供核对") : uiText("译文语种不对，已放在「其他候选」供核对")
+    }
+
+    func failure(_ error: Error) -> String {
+        guard let detail = (error as? RewriteError)?.shortLabel else { return language == nil ? uiText("润色失败") : uiText("翻译失败") }
+        return language == nil ? uiText("润色失败（\(detail)）") : uiText("翻译失败（\(detail)）")
+    }
+}
+
 struct EnginesUIState: Equatable {
     var page: EnginesPage = .speech
     /// `nil` means the service in use.
@@ -219,7 +252,14 @@ final class AppViewModel: ObservableObject {
     @Published var accessibilityTrusted: Bool = false
     @Published var hotkeyRegistrationFailed = false
     @Published private(set) var capturingHotkey = false
-    @Published private(set) var capturingCancelKey = false
+    /// The shortcut being recorded, or the last one, which `shortcutError` is about.
+    @Published private(set) var shortcutRole = ShortcutRole.dictation
+    var capturingCancelKey: Bool { capturingHotkey && shortcutRole == .cancel }
+    /// The action whose key is being recorded. It may not be in the saved list yet.
+    var capturingAction: DictationAction? {
+        if capturingHotkey, case .action(let action) = shortcutRole { action } else { nil }
+    }
+    @Published private(set) var failedShortcuts: Set<DictationAction> = []
     @Published private(set) var hotkeyDraft: CustomHotkey?
     @Published private(set) var shortcutError: String?
     private var pendingModifier: UInt16?
@@ -256,6 +296,8 @@ final class AppViewModel: ObservableObject {
     private let hotkeyManager = HotkeyManager()
     private let cancelKeyManager = HotkeyManager()
     private let heldCancelKeyManager = HotkeyManager()
+    private var actionKeyManagers: [DictationAction: HotkeyManager] = [:]
+    private var registeredShortcuts: [DictationShortcut] = []
     private var registeredCancelKey: CustomHotkey?
     private var registeredHeldModifiers: UInt8 = 0
     private var hudController: FloatingHUDController?
@@ -274,6 +316,8 @@ final class AppViewModel: ObservableObject {
 
     private var recordingFocus: TextInjector.InputFocus?
     private var recordingCommitStyle: CommitStyle?
+    /// The translation or style asked for with a feature shortcut. Nil for an ordinary dictation.
+    @Published private(set) var recordingAction: DictationAction?
     private var sandboxInputAtCapture: String?
     private var transcriptionTask: Task<Void, Never>?
     private var polishTask: Task<Void, Never>?
@@ -301,6 +345,7 @@ final class AppViewModel: ObservableObject {
         let target: FocusTarget?
         let destination: AudioDestination
         let focus: TextInjector.InputFocus?
+        var action: DictationAction?
     }
     private var finishing: [URL: (task: Task<Void, Never>, clip: PendingRecording)] = [:]
     @Published private(set) var pendingRecordings: [PendingRecording] = []
@@ -420,6 +465,7 @@ final class AppViewModel: ObservableObject {
                     if self.hotkeyRegistrationFailed && !self.capturingHotkey {
                         self.hotkeyRegistrationFailed = !self.hotkeyManager.configure(preset: self.settings.hotkeyPreset, custom: self.settings.activeHotkey)
                     }
+                    self.syncActionHotkeys()
                 }
                 .store(in: &cancellables)
             NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)
@@ -431,15 +477,7 @@ final class AppViewModel: ObservableObject {
             setupHotkeys()
             setupLocalKeyMonitor()
             Task {
-                if self.settings.aiPolishEnabled {
-                    let preset = self.settings.activeRewritePreset
-                    let cfg = self.settings.rewriteConfig(for: preset.id)
-                    if cfg.reuseASRKey, let asrMode = preset.reusableASR {
-                        self.refreshSecretPresence(for: asrMode)
-                    } else if !preset.isLocal {
-                        self.refreshLLMSecretPresence(for: preset.id)
-                    }
-                }
+                if self.settings.aiPolishEnabled { self.refreshActiveRewriteSecret() }
                 await refreshEngineHealth()
             }
         }
@@ -483,6 +521,7 @@ final class AppViewModel: ObservableObject {
         cancelKeyManager.unregisterAll()
         heldCancelKeyManager.unregisterAll()
         hotkeyManager.unregisterAll()
+        actionKeyManagers.values.forEach { $0.unregisterAll() }
         bannerDismissTask?.cancel()
         if let localKeyMonitor {
             NSEvent.removeMonitor(localKeyMonitor)
@@ -503,9 +542,14 @@ final class AppViewModel: ObservableObject {
             (engineHealth.isHealthy && engineHealth.location == .local && engineHealth.isXASR)
     }
 
+    var usesParaformer: Bool {
+        LocalQwenASRClient.isParaformerAddress(settings.localQwenURL) ||
+            (engineHealth.isHealthy && engineHealth.location == .local && engineHealth.isParaformer)
+    }
+
     var canPreviewXASR: Bool { settings.asrMode == .localQwenHTTP && usesXASR }
 
-    var localASRLabel: String? { usesXASR ? "X-ASR" : usesSenseVoice ? "SenseVoice" : nil }
+    var localASRLabel: String? { usesXASR ? "X-ASR" : usesParaformer ? "Paraformer" : usesSenseVoice ? "SenseVoice" : nil }
 
     var currentASRTitle: String {
         settings.asrMode == .localQwenHTTP ? localASRLabel ?? settings.asrMode.shortTitle : settings.asrMode.shortTitle
@@ -685,6 +729,15 @@ final class AppViewModel: ObservableObject {
         guard cfg.credentialMode == .keychain else { return }
         let key = LLMSecretCacheKey(presetID: cfg.account(presetID), storage: .keychain)
         llmSecretPresenceCache[key] = secretStore.hasLLMSecret(presetID: cfg.account(presetID), storage: .keychain)
+    }
+
+    func refreshActiveRewriteSecret() {
+        let preset = settings.activeRewritePreset
+        if settings.rewriteConfig(for: preset.id).reuseASRKey, let asrMode = preset.reusableASR {
+            refreshSecretPresence(for: asrMode)
+        } else if !preset.isLocal {
+            refreshLLMSecretPresence(for: preset.id)
+        }
     }
 
     func refreshAllLLMSecretPresence() {
@@ -1068,18 +1121,20 @@ final class AppViewModel: ObservableObject {
             hotkeyRegistrationFailed = !hotkeyManager.configure(preset: settings.hotkeyPreset, custom: settings.activeHotkey)
         }
         syncCancellationHotkey()
+        syncActionHotkeys()
         updateSandboxLiveAssociations()
         return saved
     }
 
-    func beginHotkeyCapture(forCancellation: Bool = false) {
-        capturingCancelKey = forCancellation
+    func beginHotkeyCapture(for role: ShortcutRole = .dictation) {
+        shortcutRole = role
         shortcutWindow = NSApp?.keyWindow
         shortcutError = nil
         pendingModifier = nil
         hotkeyDraft = nil
         capturingHotkey = true
         syncCancellationHotkey()
+        syncActionHotkeys()
         hotkeyManager.unregisterAll()
     }
 
@@ -1087,8 +1142,7 @@ final class AppViewModel: ObservableObject {
         shortcutError = nil
         guard capturingHotkey else { return }
         capturingHotkey = false
-        capturingCancelKey = false
-        defer { syncCancellationHotkey() }
+        defer { syncCancellationHotkey(); syncActionHotkeys() }
         pendingModifier = nil
         hotkeyDraft = nil
         shortcutWindow = nil
@@ -1108,6 +1162,7 @@ final class AppViewModel: ObservableObject {
                 hotkeyDraft = binding
                 shortcutError = settings.conflictsWithTrigger(binding) ? uiText("与听写快捷键重复") : nil
             }
+            if let capturingAction, let hotkeyDraft { shortcutError = settings.shortcutProblem(hotkeyDraft, for: capturingAction) }
         }
         if event.type == .flagsChanged {
             shortcutError = nil
@@ -1120,7 +1175,8 @@ final class AppViewModel: ObservableObject {
         } else if event.type == .keyDown && !event.isARepeat {
             pendingModifier = nil
             hotkeyDraft = CustomHotkey.capture(event)
-            if let prior = settings.customHotkey, hotkeyDraft != nil { hotkeyDraft?.hold = prior.hold }
+            let prior = capturingAction.map { settings.hotkey(for: $0) } ?? settings.customHotkey
+            if let prior, hotkeyDraft != nil { hotkeyDraft?.hold = prior.hold }
             shortcutError = hotkeyDraft == nil ? uiText("未识别这个按键，请换一个") : nil
         }
     }
@@ -1139,8 +1195,50 @@ final class AppViewModel: ObservableObject {
         persistSettings()
     }
 
+    func chooseShortcut(_ shortcut: CustomHotkey, for action: DictationAction) {
+        shortcutRole = .action(action)
+        if let problem = settings.shortcutProblem(shortcut, for: action) {
+            shortcutError = problem
+            return
+        }
+        // Probe the new registration before replacing a working saved binding.
+        registeredShortcuts.removeAll { $0.action == action }
+        if systemHooksEnabled && !actionKeyManager(for: action).configure(preset: settings.hotkeyPreset, custom: shortcut) {
+            cancelHotkeyCapture()
+            syncActionHotkeys()
+            shortcutError = uiText("当前快捷键与其他应用冲突，请换一个组合")
+            return
+        }
+        settings.setHotkey(shortcut, for: action)
+        cancelHotkeyCapture()
+        persistSettings()
+        refreshActiveRewriteSecret()
+    }
+
+    /// Clears the key of the two shortcuts that are always listed, and removes any other.
+    func removeShortcut(for action: DictationAction) {
+        cancelHotkeyCapture()
+        settings.removeShortcut(for: action)
+        persistSettings()
+    }
+
+    func changeShortcut(_ action: DictationAction, to other: DictationAction) {
+        cancelHotkeyCapture()
+        settings.changeShortcut(action, to: other)
+        persistSettings()
+    }
+
+    func changeShortcutHold(_ hold: Bool, for action: DictationAction) {
+        if capturingAction == action { hotkeyDraft?.hold = hold }
+        else if var saved = settings.hotkey(for: action) {
+            saved.hold = hold
+            chooseShortcut(saved, for: action)
+        }
+    }
+
     func chooseCustomHotkey(_ shortcut: CustomHotkey) {
         guard shortcut.isValid else { return }
+        shortcutRole = .dictation
         // Probe the new registration before replacing a working saved binding.
         if systemHooksEnabled && !hotkeyManager.configure(preset: settings.hotkeyPreset, custom: shortcut) {
             if capturingHotkey { cancelHotkeyCapture() }
@@ -1149,7 +1247,6 @@ final class AppViewModel: ObservableObject {
             return
         }
         capturingHotkey = false
-        capturingCancelKey = false
         shortcutWindow = nil
         shortcutError = nil
         hotkeyDraft = nil
@@ -1340,11 +1437,24 @@ final class AppViewModel: ObservableObject {
         directPolishCommitted = true
         cancelPolishTasks(clearPending: false)
         lastPolishFailed = false
-        lastPolishStatus = uiText("已取消润色")
-        commitText(pending.session.editedText, from: pending.session, style: pending.session.primaryStyle,
-                   inSandbox: pending.inSandbox, showToast: true, automatic: true)
+        lastPolishStatus = pending.session.action?.cancelled ?? uiText("已取消润色")
+        insertUnpolished(pending.session, inSandbox: pending.inSandbox, warning: showingOriginal(pending.session.action?.cancelled))
         return true
     }
+
+    /// Falls back to the local version. After a feature shortcut the original is shown but never typed by itself.
+    private func insertUnpolished(_ session: CandidateSession, inSandbox: Bool, warning: String) {
+        guard session.action != nil else {
+            commitText(session.editedText, from: session, style: session.primaryStyle,
+                       inSandbox: inSandbox, showToast: true, automatic: true)
+            return
+        }
+        recordingCommitStyle = nil
+        setHUDMode(.candidates(session), openPanel: !inSandbox || isFloatingPanelVisible, resetDrawer: true)
+        showCandidateWarning(warning)
+    }
+
+    private func showingOriginal(_ reason: String?) -> String { uiText("\(reason ?? "")，这是原文") }
 
     private func preservePendingDirectPolishIfAny() {
         guard let pending = pendingDirectPolish else { return }
@@ -1428,6 +1538,7 @@ final class AppViewModel: ObservableObject {
             return
         }
         hotkeyManager.cancelHeldPress()
+        actionKeyManagers.values.forEach { $0.cancelHeldPress() }
         recordingCommitStyle = .candidateBar
         interruptionNotice = notice
         stopRecordingAndTranscribe()
@@ -1534,7 +1645,8 @@ final class AppViewModel: ObservableObject {
     private func detachPreviousRecording() {
         guard let url = preservedAudioURL, let destination = recordingDestination else { return }
         let clip = PendingRecording(url: url, durationMs: preservedAudioDurationMs,
-            sandbox: preservedAudioSandbox, target: capturedTarget, destination: destination, focus: recordingFocus)
+            sandbox: preservedAudioSandbox, target: capturedTarget, destination: destination, focus: recordingFocus,
+            action: recordingAction)
         if case .transcribing(_, _, false) = hudMode, let task = transcriptionTask {
             finishing[url] = (task, clip)
             transcriptionTask = nil
@@ -1582,6 +1694,7 @@ final class AppViewModel: ObservableObject {
         activeRecordingTargetSandbox = clip.sandbox
         recordingDestination = clip.destination
         recordingFocus = clip.focus
+        recordingAction = clip.action
         recordingCommitStyle = .candidateBar
         preservedAudioURL = clip.url
         preservedAudioDurationMs = clip.durationMs
@@ -1592,12 +1705,38 @@ final class AppViewModel: ObservableObject {
                          target: clip.target, deleteOnSuccess: true)
     }
 
-    func startRecording(inSandbox: Bool) {
+    /// Checked before the microphone opens, so nobody dictates a passage that cannot be handled.
+    private func actionProblem(for bundleID: String) -> String? {
+        if pipeline.isPrivateApp(bundleID: bundleID) { return uiText("隐私应用里的内容不发给大模型") }
+        return pipeline.isRewriteConfigured() ? nil : uiText("请先在「识别与润色」的 AI 润色里选好服务并填写 Key")
+    }
+
+    // Pressed during a dictation, a feature shortcut changes what happens to that one. The last key pressed wins.
+    private func switchAction(to action: DictationAction) -> Bool {
+        guard recorder.isRecording || startTask != nil else { return false }
+        recordingAction = action
+        refreshFloatingPanelSizeIfVisible()
+        return true
+    }
+
+    func toggleAction(_ action: DictationAction) {
+        if switchAction(to: action) {
+            // While another key is held to talk, releasing that key ends the recording as usual.
+            if !isHoldingToTalk { stopRecordingAndTranscribe() }
+        } else {
+            startRecording(inSandbox: false, action: action)
+        }
+    }
+
+    private var isHoldingToTalk: Bool { hotkeyManager.isHolding || actionKeyManagers.values.contains(where: \.isHolding) }
+
+    func startRecording(inSandbox: Bool, action: DictationAction? = nil) {
         guard !recorder.isRecording, startTask == nil else { return }
         preservePendingDirectPolishIfAny()
         preserveUnconfirmedResultIfAny()
         detachPreviousRecording()
         dismissHUD()
+        recordingAction = action
         interruptionNotice = nil
 
         let selfBundle = Bundle.main.bundleIdentifier ?? ""
@@ -1632,6 +1771,15 @@ final class AppViewModel: ObservableObject {
             setHUDMode(.error(info), openPanel: true)
             return
         }
+        if let action, let problem = actionProblem(for: bundleID) {
+            let info = HUDErrorInfo(kind: .generic, title: action.language == nil ? uiText("现在不能润色") : uiText("现在不能翻译"),
+                                    message: uiText("未开始录音。\(problem)。"),
+                                    location: .local, canRetryAudio: false, canRetryRecording: false,
+                                    canOpenMicSettings: false, canOpenAccessibilitySettings: false,
+                                    canRecheckEngine: false, preservedText: nil)
+            setHUDMode(.error(info), openPanel: true)
+            return
+        }
         let captureClient = pipeline.makeASRClient(for: bundleID, metadataOnly: true)
         let loc = captureClient.engineLocation
         let streamClient = usesXASR ? captureClient as? LocalQwenASRClient : nil
@@ -1649,8 +1797,8 @@ final class AppViewModel: ObservableObject {
                 }
                 refreshPermissions()
                 setHUDMode(.recording(appName: appName, scene: scene, location: loc), openPanel: true)
-                if systemHooksEnabled { pipeline.preconnect(for: bundleID) }
-                if settings.aiPolishEnabled && !pipeline.isPrivateApp(bundleID: bundleID) {
+                if systemHooksEnabled { pipeline.preconnect(for: bundleID, requested: action != nil) }
+                if (settings.aiPolishEnabled || action != nil) && !pipeline.isPrivateApp(bundleID: bundleID) {
                     let preset = settings.activeRewritePreset
                     let cfg = settings.rewriteConfig(for: preset.id)
                     if preset.isLocal {
@@ -1682,7 +1830,7 @@ final class AppViewModel: ObservableObject {
     }
 
     func retryRecording() {
-        startRecording(inSandbox: activeRecordingTargetSandbox)
+        startRecording(inSandbox: activeRecordingTargetSandbox, action: recordingAction)
     }
 
     func stopRecordingAndTranscribe() {
@@ -1758,6 +1906,7 @@ final class AppViewModel: ObservableObject {
         detachPreviousRecording()
         dismissHUD()
         isFloatingPanelVisible = keepOpen
+        recordingAction = nil
         activeRecordingTargetSandbox = true
         capturedTarget = nil
         runTranscription(url: url, durationMs: 0, inSandbox: true, target: nil, deleteOnSuccess: false)
@@ -1776,8 +1925,9 @@ final class AppViewModel: ObservableObject {
         let client = pipeline.makeASRClient(for: bundleID, metadataOnly: true)
         let selected = AudioDestination(settings: store.settings, location: client.engineLocation)
         let original = deleteOnSuccess ? recordingDestination : selected
+        let action = recordingAction
         let previous = PendingRecording(url: url, durationMs: durationMs, sandbox: inSandbox,
-            target: target, destination: original ?? selected, focus: recordingFocus)
+            target: target, destination: original ?? selected, focus: recordingFocus, action: action)
         let sceneOverride: SceneMode? = inSandbox ? sandboxScene : nil
 
         let label = client is LocalQwenASRClient ? localASRLabel ?? client.displayName : client.displayName
@@ -1800,7 +1950,7 @@ final class AppViewModel: ObservableObject {
                     target: target
                 )
                 guard !Task.isCancelled else { return }
-                let ruleSession = await pipeline.buildRuleSession(
+                var ruleSession = await pipeline.buildRuleSession(
                     rawText: asr.text,
                     audioDurationMs: durationMs,
                     asrLatencyMs: asr.latencyMs,
@@ -1809,10 +1959,21 @@ final class AppViewModel: ObservableObject {
                     activeAppName: appName,
                     activeBundleID: bundleID,
                     target: target,
-                    sceneOverride: sceneOverride
+                    sceneOverride: sceneOverride,
+                    action: action
                 )
                 guard !Task.isCancelled else { return }
-                if finishing.removeValue(forKey: url) != nil {
+                let willPolish = !asrChanged && pipeline.shouldAutoPolish(
+                    rawText: ruleSession.rawText,
+                    scene: ruleSession.scene,
+                    activeBundleID: ruleSession.activeBundleID,
+                    audioDurationMs: ruleSession.audioDurationMs,
+                    action: action
+                )
+                if finishing[url] != nil {
+                    // The next dictation has started, so this one goes to history. Save what was asked for.
+                    if action != nil, willPolish, let done = await carriedOut(ruleSession) { ruleSession = done }
+                    guard !Task.isCancelled, finishing.removeValue(forKey: url) != nil else { return }
                     if ruleSession.isPrivateApp || pipeline.isPrivateApp(bundleID: bundleID) {
                         pendingRecordings.append(previous)
                         showBanner(uiText("上一段录音可在历史页重试"))
@@ -1833,14 +1994,11 @@ final class AppViewModel: ObservableObject {
                 if deleteOnSuccess { clearPreservedAudio() }
                 if inSandbox && sandboxRawInput == rawInputAtStart { sandboxRawInput = ruleSession.rawText }
                 let openPanel = !inSandbox || isFloatingPanelVisible
-                let willPolish = !asrChanged && pipeline.shouldAutoPolish(
-                    rawText: ruleSession.rawText,
-                    scene: ruleSession.scene,
-                    activeBundleID: ruleSession.activeBundleID,
-                    audioDurationMs: ruleSession.audioDurationMs
-                )
                 if willPolish {
                     deliverSessionWithPolish(ruleSession, inSandbox: inSandbox, openPanel: openPanel)
+                } else if action != nil {
+                    insertUnpolished(ruleSession, inSandbox: inSandbox,
+                                     warning: showingOriginal(actionProblem(for: ruleSession.activeBundleID) ?? uiText("识别设置刚刚变了，这段没有发给大模型")))
                 } else {
                     handleSessionReady(ruleSession, inSandbox: inSandbox, openPanel: openPanel)
                 }
@@ -1972,6 +2130,7 @@ final class AppViewModel: ObservableObject {
         preserveUnconfirmedResultIfAny()
         detachPreviousRecording()
         dismissHUD()
+        recordingAction = nil
         activeRecordingTargetSandbox = true
         capturedTarget = nil
         transcriptionTask = Task {
@@ -2020,6 +2179,17 @@ final class AppViewModel: ObservableObject {
         }
     }
 
+    private func carriedOut(_ session: CandidateSession) async -> CandidateSession? {
+        guard let res = try? await pipeline.runLLMPolish(rawText: session.rawText, scene: session.scene,
+                                                         activeBundleID: session.activeBundleID, action: session.action),
+              !res.text.isEmpty, !res.bypassedForPrivacy else { return nil }
+        var done = session
+        done.cachedLLMPolish = res.text
+        done.rewriteEngineLabel = res.engineLabel
+        done.llmLatencyMs = res.latencyMs
+        return await pipeline.rebuildSession(done, forScene: session.scene)
+    }
+
     private func deliverSessionWithPolish(_ ruleSession: CandidateSession, inSandbox: Bool, openPanel: Bool) {
         let atStart = recordingCommitStyle
         recordingCommitStyle = nil
@@ -2051,7 +2221,8 @@ final class AppViewModel: ObservableObject {
         let polishLocation: EngineLocation = (URL(string: activeEP).map(EngineEndpoint.loopback) == true) ? .local : .cloud
         setHUDMode(.transcribing(engineLabel: settings.activeRewritePreset.localizedShortTitle, location: polishLocation, isPolishing: true), openPanel: openPanel)
 
-        polishTimerTask = Task { [weak self] in
+        // After a feature shortcut there is no local version to type meanwhile. Wait until the request itself gives up.
+        polishTimerTask = ruleSession.action != nil ? nil : Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(budget * 1_000_000_000))
             guard !Task.isCancelled, let self,
                   self.polishRequestID == reqID, !self.directPolishCommitted else { return }
@@ -2065,7 +2236,8 @@ final class AppViewModel: ObservableObject {
                     rawText: ruleSession.rawText,
                     scene: ruleSession.scene,
                     activeBundleID: ruleSession.activeBundleID,
-                    timeoutSeconds: 12
+                    timeoutSeconds: 12,
+                    action: ruleSession.action
                 ))
             } catch {
                 llmResult = .failure(error)
@@ -2091,11 +2263,19 @@ final class AppViewModel: ObservableObject {
                         externalPolishedText: res.text,
                         rewriteEngineLabel: res.engineLabel,
                         llmLatencyMs: res.latencyMs,
+                        action: ruleSession.action,
                         sessionID: ruleSession.id
                     )
                     guard !Task.isCancelled, self.polishRequestID == reqID, !self.directPolishCommitted else { return }
                     if polishedSession.primaryStyle == .aiPolished {
                         self.recordPolishSuccess(res)
+                    } else if let action = polishedSession.action {
+                        self.directPolishCommitted = true
+                        self.pendingDirectPolish = nil
+                        self.lastPolishFailed = true
+                        self.lastPolishStatus = action.language == nil ? uiText("AI 改动较大") : uiText("译文语种不对")
+                        self.insertUnpolished(polishedSession, inSandbox: inSandbox, warning: action.rejected)
+                        return
                     } else {
                         self.lastPolishFailed = true
                         self.lastPolishStatus = uiText("AI 改动较大，已用规则版")
@@ -2125,13 +2305,11 @@ final class AppViewModel: ObservableObject {
                     self.directPolishCommitted = true
                     self.pendingDirectPolish = nil
                     self.recordPolishFailure(err)
-                    self.commitText(ruleSession.editedText, from: ruleSession, style: ruleSession.primaryStyle,
-                                    inSandbox: inSandbox, showToast: true, automatic: true)
+                    self.insertUnpolished(ruleSession, inSandbox: inSandbox, warning: self.showingOriginal(ruleSession.action?.failure(err)))
                 default:
                     self.directPolishCommitted = true
                     self.pendingDirectPolish = nil
-                    self.commitText(ruleSession.editedText, from: ruleSession, style: ruleSession.primaryStyle,
-                                    inSandbox: inSandbox, showToast: true, automatic: true)
+                    self.insertUnpolished(ruleSession, inSandbox: inSandbox, warning: self.showingOriginal(ruleSession.action?.emptyResult))
                 }
             } else {
                 guard case .committed(var toast) = self.hudMode,
@@ -2253,7 +2431,8 @@ final class AppViewModel: ObservableObject {
                     rawText: baseSession.rawText,
                     scene: baseSession.scene,
                     activeBundleID: baseSession.activeBundleID,
-                    timeoutSeconds: timeoutSeconds
+                    timeoutSeconds: timeoutSeconds,
+                    action: baseSession.action
                 )
                 guard !Task.isCancelled, self.polishRequestID == reqID else { return }
                 self.polishTask = nil
@@ -2276,11 +2455,13 @@ final class AppViewModel: ObservableObject {
                         scene: target.scene,
                         settings: self.settings,
                         entries: self.store.entries,
-                        externalPolishedText: res.text
+                        externalPolishedText: res.text,
+                        action: target.action
                     ).candidates.first { $0.style == .aiPolished }?.text ?? res.text
                     target.candidates.removeAll { $0.style == .aiPolished }
                     target.candidates.insert(
-                        CandidateItem(rank: target.candidates.count + 1, style: .aiPolished, text: clean, isRecommended: false, isHighRisk: false, note: uiText("AI 润色")),
+                        CandidateItem(rank: target.candidates.count + 1, style: .aiPolished, text: clean, isRecommended: false, isHighRisk: false,
+                                      note: target.action?.language == nil ? uiText("AI 润色") : uiText("译文")),
                         at: min(1, target.candidates.count)
                     )
                 }
@@ -2288,7 +2469,8 @@ final class AppViewModel: ObservableObject {
                     // Never overwrite the user's manual edits or explicitly rejected polish; offer as alternative.
                     attachAlternative(&current)
                     self.hudMode = .candidates(current)
-                    self.showBanner(uiText("AI 润色已完成，可在「其他候选」中切换"))
+                    self.showBanner(current.action?.language == nil ? uiText("AI 润色已完成，可在「其他候选」中切换")
+                                                               : uiText("翻译已完成，可在「其他候选」中切换"))
                     return
                 }
                 var rebuilt = await self.pipeline.buildRuleSession(
@@ -2305,6 +2487,7 @@ final class AppViewModel: ObservableObject {
                     rewriteEngineLabel: res.engineLabel,
                     llmLatencyMs: res.latencyMs,
                     isPolishing: false,
+                    action: current.action,
                     sessionID: sessionID
                 )
                 guard !Task.isCancelled, self.polishRequestID == reqID else { return }
@@ -2323,7 +2506,7 @@ final class AppViewModel: ObservableObject {
                 self.hudMode = .candidates(rebuilt)
                 let wasDowngraded = rebuilt.edits.contains { $0.kind == .llmRewrite && !$0.applied && $0.protectionNote != nil }
                 if wasDowngraded {
-                    self.showCandidateWarning(uiText("AI 润色改动较大，已保留在「其他候选」供核对"))
+                    self.showCandidateWarning(rebuilt.action?.rejected ?? uiText("AI 润色改动较大，已保留在「其他候选」供核对"))
                 }
                 self.refreshFloatingPanelSizeIfVisible(editable: true)
             } catch is CancellationError {
@@ -2337,7 +2520,7 @@ final class AppViewModel: ObservableObject {
                 let short = (error as? RewriteError)?.shortLabel ?? uiText("润色失败")
                 current.llmStatusNote = short
                 self.hudMode = .candidates(current)
-                self.showCandidateWarning(uiText("AI 润色失败（\(short)），已保留规则版"))
+                self.showCandidateWarning(current.action.map { self.showingOriginal($0.failure(error)) } ?? uiText("AI 润色失败（\(short)），已保留规则版"))
             }
         }
     }
@@ -2368,7 +2551,7 @@ final class AppViewModel: ObservableObject {
               let idx = session.edits.firstIndex(where: { $0.id == id }) else { return }
         func render(_ edits: [TextEditItem]) -> String {
             ChineseFormatter.recomputeText(rawText: session.rawText, edits: edits,
-                                           settings: settings, scene: session.scene)
+                                           settings: settings, scene: session.scene, action: session.action)
         }
         let baseline = render(session.edits)
         session.edits[idx].applied.toggle()
@@ -3216,6 +3399,7 @@ final class AppViewModel: ObservableObject {
     func cancelDictationByKey() {
         guard canCancelDictation, !capturingHotkey else { return }
         hotkeyManager.cancelHeldPress()
+        actionKeyManagers.values.forEach { $0.cancelHeldPress() }
         if case .transcribing(_, _, true) = hudMode { cancelPolishTasks() }
         cancelTranscription()
     }
@@ -3224,8 +3408,9 @@ final class AppViewModel: ObservableObject {
         guard systemHooksEnabled else { return }
         let binding = canCancelDictation && !capturingHotkey ? settings.activeCancelHotkey : nil
         let held: UInt8
-        if case .recording = hudMode { held = settings.heldTriggerModifiers }
-        else { held = startTask == nil ? 0 : settings.heldTriggerModifiers }
+        let trigger = actionKeyManagers.first { $0.value.isHolding }.flatMap { settings.hotkey(for: $0.key)?.heldModifiers } ?? settings.heldTriggerModifiers
+        if case .recording = hudMode { held = trigger }
+        else { held = startTask == nil ? 0 : trigger }
         guard registeredCancelKey != binding || registeredHeldModifiers != held else { return }
         registeredCancelKey = binding
         registeredHeldModifiers = held
@@ -3240,11 +3425,70 @@ final class AppViewModel: ObservableObject {
         if !primary || !whileHeld { showBanner(uiText("当前快捷键与其他应用冲突，请换一个组合")) }
     }
 
+    private func syncActionHotkeys() {
+        guard systemHooksEnabled else { return }
+        let wanted = capturingHotkey ? [] : settings.activeDictationShortcuts
+        guard registeredShortcuts != wanted || !failedShortcuts.isEmpty else { return }
+        // Free every key that changes hands before taking any.
+        for (action, manager) in actionKeyManagers
+        where !wanted.contains(where: { $0.action == action && registeredShortcuts.contains($0) }) {
+            manager.unregisterAll()
+        }
+        var failed: Set<DictationAction> = []
+        for shortcut in wanted where !registeredShortcuts.contains(shortcut) || failedShortcuts.contains(shortcut.action) {
+            guard let key = shortcut.hotkey else { continue }
+            if !actionKeyManager(for: shortcut.action).configure(preset: settings.hotkeyPreset, custom: key) {
+                failed.insert(shortcut.action)
+            }
+        }
+        registeredShortcuts = wanted
+        if failedShortcuts != failed { failedShortcuts = failed }
+        hotkeyManager.companions = wanted.compactMap(\.hotkey)
+        for (action, manager) in actionKeyManagers { manager.companions = wanted.filter { $0.action != action }.compactMap(\.hotkey) }
+    }
+
+    private func actionKeyManager(for action: DictationAction) -> HotkeyManager {
+        if let manager = actionKeyManagers[action] { return manager }
+        let manager = HotkeyManager()
+        manager.onToggle = { [weak self, weak manager] in
+            self?.forgetTaps(except: manager)
+            self?.toggleAction(action)
+        }
+        manager.onHoldStart = { [weak self, weak manager] in
+            guard let self else { return }
+            self.forgetTaps(except: manager)
+            if !self.switchAction(to: action) { self.startRecording(inSandbox: false, action: action) }
+        }
+        manager.onHoldEnd = { [weak self] in
+            guard let self, !self.isHoldingToTalk else { return }
+            self.stopRecordingAndTranscribe()
+        }
+        manager.onHoldCancel = { [weak self] in self?.dismissHUD() }
+        actionKeyManagers[action] = manager
+        return manager
+    }
+
+    private func forgetTaps(except used: HotkeyManager?) {
+        for manager in [hotkeyManager] + actionKeyManagers.values where manager !== used { manager.forgetTap() }
+    }
+
     private func setupHotkeys() {
         cancelKeyManager.onToggle = { [weak self] in self?.cancelDictationByKey() }
         heldCancelKeyManager.onToggle = cancelKeyManager.onToggle
+        syncActionHotkeys()
         hotkeyManager.onToggle = { [weak self] in
-            self?.toggleRecording(inSandbox: false)
+            guard let self else { return }
+            self.forgetTaps(except: self.hotkeyManager)
+            if self.actionKeyManagers.values.contains(where: \.isHolding) {
+                // The held key was only the start of this combination, such as Right Option in ⌥Space.
+                self.actionKeyManagers.values.forEach { $0.cancelHeldPress() }
+                if self.recorder.isRecording || self.startTask != nil {
+                    self.recordingAction = nil
+                    self.refreshFloatingPanelSizeIfVisible()
+                    return
+                }
+            }
+            self.toggleRecording(inSandbox: false)
         }
         hotkeyManager.onHoldStart = { [weak self] in
             self?.startRecording(inSandbox: false)

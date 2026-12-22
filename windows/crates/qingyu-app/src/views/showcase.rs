@@ -1,7 +1,9 @@
 use std::time::Instant;
 
 use egui::{vec2, Align, Color32, Frame, Layout, Margin, RichText, ScrollArea};
-use qingyu_core::{ui_text, EngineLocation, FocusTarget, SceneMode};
+use qingyu_core::{
+    ui_text, CandidateSession, ChineseFormatter, DictationAction, EngineLocation, FocusTarget, RewriteToneStyle, SceneMode,
+};
 use qingyu_platform::FocusSnapshot;
 
 use crate::hud::{
@@ -104,6 +106,7 @@ pub fn render_hud_showcase(ctx: &egui::Context, theme: &Theme, state: &AppState)
                             &ui_text("微信"),
                             SceneMode::Chat,
                             EngineLocation::Local,
+                            None,
                             3.4,
                             &SAMPLE_LEVELS,
                             false,
@@ -118,6 +121,7 @@ pub fn render_hud_showcase(ctx: &egui::Context, theme: &Theme, state: &AppState)
                             "Qwen3-ASR 0.6B",
                             EngineLocation::Local,
                             false,
+                            None,
                             false,
                             false,
                             &mut dummy,
@@ -178,6 +182,40 @@ pub fn render_hud_showcase(ctx: &egui::Context, theme: &Theme, state: &AppState)
                         render_error_card(ui, theme, &err, false, &mut dummy);
                     });
                 });
+            });
+        });
+}
+
+pub fn render_shortcuts_showcase(ctx: &egui::Context, theme: &Theme, state: &AppState) {
+    let bg = if theme.dark { Color32::from_rgb(10, 10, 10) } else { Color32::from_rgb(232, 227, 222) };
+    let session = |action, result: Option<&str>| {
+        let raw = "嗯，明天下午三点半我们开产品评审会，记得带上资料。";
+        let base = state.build_showcase_session(raw, SceneMode::Chat, &ui_text("微信"), 410);
+        let out = ChineseFormatter::format_for_action(raw, base.scene, &state.settings, &state.entries, result, Some(action));
+        CandidateSession {
+            edited_text: out.primary_text, primary_style: out.primary_style, candidates: out.candidates, edits: out.edits,
+            associations: Vec::new(), cached_llm_polish: result.map(str::to_owned), action: Some(action), ..base
+        }
+    };
+    let columns = [
+        (DictationAction::Translate(qingyu_core::TranslationLanguage::English),
+         "We're having the product review tomorrow at 3:30 p.m. Don't forget to bring your materials."),
+        (DictationAction::Style(RewriteToneStyle::Warm), "明天下午三点半我们一起开产品评审会哦，记得带上资料。"),
+    ];
+    egui::CentralPanel::default()
+        .frame(Frame::new().fill(bg).inner_margin(Margin::same(26)))
+        .show(ctx, |ui| {
+            ui.columns(2, |uis| for (i, (action, result)) in columns.into_iter().enumerate() {
+                let ui = &mut uis[i];
+                ui.spacing_mut().item_spacing.y = 18.0;
+                let (logo, mut dummy) = (state.logo_texture.as_ref(), Vec::new());
+                render_recording_capsule(ui, theme, logo, &ui_text("微信"), SceneMode::Chat, EngineLocation::Local, Some(action),
+                                         3.4, &SAMPLE_LEVELS, false, false, &mut dummy);
+                render_transcribing_capsule(ui, theme, logo, "DeepSeek", EngineLocation::Cloud, true, Some(action),
+                                            false, false, &mut dummy);
+                for (id, session) in [("done", session(action, Some(result))), ("original", session(action, None))] {
+                    render_candidate_hud(ui, theme, logo, &session, None, None, false, false, &format!("{id}{i}"), &mut dummy);
+                }
             });
         });
 }

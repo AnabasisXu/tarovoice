@@ -272,7 +272,8 @@ public final class DictationPipeline {
     public func makeOpenAIRewriter(
         presetID: String? = nil,
         config: RewriteProviderConfig? = nil,
-        timeoutSeconds: Double = 12
+        timeoutSeconds: Double = 12,
+        action: DictationAction? = nil
     ) -> OpenAICompatibleRewriter {
         let s = store.settings
         let id = presetID ?? s.rewritePresetID
@@ -287,26 +288,27 @@ public final class DictationPipeline {
             privateAppBundleIDs: s.privateAppBundleIDs,
             timeoutSeconds: timeoutSeconds,
             intensity: s.rewriteIntensity,
-            toneStyle: s.rewriteToneStyle,
+            toneStyle: action?.tone ?? s.rewriteToneStyle,
             customInstruction: s.rewriteCustomInstruction,
+            translation: action?.language,
             settings: s
         )
     }
 
     /// The online services this dictation may use: only those the user has authorised and configured.
-    func onlineEndpoints(for bundleID: String) -> (speech: String?, polish: String?) {
+    func onlineEndpoints(for bundleID: String, requested: Bool = false) -> (speech: String?, polish: String?) {
         guard !isPrivateApp(bundleID: bundleID) else { return (nil, nil) }
         let s = store.settings
         let cfg = s.cloudConfig(for: s.asrMode)
         let speech = s.asrMode != .localQwenHTTP && s.isUploadConsented(for: s.asrMode) && s.asrMode.acceptsEndpoint(cfg.endpoint)
             && resolveCredentials(for: s.asrMode, config: cfg, metadataOnly: true).hasPrimary
-        let polish = (s.aiPolishEnabled || s.rewriteMode == .openAICompatibleLLM) && isRewriteConfigured()
+        let polish = (requested || s.aiPolishEnabled || s.rewriteMode == .openAICompatibleLLM) && isRewriteConfigured()
         return (speech ? cfg.endpoint : nil, polish ? s.effectiveRewriteEndpoint(for: s.rewritePresetID) : nil)
     }
 
     /// Call when recording starts. See `EngineEndpoint.preconnect`.
-    public func preconnect(for bundleID: String) {
-        let (speech, polish) = onlineEndpoints(for: bundleID)
+    public func preconnect(for bundleID: String, requested: Bool = false) {
+        let (speech, polish) = onlineEndpoints(for: bundleID, requested: requested)
         if let speech { Task { [session] in await EngineEndpoint.preconnect(speech, session: session) } }
         if let polish { Task { await EngineEndpoint.preconnect(polish, session: OpenAICompatibleRewriter.sharedSession) } }
     }
@@ -334,9 +336,14 @@ public final class DictationPipeline {
         rawText: String,
         scene: SceneMode,
         activeBundleID: String,
-        audioDurationMs: Int = 0
+        audioDurationMs: Int = 0,
+        action: DictationAction? = nil
     ) -> Bool {
         let s = store.settings
+        if action != nil {
+            // Asked for by pressing its key, so the switch and thresholds for automatic polish do not apply.
+            return !isPrivateApp(bundleID: activeBundleID) && ChineseFormatter.effectiveCharCount(rawText) > 0 && isRewriteConfigured()
+        }
         guard s.aiPolishEnabled || s.rewriteMode == .openAICompatibleLLM else { return false }
         guard !isPrivateApp(bundleID: activeBundleID) else { return false }
         guard scene != .coding else { return false }
@@ -419,8 +426,10 @@ public final class DictationPipeline {
         rawText: String,
         scene: SceneMode,
         activeBundleID: String,
-        timeoutSeconds: Double = 12
+        timeoutSeconds: Double = 12,
+        action: DictationAction? = nil
     ) async throws -> RewriteResult? {
+        let timeoutSeconds = action == nil ? timeoutSeconds : max(timeoutSeconds, DictationAction.timeoutSeconds(for: rawText))
         guard !isPrivateApp(bundleID: activeBundleID) else { return nil }
         let settings = store.settings
         let entries = store.entries
@@ -436,7 +445,7 @@ public final class DictationPipeline {
         }
         try Task.checkCancellation()
         guard !prepared.isEmpty else { return nil }
-        let rewriter = makeOpenAIRewriter(timeoutSeconds: timeoutSeconds)
+        let rewriter = makeOpenAIRewriter(timeoutSeconds: timeoutSeconds, action: action)
         return try await rewriter.rewrite(
             preparedText: prepared,
             scene: scene,
@@ -463,6 +472,7 @@ public final class DictationPipeline {
         isPolishing: Bool = false,
         polishRejected: Bool = false,
         llmStatusNote: String? = nil,
+        action: DictationAction? = nil,
         sessionID: UUID = UUID()
     ) async -> CandidateSession {
         let activeBundleID = target?.bundleID ?? activeBundleID
@@ -482,7 +492,8 @@ public final class DictationPipeline {
                 scene: effectiveScene,
                 settings: settings,
                 entries: entries,
-                externalPolishedText: effectiveExternal
+                externalPolishedText: effectiveExternal,
+                action: action
             )
             let associations = settings.enableAssociations
                 ? ChineseFormatter.predictAssociations(
@@ -525,7 +536,8 @@ public final class DictationPipeline {
             isPolishing: isPolishing,
             polishRejected: polishRejected,
             cachedLLMPolish: effectiveExternal,
-            llmStatusNote: llmStatusNote
+            llmStatusNote: llmStatusNote,
+            action: action
         )
     }
 
@@ -603,6 +615,7 @@ public final class DictationPipeline {
             isPolishing: session.isPolishing,
             polishRejected: session.polishRejected,
             llmStatusNote: session.llmStatusNote,
+            action: session.action,
             sessionID: session.id
         )
     }

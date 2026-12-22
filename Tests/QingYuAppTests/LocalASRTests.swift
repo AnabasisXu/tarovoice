@@ -15,6 +15,14 @@ final class LocalASRTests: XCTestCase {
         XCTAssertNotEqual(LocalSetup.modelURL, LocalSetup.senseVoiceModelURL)
     }
 
+    func testParaformerSetupIsIndependentOfOtherModels() {
+        let prompt = LocalSetup.paraformerPrompt
+        XCTAssertTrue(prompt.contains(LocalSetup.guideURL.absoluteString + "#paraformer"))
+        XCTAssertTrue(prompt.contains("Paraformer") && prompt.contains("18415"))
+        XCTAssertFalse(prompt.contains("千问") || prompt.contains("SenseVoice") || prompt.contains("\n"))
+        XCTAssertTrue(LocalSetup.paraformerModelURL.absoluteString.contains("paraformer-zh-small"))
+    }
+
     func testSeparateRuntimeAndWeightsDiscovery() throws {
         let fs = FileManager.default
         let home = fs.temporaryDirectory.appendingPathComponent(UUID().uuidString)

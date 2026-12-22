@@ -39,7 +39,7 @@ use crate::state::{AppState, HUDMode, LauncherState, PreviewConfig, PreviewRunne
 use crate::theme::FloatingChrome;
 use crate::views::main_window::render_main_window;
 use crate::views::sandbox::apply_hud_actions;
-use crate::views::showcase::{render_hud_showcase, render_panels_showcase};
+use crate::views::showcase::{render_hud_showcase, render_panels_showcase, render_shortcuts_showcase};
 
 const MAIN_WINDOW_TITLE: &str = "清语输入法 — TaroVoice";
 const MAIN_WINDOW_TITLES: &[&str] = &[
@@ -663,6 +663,7 @@ impl eframe::App for QingYuEframeApp {
             match screen {
                 "hud_showcase" => render_hud_showcase(ctx, &theme, &self.state),
                 "panels_showcase" => render_panels_showcase(ctx, &theme, &self.state),
+                "hud_shortcuts" => render_shortcuts_showcase(ctx, &theme, &self.state),
                 _ => render_main_window(ctx, &theme, &mut self.state),
             }
             self.step_preview_runner(ctx);
@@ -753,7 +754,8 @@ impl QingYuEframeApp {
         } else {
             hud_theme.floating_border()
         };
-        let min_est = if use_transparent { vec2(170.0, 68.0) } else { vec2(140.0, 48.0) };
+        // Below the height of the lowest bar (42 pt). A larger floor leaves a gap under its content.
+        let min_est = vec2(140.0, 40.0) + egui::Vec2::splat(2.0 * pad as f32);
         let est_size = self.state.hud_last_size.max(min_est);
         let mon = self.state.active_monitor();
         let mon_scale = mon.scale_factor.max(1.0) as f64;
@@ -829,6 +831,7 @@ impl QingYuEframeApp {
                                     &hud_theme,
                                     self.state.logo_texture.as_ref(),
                                     &self.state.hud_mode,
+                                    self.state.recording_action,
                                     &bars,
                                     elapsed,
                                     warning,

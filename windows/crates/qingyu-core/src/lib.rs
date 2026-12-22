@@ -1,5 +1,6 @@
 pub mod asr;
 pub mod cloud_asr;
+pub mod dictation_action;
 pub mod diff;
 pub mod focus_guard;
 pub mod formatter;
@@ -38,7 +39,7 @@ pub use i18n::{
 };
 pub use local_install::{
     is_valid_model_dir, sense_voice_setup_prompt, setup_prompt, SENSE_VOICE_MODEL_URL, LocalASRInstallation, LOCAL_ASR_GUIDE_URL,
-    MODEL_DOWNLOAD_URL, XASR_MODEL_URL, xasr_setup_prompt,
+    MODEL_DOWNLOAD_URL, PARAFORMER_MODEL_URL, paraformer_setup_prompt, XASR_MODEL_URL, xasr_setup_prompt,
 };
 pub use models::{
     default_private_apps, has_query_or_userinfo, is_bundle_identifier, normalize_private_app_entry,
@@ -75,6 +76,7 @@ pub use scene::AppSceneDetector;
 pub use store::{
     ImportApplyResult, JsonImportResult, LexiconStore, PendingDraft, StoreSnapshot, HISTORY_CAP,
 };
+pub use dictation_action::{DictationAction, DictationShortcut, TranslationLanguage};
 pub use update_check::{
     check_latest_release, download_and_verify_asset, env_update_api_base, format_byte_size,
     is_loopback_http, parse_sha256_sums, sha256_hex, should_auto_check, ReleaseAsset, ReleaseInfo,

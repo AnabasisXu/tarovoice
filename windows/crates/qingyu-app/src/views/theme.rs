@@ -277,6 +277,7 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                                         &ui_text("微信"),
                                         SceneMode::Chat,
                                         EngineLocation::Local,
+                                        None,
                                         3.4,
                                         &SAMPLE_LEVELS,
                                         false,

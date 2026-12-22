@@ -238,6 +238,66 @@ fn cancel_key_editor_is_independent_and_can_restore_escape() {
 }
 
 #[test]
+fn feature_shortcuts_are_recorded_added_changed_and_removed() {
+    use qingyu_core::{CustomHotkey, DictationAction::{Style, Translate}, RewriteToneStyle::{Strict, Warm}, TranslationLanguage::*};
+    let mut page = Page::open(AppTab::Permissions);
+    let trigger = page.stored().hotkey_title();
+    // The match on the same line as the given choice.
+    let on_row = |page: &Page, choice: &str, text: &str| {
+        let line = page.rect(choice).center().y;
+        page.find(text).into_iter().find(|r| (r.center().y - line).abs() < 12.0).unwrap_or_else(|| panic!("{text} next to {choice}")).center()
+    };
+    let key = |key| CustomHotkey { key, modifiers: 2, hold: false };
+    assert!(page.shows("English") && page.shows("温暖亲和"), "one of each is always listed");
+
+    // The first translation.
+    let record = on_row(&page, "English", "录制快捷键");
+    page.click_at(record);
+    assert!(page.state.capturing_action == Some(Translate(English)) && !page.state.capturing_cancel_key);
+    page.state.hotkey_draft = Some(key(32));
+    page.frame(vec![]);
+    assert!(page.shows("与听写快捷键重复") && !page.shows("保存"));
+    page.state.hotkey_draft = Some(key(49));
+    page.frame(vec![]);
+    page.click("保存");
+    assert_eq!(page.stored().active_dictation_shortcuts(), [(Translate(English), key(49))]);
+    assert_eq!(page.stored().hotkey_title(), trigger, "the dictation key stays");
+    assert!(page.shows("AI 润色服务还没有配置好，这些快捷键暂时用不了。"));
+
+    // One more. It cannot take a key that is in use, and is only listed once it has its own.
+    page.click("添加翻译或风格");
+    page.click("风格：严谨专业");
+    page.state.hotkey_draft = Some(key(49));
+    page.frame(vec![]);
+    assert!(page.shows("与「翻译成 English」的按键重复") && !page.shows("保存"));
+    page.click("取消");
+    assert!(!page.shows("严谨专业") && page.stored().added_shortcuts().is_empty());
+    page.click("添加翻译或风格");
+    page.click("风格：严谨专业");
+    page.state.hotkey_draft = Some(key(50));
+    page.frame(vec![]);
+    page.click("保存");
+    assert_eq!(page.stored().hotkey_for(Style(Strict)), Some(key(50)));
+
+    // Another language for the same key, then held to talk.
+    page.click("English");
+    page.click("日本語");
+    let hold = on_row(&page, "日本語", "按住说话");
+    page.click_at(hold);
+    assert_eq!(page.stored().hotkey_for(Translate(Japanese)), Some(CustomHotkey { hold: true, ..key(49) }));
+
+    let link = page.rect("去设置"); // Its box starts where the line does.
+    page.click_at(pos2(link.right() - 6.0, link.center().y));
+    assert_eq!(page.state.selected_tab, AppTab::Engines);
+    page.state.selected_tab = AppTab::Permissions;
+    page.frame(vec![]);
+    page.click("清除");
+    page.click("删除");
+    assert_eq!(page.stored().dictation_shortcuts.iter().map(|s| (s.action, s.hotkey)).collect::<Vec<_>>(),
+               [(Translate(Japanese), None), (Style(Warm), None)]);
+}
+
+#[test]
 fn custom_shortcut_can_be_saved_cancelled_and_reselected() {
     use qingyu_core::{CustomHotkey, HotkeyTriggerMode};
     let mut page = Page::open(AppTab::Permissions);
@@ -280,8 +340,28 @@ fn local_switch_persists_and_never_enables_uploads() {
     use qingyu_core::LocalQwenASRClient;
     let mut page = Page::open(AppTab::Engines);
     assert_eq!(page.stored().local_qwen_url, LocalQwenASRClient::SHARED_ADDRESS);
-    assert!(page.rect("SenseVoice").right() < page.rect("X-ASR").left());
+    assert!(page.rect("SenseVoice").right() < page.rect("Paraformer").left());
+    assert!(page.rect("Paraformer").right() < page.rect("X-ASR").left());
     assert!(page.rect("X-ASR").right() < page.rect("Qwen3-ASR").left());
+    page.click("Paraformer");
+    assert_eq!(page.stored().local_qwen_url, LocalQwenASRClient::PARAFORMER_ADDRESS);
+    assert_eq!(page.state.current_asr_title(), "Paraformer");
+    // No punctuation from this model, so the polish hint stays up even before the service runs.
+    let polish_tip = "适合旧电脑，以中文为主。不加标点，强烈建议开启 AI 润色。";
+    for ready in [false, true] {
+        page.state.engine_health = qingyu_core::EngineHealth::new(ready, qingyu_core::EngineLocation::Local,
+            "Paraformer", "127.0.0.1:18415", None,
+            Some(if ready { qingyu_core::LocalServiceState::Shared } else { qingyu_core::LocalServiceState::Offline }));
+        page.state.engine_health.is_paraformer = ready;
+        page.frame(vec![]);
+        page.frame(vec![]);
+        assert!(page.shows(polish_tip));
+        assert_eq!(page.shows("设置本机 Paraformer"), !ready);
+    }
+    page.click(polish_tip);
+    assert_eq!(page.state.engines_ui.page, EnginesPage::Polish);
+    assert!(!page.stored().ai_polish_enabled);
+    page.click("语音识别");
     page.click("X-ASR");
     assert_eq!(page.stored().local_qwen_url, LocalQwenASRClient::XASR_ADDRESS);
     assert_eq!(page.state.current_asr_title(), "X-ASR");

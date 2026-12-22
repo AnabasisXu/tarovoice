@@ -5,6 +5,7 @@ use std::sync::OnceLock;
 use fancy_regex::Regex as FancyRegex;
 use regex::Regex;
 
+use crate::dictation_action::DictationAction;
 use crate::diff::{DiffSegment, TextDiff};
 use crate::i18n::{ui_text, ui_text_fmt};
 use crate::models::{
@@ -430,6 +431,18 @@ impl ChineseFormatter {
         entries: &[LexiconEntry],
         external_polished_text: Option<&str>,
     ) -> FormatOutput {
+        Self::format_for_action(raw_text, scene, settings, entries, external_polished_text, None)
+    }
+
+    /// `action` is set when `external_polished_text` was asked for with a feature shortcut.
+    pub fn format_for_action(
+        raw_text: &str,
+        scene: SceneMode,
+        settings: &AppSettings,
+        entries: &[LexiconEntry],
+        external_polished_text: Option<&str>,
+        action: Option<DictationAction>,
+    ) -> FormatOutput {
         let trimmed_raw = raw_text.trim();
         if trimmed_raw.is_empty() {
             return FormatOutput {
@@ -444,6 +457,7 @@ impl ChineseFormatter {
             };
         }
 
+        let language = action.and_then(DictationAction::language);
         let effective_scene = if scene == SceneMode::Auto {
             SceneMode::General
         } else {
@@ -608,21 +622,34 @@ impl ChineseFormatter {
         let normalized_ai = external_polished_text
             .map(str::trim).filter(|s| !s.is_empty())
             .map(|s| Self::finalize_typography(s, settings, coding_mode));
+        // Never put a Chinese spelling back into a translation, where the name is written differently on purpose.
+        let spellings: Vec<LexiconEntry> = if language.is_none() { Vec::new() } else {
+            entries.iter().filter(|e| !e.term.chars().any(PinyinHelper::is_cjk_char)).cloned().collect()
+        };
         let restorations = normalized_ai.as_deref().filter(|_| !coding_mode)
-            .map(|s| spelling_edits(s, &after_safe_aliases, entries)).unwrap_or_default();
+            .map(|s| spelling_edits(s, &after_safe_aliases, if language.is_none() { entries } else { &spellings }))
+            .unwrap_or_default();
+        let ai_punct = settings.punctuation_style_for(effective_scene, action);
         let external_norm_owned = normalized_ai.as_deref().map(|s| applying_aliases(&restorations, s));
         let external_clean_owned = external_norm_owned.as_deref().map(|norm| {
-            if effective_punct == PunctuationStyle::Standard {
+            if ai_punct == PunctuationStyle::Standard {
                 norm.to_string()
             } else {
-                Self::apply_punctuation_style(norm, effective_punct)
+                Self::apply_punctuation_style(norm, ai_punct)
             }
         });
         let external_clean = external_clean_owned.as_deref();
         let mut llm_applied = false;
         if let (Some(ext_norm), Some(ext)) = (external_norm_owned.as_deref(), external_clean) {
-            if !ext.is_empty() && (ext != rule_working || !restorations.is_empty()) {
-                let quality_note = if let Some(note) = Self::language_review_note(
+            if action.is_some() && ext == rule_working
+                && language.and_then(|l| Self::translation_review_note(ext, l)).is_none()
+            {
+                llm_applied = true; // Asked for, and it already reads that way.
+            } else if !ext.is_empty() && (ext != rule_working || !restorations.is_empty()) {
+                let quality_note = if let Some(language) = language {
+                    // Length, numerals and negation words all change between languages, so only the language is checked.
+                    Self::translation_review_note(ext_norm, language)
+                } else if let Some(note) = Self::language_review_note(
                     &after_safe_aliases, ext_norm, &settings.rewrite_custom_instruction,
                 ) {
                     Some(note)
@@ -631,7 +658,7 @@ impl ChineseFormatter {
                         &after_safe_aliases,
                         ext_norm,
                         settings.rewrite_intensity,
-                        settings.rewrite_tone_style,
+                        action.and_then(DictationAction::tone).unwrap_or(settings.rewrite_tone_style),
                     )
                 } else if Self::effective_char_count(ext_norm) == 0 {
                     Some(ui_text("润色结果为空"))
@@ -639,9 +666,11 @@ impl ChineseFormatter {
                     None
                 };
                 let is_acceptable = quality_note.is_none();
-                let reason = match quality_note.as_deref() {
-                    None => ui_text("AI 语义润色"),
-                    Some(note) => ui_text_fmt("AI 润色（{0}）", &[note]),
+                let reason = match (language, quality_note.as_deref()) {
+                    (Some(l), None) => ui_text_fmt("翻译成 {0}", &[l.title()]),
+                    (Some(_), Some(note)) => ui_text_fmt("翻译（{0}）", &[note]),
+                    (None, None) => ui_text("AI 语义润色"),
+                    (None, Some(note)) => ui_text_fmt("AI 润色（{0}）", &[note]),
                 };
                 edits.push(TextEditItem::new(
                     next_id("llm"),
@@ -661,11 +690,11 @@ impl ChineseFormatter {
                         edit.reason = edit.kind.label();
                         edits.push(edit);
                     }
-                    if effective_punct != PunctuationStyle::Standard
+                    if ai_punct != PunctuationStyle::Standard
                         && !added_punct_style_edit
                         && ext != ext_norm
                     {
-                        let p_reason = if effective_punct == PunctuationStyle::Spaced {
+                        let p_reason = if ai_punct == PunctuationStyle::Spaced {
                             ui_text("空格断句（聊天风）")
                         } else {
                             ui_text("极简留空（无标点）")
@@ -689,7 +718,9 @@ impl ChineseFormatter {
         }
 
         // Step 8: Homophone & near-homophone suggestions (never silently applied)
-        let corrections = if settings.enable_homophone_hints {
+        // Both hints below read Chinese speech. A translation was written, not heard.
+        let translated = language.is_some() && llm_applied;
+        let corrections = if settings.enable_homophone_hints && !translated {
             Self::find_correction_hints(&working, entries, settings.enable_fuzzy_pinyin)
         } else {
             Vec::new()
@@ -722,9 +753,11 @@ impl ChineseFormatter {
         }
 
         // Step 9: Spoken number ITN suggestions (strictly suggestion-only)
-        for mut suggestion in spoken_number_suggestions(&working, settings.auto_space_cjk) {
-            suggestion.id = next_id("number");
-            edits.push(suggestion);
+        if !translated {
+            for mut suggestion in spoken_number_suggestions(&working, settings.auto_space_cjk) {
+                suggestion.id = next_id("number");
+                edits.push(suggestion);
+            }
         }
 
         let primary_text = if working.is_empty() {
@@ -764,7 +797,9 @@ impl ChineseFormatter {
             primary_style,
             primary_text.clone(),
             false,
-            Some(if llm_applied {
+            Some(if translated {
+                ui_text("译文")
+            } else if llm_applied {
                 ui_text("AI 润色")
             } else {
                 build_primary_note(&edits)
@@ -775,7 +810,7 @@ impl ChineseFormatter {
                 CandidateStyle::Polished,
                 rule_working,
                 false,
-                Some(ui_text("本地规则整理")),
+                Some(ui_text(if translated { "未翻译" } else { "本地规则整理" })),
             ));
         }
         if let Some(sc) = styled_self_corrected {
@@ -792,7 +827,7 @@ impl ChineseFormatter {
                     CandidateStyle::AiPolished,
                     ext.to_string(),
                     true,
-                    Some(ui_text("AI 润色 · 请核对")),
+                    Some(ui_text(if language.is_some() { "译文 · 请核对" } else { "AI 润色 · 请核对" })),
                 ));
             }
         }
@@ -832,6 +867,12 @@ impl ChineseFormatter {
                 false,
                 Some(ui_text("原始听写")),
             ));
+        }
+        if translated {
+            // Rewordings of the original are no alternative to a translation. The original itself stays.
+            raw_candidates.retain(|c| {
+                matches!(c.0, CandidateStyle::AiPolished | CandidateStyle::Polished | CandidateStyle::Raw)
+            });
         }
 
         let mut items: Vec<CandidateItem> = Vec::new();
@@ -897,6 +938,16 @@ impl ChineseFormatter {
         settings: &AppSettings,
         scene: SceneMode,
     ) -> String {
+        Self::recompute_for_action(raw_text, edits, settings, scene, None)
+    }
+
+    pub fn recompute_for_action(
+        raw_text: &str,
+        edits: &[TextEditItem],
+        settings: &AppSettings,
+        scene: SceneMode,
+        action: Option<DictationAction>,
+    ) -> String {
         if !edits.iter().any(|e| e.applied) {
             return raw_text.to_string();
         }
@@ -912,7 +963,7 @@ impl ChineseFormatter {
             {
                 out = replace_exact_once_or_all(&out, &edit.original, &edit.replacement);
             }
-            let effective_punct = settings.effective_punctuation_style(scene);
+            let effective_punct = settings.punctuation_style_for(scene, action);
             if effective_punct != PunctuationStyle::Standard {
                 let tone_edit = edits.iter().find(|e| e.kind == EditKind::TonePolish);
                 if tone_edit.is_none_or(|e| e.applied) {

@@ -82,6 +82,8 @@ struct PermissionsView: View {
 
                             CustomShortcutRow(viewModel: viewModel)
                             Divider()
+                            ActionShortcutList(viewModel: viewModel)
+                            Divider()
                             CancelShortcutRow(viewModel: viewModel)
                             if viewModel.hotkeyRegistrationFailed {
                                 Label(uiText("快捷键注册失败，请检查按键冲突或切换组合后重试"), systemImage: "exclamationmark.triangle")
@@ -389,7 +391,7 @@ struct CustomShortcutRow: View {
     @ObservedObject var viewModel: AppViewModel
 
     var body: some View {
-        let recording = viewModel.capturingHotkey && !viewModel.capturingCancelKey
+        let recording = viewModel.capturingHotkey && viewModel.shortcutRole == .dictation
         let binding = recording ? viewModel.hotkeyDraft : viewModel.settings.customHotkey
         let active = !recording && viewModel.settings.activeHotkey != nil
         VStack(alignment: .leading, spacing: 5) {
@@ -429,8 +431,8 @@ struct CustomShortcutRow: View {
             }
             .controlSize(.large)
             .frame(minHeight: 36)
-            .disabled(viewModel.capturingCancelKey)
-            if let message = viewModel.shortcutError, !viewModel.capturingCancelKey {
+            .disabled(viewModel.capturingHotkey && !recording)
+            if let message = viewModel.shortcutError, viewModel.shortcutRole == .dictation {
                 Text(message).font(.qingYu(.note)).foregroundStyle(QingYuTheme.warning)
             } else if recording, let binding, binding.modifiers == 0, !binding.isModifier, !(112...131).contains(binding.key) {
                 Text(uiText("单独用这个键会影响正常打字，建议加修饰键。"))
@@ -438,6 +440,132 @@ struct CustomShortcutRow: View {
             }
         }
         .onDisappear { viewModel.cancelHotkeyCapture() }
+    }
+}
+
+/// Extra dictation keys. Each one gives its text one treatment: a translation or a style.
+/// One of each is always listed. More can be added below them.
+struct ActionShortcutList: View {
+    @ObservedObject var viewModel: AppViewModel
+
+    var body: some View {
+        let settings = viewModel.settings
+        let added = settings.addedShortcuts.map(\.action)
+        let adding = viewModel.capturingAction.flatMap { action in settings.dictationShortcuts.contains { $0.action == action } ? nil : action }
+        VStack(alignment: .leading, spacing: 9) {
+            ForEach(settings.mainShortcuts.map(\.action), id: \.self) { ActionShortcutRow(viewModel: viewModel, action: $0, main: true) }
+            if settings.dictationShortcuts.contains(where: { $0.hotkey != nil }), !viewModel.capturingHotkey, !viewModel.isRewriteConfiguredCached() {
+                HStack(spacing: 8) {
+                    Text(uiText("AI 润色服务还没有配置好，这些快捷键暂时用不了。")).foregroundStyle(QingYuTheme.warning)
+                    Button(uiText("去设置")) { viewModel.openRewriteSettings() }.buttonStyle(.link)
+                }
+                .font(.qingYu(.note))
+            } else {
+                Text(uiText("用这些键说话，说完直接得到译文或对应的风格，原来的快捷键不受影响。由「识别与润色」里的 AI 润色服务生成。"))
+                    .font(.qingYu(.note)).foregroundStyle(QingYuTheme.inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 10) {
+                Text(uiText("更多快捷键")).font(.qingYu(.action, weight: .semibold))
+                Spacer(minLength: 0)
+                Menu {
+                    Section(uiText("翻译")) { ForEach(TranslationLanguage.allCases) { item(.translate($0)) } }
+                    Section(uiText("风格")) { ForEach(RewriteToneStyle.allCases.filter { $0 != .none }) { item(.style($0)) } }
+                } label: {
+                    Label(uiText("添加翻译或风格"), systemImage: "plus")
+                }
+                .menuStyle(.button).fixedSize().controlSize(.large)
+                .disabled(viewModel.capturingHotkey || settings.dictationShortcuts.count == DictationAction.all.count)
+            }
+            .padding(.top, 5)
+            ForEach(added + (adding.map { [$0] } ?? []), id: \.self) { ActionShortcutRow(viewModel: viewModel, action: $0, main: false) }
+        }
+        .onAppear { viewModel.refreshActiveRewriteSecret() }
+    }
+
+    @ViewBuilder private func item(_ action: DictationAction) -> some View {
+        if !viewModel.settings.dictationShortcuts.contains(where: { $0.action == action }) {
+            Button { viewModel.beginHotkeyCapture(for: .action(action)) } label: { Label(action.choice, systemImage: action.symbolName) }
+        }
+    }
+}
+
+private struct ActionShortcutRow: View {
+    @ObservedObject var viewModel: AppViewModel
+    let action: DictationAction
+    let main: Bool
+
+    var body: some View {
+        let recording = viewModel.capturingAction == action
+        let saved = viewModel.settings.hotkey(for: action)
+        let binding = recording ? viewModel.hotkeyDraft : saved
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 10) {
+                Label { Text(action.language == nil ? uiText("风格") : uiText("翻译")) } icon: {
+                    Image(systemName: action.symbolName).frame(width: 18)
+                }
+                .font(.qingYu(.action, weight: .medium))
+                .fixedSize().frame(width: 98, alignment: .leading)
+                Picker(action.title, selection: Binding(get: { action }, set: { viewModel.changeShortcut(action, to: $0) })) {
+                    ForEach(choices, id: \.self) { Text($0.choice).tag($0) }
+                }
+                .labelsHidden().frame(minWidth: 132, idealWidth: 172, maxWidth: 172)
+                .disabled(recording)
+                if let binding {
+                    Text(binding.title).font(.qingYu(.body, weight: .semibold)).foregroundStyle(QingYuTheme.accent)
+                } else {
+                    Text(recording ? uiText("按下快捷键，Esc 取消") : uiText("未设置")).font(.qingYu(.action))
+                        .foregroundStyle(recording ? QingYuTheme.accent : QingYuTheme.inkTertiary)
+                }
+                Spacer(minLength: 0)
+                if let binding {
+                    Picker(uiText("触发方式"), selection: Binding(
+                        get: { binding.hold }, set: { viewModel.changeShortcutHold($0, for: action) }
+                    )) {
+                        Text(uiText("按住说话")).tag(true)
+                        Text(uiText("按键切换")).tag(false)
+                    }
+                    .labelsHidden().pickerStyle(.segmented).fixedSize()
+                    .help(binding.hold ? uiText("按住说话，松开结束") : uiText("按一下开始，再按一下结束"))
+                }
+                if recording {
+                    Button(uiText("取消")) { viewModel.cancelHotkeyCapture() }
+                    if let binding, viewModel.shortcutError == nil {
+                        Button(uiText("保存")) { viewModel.chooseShortcut(binding, for: action) }
+                            .buttonStyle(.borderedProminent).tint(QingYuTheme.accent)
+                    }
+                } else {
+                    Button(saved == nil ? uiText("录制快捷键") : uiText("更改按键")) { viewModel.beginHotkeyCapture(for: .action(action)) }
+                    if !main || saved != nil {
+                        let label = main ? uiText("清除") : uiText("删除")
+                        Button { viewModel.removeShortcut(for: action) } label: { Image(systemName: main ? "xmark" : "trash") }
+                            .help(label).accessibilityLabel(label)
+                    }
+                }
+            }
+            .controlSize(.large).frame(minHeight: 36)
+            if let problem {
+                Text(problem).font(.qingYu(.note)).foregroundStyle(QingYuTheme.warning)
+            } else if recording, let binding, binding.modifiers == 0, !binding.isModifier, !(112...131).contains(binding.key) {
+                Text(uiText("单独用这个键会影响正常打字，建议加修饰键。"))
+                    .font(.qingYu(.note)).foregroundStyle(QingYuTheme.warning)
+            }
+        }
+        .disabled(viewModel.capturingHotkey && !recording)
+    }
+
+    /// Leaves out what other rows already do.
+    private var choices: [DictationAction] {
+        DictationAction.all.filter { other in
+            other == action || other.isSameKind(as: action) && !viewModel.settings.dictationShortcuts.contains { $0.action == other }
+        }
+    }
+
+    private var problem: String? {
+        if viewModel.shortcutRole == .action(action), let message = viewModel.shortcutError { return message }
+        guard viewModel.capturingAction != action, let saved = viewModel.settings.hotkey(for: action) else { return nil }
+        if let conflict = viewModel.settings.shortcutProblem(saved, for: action) { return conflict }
+        return viewModel.failedShortcuts.contains(action) ? uiText("快捷键注册失败，请检查按键冲突或切换组合后重试") : nil
     }
 }
 
@@ -466,7 +594,7 @@ private struct CancelShortcutRow: View {
                     if viewModel.settings.cancelHotkey != nil {
                         Button(uiText("恢复 Esc")) { viewModel.chooseCancelHotkey(nil) }
                     }
-                    Button(uiText("更改按键")) { viewModel.beginHotkeyCapture(forCancellation: true) }
+                    Button(uiText("更改按键")) { viewModel.beginHotkeyCapture(for: .cancel) }
                 }
             }
             .disabled(viewModel.capturingHotkey && !recording)

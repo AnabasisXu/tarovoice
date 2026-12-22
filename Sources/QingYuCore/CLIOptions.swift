@@ -34,9 +34,10 @@ public struct CLIOptions {
             case "--local-engine":
                 let choices = ["qwen": LocalQwenASRClient.sharedAddress,
                                "sensevoice": LocalQwenASRClient.senseVoiceAddress,
+                               "paraformer": LocalQwenASRClient.paraformerAddress,
                                "xasr": LocalQwenASRClient.xasrAddress]
                 guard let address = rest.popFirst().flatMap({ choices[$0.lowercased()] }) else {
-                    throw fail("请指定 --local-engine qwen|sensevoice|xasr")
+                    throw fail("请指定 --local-engine qwen|sensevoice|paraformer|xasr")
                 }
                 localEngine = address
             case "--data-dir":

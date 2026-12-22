@@ -34,7 +34,7 @@ Apple silicon · macOS 14+　/　Windows 10 or 11 · x64 · unsigned
 
 **Nothing gets lost.** Start the next dictation while the last one is processing. After a disconnected microphone, sleep or a crash, retry the recording for up to 7 days. Recordings from private apps are not kept.
 
-**Pick a local model.** In **Speech & Style → Local ASR**, compare SenseVoice, X-ASR and Qwen3-ASR side by side. Setup help appears if the service is unavailable. When connected, expand **Service & setup** to check the address or copy setup instructions.
+**Pick a local model.** In **Speech & Style → Local ASR**, compare SenseVoice, Paraformer, X-ASR and Qwen3-ASR side by side. Setup help appears if the service is unavailable. When connected, expand **Service & setup** to check the address or copy setup instructions.
 
 **Read along as you speak.** Choose **X-ASR** and enable **Live preview in the text field**. Mac shows a floating draft near the cursor or in the recording bar. Windows can update supported fields directly. Press <kbd>Esc</kbd> during recording to cancel.
 
@@ -46,7 +46,7 @@ Apple silicon · macOS 14+　/　Windows 10 or 11 · x64 · unsigned
 
 ## Get started
 
-1. **Choose your speech engine.** If TaroBird already runs a compatible service, click **Check again**. Otherwise, pick **SenseVoice**, **X-ASR** or **Qwen3-ASR** in setup. **Copy AI prompt** gives your local assistant instructions for installing and testing it. Models and runtimes are separate downloads. [Manual setup](docs/LOCAL_ASR.md)
+1. **Choose your speech engine.** If TaroBird already runs a compatible service, click **Check again**. Otherwise, pick **SenseVoice**, **Paraformer**, **X-ASR** or **Qwen3-ASR** in setup. **Copy AI prompt** gives your local assistant instructions for installing and testing it. Models and runtimes are separate downloads. [Manual setup](docs/LOCAL_ASR.md)
 2. **Allow the microphone.** On Mac, enable Accessibility to paste into other apps. Put the cursor in a text field. Press <kbd>Option</kbd> + <kbd>Space</kbd> on Mac or <kbd>Alt</kbd> + <kbd>Space</kbd> on Windows. Speak, then press the same shortcut to finish.
 3. **Keep typing.** Auto-insert is on for new installs. For a final look before pasting, turn it off in the floating panel. Drag the panel away from the text and it will stay there for this session.
 
@@ -67,11 +67,12 @@ Apple silicon · macOS 14+　/　Windows 10 or 11 · x64 · unsigned
 
 ## Pick an engine
 
-For Japanese, choose SenseVoice or Qwen3-ASR. For a bilingual chat in Chinese and English, X-ASR can show a live draft. Each local engine needs a separate model and service.
+For Japanese, choose SenseVoice or Qwen3-ASR. For a bilingual chat in Chinese and English, X-ASR can show a live draft. On an older computer, try Paraformer. Each local engine needs a separate model and service.
 
 | What you want | What to choose | How to connect |
 | --- | --- | --- |
 | Lightweight CPU dictation | [SenseVoice · Lite](docs/LOCAL_ASR.md#sensevoice) | Dedicated local service on `18413`. Can run alongside Qwen. |
+| An older computer or little memory | [Paraformer](docs/LOCAL_ASR.md#paraformer) | Uses less than half the memory of SenseVoice. Mainly Chinese, with no punctuation, so we strongly recommend AI polish. Uses port `18415` by default. |
 | Streaming in Chinese and English | [X-ASR](docs/LOCAL_ASR.md#x-asr) | Optional live preview at the caret. Uses port `18414` by default. No Japanese recognition. |
 | Reuse a TaroBird installation | [Qwen3-ASR](docs/LOCAL_ASR.md) | The default checks `8412` for a compatible service. QingYu’s optional local Qwen worker uses `18412`. |
 | Use an API key | [Eight API options](docs/PROVIDERS.md) | Alibaba Qwen, Doubao, Gemini, Google Cloud STT, OpenAI, Groq, Deepgram or a compatible endpoint. Provider fees may apply. |
@@ -101,6 +102,8 @@ Press **Esc** to cancel dictation, including while holding the talk key or waiti
 Choose **Permissions → Record shortcut**, press a key or chord, then select **Hold to talk** or **Toggle** and save. You can record left or right Control by itself. Switching back to a preset keeps your custom key.
 
 Prefer a preset? Hold **right Option** on Mac or **right Alt** on Windows. On keyboards with **right Ctrl**, you can choose to double-tap it to start and double-tap again to stop.
+
+**Speak one language, insert another.** Under **Permissions**, record a key for **Translate** and pick English, Chinese, Japanese or Korean. Text dictated with that key arrives translated. Record another for **Tone** to have your words rewritten in a warm, formal or other voice. Need more? Give every language and tone its own key under **More shortcuts**. Your usual key still inserts what you said. These keys use the service you set up for AI polish, even if polish itself is off. If it fails, the floating bar shows the original text for you to retry or copy, and nothing is typed. They are unavailable in private apps.
 
 **Paste requested** means the app sent the shortcut. If a terminal didn’t receive the text, use the copy icon on the floating bar and paste manually. Windows users can choose **Ctrl+V**, **Ctrl+Shift+V** or **Shift+Insert** for [supported terminal and remote clients](windows/README.md). QingYu adds no Enter keystroke.
 

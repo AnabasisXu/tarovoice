@@ -198,8 +198,8 @@ async fn unused_loopback_url() -> String {
 
 #[test]
 fn test_i18n_counts_and_lookups() {
-    assert_eq!(translation_count(InterfaceLanguage::En), 1322);
-    assert_eq!(translation_count(InterfaceLanguage::Ja), 1322);
+    assert_eq!(translation_count(InterfaceLanguage::En), 1359);
+    assert_eq!(translation_count(InterfaceLanguage::Ja), 1359);
     assert_eq!(ui_text_for("服务与安装", InterfaceLanguage::En, false), "Service & setup");
     assert_eq!(ui_text_for("服务与安装", InterfaceLanguage::Ja, false), "サービスと設定");
     assert_eq!(ui_text_for("心理咨询", InterfaceLanguage::En, false), "Counseling");
@@ -1068,6 +1068,35 @@ async fn sense_voice_reuses_shared_service_without_starting_qwen() {
 }
 
 #[tokio::test]
+async fn paraformer_is_shared_on_the_common_port_and_named_by_the_service() {
+    let dir = TempDir::new("paraformer");
+    let wav = dir.path().join("sample.wav");
+    fs::write(&wav, make_pcm16_wav(16_000, 1, &[0u8; 320])).unwrap();
+    let (backup, requests) = spawn_mock_server(|_| MockResponse::text(503, "not ready")).await;
+    let (shared, _) = spawn_mock_server(|req| match req.target.as_str() {
+        "/health" => MockResponse::json(200, json!({"ok": true, "model": "Paraformer-zh-small-int8"})),
+        "/transcribe" => MockResponse::text(200, "语音测试"),
+        _ => MockResponse::text(404, "nope"),
+    }).await;
+    let c = LocalQwenASRClient::with_test_resident(&shared, &backup, 5.0, true, true);
+    let status = c.check_health().await;
+    assert_eq!(status.local_state, Some(LocalServiceState::Shared));
+    assert!(status.is_healthy && status.is_paraformer && !status.is_sense_voice && !status.is_xasr);
+    assert_eq!(c.transcribe(&wav, &[], None).await.unwrap().engine_label, "Paraformer");
+    assert!(requests.lock().unwrap().is_empty());
+    for (address, name) in [
+        (LocalQwenASRClient::PARAFORMER_ADDRESS, Some("Paraformer")),
+        (LocalQwenASRClient::SENSE_VOICE_ADDRESS, Some("SenseVoice")),
+        (LocalQwenASRClient::XASR_ADDRESS, Some("X-ASR")),
+        (LocalQwenASRClient::SHARED_ADDRESS, None),
+        ("http://127.0.0.1:9111", None),
+    ] {
+        assert_eq!(LocalQwenASRClient::dedicated_name(&format!(" {address}/ ")), name);
+    }
+    assert_eq!(LocalQwenASRClient::new(LocalQwenASRClient::PARAFORMER_ADDRESS, 5.0, true).display_name(), "Paraformer");
+}
+
+#[tokio::test]
 async fn test_local_qwen_tarobird_and_agent_states() {
     let status_mode = Arc::new(Mutex::new("ready"));
     let sm = Arc::clone(&status_mode);
@@ -1625,6 +1654,15 @@ fn sense_voice_setup_is_independent_of_qwen() {
     assert!(!prompt.contains('\n'));
     assert!(SENSE_VOICE_MODEL_URL.contains("sense-voice"));
     assert_ne!(SENSE_VOICE_MODEL_URL, MODEL_DOWNLOAD_URL);
+}
+
+#[test]
+fn paraformer_setup_is_independent_of_other_models() {
+    let prompt = paraformer_setup_prompt();
+    assert!(prompt.contains(&format!("{LOCAL_ASR_GUIDE_URL}#paraformer")));
+    assert!(prompt.contains("Paraformer") && prompt.contains("18415"));
+    assert!(!prompt.contains("SenseVoice") && !prompt.contains("qingyu_local_win.py") && !prompt.contains('\n'));
+    assert!(PARAFORMER_MODEL_URL.contains("paraformer-zh-small"));
 }
 
 // MARK: - HUD Position & Update Check
@@ -2976,15 +3014,15 @@ fn early_connections_only_go_to_services_already_allowed() {
     let keychain = Arc::new(InMemorySecretStore::new());
     let pipeline = DictationPipeline::new(Arc::clone(&store), Some(Arc::clone(&keychain) as Arc<dyn SecretStore>));
     let set = |change: &dyn Fn(&mut AppSettings)| change(&mut store.lock().unwrap().settings);
-    assert_eq!(pipeline.online_endpoints("notepad.exe"), (None, None), "on-device by default");
+    assert_eq!(pipeline.online_endpoints("notepad.exe", false), (None, None), "on-device by default");
     set(&|s| { s.asr_mode = ASREngineMode::OpenAI; s.ai_polish_enabled = false; });
-    assert_eq!(pipeline.online_endpoints("notepad.exe"), (None, None), "no key and no consent");
+    assert_eq!(pipeline.online_endpoints("notepad.exe", false), (None, None), "no key and no consent");
     keychain.set(ASREngineMode::OpenAI, false, "sk-test").unwrap();
-    assert_eq!(pipeline.online_endpoints("notepad.exe"), (None, None), "no consent");
+    assert_eq!(pipeline.online_endpoints("notepad.exe", false), (None, None), "no consent");
     set(&|s| s.set_upload_consent(ASREngineMode::OpenAI, true));
-    let (speech, polish) = pipeline.online_endpoints("notepad.exe");
+    let (speech, polish) = pipeline.online_endpoints("notepad.exe", false);
     assert!(speech.is_some_and(|e| e.starts_with("https://api.openai.com/")) && polish.is_none());
-    assert_eq!(pipeline.online_endpoints("1password.exe"), (None, None), "private apps never go online");
+    assert_eq!(pipeline.online_endpoints("1password.exe", false), (None, None), "private apps never go online");
 
     let origin = |endpoint: &str| crate::pipeline::online_origin(endpoint).map(|u| u.to_string());
     assert_eq!(origin("https://api.example.com/v1/audio?x=1").as_deref(), Some("https://api.example.com/"));
@@ -3065,4 +3103,179 @@ fn conflicts_keep_their_order_and_count_an_alias_once() {
     }
     store.entries = vec![entry("GitHub", &["git hub"])];
     assert_eq!(store.detect_conflicts(&entry("Gitee", &["git hub", "Git Hub", "gitee"]), None).len(), 1);
+}
+
+// MARK: - Feature shortcuts
+
+#[test]
+fn translation_requests_and_checks_match_the_shared_cases() {
+    // Shared with the Mac tests, so both apps send the same request and judge results alike.
+    let cases: serde_json::Value = serde_json::from_str(include_str!("../../../../eval/translation_cases.json")).unwrap();
+    let from = |v: &serde_json::Value| v.clone();
+    for item in cases["prompts"].as_array().unwrap() {
+        let settings = AppSettings {
+            // Ordinary polish settings must not leak in. The extra instruction asks for the opposite here.
+            rewrite_intensity: RewriteIntensity::Concise,
+            rewrite_tone_style: RewriteToneStyle::Cold,
+            rewrite_custom_instruction: "不要翻译".into(),
+            ..Default::default()
+        };
+        let mut rewriter = OpenAICompatibleLLMRewriteProvider::new(settings);
+        rewriter.config.model = "test".into();
+        rewriter.translation = Some(serde_json::from_value(from(&item["language"])).unwrap());
+        let terms: Vec<String> = serde_json::from_value(from(&item["terms"])).unwrap();
+        let scene: SceneMode = serde_json::from_value(from(&item["scene"])).unwrap();
+        let (body, _) = rewriter.build_request_body(item["text"].as_str().unwrap(), scene, &terms, false).unwrap();
+        assert_eq!(body["messages"], item["messages"], "{}", item["language"]);
+    }
+    for item in cases["checks"].as_array().unwrap() {
+        let language = serde_json::from_value(from(&item["language"])).unwrap();
+        let text = item["text"].as_str().unwrap();
+        assert_eq!(ChineseFormatter::translation_review_note(text, language).is_none(), item["accepted"].as_bool().unwrap(), "{text}");
+    }
+}
+
+#[test]
+fn translation_is_used_where_ordinary_polish_would_hold_it_back() {
+    let settings = AppSettings {
+        rewrite_strict_guard: true, // Compares lengths and Chinese negations, which a translation always changes.
+        punctuation_style: PunctuationStyle::Minimal,
+        ..Default::default()
+    };
+    let raw = "嗯，明天下午三点半开会，不要迟到。";
+    let result = "We're meeting at 3:30 p.m. tomorrow, so don't be late.";
+    let format = |text, action| ChineseFormatter::format_for_action(raw, SceneMode::Chat, &settings, &[], Some(text), action);
+    assert_ne!(format(result, None).primary_style, CandidateStyle::AiPolished);
+    let english = Some(DictationAction::Translate(TranslationLanguage::English));
+    let done = format(result, english);
+    assert_eq!(done.primary_text, result, "Chinese chat punctuation must not strip an English sentence");
+    assert!(done.corrections.is_empty());
+    let styles: Vec<_> = done.candidates.iter().map(|c| c.style).collect();
+    assert_eq!(styles, [CandidateStyle::AiPolished, CandidateStyle::Polished, CandidateStyle::Raw]);
+    assert_eq!(ChineseFormatter::recompute_for_action(raw, &done.edits, &settings, SceneMode::Chat, english), result);
+
+    let untranslated = format("明天下午三点半开会，别迟到。", english);
+    assert_ne!(untranslated.primary_style, CandidateStyle::AiPolished);
+    assert!(untranslated.candidates.iter().any(|c| c.style == CandidateStyle::AiPolished), "still offered for the user to check");
+
+    // Already spoken in the requested language, so the reply repeats it.
+    let same = "See you on Monday.";
+    let out = ChineseFormatter::format_for_action(same, SceneMode::General, &AppSettings::default(), &[], Some(same), english);
+    assert_eq!(out.primary_style, CandidateStyle::AiPolished);
+
+    let mut entry = LexiconEntry::new("清语");
+    entry.aliases = vec!["Qingyu".into()];
+    let out = ChineseFormatter::format_for_action("清语今天更新了", SceneMode::General, &AppSettings::default(), &[entry],
+                                                  Some("Qingyu was updated today."), english);
+    assert_eq!(out.primary_text, "Qingyu was updated today.");
+}
+
+#[test]
+fn a_style_shortcut_uses_its_own_style_and_the_ordinary_rules() {
+    let settings = AppSettings {
+        rewrite_strict_guard: true,
+        punctuation_style: PunctuationStyle::Spaced,
+        ..Default::default()
+    };
+    let raw = "明天下午三点开会，记得带资料，别迟到了。";
+    // Much longer than the original: fine for a warm style, too much for plain tidying.
+    let warm = "明天下午三点我们开会哦，记得提前带上需要用的资料，路上慢些走，注意时间别迟到啦。";
+    let style = Some(DictationAction::Style(RewriteToneStyle::Warm));
+    let format = |text, action| ChineseFormatter::format_for_action(raw, SceneMode::Chat, &settings, &[], Some(text), action);
+    assert_ne!(format(warm, None).primary_style, CandidateStyle::AiPolished);
+    let done = format(warm, style);
+    assert_eq!(done.primary_style, CandidateStyle::AiPolished);
+    assert!(!done.primary_text.contains('，'), "the chosen punctuation still applies");
+    assert_ne!(format("明天下午五点开会。", style).primary_style, CandidateStyle::AiPolished, "facts are still checked");
+    let plain = ChineseFormatter::format_for_action("你好。", SceneMode::General, &AppSettings::default(), &[], Some("你好。"), style);
+    assert_eq!(plain.primary_style, CandidateStyle::AiPolished, "nothing needed changing");
+}
+
+#[test]
+fn feature_shortcuts_round_trip_and_never_share_a_key() {
+    let mut s: AppSettings = serde_json::from_str("{}").unwrap();
+    assert_eq!(s.dictation_shortcuts, DictationShortcut::STANDARD);
+    assert!(s.active_dictation_shortcuts().is_empty(), "no key is taken until the user records one");
+    assert_eq!(DictationAction::all().count(), 11);
+
+    let translate = DictationAction::Translate;
+    let (english, japanese, korean) = (translate(TranslationLanguage::English), translate(TranslationLanguage::Japanese), translate(TranslationLanguage::Korean));
+    let (warm, cold) = (DictationAction::Style(RewriteToneStyle::Warm), DictationAction::Style(RewriteToneStyle::Cold));
+    let key = |key, hold| CustomHotkey { key, modifiers: 2, hold };
+    s.set_hotkey_for(english, Some(key(49, false)));
+    s.set_hotkey_for(warm, Some(key(50, true)));
+    s.set_hotkey_for(korean, Some(key(51, false)));
+    assert_eq!(s.added_shortcuts().iter().map(|x| x.action).collect::<Vec<_>>(), [korean]);
+    let mut s: AppSettings = serde_json::from_value(serde_json::to_value(&s).unwrap()).unwrap();
+    assert_eq!(s.active_dictation_shortcuts(), [(english, key(49, false)), (warm, key(50, true)), (korean, key(51, false))]);
+    assert!(s.shortcut_problem(key(49, false), cold).is_some(), "one key does one thing");
+    assert!(s.shortcut_problem(key(49, false), english).is_none(), "saving the same key again is fine");
+    assert!(s.shortcut_problem(CustomHotkey::ESCAPE, english).is_some());
+
+    s.change_shortcut(english, japanese);
+    assert_eq!(s.main_shortcuts()[0], DictationShortcut { action: japanese, hotkey: Some(key(49, false)) });
+    s.change_shortcut(japanese, korean);
+    s.change_shortcut(japanese, cold);
+    assert_eq!((s.hotkey_for(korean), s.hotkey_for(cold)), (Some(key(51, false)), None));
+    s.remove_shortcut(korean);
+    s.remove_shortcut(japanese);
+    assert_eq!(s.dictation_shortcuts.iter().map(|x| (x.action, x.hotkey.is_some())).collect::<Vec<_>>(), [(japanese, false), (warm, true)],
+               "the first row of each kind stays and only loses its key");
+
+    s.set_hotkey_for(japanese, Some(key(32, false)));
+    assert_eq!(s.active_dictation_shortcuts().len(), 1, "Alt+Space already starts dictation");
+    s.set_hotkey_preset(HotkeyPreset::RightOptionHold);
+    assert_eq!(s.active_dictation_shortcuts().len(), 2, "Alt+Space can be pressed while Right Alt is held to talk");
+    s.cancel_hotkey = Some(key(32, false));
+    assert_eq!(s.active_dictation_shortcuts().len(), 1);
+}
+
+#[test]
+fn feature_shortcuts_are_saved_as_on_the_mac_and_skip_unknown_ones() {
+    let saved = r#"{"dictationShortcuts":[
+      {"hotkey":{"key":49,"modifiers":2,"hold":false},"action":{"translate":"korean"}},
+      {"hotkey":{"key":50,"modifiers":2,"hold":false},"action":{"translate":"klingon"}},
+      {"hotkey":{"key":51,"modifiers":2,"hold":false},"action":{"summarize":"short"}},
+      {"hotkey":{"key":52,"modifiers":2,"hold":false},"action":{"style":"none"}},
+      {"hotkey":{"key":0,"modifiers":0,"hold":false},"action":{"style":"cold"}},
+      {"action":{"style":"poetic"}},
+      {"hotkey":{"key":53,"modifiers":2,"hold":false},"action":{"translate":"korean"}},
+      "?",
+      {"hotkey":{"key":54,"modifiers":2,"hold":true},"action":{"style":"strict"}}
+    ]}"#;
+    let list = serde_json::from_str::<AppSettings>(saved).unwrap().dictation_shortcuts;
+    let expected = serde_json::json!([
+        { "action": { "translate": "korean" }, "hotkey": { "key": 49, "modifiers": 2, "hold": false } },
+        { "action": { "style": "cold" } },
+        { "action": { "style": "strict" }, "hotkey": { "key": 54, "modifiers": 2, "hold": true } },
+    ]);
+    assert_eq!(serde_json::to_value(&list).unwrap(), expected);
+    let empty: AppSettings = serde_json::from_str(r#"{"dictationShortcuts":[]}"#).unwrap();
+    assert_eq!(empty.dictation_shortcuts, DictationShortcut::STANDARD);
+}
+
+#[test]
+fn a_feature_key_works_whatever_automatic_polish_is_set_to() {
+    let dir = TempDir::new("translation");
+    let store = Arc::new(Mutex::new(LexiconStore::open(Some(dir.path().to_path_buf()), false)));
+    let pipeline = DictationPipeline::new(Arc::clone(&store), Some(Arc::new(InMemorySecretStore::new()) as Arc<dyn SecretStore>));
+    store.lock().unwrap().settings.select_rewrite_preset("custom");
+    assert!(!pipeline.should_run_action("好", "notepad.exe"), "no service configured");
+    {
+        let settings = &mut store.lock().unwrap().settings;
+        let mut config = settings.rewrite_config(Some("custom"));
+        config.endpoint = "http://127.0.0.1:9/v1/chat/completions".into();
+        config.model = "test".into();
+        settings.set_rewrite_config(config, Some("custom"));
+        assert!(!settings.ai_polish_enabled);
+    }
+    assert!(pipeline.should_run_action("好", "notepad.exe"));
+    assert!(pipeline.should_run_action(&"长".repeat(3000), "notepad.exe"));
+    assert!(!pipeline.should_auto_polish("好", SceneMode::General, "notepad.exe"));
+    assert!(!pipeline.should_run_action("好", "1password.exe"), "private apps never reach a language model");
+    assert!(pipeline.online_endpoints("notepad.exe", false).1.is_none());
+    assert!(pipeline.online_endpoints("notepad.exe", true).1.is_some());
+    assert!(pipeline.online_endpoints("1password.exe", true).1.is_none());
+    assert_eq!(DictationAction::timeout(&"长".repeat(9000)).as_secs(), 60);
+    assert_eq!(DictationAction::timeout("好").as_secs(), 12);
 }

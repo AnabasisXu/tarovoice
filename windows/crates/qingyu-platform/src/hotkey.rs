@@ -1,4 +1,4 @@
-use qingyu_core::{CustomHotkey, HotkeyPreset};
+use qingyu_core::{CustomHotkey, DictationAction, HotkeyPreset};
 
 use crate::INJECTED_EVENT_MARKER;
 
@@ -6,7 +6,15 @@ use crate::INJECTED_EVENT_MARKER;
 pub enum HotkeyEvent {
     TogglePressed,
     HoldStarted,
+    /// Ends a hold of any key.
     HoldEnded,
+    ActionToggled(DictationAction),
+    ActionHoldStarted(DictationAction),
+    /// A feature shortcut was pressed while another key is held down to talk. That hold goes on.
+    ActionDuringHold(DictationAction),
+    /// The key held for a feature shortcut was only the start of the dictation shortcut, such as
+    /// Right Alt in Alt+Space. The hold is over and this is an ordinary dictation.
+    ToggledDuringHold,
     Captured(CustomHotkey),
     CancelCapture,
     CancelDictation(uuid::Uuid),
@@ -85,6 +93,10 @@ pub(crate) struct HotkeyStateMachine {
     cancel: Option<(uuid::Uuid, CustomHotkey)>,
     cancel_tap: bool,
     cancelled_modifier: Option<u32>,
+    shortcuts: Vec<(DictationAction, CustomHotkey)>,
+    shortcut_tap: Option<(DictationAction, CustomHotkey)>,
+    /// The hold in progress belongs to this feature shortcut.
+    hold_shortcut: Option<(DictationAction, CustomHotkey)>,
     #[cfg(any(windows, test))]
     last_key_ms: Option<u64>,
 }
@@ -127,6 +139,9 @@ impl HotkeyStateMachine {
             cancel: None,
             cancel_tap: false,
             cancelled_modifier: None,
+            shortcuts: Vec::new(),
+            shortcut_tap: None,
+            hold_shortcut: None,
             #[cfg(any(windows, test))]
             last_key_ms: None,
         }
@@ -142,6 +157,7 @@ impl HotkeyStateMachine {
             enabled: self.enabled,
             custom: self.custom,
             cancel: self.cancel,
+            shortcuts: std::mem::take(&mut self.shortcuts),
             capture_window: self.capture_window,
             last_key_ms: self.last_key_ms,
             ..Self::new(self.preset, self.enabled)
@@ -174,14 +190,17 @@ impl HotkeyStateMachine {
 
     #[allow(dead_code)]
     pub(crate) fn update(&mut self, preset: HotkeyPreset, enabled: bool) -> Option<HotkeyEvent> {
-        self.configure(preset, None, enabled, 0)
+        self.configure(preset, None, Vec::new(), enabled, 0)
     }
 
-    fn configure(&mut self, preset: HotkeyPreset, custom: Option<CustomHotkey>, enabled: bool, capture_window: isize) -> Option<HotkeyEvent> {
-        let changed = self.preset != preset || self.custom != custom || self.capture_window != capture_window;
+    fn configure(&mut self, preset: HotkeyPreset, custom: Option<CustomHotkey>, shortcuts: Vec<(DictationAction, CustomHotkey)>,
+                 enabled: bool, capture_window: isize) -> Option<HotkeyEvent> {
+        let changed = self.preset != preset || self.custom != custom || self.shortcuts != shortcuts
+            || self.capture_window != capture_window;
         self.preset = preset;
         self.enabled = enabled;
         self.custom = custom;
+        self.shortcuts = shortcuts;
         self.capture_window = capture_window;
         if !enabled || changed {
             self.tap_down_ms = None;
@@ -189,6 +208,7 @@ impl HotkeyStateMachine {
             self.capture_modifier = None;
             self.modifier_tap = None;
             self.cancel_tap = false;
+            self.shortcut_tap = None;
             return self.finish_hold();
         }
         None
@@ -198,6 +218,7 @@ impl HotkeyStateMachine {
     pub(crate) fn finish_hold(&mut self) -> Option<HotkeyEvent> {
         if self.hold_active {
             self.hold_active = false;
+            self.hold_shortcut = None;
             self.alt_gr_consumed = false;
             Some(HotkeyEvent::HoldEnded)
         } else {
@@ -263,12 +284,16 @@ impl HotkeyStateMachine {
         if !down {
             let event = if self.modifier_tap.take() == Some(code) {
                 Some(HotkeyEvent::TogglePressed)
+            } else if self.hold_shortcut.is_some() {
+                None
             } else {
                 self.finish_hold()
             };
             return KeyDecision { event, suppress: false };
         }
-        if self.hold_active || self.lctrl_is_synthetic_altgr { return KeyDecision::pass(); }
+        // A feature key being held may be the start of this combination.
+        let starts_here = self.hold_shortcut.is_some() && !modifier && !shortcut.hold;
+        if self.hold_active && !starts_here || self.lctrl_is_synthetic_altgr { return KeyDecision::pass(); }
         let event = if modifier {
             if self.modifiers().count_ones() != 1 { return KeyDecision::pass(); }
             if !shortcut.hold {
@@ -290,18 +315,87 @@ impl HotkeyStateMachine {
         KeyDecision { event: Some(event), suppress: !modifier }
     }
 
+    /// The key being held down to talk.
+    fn hold_key(&self) -> Option<CustomHotkey> {
+        const RIGHT_ALT: CustomHotkey = CustomHotkey { key: 165, modifiers: 0, hold: true };
+        if !self.hold_active { return None; }
+        Some(self.hold_shortcut.map_or(self.custom.unwrap_or(RIGHT_ALT), |(_, key)| key))
+    }
+
     fn held_modifiers(&self) -> u8 {
-        if !self.hold_active { return 0; }
-        match self.custom {
-            None => 2, // Right Alt
-            Some(k) => match k.key {
-                162 | 163 => 1,
-                164 | 165 => 2,
-                160 | 161 => 4,
-                91 | 92 => 8,
-                _ => k.modifiers,
-            },
+        self.hold_key().map_or(0, CustomHotkey::held_modifiers)
+    }
+
+    /// Right Alt is held for the preset. Unlike a custom key, any other key ends that hold.
+    fn preset_hold(&self) -> bool {
+        self.hold_active && self.hold_shortcut.is_none() && self.custom.is_none()
+    }
+
+    /// Lets users finish a chord during a Right Alt hold instead of ending it at the first modifier.
+    fn builds_chord(&self, code: u32, key: CustomHotkey) -> bool {
+        self.preset_hold() && matches!(code, 0x5B | 0x5C | 0xA0..=0xA5)
+            && self.modifiers() & !(self.held_modifiers() | key.modifiers) == 0
+    }
+
+    /// Runs before the dictation shortcut, whose own key may be part of these chords or held meanwhile.
+    fn match_shortcut(&mut self, code: u32, down: bool) -> Option<KeyDecision> {
+        let is_key = |key: CustomHotkey| u32::from(key.key) == code;
+        if !down {
+            // Only modifiers get here. Other keys are paired with their release by `consumed`.
+            let event = if let Some((action, _)) = self.shortcut_tap.take_if(|(_, key)| is_key(*key)) {
+                if self.hold_active { HotkeyEvent::ActionDuringHold(action) } else { HotkeyEvent::ActionToggled(action) }
+            } else if self.hold_shortcut.is_some_and(|(_, key)| is_key(key)) {
+                self.finish_hold()?
+            } else {
+                return None;
+            };
+            return Some(KeyDecision { event: Some(event), suppress: false });
         }
+        self.shortcut_tap.take_if(|(_, key)| !is_key(*key));
+        if !self.shortcuts.iter().any(|(_, key)| is_key(*key)) {
+            return self.shortcuts.iter().any(|(_, key)| self.builds_chord(code, *key)).then(KeyDecision::pass);
+        }
+        // As in match_cancel: a synthetic Ctrl is not a key press, and AltGr types characters.
+        if self.lctrl_is_synthetic_altgr && (code == vk::LCONTROL || !self.preset_hold()) {
+            self.shortcut_tap = None;
+            return None;
+        }
+        if self.hold_shortcut.is_some_and(|(_, key)| is_key(key)) { return Some(KeyDecision::pass()); }
+        let (now, held) = (self.modifiers(), self.held_modifiers());
+        // The exact combination first. Otherwise leave out what is down only because of the hold.
+        let matching = |extra: u8| self.shortcuts.iter().copied().find(|(_, key)| {
+            is_key(*key) && if key.is_modifier() { (now & !held).count_ones() == 1 } else { now == key.modifiers | extra }
+        });
+        let shortcut = matching(0).or_else(|| matching(held))?;
+        let (action, key) = shortcut;
+        self.modifier_tap = None;
+        if key.is_modifier() {
+            if self.hold_active || !key.hold {
+                self.shortcut_tap = Some(shortcut);
+                return Some(KeyDecision::pass());
+            }
+        } else {
+            self.consumed[code as usize] = true;
+        }
+        let event = if self.hold_active {
+            HotkeyEvent::ActionDuringHold(action)
+        } else if key.hold {
+            self.hold_active = true;
+            self.hold_shortcut = Some(shortcut);
+            HotkeyEvent::ActionHoldStarted(action)
+        } else {
+            HotkeyEvent::ActionToggled(action)
+        };
+        Some(KeyDecision { event: Some(event), suppress: !key.is_modifier() })
+    }
+
+    /// Modifier keys pass through to the OS. Ignore their repeats until release, just as
+    /// `consumed` already does for other keys.
+    fn abandon_hold(&mut self) {
+        if let Some(key) = self.hold_key() {
+            self.cancelled_modifier = key.is_modifier().then_some(u32::from(key.key));
+        }
+        self.finish_hold();
     }
 
     fn match_cancel(&mut self, code: u32, down: bool) -> Option<KeyDecision> {
@@ -311,21 +405,14 @@ impl HotkeyStateMachine {
         // Alt started this hold, Esc is still Cancel, never HoldEnded. Ignore
         // the synthetic Ctrl itself and leave unrelated AltGr chords alone.
         if self.lctrl_is_synthetic_altgr
-            && (code == vk::LCONTROL || !self.hold_active || self.custom.is_some())
+            && (code == vk::LCONTROL || !self.preset_hold())
         {
             self.cancel_tap = false;
             return None;
         }
         if code != u32::from(key.key) {
             if down { self.cancel_tap = false; }
-            // Let users finish a custom cancellation chord during Right Alt hold.
-            if down && self.hold_active && self.custom.is_none()
-                && matches!(code, 0x5B | 0x5C | 0xA0..=0xA5)
-                && self.modifiers() & !(held | key.modifiers) == 0
-            {
-                return Some(KeyDecision::pass());
-            }
-            return None;
+            return (down && self.builds_chord(code, key)).then(KeyDecision::pass);
         }
         if key.is_modifier() {
             if down {
@@ -340,16 +427,8 @@ impl HotkeyStateMachine {
             self.consumed[code as usize] = true;
         }
         self.modifier_tap = None;
-        // Modifier keys pass through to the OS. Ignore their repeats until
-        // release, just as consumed[] already does for non-modifier triggers.
-        if self.hold_active {
-            self.cancelled_modifier = match self.custom {
-                None => Some(vk::RMENU),
-                Some(k) if k.is_modifier() => Some(u32::from(k.key)),
-                _ => None,
-            };
-        }
-        self.finish_hold();
+        self.shortcut_tap = None;
+        self.abandon_hold();
         self.cancel = None;
         Some(KeyDecision { event: Some(HotkeyEvent::CancelDictation(session)), suppress: !key.is_modifier() })
     }
@@ -437,7 +516,7 @@ impl HotkeyStateMachine {
         if self.consumed[code as usize] {
             let event = if input.is_key_down { None } else {
                 self.consumed[code as usize] = false;
-                if self.custom.is_some_and(|k| u32::from(k.key) == code) { self.finish_hold() } else { None }
+                if self.hold_key().is_some_and(|k| u32::from(k.key) == code) { self.finish_hold() } else { None }
             };
             return KeyDecision { event, suppress: true };
         }
@@ -454,11 +533,25 @@ impl HotkeyStateMachine {
         if let Some(decision) = self.match_cancel(code, input.is_key_down) {
             return decision;
         }
-        if let Some(shortcut) = self.custom {
-            return self.match_custom(shortcut, code, input.is_key_down);
+        if let Some(decision) = self.match_shortcut(code, input.is_key_down) {
+            return decision;
         }
+        let mut decision = match self.custom {
+            Some(shortcut) => self.match_custom(shortcut, code, input.is_key_down),
+            None => self.match_preset(code, &input, was_rctrl_down, is_synthetic_altgr_lctrl_repeat),
+        };
+        if self.hold_shortcut.is_some() && decision.event == Some(HotkeyEvent::TogglePressed) {
+            self.abandon_hold();
+            decision.event = Some(HotkeyEvent::ToggledDuringHold);
+        }
+        decision
+    }
 
+    fn match_preset(&mut self, code: u32, input: &KeyInput, was_rctrl_down: bool,
+                    is_synthetic_altgr_lctrl_repeat: bool) -> KeyDecision {
         match self.preset {
+            // Only its own key ends the hold of a feature shortcut.
+            HotkeyPreset::RightOptionHold if self.hold_shortcut.is_some() => KeyDecision::pass(),
             HotkeyPreset::RightControlDoubleTap => {
                 if code != vk::RCONTROL || self.lctrl_down || self.shift() || self.alt() || self.win() {
                     return KeyDecision::pass();
@@ -540,7 +633,7 @@ mod imp {
     use std::sync::{mpsc, Arc, Mutex, OnceLock};
     use std::thread::JoinHandle;
 
-    use qingyu_core::{CustomHotkey, HotkeyPreset};
+    use qingyu_core::{CustomHotkey, DictationAction, HotkeyPreset};
     use windows::Win32::Foundation::{HINSTANCE, LPARAM, LRESULT, WPARAM};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::System::Threading::GetCurrentThreadId;
@@ -755,12 +848,13 @@ mod imp {
             }
         }
 
-        pub(super) fn configure(&self, preset: HotkeyPreset, custom: Option<CustomHotkey>, enabled: bool, window: isize) {
+        pub(super) fn configure(&self, preset: HotkeyPreset, custom: Option<CustomHotkey>,
+                                shortcuts: Vec<(DictationAction, CustomHotkey)>, enabled: bool, window: isize) {
             self.enabled.store(enabled, Ordering::Release);
             if let Ok(mut guard) = slot().lock() {
                 if let Some(active) = guard.as_mut() {
                     if active.generation == self.generation {
-                        if let Some(ev) = active.machine.configure(preset, custom, enabled, window) {
+                        if let Some(ev) = active.machine.configure(preset, custom, shortcuts, enabled, window) {
                             let _ = active.tx.send(ev);
                         }
                     }
@@ -833,14 +927,15 @@ impl HotkeyManager {
         }
     }
 
-    pub fn configure(&self, preset: HotkeyPreset, custom: Option<CustomHotkey>, capture_window: isize) {
+    pub fn configure(&self, preset: HotkeyPreset, custom: Option<CustomHotkey>,
+                     shortcuts: Vec<(DictationAction, CustomHotkey)>, capture_window: isize) {
         #[cfg(windows)]
         {
-            self.inner.configure(preset, custom, capture_window == 0, capture_window);
+            self.inner.configure(preset, custom, shortcuts, capture_window == 0, capture_window);
         }
         #[cfg(not(windows))]
         {
-            let _ = (preset, custom, capture_window);
+            let _ = (preset, custom, shortcuts, capture_window);
         }
     }
 
@@ -879,6 +974,7 @@ impl Drop for HotkeyManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use qingyu_core::{RewriteToneStyle, TranslationLanguage};
 
     fn key(vk_code: u32, down: bool, t: u64) -> KeyInput {
         KeyInput {
@@ -897,7 +993,7 @@ mod tests {
         for trigger in [None, Some(CustomHotkey { key: 163, modifiers: 0, hold: true }),
                         Some(CustomHotkey { key: 120, modifiers: 0, hold: true })] {
             let mut sm = HotkeyStateMachine::new(HotkeyPreset::RightOptionHold, true);
-            sm.configure(sm.preset, trigger, true, 0);
+            sm.configure(sm.preset, trigger, vec![], true, 0);
             let code = trigger.map_or(vk::RMENU, |k| u32::from(k.key));
             assert_eq!(sm.handle(key(27, true, 0)), KeyDecision::pass());
             sm.handle(key(27, false, 1));
@@ -917,6 +1013,154 @@ mod tests {
             assert_eq!(sm.handle(key(27, true, 8)), KeyDecision::pass());
             assert_eq!(sm.handle(key(code, true, 9)).event, Some(HotkeyEvent::HoldStarted));
             assert_eq!(sm.handle(key(code, false, 10)).event, Some(HotkeyEvent::HoldEnded));
+        }
+    }
+
+    const ENGLISH: DictationAction = DictationAction::Translate(TranslationLanguage::English);
+    const WARM: DictationAction = DictationAction::Style(RewriteToneStyle::Warm);
+
+    fn with_keys(preset: HotkeyPreset, custom: Option<CustomHotkey>, keys: &[(DictationAction, u16, u8, bool)]) -> HotkeyStateMachine {
+        let mut sm = HotkeyStateMachine::new(preset, true);
+        let keys = keys.iter().map(|(action, key, modifiers, hold)| (*action, CustomHotkey { key: *key, modifiers: *modifiers, hold: *hold }));
+        sm.configure(preset, custom, keys.collect(), true, 0);
+        sm
+    }
+
+    fn with_key(preset: HotkeyPreset, custom: Option<CustomHotkey>, k: u16, modifiers: u8, hold: bool) -> HotkeyStateMachine {
+        with_keys(preset, custom, &[(ENGLISH, k, modifiers, hold)])
+    }
+
+    /// Feeds key presses and returns the events they caused.
+    fn events(sm: &mut HotkeyStateMachine, keys: &[(u32, bool)]) -> Vec<HotkeyEvent> {
+        keys.iter().enumerate().filter_map(|(i, (code, down))| sm.handle(key(*code, *down, 1_000 + i as u64 * 60)).event).collect()
+    }
+
+    #[test]
+    fn a_feature_key_works_next_to_every_dictation_key() {
+        use HotkeyEvent::*;
+        let (alt, space) = (vk::LMENU, vk::SPACE);
+        // Alt+Shift+Space translates, Alt+Space still only dictates.
+        let mut sm = with_key(HotkeyPreset::OptionSpace, None, 32, 6, false);
+        assert_eq!(events(&mut sm, &[(alt, true), (space, true), (space, true), (space, false), (alt, false)]), [TogglePressed]);
+        assert_eq!(events(&mut sm, &[(alt, true), (vk::LSHIFT, true), (space, true), (space, true), (space, false),
+                                     (vk::LSHIFT, false), (alt, false)]), [ActionToggled(ENGLISH)]);
+        // The first key of the chord is also the dictation key: only the chord counts.
+        let tap = Some(CustomHotkey { key: 164, modifiers: 0, hold: false });
+        let mut sm = with_key(HotkeyPreset::OptionSpace, tap, 32, 2, false);
+        assert_eq!(events(&mut sm, &[(alt, true), (space, true), (space, false), (alt, false)]), [ActionToggled(ENGLISH)]);
+        assert_eq!(events(&mut sm, &[(alt, true), (alt, false)]), [TogglePressed]);
+
+        // Held to talk, and other keys do not end it.
+        for (code, modifiers) in [(vk::RCONTROL, 0), (120, 0)] {
+            for preset in HotkeyPreset::ALL {
+                if preset == HotkeyPreset::RightControlDoubleTap && code == vk::RCONTROL { continue; }
+                let mut sm = with_key(preset, None, code as u16, modifiers, true);
+                assert_eq!(events(&mut sm, &[(code, true), (code, true), (65, true), (65, false), (vk::RMENU, true), (vk::RMENU, false)]),
+                           [ActionHoldStarted(ENGLISH)], "{preset:?}");
+                assert_eq!(events(&mut sm, &[(code, false)]), [HoldEnded], "{preset:?}");
+                assert_eq!(events(&mut sm, &[(code, false)]), [], "{preset:?}");
+            }
+        }
+        // A dictation key tapped meanwhile neither ends nor restarts the hold.
+        let tap = Some(CustomHotkey { key: 163, modifiers: 0, hold: false });
+        let mut sm = with_key(HotkeyPreset::OptionSpace, tap, 120, 0, true);
+        assert_eq!(events(&mut sm, &[(120, true), (vk::RCONTROL, true), (vk::RCONTROL, false), (120, false)]),
+                   [ActionHoldStarted(ENGLISH), HoldEnded]);
+        assert_eq!(sm.release_all(), None);
+        assert_eq!(events(&mut sm, &[(120, true)]), [ActionHoldStarted(ENGLISH)]);
+        assert_eq!(sm.release_all(), Some(HoldEnded));
+        assert_eq!(events(&mut sm, &[(120, true), (120, false)]), [ActionHoldStarted(ENGLISH), HoldEnded], "the key survives a reset");
+    }
+
+    #[test]
+    fn a_feature_key_joins_a_dictation_being_held() {
+        use HotkeyEvent::*;
+        let right_alt = vk::RMENU;
+        // Hold Right Alt to dictate, add Space to translate. Letting go of Right Alt ends either.
+        let mut sm = with_key(HotkeyPreset::RightOptionHold, None, 32, 2, false);
+        assert_eq!(events(&mut sm, &[(right_alt, true), (right_alt, false)]), [HoldStarted, HoldEnded]);
+        assert_eq!(events(&mut sm, &[(right_alt, true), (vk::SPACE, true), (vk::SPACE, true), (vk::SPACE, false)]),
+                   [HoldStarted, ActionDuringHold(ENGLISH)]);
+        assert_eq!(events(&mut sm, &[(right_alt, false)]), [HoldEnded]);
+        assert_eq!(events(&mut sm, &[(right_alt, true), (65, true), (65, false), (right_alt, false)]), [HoldStarted, HoldEnded],
+                   "any other key still ends the hold");
+
+        // Keyboard layouts where Right Alt is AltGr send a Ctrl first.
+        assert_eq!(sm.handle(key(vk::LCONTROL, true, 100)).event, None);
+        assert_eq!(sm.handle(key(right_alt, true, 101)).event, Some(HoldStarted));
+        let space = sm.handle(key(vk::SPACE, true, 300));
+        assert_eq!((space.event, space.suppress), (Some(ActionDuringHold(ENGLISH)), true));
+        sm.handle(key(vk::SPACE, false, 320));
+        assert_eq!(sm.handle(key(vk::LCONTROL, false, 400)).event, None);
+        assert_eq!(sm.handle(key(right_alt, false, 401)).event, Some(HoldEnded));
+        // Without that hold, AltGr is for typing characters.
+        let mut sm = with_key(HotkeyPreset::ControlShiftSpace, None, 69, 2, false);
+        sm.handle(key(vk::LCONTROL, true, 100));
+        sm.handle(key(right_alt, true, 101));
+        assert_eq!(sm.handle(key(69, true, 200)), KeyDecision::pass());
+
+        // A chord with further modifiers, a single modifier, and a custom held key.
+        let mut sm = with_key(HotkeyPreset::RightOptionHold, None, 84, 5, false);
+        assert_eq!(events(&mut sm, &[(right_alt, true), (vk::LCONTROL, true), (vk::LSHIFT, true), (84, true), (84, false),
+                                     (vk::LSHIFT, false), (vk::LCONTROL, false), (right_alt, false)]),
+                   [HoldStarted, ActionDuringHold(ENGLISH), HoldEnded]);
+        for hold in [false, true] {
+            let mut sm = with_key(HotkeyPreset::RightOptionHold, None, 163, 0, hold);
+            assert_eq!(events(&mut sm, &[(right_alt, true), (vk::RCONTROL, true), (vk::RCONTROL, true), (vk::RCONTROL, false), (right_alt, false)]),
+                       [HoldStarted, ActionDuringHold(ENGLISH), HoldEnded]);
+        }
+        let held = Some(CustomHotkey { key: 163, modifiers: 0, hold: true });
+        let mut sm = with_key(HotkeyPreset::OptionSpace, held, 32, 2, false);
+        assert_eq!(events(&mut sm, &[(vk::RCONTROL, true), (vk::LMENU, true), (vk::SPACE, true), (vk::SPACE, false), (vk::LMENU, false),
+                                     (vk::RCONTROL, false)]), [HoldStarted, ActionDuringHold(ENGLISH), HoldEnded]);
+    }
+
+    #[test]
+    fn several_feature_keys_each_do_their_own_thing() {
+        use HotkeyEvent::*;
+        let (alt, one, two) = (vk::LMENU, 49, 50);
+        let mut sm = with_keys(HotkeyPreset::OptionSpace, None, &[(ENGLISH, 49, 2, false), (WARM, 50, 2, true)]);
+        assert_eq!(events(&mut sm, &[(alt, true), (one, true), (one, false), (two, true), (two, false), (vk::SPACE, true), (vk::SPACE, false), (alt, false)]),
+                   [ActionToggled(ENGLISH), ActionHoldStarted(WARM), HoldEnded, TogglePressed]);
+        assert_eq!(events(&mut sm, &[(one, true), (one, false)]), [], "without Alt it is only a digit");
+        // Pressed during another's hold, the later one counts and the hold goes on.
+        assert_eq!(events(&mut sm, &[(alt, true), (two, true), (one, true), (one, false), (two, false), (alt, false)]),
+                   [ActionHoldStarted(WARM), ActionDuringHold(ENGLISH), HoldEnded]);
+        // The same key with other modifiers is another shortcut, also while a modifier is held to talk.
+        let mut sm = with_keys(HotkeyPreset::RightOptionHold, None, &[(ENGLISH, 49, 0, false), (WARM, 49, 2, false)]);
+        assert_eq!(events(&mut sm, &[(vk::RMENU, true), (one, true), (one, false), (vk::RMENU, false), (one, true), (one, false)]),
+                   [HoldStarted, ActionDuringHold(WARM), HoldEnded, ActionToggled(ENGLISH)]);
+        // Two bare modifiers.
+        let mut sm = with_keys(HotkeyPreset::OptionSpace, None, &[(ENGLISH, 163, 0, false), (WARM, 161, 0, false)]);
+        assert_eq!(events(&mut sm, &[(vk::RCONTROL, true), (vk::RCONTROL, false), (vk::RSHIFT, true), (vk::RSHIFT, false)]),
+                   [ActionToggled(ENGLISH), ActionToggled(WARM)]);
+        assert_eq!(events(&mut sm, &[(vk::RCONTROL, true), (vk::RSHIFT, true), (vk::RSHIFT, false), (vk::RCONTROL, false)]), []);
+    }
+
+    #[test]
+    fn a_held_feature_key_can_start_the_dictation_shortcut() {
+        use HotkeyEvent::*;
+        // Right Alt alone translates while held, and Alt+Space keeps toggling dictation with either Alt key.
+        let custom = Some(CustomHotkey { key: 90, modifiers: 2, hold: false });
+        for (custom, code) in [(None, vk::SPACE), (custom, 90)] {
+            let mut sm = with_key(HotkeyPreset::OptionSpace, custom, 165, 0, true);
+            let right_alt = vk::RMENU;
+            assert_eq!(events(&mut sm, &[(right_alt, true), (right_alt, false)]), [ActionHoldStarted(ENGLISH), HoldEnded]);
+            assert_eq!(events(&mut sm, &[(right_alt, true), (code, true), (code, true), (code, false), (right_alt, true), (right_alt, false)]),
+                       [ActionHoldStarted(ENGLISH), ToggledDuringHold]);
+            assert_eq!(events(&mut sm, &[(vk::LMENU, true), (code, true), (code, false), (vk::LMENU, false)]), [TogglePressed]);
+        }
+    }
+
+    #[test]
+    fn cancelling_a_held_feature_key_ignores_the_key_until_it_is_released() {
+        let id = uuid::Uuid::new_v4();
+        for code in [vk::RCONTROL, 120] {
+            let mut sm = with_key(HotkeyPreset::RightOptionHold, None, code as u16, 0, true);
+            assert_eq!(events(&mut sm, &[(code, true)]), [HotkeyEvent::ActionHoldStarted(ENGLISH)]);
+            sm.cancel = Some((id, CustomHotkey::ESCAPE));
+            assert_eq!(events(&mut sm, &[(27, true), (27, false), (code, true), (code, false)]), [HotkeyEvent::CancelDictation(id)]);
+            assert_eq!(events(&mut sm, &[(code, true), (code, false)]), [HotkeyEvent::ActionHoldStarted(ENGLISH), HotkeyEvent::HoldEnded]);
         }
     }
 
@@ -943,14 +1187,14 @@ mod tests {
     fn custom_chord_capture_exact_match_repeat_and_early_modifier_release() {
         let mut sm = HotkeyStateMachine::new(HotkeyPreset::OptionSpace, false);
         let mut k = CustomHotkey { key: 75, modifiers: 5, hold: false };
-        sm.configure(sm.preset, None, false, 1);
+        sm.configure(sm.preset, None, vec![], false, 1);
         sm.handle(key(vk::LCONTROL, true, 1));
         sm.handle(key(vk::RSHIFT, true, 2));
         assert_eq!(sm.handle(key(75, true, 3)).event, Some(HotkeyEvent::Captured(k)));
         assert!(sm.handle(key(75, false, 4)).suppress);
         assert!(sm.handle(key(vk::RSHIFT, false, 5)).event.is_none());
         k.hold = true;
-        sm.configure(sm.preset, Some(k), true, 0);
+        sm.configure(sm.preset, Some(k), vec![], true, 0);
         assert_eq!(sm.handle(key(75, true, 6)), KeyDecision::pass());
         sm.handle(key(75, false, 7));
         sm.handle(key(vk::RSHIFT, true, 8));
@@ -961,7 +1205,7 @@ mod tests {
         assert_eq!(sm.handle(key(75, false, 12)).event, Some(HotkeyEvent::HoldEnded));
         sm.handle(key(vk::RSHIFT, true, 13));
         k.hold = false;
-        sm.configure(sm.preset, Some(k), true, 0);
+        sm.configure(sm.preset, Some(k), vec![], true, 0);
         assert_eq!(sm.handle(key(75, true, 14)).event, Some(HotkeyEvent::TogglePressed));
         assert!(sm.handle(key(75, true, 15)).event.is_none());
         assert!(sm.handle(key(75, false, 16)).suppress);
@@ -971,14 +1215,14 @@ mod tests {
     fn custom_control_hold_is_independent_of_double_tap() {
         let mut sm = HotkeyStateMachine::new(HotkeyPreset::RightControlDoubleTap, false);
         let k = CustomHotkey { key: 163, modifiers: 0, hold: true };
-        sm.configure(sm.preset, None, false, 1);
+        sm.configure(sm.preset, None, vec![], false, 1);
         assert!(sm.handle(key(vk::RCONTROL, true, 0)).event.is_none());
         assert_eq!(sm.handle(key(vk::RCONTROL, false, 1)).event, Some(HotkeyEvent::Captured(k)));
-        sm.configure(sm.preset, Some(k), true, 0);
+        sm.configure(sm.preset, Some(k), vec![], true, 0);
         assert_eq!(sm.handle(key(vk::RCONTROL, true, 2)).event, Some(HotkeyEvent::HoldStarted));
-        assert_eq!(sm.configure(sm.preset, None, true, 0), Some(HotkeyEvent::HoldEnded));
+        assert_eq!(sm.configure(sm.preset, None, vec![], true, 0), Some(HotkeyEvent::HoldEnded));
         assert_eq!(sm.handle(key(vk::RCONTROL, false, 3)), KeyDecision::pass());
-        sm.configure(sm.preset, None, false, 1);
+        sm.configure(sm.preset, None, vec![], false, 1);
         assert_eq!(sm.handle(key(27, true, 4)).event, Some(HotkeyEvent::CancelCapture));
     }
 

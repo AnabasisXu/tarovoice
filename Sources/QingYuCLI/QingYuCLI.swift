@@ -125,10 +125,11 @@ struct QingYuCLI {
                 printJSON(["providers": list, "localPresets": [
                     "qwen": LocalQwenASRClient.sharedAddress,
                     "sensevoice": LocalQwenASRClient.senseVoiceAddress,
+                    "paraformer": LocalQwenASRClient.paraformerAddress,
                     "xasr": LocalQwenASRClient.xasrAddress
                 ]])
             } else {
-                print("本机选项 --local-engine qwen | sensevoice | xasr（中英流式，暂不支持日语）")
+                print("本机选项 --local-engine qwen | sensevoice | paraformer | xasr（中英流式，暂不支持日语）")
                 for mode in ASREngineMode.allCases {
                     let cfg = mode.defaultConfig
                     let kind = mode.isCloud ? "云端" : "本机"
@@ -219,7 +220,7 @@ struct QingYuCLI {
           qingyu-cli predict "<上文>"
         可选参数:
           --data-dir <目录>   指定独立词库与配置目录
-          --local-engine qwen|sensevoice|xasr  仅对本次 health 或 transcribe 生效
+          --local-engine qwen|sensevoice|paraformer|xasr  仅对本次 health 或 transcribe 生效
           --local-agent       本机默认地址不可用时检测清语常驻服务
         """)
     }
