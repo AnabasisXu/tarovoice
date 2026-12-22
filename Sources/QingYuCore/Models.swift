@@ -162,6 +162,8 @@ public struct LexiconEntry: Codable, Identifiable, Equatable, Sendable {
     public var initials: String
     public var category: LexiconCategory
     public var historyAliases: [String]?
+    /// Words the owner changed back. Never corrected to this term again.
+    public var rejectedAliases: [String]?
     public var aliases: [String]
     public var frequency: Int
     public var lastUsedAt: Date?
@@ -1335,6 +1337,10 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var enableAssociations: Bool = true
     public var maxAssociations: Int = 5
     public var autoLearnCorrections: Bool = false
+    /// Watch the text we just typed for a short while and remember the words the owner replaces.
+    public var learnFromEdits: Bool = true
+    /// Correct words that sound almost like a lexicon term, unless they are ordinary words.
+    public var fixSoundAlikes: Bool = true
     public var restoreClipboard: Bool = true
     public var guardFocusChange: Bool = true
 
@@ -1596,6 +1602,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
         enableAssociations = (try? c.decodeIfPresent(Bool.self, forKey: .enableAssociations)) ?? d.enableAssociations
         maxAssociations = (try? c.decodeIfPresent(Int.self, forKey: .maxAssociations)) ?? d.maxAssociations
         autoLearnCorrections = (try? c.decodeIfPresent(Bool.self, forKey: .autoLearnCorrections)) ?? d.autoLearnCorrections
+        learnFromEdits = (try? c.decodeIfPresent(Bool.self, forKey: .learnFromEdits)) ?? d.learnFromEdits
+        fixSoundAlikes = (try? c.decodeIfPresent(Bool.self, forKey: .fixSoundAlikes)) ?? d.fixSoundAlikes
         restoreClipboard = (try? c.decodeIfPresent(Bool.self, forKey: .restoreClipboard)) ?? d.restoreClipboard
         guardFocusChange = (try? c.decodeIfPresent(Bool.self, forKey: .guardFocusChange)) ?? d.guardFocusChange
         hotkeyPreset = (try? c.decodeIfPresent(HotkeyPreset.self, forKey: .hotkeyPreset)) ?? d.hotkeyPreset

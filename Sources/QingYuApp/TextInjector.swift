@@ -12,7 +12,7 @@ enum InjectionOutcome {
 
 @MainActor
 final class TextInjector {
-    // Compare AX identities and selection metadata only. Never read the field's value.
+    // Compare AX identities and selection metadata only. Pasting never reads the field's value.
     // Immutable AX references may also be queried on the preview worker.
     struct InputFocus: @unchecked Sendable {
         let element: AXUIElement
@@ -64,6 +64,9 @@ final class TextInjector {
                 selection = range
             }
         }
+        // An Electron app that answers only because EditObserver asked it to may rebuild its field at any
+        // time. A changed identity there must not hold a paste back, so only its password fields count.
+        guard secure || !EditObserver.isAwake(target.pid) else { return nil }
         return InputFocus(element: field, window: element(kAXFocusedWindowAttribute),
                           selection: selection, secure: secure)
     }

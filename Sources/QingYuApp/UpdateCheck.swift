@@ -581,7 +581,7 @@ extension AppViewModel {
         case .recording, .transcribing, .candidates, .focusMismatch:
             return true
         case .error(let info): return info.canRetryAudio || info.preservedText != nil
-        case .hidden, .committed: return false
+        case .hidden, .committed, .notice: return false
         }
     }
 

@@ -1,16 +1,16 @@
 # 清语 · QingYu for Windows（TaroVoice）
 
-> **100% 纯 Rust + `egui` / `eframe`（`wgpu`）** 实现的 Windows 桌面版，对齐主仓库 `v0.9.2`（macOS 版）的全部核心功能、轻量 AI 后端润色与界面设计——**零 Node.js、零 Electron、零 WebView2**。
+> **100% 纯 Rust + `egui` / `eframe`（`wgpu`）** 实现的 Windows 桌面版，对齐主仓库 `v0.9.3`（macOS 版）的全部核心功能、轻量 AI 后端润色与界面设计——**零 Node.js、零 Electron、零 WebView2**。
 
 ## 为什么选纯 Rust + `egui`
 
 - **单一原生可执行文件**：无需打包 Chromium / WebView2 运行时，启动快、常驻内存占用低。
-- **跨平台数据互通**：与 macOS 版共用 `v0.9.2` JSON 配置格式（`settings.json`、`lexicon.json`、`associations.json`、`history.json`），以及同一份图标资源、11 个 AI 润色预设与 1361 条 `en` / `ja` 本地化词条。
+- **跨平台数据互通**：与 macOS 版共用 `v0.9.3` JSON 配置格式（`settings.json`、`lexicon.json`、`associations.json`、`history.json`），以及同一份图标资源、11 个 AI 润色预设与 1385 条 `en` / `ja` 本地化词条。
 - **本机优先 + 按需 AI 润色**：默认本机离线识别与规则整理，可按需一键开启轻量 AI 后端润色（3 档整理程度 + 7 种可选语气风格（含心理咨询） + 3 档标点风格），隐私应用强制退回本机。
 
 在「识别与润色 → 本机识别」选择 X-ASR 后可开启「在输入框实时预览」。默认关闭。直接上屏模式下会将草稿写入支持的输入框，定稿原位替换。输入框不支持时仍在结束后上屏。旧版服务更新 [X-ASR 脚本](../docs/LOCAL_ASR.md#x-asr) 并重启后即可预览，无需重新下载模型。
 
-## 功能对齐清单（对照 macOS `v0.9.2`）
+## 功能对齐清单（对照 macOS `v0.9.3`）
 
 | 能力模块 | Windows 实现 |
 | --- | --- |
@@ -21,9 +21,9 @@
 | 录音与电平 | `cpal`（WASAPI）+ `hound` 实时下混并重采样为 16 kHz 单声道 16-bit PCM WAV，24 柱电平表，重采样前先滤除高频，减少混叠杂音。`< 250 ms` 自动丢弃，识别失败暂存音频供重试。设备断开、锁屏或睡眠时保留已录部分，异常退出后可在主窗口重试（隐私应用除外） |
 | 焦点保护与上屏 | 从托盘或浮窗开始时保留原输入窗口。`GetForegroundWindow` + UIPI 提权窗口检测 + `IUIAutomation` 密码框/光标/RuntimeId 探测（普通上屏不读取正文，X-ASR 实时输入会核对草稿，[旧版编辑框的读取范围](../SECURITY.md#x-asr-实时输入)）+ 剪贴板序列号校验后恢复文字、图片、文件等常见格式（普通应用 450 ms，常用终端 1.5 秒），临时文字不进入 Win+V 历史和云剪贴板+ `SendInput` 发送所选粘贴键 / 光标校验后 `Ctrl+Z` 撤销 |
 | 密钥安全 | Windows 凭据管理器（`CredReadW` / `CredWriteW` / `CredDeleteW`，目标名 `QingYuIME:{provider}:{primary\|secondary}`）、仅本次生效（内存）或环境变量三种模式；绝不写入 JSON |
-| 语音识别引擎 | 本机千问 `Qwen3-ASR 0.6B`（`8412` 共用 / `18412` 常驻）、SenseVoice（`18413`，可复制安装提示词）、[Paraformer](../docs/LOCAL_ASR.md#paraformer)（`18415`，推荐，省内存，建议搭配 AI 润色）、[X-ASR](../docs/LOCAL_ASR.md#x-asr)（18414，中英流式，暂不支持日语）+ 8 个在线/兼容引擎（阿里千问、火山豆包、Google Gemini、Google Cloud STT、OpenAI、Groq、Deepgram、自定义 OpenAI 兼容） |
+| 语音识别引擎 | 本机千问 `Qwen3-ASR 0.6B`（`8412` 共用 / `18412` 常驻）、SenseVoice（`18413`，可复制安装提示词）、[Paraformer](../docs/LOCAL_ASR.md#paraformer)（`18415`，省内存，建议搭配 AI 润色）、[X-ASR](../docs/LOCAL_ASR.md#x-asr)（18414，中英流式，暂不支持日语）+ 8 个在线/兼容引擎（阿里千问、火山豆包、Google Gemini、Google Cloud STT、OpenAI、Groq、Deepgram、自定义 OpenAI 兼容） |
 | AI 后端润色 | 默认关闭；模型列表与配置左右分栏，内置 11 个低延迟预设（DeepSeek / 通义千问 / 豆包 / Gemini Flash-Lite / OpenAI / Groq / 本机 Ollama / LM Studio / llama.cpp / MLX / 自定义），支持 3 档整理程度（轻度保真 / 自然润色 / 精炼总结）、7 种可选语气风格（含心理咨询）、整段改口与英文专词合并、全部/字数/时长触发、迟到应用与质量校验 |
-| 整理与词库 | 59 条内置词库 + 29 条联想短语、3 档标点风格（标准 / 空格断句 / 极简留空，可选仅聊天生效）、按「场景 / 排版 / 口语整理」分组并标明对 AI 润色是否有效、保护盾（引号/代码/URL/邮箱/路径/IP/`snake_case`/人名/数字/否定词）、原文 Diff 逐项撤销与一键恢复 |
+| 整理与词库 | 59 条内置词库 + 29 条联想短语、3 档标点风格（标准 / 空格断句 / 极简留空，可选仅聊天生效）、按「场景 / 排版 / 口语整理」分组并标明对 AI 润色是否有效、保护盾（引号/代码/URL/邮箱/路径/IP/`snake_case`/人名/数字/否定词）、原文 Diff 逐项撤销与一键恢复。macOS v0.9.3 的自动学词（记住输入框里的修改、按读音改词）尚未移植 |
 | 多语言与更新 | 自动从 `Sources/QingYuApp/Resources/{en,ja}.lproj/Localizable.strings` 同步简体中文 / English / 日本語，并叠加 Windows 术语；GitHub Releases 自动检查更新，安装版支持应用内 SHA-256 校验与一键静默升级 |
 
 ## 目录结构
@@ -64,13 +64,13 @@ windows/
 python windows/scripts/sync-assets.py --check
 
 # 2. 运行全部测试并打 Release 包（生成 ZIP、setup.exe 与 SHA256SUMS.txt）
-./windows/scripts/build-windows.ps1 -Version "0.9.2"
+./windows/scripts/build-windows.ps1 -Version "0.9.3"
 ```
 
 产物输出到 `windows/dist/`：
 
-- `QingYu-v0.9.2-win-x64.zip`（免安装便携版）
-- `QingYu-v0.9.2-win-x64-setup.exe`（每用户 NSIS 安装包，不要求管理员权限）
+- `QingYu-v0.9.3-win-x64.zip`（免安装便携版）
+- `QingYu-v0.9.3-win-x64-setup.exe`（每用户 NSIS 安装包，不要求管理员权限）
 - `SHA256SUMS.txt`
 
 ### 从源码直接运行

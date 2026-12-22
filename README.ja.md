@@ -8,7 +8,7 @@
 
 返信もメモも、ショートカットを押して話すだけ。**清語**がカーソルの位置に文章を入力します。よく使う人名や用語を覚えさせて、音声認識から文章の整形までパソコンの中で完結できます。
 
-**v0.9.2 の新機能** · [翻訳キーと口調キー、中国語におすすめのローカルモデル](#最近の更新)。
+**v0.9.2 の新機能** · [翻訳キーと口調キー、中国語向けの小型モデル](#最近の更新)。
 
 <a href="https://github.com/cloveric/tarovoice/releases/download/v0.9.2/QingYu-v0.9.2-arm64.dmg"><img src="docs/assets/badges/download-ja.svg" width="244" height="56" alt="Mac 版 · Apple シリコン" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.9.2/QingYu-v0.9.2-win-x64-setup.exe"><img src="docs/assets/badges/download-win-ja.svg" width="244" height="56" alt="Windows x64 版" /></a>
 
@@ -34,7 +34,7 @@ Mac 版は署名・公証済みです。Windows 版は未署名です。
 
 <p align="center"><a href="docs/assets/shortcuts-ja.png"><img src="docs/assets/shortcuts-ja.png" width="736" alt="翻訳キーと口調キー、追加した 2 つのキーが並ぶ設定画面"></a></p>
 
-**中国語のローカル認識には Paraformer がおすすめ。** 高速で、メモリ使用量は SenseVoice の半分以下。古いパソコンでも使えます。句読点は付かないため、AI 整形の併用をおすすめします。日本語には対応していません。[Paraformer の設定方法](docs/LOCAL_ASR.md#paraformer)
+**中国語向けの小型モデル Paraformer。** 高速で、メモリ使用量は SenseVoice の半分以下。古いパソコンでも使えます。句読点は付かないため、AI 整形の併用をおすすめします。日本語には対応していません。[Paraformer の設定方法](docs/LOCAL_ASR.md#paraformer)
 
 **話した内容を失いません。** 前の音声を処理している間も次の録音を始められます。マイクの切断、スリープ、異常終了のあとも、録音を最長 7 日間再試行できます。保護対象アプリの録音は保存しません。
 
@@ -76,7 +76,7 @@ Mac 版は署名・公証済みです。Windows 版は未署名です。
 | 目的 | おすすめ | 接続方法 |
 | --- | --- | --- |
 | CPU で素早く入力 | [SenseVoice](docs/LOCAL_ASR.md#sensevoice) | 専用ポートは `18413`。Qwen と併用できます。 |
-| 中国語の入力（おすすめ）、古いパソコン | [Paraformer](docs/LOCAL_ASR.md#paraformer) | メモリ使用量は SenseVoice の半分以下。日本語には対応せず、句読点も付かないため、AI 整形の併用を強くおすすめします。標準ポートは `18415`。 |
+| 中国語の入力、古いパソコン | [Paraformer](docs/LOCAL_ASR.md#paraformer) | メモリ使用量は SenseVoice の半分以下。日本語には対応せず、句読点も付かないため、AI 整形の併用を強くおすすめします。標準ポートは `18415`。 |
 | 中国語と英語のストリーミング認識 | [X-ASR](docs/LOCAL_ASR.md#x-asr) | 入力欄でプレビューできます。標準ポートは `18414`。日本語の音声認識には対応していません。 |
 | TaroBird の設定を活用 | [Qwen3-ASR](docs/LOCAL_ASR.md) | 最初に `8412` を確認します。清語専用の Qwen 常駐サービスは `18412` を使用します。 |
 | API キーを利用 | [8 種類の接続先](docs/PROVIDERS.md) | Alibaba Qwen、Doubao、Gemini、Google STT、OpenAI、Groq、Deepgram、互換 API。利用料がかかる場合があります。 |

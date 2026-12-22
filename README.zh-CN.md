@@ -8,7 +8,7 @@
 
 回消息、记想法、写代码，按下快捷键就能说。**清语**把文字写到光标处，还能记住你教过的人名和术语。识别与整理都可以留在本机。
 
-**v0.9.2 更新** · [翻译键和风格键，以及推荐的本机模型 Paraformer](#最近更新)。
+**v0.9.2 更新** · [翻译键和风格键，以及省内存的小模型 Paraformer](#最近更新)。
 
 <a href="https://github.com/cloveric/tarovoice/releases/download/v0.9.2/QingYu-v0.9.2-arm64.dmg"><img src="docs/assets/badges/download-zh.svg" width="244" height="56" alt="下载 Mac 版 · Apple 芯片" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.9.2/QingYu-v0.9.2-win-x64-setup.exe"><img src="docs/assets/badges/download-win-zh.svg" width="244" height="56" alt="下载 Windows x64 安装包" /></a>
 
@@ -34,7 +34,7 @@ Mac 版已签名并公证，适用于 macOS 14 及以上。Windows 版暂未签�
 
 <p align="center"><a href="docs/assets/shortcuts.png"><img src="docs/assets/shortcuts.png" width="736" alt="快捷键设置：一个翻译键、一个风格键，下面又添加了两个"></a></p>
 
-**本机推荐 Paraformer。** 出字快，内存占用不到 SenseVoice 的一半，旧电脑也能用。以中文为主，不加标点，强烈建议同时开启 AI 润色。[安装 Paraformer](docs/LOCAL_ASR.md#paraformer)
+**本机小模型 Paraformer。** 出字快，内存占用不到 SenseVoice 的一半，旧电脑也能用。以中文为主，不加标点，强烈建议同时开启 AI 润色。[安装 Paraformer](docs/LOCAL_ASR.md#paraformer)
 
 **说过的话不丢。** 上一段还在识别时可以直接说下一段。麦克风断开、电脑睡眠或程序意外退出后，录音可以重试，最多保留 7 天。隐私应用里的录音不保留。
 
@@ -71,12 +71,12 @@ Mac 版已签名并公证，适用于 macOS 14 及以上。Windows 版暂未签�
 
 ## 选择识别引擎
 
-常说日语，选 SenseVoice 或千问。中英文混说，想边说边看，选 X-ASR。平时说中文或电脑较旧，推荐 Paraformer。Paraformer、SenseVoice 和 X-ASR 都建议开启 AI 润色。四个本机引擎都需要另行配置模型和服务。
+常说日语，选 SenseVoice 或千问。中英文混说，想边说边看，选 X-ASR。平时说中文或电脑较旧，可选 Paraformer。Paraformer、SenseVoice 和 X-ASR 都建议开启 AI 润色。四个本机引擎都需要另行配置模型和服务。
 
 | 你想怎么用 | 建议选择 | 连接方式 |
 | --- | --- | --- |
 | 短消息快速出字 | [SenseVoice · 轻量](docs/LOCAL_ASR.md#sensevoice) | 可在 CPU 上运行，独立服务使用 `18413`，可与千问同时运行。 |
-| 平时说中文（推荐），或电脑较旧 | [Paraformer](docs/LOCAL_ASR.md#paraformer) | 内存占用不到 SenseVoice 的一半。以中文为主，不加标点，强烈建议开启 AI 润色。默认端口 `18415`。 |
+| 平时说中文，或电脑较旧 | [Paraformer](docs/LOCAL_ASR.md#paraformer) | 内存占用不到 SenseVoice 的一半。以中文为主，不加标点，强烈建议开启 AI 润色。默认端口 `18415`。 |
 | 中英混说，边录边识别 | [X-ASR](docs/LOCAL_ASR.md#x-asr) | 可在光标处实时预览。默认端口 `18414`，暂不支持日语。 |
 | 复用 TaroBird 的服务 | [Qwen3-ASR](docs/LOCAL_ASR.md) | 默认检查 `8412`。清语可选的千问常驻服务使用 `18412`。 |
 | 已有云端 API Key | [八种在线接入方式](docs/PROVIDERS.md) | 阿里千问、豆包、Gemini、Google STT、OpenAI、Groq、Deepgram 或兼容接口，费用以服务商为准。 |

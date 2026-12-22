@@ -5,6 +5,8 @@ public final class LexiconStore {
     public private(set) var entries: [LexiconEntry] = []
     public private(set) var associations: [AssociationRule] = []
     public private(set) var history: [HistoryRecord] = []
+    /// What automatic learning has seen, newest first.
+    public private(set) var learned: [LearnedCorrection] = []
     public var settings: AppSettings = AppSettings()
 
     public private(set) var lastPersistenceError: String?
@@ -42,6 +44,7 @@ public final class LexiconStore {
     private var associationsURL: URL { dataDirectory.appendingPathComponent("associations.json") }
     private var historyURL: URL { dataDirectory.appendingPathComponent("history.json") }
     private var settingsURL: URL { dataDirectory.appendingPathComponent("settings.json") }
+    private var learnedURL: URL { dataDirectory.appendingPathComponent("learned.json") }
 
     public func loadAll(seedIfEmpty: Bool = true) {
         if let loaded: [LexiconEntry] = readRows(entriesURL) {
@@ -63,6 +66,7 @@ public final class LexiconStore {
         } else {
             history = []
         }
+        learned = readRows(learnedURL) ?? []
 
         if let loaded: AppSettings = readJSON(settingsURL) {
             settings = loaded
@@ -436,6 +440,7 @@ public final class LexiconStore {
         if let idx = entries.firstIndex(where: { $0.id == normalized.id }) {
             if normalized.term == entries[idx].term {
                 normalized.historyAliases = entries[idx].historyAliases?.filter(normalized.aliases.contains)
+                normalized.rejectedAliases = entries[idx].rejectedAliases?.filter { !normalized.aliases.contains($0) }
             }
             entries[idx] = normalized
         } else if let idx = entries.firstIndex(where: { $0.term.caseInsensitiveCompare(normalized.term) == .orderedSame }) {
@@ -602,6 +607,117 @@ public final class LexiconStore {
     public func clearHistory() {
         history.removeAll()
         saveHistory()
+        // Words still waiting for a second correction are leftovers of the same texts.
+        if learned.contains(where: { $0.state == .waiting }) {
+            learned.removeAll { $0.state == .waiting }
+            writeJSON(learned, to: learnedURL)
+        }
+    }
+
+    // MARK: - Automatic learning
+
+    private static func same(_ a: String, _ b: String) -> Bool { a.caseInsensitiveCompare(b) == .orderedSame }
+
+    /// Applies what the owner just corrected. Returns only what changed the lexicon.
+    /// A word that is ordinary, or was cut off by sending, needs the same correction twice.
+    @discardableResult
+    public func learn(_ pairs: [EditPair], hasty: Bool = false, now: Date = Date()) -> [LearnedCorrection] {
+        var next = entries
+        var log = learned
+        var news: [LearnedCorrection] = []
+        for pair in pairs {
+            if pair.reverts {
+                guard let i = next.firstIndex(where: { Self.same($0.term, pair.from) }),
+                      next[i].rejectedAliases?.contains(where: { Self.same($0, pair.to) }) != true else { continue }
+                Self.reject(pair.to, for: &next[i])
+                for j in log.indices where Self.same(log[j].from, pair.to) && Self.same(log[j].to, pair.from) { log[j].state = .undone }
+                news.append(LearnedCorrection(from: pair.to, to: next[i].term, state: .undone, now: now))
+                continue
+            }
+            let i = log.firstIndex { Self.same($0.from, pair.from) && $0.to == pair.to }
+            var item = i.map { log[$0] } ?? LearnedCorrection(from: pair.from, to: pair.to, state: .waiting, now: now)
+            // The rule was deleted from the lexicon since. A new correction counts from the start.
+            if item.state == .learned, !next.contains(where: { entry in
+                Self.same(entry.term, pair.to) && entry.aliases.contains { Self.same($0, pair.from) }
+            }) { (item.state, item.count) = (.waiting, 0) }
+            // Undone once means never again. The owner can still add it by hand.
+            guard item.state == .waiting else { continue }
+            if i != nil { item.count += 1 }
+            item.lastSeen = now
+            let known = next.contains { $0.term == pair.to }
+            if item.count > 1 || (pair.certain && (!hasty || known)) {
+                item.addedEntry = !next.contains { Self.same($0.term, pair.to) }
+                if HistoryCorrection(from: pair.from, to: pair.to).teach(&next) {
+                    item.state = .learned
+                    news.append(item)
+                }
+            }
+            if let i { log.remove(at: i) }
+            log.insert(item, at: 0)
+        }
+        saveLearning(next, log)
+        return news
+    }
+
+    private static func reject(_ alias: String, for entry: inout LexiconEntry) {
+        entry.aliases.removeAll { same($0, alias) }
+        entry.historyAliases?.removeAll { same($0, alias) }
+        entry.rejectedAliases = (entry.rejectedAliases ?? []) + [alias]
+    }
+
+    private func saveLearning(_ next: [LexiconEntry], _ log: [LearnedCorrection]) {
+        if next != entries {
+            guard writeJSON(next, to: entriesURL) else { return }
+            entries = next
+        }
+        let kept = Array(log.prefix(200))
+        if kept != learned, writeJSON(kept, to: learnedURL) { learned = kept }
+    }
+
+    /// Takes a learned word back, and remembers not to learn it again.
+    public func undoLearned(_ id: UUID) {
+        guard let i = learned.firstIndex(where: { $0.id == id }) else { return }
+        var log = learned, next = entries
+        if log[i].state == .learned, let j = next.firstIndex(where: { Self.same($0.term, log[i].to) }) {
+            Self.reject(log[i].from, for: &next[j])
+            if log[i].addedEntry && next[j].aliases.isEmpty { next.remove(at: j) }
+        }
+        log[i].state = .undone
+        saveLearning(next, log)
+    }
+
+    /// The owner says a doubtful pair is right.
+    @discardableResult
+    public func acceptDoubt(_ doubt: LexiconDoubt, now: Date = Date()) -> Bool {
+        var next = entries, log = learned
+        guard case .misheard(let from, let to) = doubt.kind else {
+            if case .oddRule(let from, let to) = doubt.kind, let j = next.firstIndex(where: { Self.same($0.term, to) }) {
+                Self.reject(from, for: &next[j])
+                // “Telegram” was the only reason the entry existed.
+                saveLearning(next, log)
+                return true
+            }
+            return false
+        }
+        var item = LearnedCorrection(from: from, to: to, state: .learned, now: now)
+        item.addedEntry = !next.contains { Self.same($0.term, to) }
+        guard HistoryCorrection(from: from, to: to).teach(&next) else { return false }
+        log.removeAll { Self.same($0.from, from) && Self.same($0.to, to) }
+        log.insert(item, at: 0)
+        saveLearning(next, log)
+        return true
+    }
+
+    /// The owner says there is nothing wrong. Never ask about this pair again.
+    public func dismissDoubt(_ doubt: LexiconDoubt, now: Date = Date()) {
+        var log = learned
+        let (from, to, state): (String, String, LearnedCorrection.State) = switch doubt.kind {
+        case .misheard(let from, let to): (from, to, .undone)
+        case .oddRule(let from, let to): (from, to, .confirmed)
+        }
+        log.removeAll { Self.same($0.from, from) && Self.same($0.to, to) }
+        log.insert(LearnedCorrection(from: from, to: to, state: state, now: now), at: 0)
+        saveLearning(entries, log)
     }
 
     public func searchEntries(query: String, category: LexiconCategory? = nil) -> [LexiconEntry] {

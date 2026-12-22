@@ -238,11 +238,11 @@ final class SettingsInteractionTests: XCTestCase {
             let lite = try await page.controlFrame(uiText("SenseVoice · 轻量"))
             let shared = try await page.controlFrame("Qwen3-ASR")
             let streaming = try await page.controlFrame(uiText("X-ASR · 流式"))
-            let small = try await page.controlFrame(uiText("Paraformer · 推荐"))
+            let small = try await page.controlFrame(uiText("Paraformer · 省内存"))
             XCTAssertLessThan(small.midX, lite.midX)
             XCTAssertLessThan(lite.midX, streaming.midX)
             XCTAssertLessThan(streaming.midX, shared.midX)
-            try await page.click(uiText("Paraformer · 推荐"))
+            try await page.click(uiText("Paraformer · 省内存"))
             XCTAssertEqual(saved(page).localQwenURL, LocalQwenASRClient.paraformerAddress)
             XCTAssertEqual(vm.currentASRTitle, "Paraformer")
             // No punctuation from this model, so the polish hint stays up even before the service runs.

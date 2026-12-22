@@ -342,7 +342,7 @@ fn local_switch_persists_and_never_enables_uploads() {
     assert_eq!(page.stored().local_qwen_url, LocalQwenASRClient::SHARED_ADDRESS);
     assert!(page.rect("Paraformer").right() < page.rect("SenseVoice").left());
     assert!(page.rect("SenseVoice").right() < page.rect("X-ASR").left());
-    assert!(page.shows("推荐 · 省内存") && page.shows("建议开润色"));
+    assert!(page.shows("省内存") && page.shows("建议开润色") && !page.shows("推荐 · 省内存"));
     assert!(page.rect("X-ASR").right() < page.rect("Qwen3-ASR").left());
     page.click("Paraformer");
     assert_eq!(page.stored().local_qwen_url, LocalQwenASRClient::PARAFORMER_ADDRESS);
