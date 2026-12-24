@@ -12,7 +12,7 @@ use crate::state::{local_is_default_address, AppState};
 use crate::theme::{lerp_color, Theme, TypeScale};
 use crate::widgets::{
     compact_switch, disclosure_header, elided_galley, hairline_divider, pill_tag, segmented_control,
-    setting_row, styled_button, ButtonStyle,
+    setting_row, styled_button, ButtonLook, ButtonStyle,
 };
 
 fn model_picker(ui: &mut Ui, theme: &Theme, selected: &mut &'static str, shared: bool) -> bool {
@@ -28,7 +28,7 @@ fn model_picker(ui: &mut Ui, theme: &Theme, selected: &mut &'static str, shared:
     ];
     let mut picked = None;
     let width = (ui.available_width() - 10.0 * (choices.len() - 1) as f32) / choices.len() as f32;
-    let height = if theme.large_text { 104.0 } else { 94.0 };
+    let height = 94.0;
     let advice = ui_text("建议开润色");
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 10.0;
@@ -359,6 +359,7 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
 
                     if show_download {
                         let sstyle = ButtonStyle {
+                            look: ButtonLook::Plain,
                             bg: theme.accent_soft,
                             bg_hover: lerp_color(theme.accent_soft, theme.accent, 0.1),
                             bg_active: lerp_color(theme.accent_soft, theme.accent, 0.18),

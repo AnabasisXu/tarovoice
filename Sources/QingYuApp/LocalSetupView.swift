@@ -135,7 +135,7 @@ struct LocalSetupView: View {
             .lineLimit(1)
             .minimumScaleFactor(0.85)
             .padding(.horizontal, 6)
-            .frame(maxWidth: .infinity, minHeight: QingYuTheme.largeText ? 104 : 94)
+            .frame(maxWidth: .infinity, minHeight: 94)
             .background(selected ? QingYuTheme.accentSoft : QingYuTheme.surfaceSubtle,
                         in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay {
@@ -372,8 +372,8 @@ struct LocalSetupView: View {
         Label(text, systemImage: icon)
             .font(.qingYu(.action, weight: .semibold))
             .frame(maxWidth: .infinity, minHeight: 46)
-            .foregroundStyle(secondary ? QingYuTheme.accent : QingYuTheme.accentButtonFg)
-            .background(secondary ? QingYuTheme.accentSoft : QingYuTheme.accentButtonBg, in: RoundedRectangle(cornerRadius: 13))
+            .foregroundStyle(secondary ? QingYuTheme.accent : QingYuTheme.primaryInk)
+            .background(QingYuTheme.primary(!secondary, else: QingYuTheme.accentSoft), in: RoundedRectangle(cornerRadius: 13))
             .contentShape(Rectangle())
     }
 }
@@ -412,6 +412,14 @@ struct VoiceIllustration: View {
     let symbol: String
 
     var body: some View {
+        if QingYuTheme.isPearl {
+            PearlView(radius: 40, y: 50, still: true, reach: 1.2).frame(height: 118).accessibilityHidden(true)
+        } else {
+            ribbon
+        }
+    }
+
+    private var ribbon: some View {
         let flame = QingYuTheme.birdFlame
         let accent = QingYuTheme.accent
         return ZStack {
