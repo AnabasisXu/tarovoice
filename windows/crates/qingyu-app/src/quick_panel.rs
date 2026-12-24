@@ -2,15 +2,15 @@ use egui::{
     pos2, vec2, Align, Color32, CornerRadius, CursorIcon, Frame, Id, Layout, Margin, Rect,
     RichText, Sense, Ui,
 };
-use qingyu_core::{ui_text, ASREngineMode, CommitStyle, HistoryRecord};
+use qingyu_core::{ui_text, ASREngineMode, CommitStyle, HistoryRecord, RewriteToneStyle, TranslationLanguage};
 use uuid::Uuid;
 
 use crate::icons::{draw_icon, icon_for_provider, paint_icon, Icon};
 use crate::state::{AppState, AppTab, LauncherState};
 use crate::theme::{lerp_color, with_alpha, Theme, TypeScale, RECORDING_BG};
 use crate::widgets::{
-    elided_galley, engine_location_badge, hairline_divider, icon_button, logo_mark, panel_switch,
-    reading_size_control, HintExt,
+    elided_galley, engine_location_badge, hairline_divider, icon_button, logo_mark, panel_switch, picker,
+    picker_width, reading_size_control, HintExt,
 };
 
 #[derive(Clone, Debug)]
@@ -20,6 +20,8 @@ pub enum QuickPanelAction {
     SetLauncher(LauncherState),
     SetCommitDirect(bool),
     SetAIPolish(bool),
+    SetTranslation(Option<TranslationLanguage>),
+    SetTone(RewriteToneStyle),
     SetLargeText(bool),
     SelectEngine(ASREngineMode),
     OpenMain(Option<AppTab>),
@@ -277,7 +279,7 @@ pub fn render_quick_panel(
                 draw_icon(ui, Icon::AlertTriangle, 14.0, theme.warning);
                 ui.add(
                     egui::Label::new(
-                        RichText::new(ui_text("快捷键不可用，请在「权限与快捷键」中更换"))
+                        RichText::new(ui_text("快捷键不可用，请在「快捷键与翻译」中更换"))
                             .font(theme.font(TypeScale::Note))
                             .color(theme.warning),
                     )
@@ -348,6 +350,21 @@ pub fn render_quick_panel(
                     }
                 });
             });
+
+            let language = state.settings.dictation_translation;
+            let languages: Vec<_> = std::iter::once(None).chain(TranslationLanguage::ALL.map(Some))
+                .map(|l| (l, l.map_or_else(|| ui_text("不翻译"), |l| l.title().to_owned()), l == language)).collect();
+            let tone = state.settings.everyday_tone();
+            let tones: Vec<_> = RewriteToneStyle::ALL.into_iter()
+                .map(|t| (t, if t == RewriteToneStyle::None { ui_text("不选风格") } else { t.title() }, t == tone)).collect();
+            // As wide as each other.
+            let choice_w = picker_width(ui, theme, &languages, 74.0).max(picker_width(ui, theme, &tones, 74.0));
+            if let Some(next) = panel_choice(ui, theme, id_prefix, Icon::Globe, "翻译", choice_w, &languages).filter(|_| interactive) {
+                actions.push(QuickPanelAction::SetTranslation(next));
+            }
+            if let Some(next) = panel_choice(ui, theme, id_prefix, Icon::Wand, "风格", choice_w, &tones).filter(|_| interactive) {
+                actions.push(QuickPanelAction::SetTone(next));
+            }
         });
 
         hairline_divider(ui, theme.border);
@@ -417,6 +434,30 @@ pub fn render_quick_panel(
     });
 
     actions
+}
+
+/// One setting of ordinary dictation. The first option turns it off.
+fn panel_choice<T: Copy>(
+    ui: &mut Ui,
+    theme: &Theme,
+    id_prefix: &str,
+    icon: Icon,
+    title: &str,
+    choice_w: f32,
+    options: &[(T, String, bool)],
+) -> Option<T> {
+    let mut picked = None;
+    let width = ui.available_width();
+    ui.allocate_ui_with_layout(vec2(width, 34.0), Layout::left_to_right(Align::Center), |ui| {
+        draw_icon(ui, icon, 16.0, theme.ink);
+        ui.add_space(4.0);
+        ui.add(egui::Label::new(RichText::new(ui_text(title)).font(theme.font_bold(TypeScale::Body)).color(theme.ink)).selectable(false));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let current = options.iter().find(|o| o.2).map_or("", |o| o.1.as_str());
+            picked = ui.push_id((id_prefix, title), |ui| picker(ui, theme, "choice", choice_w, current, options)).inner;
+        });
+    });
+    picked
 }
 
 fn render_engine_dropdown(

@@ -651,7 +651,7 @@ impl eframe::App for QingYuEframeApp {
             let showing_editor = if self.state.show_onboarding {
                 self.state.onboarding_step == 1
             } else {
-                self.state.selected_tab == crate::state::AppTab::Permissions
+                matches!(self.state.selected_tab, crate::state::AppTab::Shortcuts | crate::state::AppTab::Sandbox)
             };
             if !showing_editor || !self.state.main_window_visible || ctx.input(|i| i.viewport().focused == Some(false)) {
                 self.state.end_hotkey_capture();
@@ -662,7 +662,7 @@ impl eframe::App for QingYuEframeApp {
         if let Some(screen) = self.state.preview.as_ref().map(|p| p.active_screen) {
             match screen {
                 "hud_showcase" => render_hud_showcase(ctx, &theme, &self.state),
-                "panels_showcase" => render_panels_showcase(ctx, &theme, &self.state),
+                "panels_showcase" | "panels_translating" => render_panels_showcase(ctx, &theme, &self.state),
                 "hud_shortcuts" => render_shortcuts_showcase(ctx, &theme, &self.state),
                 "learning_notice" => render_learning_showcase(ctx, &theme, &self.state),
                 _ => render_main_window(ctx, &theme, &mut self.state),
@@ -1094,6 +1094,12 @@ impl QingYuEframeApp {
                         self.state.open_main_tab = Some(crate::state::AppTab::Engines);
                         self.state.close_tray_popover();
                     }
+                }
+                QuickPanelAction::SetTranslation(language) => {
+                    if self.state.choose_everyday_translation(language) { self.state.close_tray_popover(); }
+                }
+                QuickPanelAction::SetTone(tone) => {
+                    if self.state.choose_everyday_tone(tone) { self.state.close_tray_popover(); }
                 }
                 QuickPanelAction::SetLargeText(large) => {
                     self.state.settings.prefers_large_text = large;

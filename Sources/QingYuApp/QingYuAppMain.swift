@@ -296,13 +296,19 @@ private enum PreviewSnapshotRenderer {
                   $0.settings.autoApplyHighRiskEdits = true
               }),
               settingsShot("permissions", section: .permissions, height: 1000),
-              settingsShot("permissions-shortcuts", section: .permissions, height: 1180, {
+              settingsShot("shortcuts", section: .shortcuts, height: 1000),
+              settingsShot("sandbox-translation", section: .sandbox, {
+                  $0.settings.setHotkey(.init(key: 163, modifiers: 0, hold: true), for: .translate(.english))
+              }),
+              settingsShot("shortcuts-added", section: .shortcuts, height: 1100, {
                   $0.settings.setHotkey(.init(key: 49, modifiers: 2, hold: false), for: .translate(.english))
                   $0.settings.setHotkey(.init(key: 50, modifiers: 2, hold: false), for: .translate(.japanese))
                   $0.settings.setHotkey(.init(key: 51, modifiers: 2, hold: true), for: .style(.warm))
                   $0.settings.setHotkey(.init(key: 52, modifiers: 2, hold: false), for: .style(.strict))
+                  $0.settings.setHotkey(.init(key: 163, modifiers: 0, hold: true), for: .translateInStyle(.english, .warm))
+                  $0.settings.setHotkey(.init(key: 53, modifiers: 2, hold: false), for: .translateInStyle(.japanese, .strict))
               }),
-              settingsShot("permissions-shortcuts-unready", section: .permissions, height: 1100, {
+              settingsShot("shortcuts-unready", section: .shortcuts, height: 1100, {
                   $0.settings.rewritePresetID = "qwen"
                   $0.settings.setHotkey(.init(key: 49, modifiers: 2, hold: false), for: .translate(.english))
                   $0.beginHotkeyCapture(for: .action(.style(.poetic)))
@@ -464,7 +470,7 @@ private enum PreviewSnapshotRenderer {
                           selectedStyle: session.primaryStyle, asrEngineLabel: uiText("本机千问"), asrLatencyMs: 637)
         }
         vmPanel.setLauncher(.compact)
-        func panels(_ dark: Bool) -> Bool {
+        func panels(_ dark: Bool, name: String? = nil) -> Bool {
             // Check the same desktop root while it changes state, without ordering a panel on screen.
             let host = NSHostingView(rootView: FloatingHUDView(viewModel: vmPanel, isDesktop: true))
             func measure(_ state: LauncherState) -> NSSize {
@@ -491,12 +497,18 @@ private enum PreviewSnapshotRenderer {
                     .background(RoundedRectangle(cornerRadius: 20).fill(QingYuTheme.hudBackground)
                         .shadow(color: .black.opacity(0.12), radius: 12, y: 5))
             }
-            .frame(width: 960, height: 660)
+            .frame(width: 960, height: 760)
             .background(QingYuTheme.sidebar)
-            return saveOffscreenWindow(panelView, size: NSSize(width: 960, height: 660), dark: dark,
-                to: dirURL.appendingPathComponent(dark ? "panels-dark.png" : "panels-light.png"))
+            return saveOffscreenWindow(panelView, size: NSSize(width: 960, height: 760), dark: dark,
+                to: dirURL.appendingPathComponent("panels-\(name ?? (dark ? "dark" : "light")).png"))
         }
         guard panels(false) else { return false }
+        let everyday = vmPanel.settings
+        vmPanel.settings.dictationTranslation = .english
+        vmPanel.settings.aiPolishEnabled = true
+        vmPanel.settings.rewriteToneStyle = .warm
+        guard panels(false, name: "translating") else { return false }
+        vmPanel.settings = everyday
         for vm in [vmSandbox, vmLex, vmEngines] {
             guard saveMainWindow(vm, width: 1280, height: 800,
                   to: dirURL.appendingPathComponent("store-draft-\(vm.selectedSection.rawValue).png")) else { return false }
@@ -532,7 +544,7 @@ private enum PreviewSnapshotRenderer {
             guard saveMainWindow(vm, width: 1040, height: 650, dark: vm === vmSandbox,
                   to: dirURL.appendingPathComponent("large-\(vm.selectedSection.rawValue).png")) else { return false }
         }
-        for section in [NavSection.associations, .modes, .theme, .permissions] {
+        for section in [NavSection.shortcuts, .associations, .modes, .theme, .permissions] {
             vmPanel.selectedSection = section
             guard saveMainWindow(vmPanel, width: 1040, height: 640,
                   to: dirURL.appendingPathComponent("large-\(section.rawValue).png")) else { return false }
@@ -806,7 +818,7 @@ private enum PreviewSnapshotRenderer {
         }
         let view = HStack(alignment: .top, spacing: 26) {
             column(.translate(.english), "We're having the product review tomorrow at 3:30 p.m. Don't forget to bring your materials.")
-            column(.style(.warm), "明天下午三点半我们一起开产品评审会哦，记得带上资料。")
+            column(.translateInStyle(.english, .warm), "We're having our product review tomorrow at 3:30 p.m. Please remember to bring your materials, and take care!")
         }
         .padding(26)
         .frame(width: 1190, height: 520, alignment: .topLeading)

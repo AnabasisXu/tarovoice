@@ -123,7 +123,7 @@ pub(crate) const WINDOWS_TEXT: &[(&str, &str, &str)] = &[
     ("路径或参数包含非法控制字符", "The path or argument contains invalid characters", "パスまたは引数に使用できない文字が含まれています"),
 
     // Permissions, startup and links
-    ("管理语音触发快捷键、麦克风权限、焦点保护与本机数据目录。", "Manage your shortcut, microphone access, focus protection and local data.", "ショートカット、マイク、フォーカス保護、データの保存場所を管理します。"),
+    ("管理麦克风权限、隐私应用、本机数据目录与版本更新。", "Manage microphone access, private apps, local data and updates.", "マイクの許可、プライバシー対象アプリ、保存先、アップデートを管理します。"),
     ("未检测到可用麦克风输入设备，请检查系统音频设置。", "No microphone found. Check your sound settings.", "使用できるマイクがありません。サウンド設定を確認してください。"),
     ("自动输入与焦点保护", "Auto-insert and focus protection", "自動入力とフォーカス保護"),
     ("终端与远程桌面粘贴快捷键", "Terminal and remote desktop paste shortcut", "ターミナルとリモートデスクトップの貼り付けキー"),

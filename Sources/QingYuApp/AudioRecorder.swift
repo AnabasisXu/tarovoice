@@ -23,7 +23,7 @@ enum RecorderError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .permissionDenied:
-            return uiText("尚未获得麦克风权限，请在「权限与快捷键」或系统设置中授权后再录音。")
+            return uiText("尚未获得麦克风权限，请在「权限与隐私」或系统设置中授权后再录音。")
         case .failedToStart:
             return uiText("无法启动麦克风录音，请检查当前默认输入设备。")
         }

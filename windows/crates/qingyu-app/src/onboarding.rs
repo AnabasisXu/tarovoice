@@ -541,7 +541,7 @@ fn render_step_hotkey(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
         }
     }
 
-    crate::views::permissions::shortcut_editor(ui, theme, state);
+    crate::views::shortcuts::shortcut_editor(ui, theme, state);
     if state.hotkey_registration_failed {
         ui.horizontal(|ui| {
             draw_icon(ui, Icon::AlertTriangle, 14.0, theme.warning);

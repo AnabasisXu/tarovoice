@@ -1959,6 +1959,9 @@ pub struct AppSettings {
     pub use_custom_hotkey: bool,
     /// Extra keys that dictate straight into a translation or a style. None has a key until the user records one.
     pub dictation_shortcuts: Vec<DictationShortcut>,
+    /// The language ordinary dictation is translated into. None inserts what was said.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dictation_translation: Option<crate::dictation_action::TranslationLanguage>,
     #[serde(rename = "showFloatingHUD")]
     pub show_floating_hud: bool,
     pub has_completed_onboarding: bool,
@@ -2035,6 +2038,7 @@ impl Default for AppSettings {
             cancel_hotkey: None,
             use_custom_hotkey: false,
             dictation_shortcuts: DictationShortcut::STANDARD.to_vec(),
+            dictation_translation: None,
             show_floating_hud: true,
             has_completed_onboarding: false,
         }
@@ -2629,6 +2633,7 @@ impl<'de> Deserialize<'de> for AppSettings {
         if let Some(saved) = decode_field(obj, "dictationShortcuts") {
             s.dictation_shortcuts = DictationShortcut::restored(saved);
         }
+        s.dictation_translation = decode_field(obj, "dictationTranslation");
         s.hotkey_mode = if s.active_hotkey().map_or(s.hotkey_preset == HotkeyPreset::RightOptionHold, |k| k.hold) {
             HotkeyTriggerMode::PushToTalk
         } else {

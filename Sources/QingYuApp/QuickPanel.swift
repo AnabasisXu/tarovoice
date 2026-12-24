@@ -117,6 +117,48 @@ private struct PanelSwitch: ToggleStyle {
     }
 }
 
+/// One setting of ordinary dictation. The first option turns it off.
+private struct PanelChoice<Value: Hashable>: View {
+    let title: String
+    let symbol: String
+    let selection: Value
+    let options: [Value]
+    let name: (Value) -> String
+    let choose: (Value) -> Void
+
+    var body: some View {
+        let on = selection != options.first
+        HStack(spacing: 10) {
+            Label(title, systemImage: symbol)
+            Spacer(minLength: 8)
+            Menu {
+                Picker(title, selection: Binding(get: { selection }, set: choose)) {
+                    ForEach(options, id: \.self) { Text(name($0)).tag($0) }
+                }
+                .pickerStyle(.inline).labelsHidden()
+            } label: {
+                HStack(spacing: 7) {
+                    Text(name(selection)).font(.qingYu(.action, weight: on ? .semibold : .medium)).lineLimit(1)
+                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .semibold))
+                }
+                .foregroundStyle(on ? QingYuTheme.accent : QingYuTheme.inkSecondary)
+                .padding(.horizontal, 11)
+                .frame(minHeight: 32)
+                .background(on ? QingYuTheme.accentSoft : QingYuTheme.surfaceSubtle, in: RoundedRectangle(cornerRadius: 9))
+                .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(QingYuTheme.border))
+                .contentShape(Rectangle())
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .accessibilityLabel(title)
+            .accessibilityValue(name(selection))
+        }
+        .frame(minHeight: 38)
+    }
+}
+
 struct QuickPanel: View {
     @ObservedObject var viewModel: AppViewModel
     var floating = false
@@ -177,7 +219,7 @@ struct QuickPanel: View {
             .buttonStyle(.plain)
 
             if viewModel.hotkeyRegistrationFailed {
-                Label(uiText("快捷键不可用，请在「权限与快捷键」中更换"), systemImage: "exclamationmark.triangle")
+                Label(uiText("快捷键不可用，请在「快捷键与翻译」中更换"), systemImage: "exclamationmark.triangle")
                     .font(.qingYu(.note)).foregroundStyle(QingYuTheme.warning)
             }
 
@@ -203,6 +245,13 @@ struct QuickPanel: View {
                     set: { viewModel.toggleAIPolish($0) }
                 )) { Label(uiText("AI 润色"), systemImage: "sparkles") }
                 .toggleStyle(PanelSwitch())
+
+                PanelChoice(title: uiText("翻译"), symbol: "character.bubble", selection: viewModel.settings.dictationTranslation,
+                            options: [nil] + TranslationLanguage.allCases, name: { $0?.title ?? uiText("不翻译") },
+                            choose: viewModel.chooseEverydayTranslation)
+                PanelChoice(title: uiText("风格"), symbol: "wand.and.stars", selection: viewModel.settings.everydayTone,
+                            options: RewriteToneStyle.allCases, name: { $0 == .none ? uiText("不选风格") : $0.title },
+                            choose: viewModel.chooseEverydayTone)
             }
             .font(.qingYu(.body, weight: .medium))
             Divider()

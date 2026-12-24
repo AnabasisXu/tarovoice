@@ -79,7 +79,10 @@ fn render_voice_strip(ui: &mut Ui, theme: &Theme, state: &mut AppState, width: f
     };
     let loc = state.current_engine_location();
     let tint = if recording { theme.danger } else { theme.accent };
-    let height = 98.0;
+    // The strip with the translation key below it, as tall as that row was last time.
+    let row_id = Id::new("voice_strip_translation");
+    let row_h: f32 = ui.data(|d| d.get_temp(row_id)).unwrap_or(36.0);
+    let height = 18.0 + 62.0 + 25.0 + row_h + 13.0;
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     if ui.is_rect_visible(rect) {
         paint_horizontal_gradient_rect(
@@ -97,7 +100,7 @@ fn render_voice_strip(ui: &mut Ui, theme: &Theme, state: &mut AppState, width: f
         );
     }
 
-    let inner = rect.shrink2(vec2(22.0, 18.0));
+    let inner = egui::Rect::from_min_size(rect.min + vec2(22.0, 18.0), vec2(width - 44.0, 62.0));
     let mut toggle_clicked = false;
     // A detached child: `allocate_new_ui` would pull the parent cursor back up to the end of the
     // padded inner rect and swallow most of the gap below the strip.
@@ -188,6 +191,18 @@ fn render_voice_strip(ui: &mut Ui, theme: &Theme, state: &mut AppState, width: f
         {
             toggle_clicked = true;
         }
+    }
+
+    let line = inner.bottom() + 13.0;
+    ui.painter().hline(inner.x_range(), line, Stroke::new(1.0_f32, with_alpha(theme.accent_border, 0.6)));
+    let below = egui::Rect::from_min_size(egui::pos2(inner.left(), line + 12.0), vec2(inner.width(), row_h));
+    let mut row = ui.new_child(egui::UiBuilder::new().max_rect(below).layout(Layout::top_down(Align::LEFT)));
+    row.spacing_mut().item_spacing.y = 5.0;
+    super::shortcuts::home_translation_row(&mut row, theme, state);
+    let used = row.min_rect().height();
+    if (used - row_h).abs() > 0.5 {
+        ui.data_mut(|d| d.insert_temp(row_id, used));
+        ui.ctx().request_discard("translation row height changed");
     }
 
     if toggle_clicked {
