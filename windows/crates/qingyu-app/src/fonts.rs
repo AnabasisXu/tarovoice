@@ -154,6 +154,8 @@ pub fn install_fonts(ctx: &Context, language: InterfaceLanguage) {
                 try_load("win_msyh_bd", "msyhbd.ttc", BOLD, latin_bold);
             }
         }
+        // Korean is one of the languages to translate into, and none of the fonts above has it.
+        try_load("win_malgun", "malgun.ttf", REGULAR, latin);
         try_load("win_segoe_sym", "seguisym.ttf", Use { prop: true, bold: true, mono: true }, latin);
     }
 
@@ -174,6 +176,7 @@ pub fn install_fonts(ctx: &Context, language: InterfaceLanguage) {
             ("mac_hiragino_jp_w3", &sys, "ヒラギノ角ゴシック W3.ttc", 0),
             ("mac_sfns", &sys, "SFNS.ttf", 0),
             ("mac_lib_pingfang", &lib, "PingFang.ttc", 2),
+            ("mac_korean", &sys, "AppleSDGothicNeo.ttc", 0),
             ("mac_cjk_sym", &sys, "CJKSymbolsFallback.ttc", 0),
             ("mac_symbols", &sys, "Apple Symbols.ttf", 0),
         ];
@@ -289,6 +292,27 @@ mod tests {
         assert_eq!(SEGOE_UI.baseline_shift(SEGOE_UI), 0.0);
         let yahei = VerticalMetrics { ascent: 1.058, descent: -0.262, line_gap: 0.0 };
         assert!(yahei.baseline_shift(SEGOE_UI).abs() < 0.03);
+    }
+
+    #[test]
+    fn every_translation_language_can_be_read_in_every_interface_language() {
+        // Server editions of Windows may come without the Korean font.
+        #[cfg(target_os = "windows")]
+        if !PathBuf::from(r"C:\Windows\Fonts\malgun.ttf").exists() {
+            return;
+        }
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
+        for language in [InterfaceLanguage::En, InterfaceLanguage::ZhHans, InterfaceLanguage::Ja] {
+            let ctx = Context::default();
+            install_fonts(&ctx, language);
+            let _ = ctx.run(Default::default(), |_| {});
+            for family in [FontFamily::Proportional, FontFamily::Name(FONT_BOLD.into()), FontFamily::Monospace] {
+                let font = egui::FontId::new(14.0, family);
+                for word in qingyu_core::TranslationLanguage::ALL.map(|l| l.title()) {
+                    assert!(ctx.fonts(|f| f.has_glyphs(&font, word)), "{word} in {font:?}, interface {language:?}");
+                }
+            }
+        }
     }
 
     #[test]
