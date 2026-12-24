@@ -163,7 +163,7 @@ final class SettingsInteractionTests: XCTestCase {
 
     @MainActor
     func testRecordSaveAndReapplyShortcut() async throws {
-        try await withPage(.permissions) { page in
+        try await withPage(.shortcuts) { page in
             try await page.click(uiText("录制快捷键"))
             XCTAssertTrue(page.vm.capturingHotkey)
             let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero,
@@ -185,7 +185,7 @@ final class SettingsInteractionTests: XCTestCase {
 
     @MainActor
     func testCancelKeyEditorKeepsTheStartShortcutAndResetsToEscape() async throws {
-        try await withPage(.permissions) { page in
+        try await withPage(.shortcuts) { page in
             let original = saved(page).hotkeyTitle
             XCTAssertEqual(saved(page).activeCancelHotkey, .escape)
             try await page.click(uiText("更改按键"))
@@ -202,6 +202,23 @@ final class SettingsInteractionTests: XCTestCase {
             try await page.click(uiText("恢复 Esc"))
             XCTAssertEqual(saved(page).activeCancelHotkey, .escape)
             XCTAssertEqual(saved(page).hotkeyTitle, original)
+        }
+    }
+
+    @MainActor
+    func testTranslationKeyCanBeRecordedOnTheFirstPage() async throws {
+        try await withPage(.sandbox) { page in
+            try await page.click(uiText("录制快捷键"))
+            XCTAssertEqual(page.vm.capturingAction, .translate(.english))
+            let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero,
+                modifierFlags: [.control, .shift], timestamp: 1, windowNumber: page.window.windowNumber,
+                context: nil, characters: "K", charactersIgnoringModifiers: "k", isARepeat: false, keyCode: 40))
+            page.vm.recordShortcut(event)
+            try await page.click(uiText("保存"))
+            XCTAssertEqual(saved(page).activeDictationShortcuts,
+                           [.init(action: .translate(.english), hotkey: .init(key: 75, modifiers: 5, hold: false))])
+            try await page.click(uiText("更多"))
+            XCTAssertEqual(page.vm.selectedSection, .shortcuts)
         }
     }
 

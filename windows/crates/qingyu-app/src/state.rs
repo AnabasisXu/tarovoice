@@ -48,6 +48,7 @@ const MAX_UNDO_STEPS: usize = 20;
 pub enum AppTab {
     #[default]
     Sandbox,
+    Shortcuts,
     Lexicon,
     Associations,
     Modes,
@@ -58,8 +59,9 @@ pub enum AppTab {
 }
 
 impl AppTab {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Sandbox,
+        Self::Shortcuts,
         Self::Lexicon,
         Self::Associations,
         Self::Modes,
@@ -72,19 +74,21 @@ impl AppTab {
     pub fn title(self) -> String {
         match self {
             Self::Sandbox => ui_text("试写与浮窗"),
+            Self::Shortcuts => ui_text("快捷键与翻译"),
             Self::Lexicon => ui_text("词库管理"),
             Self::Associations => ui_text("联想与短语"),
             Self::Modes => ui_text("场景与排版"),
             Self::Engines => ui_text("识别与润色"),
             Self::Theme => ui_text("主题"),
             Self::History => ui_text("历史记录"),
-            Self::Permissions => ui_text("权限与快捷键"),
+            Self::Permissions => ui_text("权限与隐私"),
         }
     }
 
     pub fn icon(self) -> Icon {
         match self {
             Self::Sandbox => Icon::Sandbox,
+            Self::Shortcuts => Icon::Keyboard,
             Self::Lexicon => Icon::Lexicon,
             Self::Associations => Icon::Associations,
             Self::Modes => Icon::Modes,
@@ -621,6 +625,7 @@ impl PreviewRunner {
             "onboarding",
             "hud_showcase",
             "panels_showcase",
+            "panels_translating",
             "permissions",
             "modes",
             "theme",
@@ -628,7 +633,9 @@ impl PreviewRunner {
             "history",
             "history_revision",
             "hud_shortcuts",
-            "permissions_shortcuts",
+            "shortcuts",
+            "shortcuts_added",
+            "sandbox_translation",
             "learning_notice",
         ];
         Self {
@@ -649,12 +656,12 @@ impl PreviewRunner {
     pub fn desired_size(screen: &str) -> egui::Vec2 {
         match screen {
             "hud_showcase" => egui::vec2(1190.0, 1148.0),
-            "panels_showcase" => egui::vec2(960.0, 680.0),
+            "panels_showcase" | "panels_translating" => egui::vec2(960.0, 760.0),
             "hud_shortcuts" => egui::vec2(1190.0, 560.0),
             "learning_notice" => egui::vec2(520.0, 230.0),
-            "permissions_shortcuts" => egui::vec2(1180.0, 1000.0),
+            "shortcuts_added" => egui::vec2(1180.0, 1080.0),
             "onboarding" => egui::vec2(980.0, 740.0),
-            "sandbox" => crate::MAIN_WINDOW_SIZE,
+            "sandbox" | "sandbox_translation" => crate::MAIN_WINDOW_SIZE,
             _ => egui::vec2(1180.0, 780.0),
         }
     }
@@ -665,7 +672,7 @@ impl PreviewRunner {
             size += egui::vec2(120.0, 130.0);
         }
         match (screen, self.page_height) {
-            ("sandbox" | "onboarding" | "hud_showcase" | "hud_shortcuts" | "learning_notice" | "panels_showcase", _) | (_, None) => size,
+            ("sandbox" | "onboarding" | "hud_showcase" | "hud_shortcuts" | "learning_notice" | "panels_showcase" | "panels_translating", _) | (_, None) => size,
             (_, Some(height)) => egui::vec2(size.x, height),
         }
     }
@@ -1466,8 +1473,13 @@ impl AppState {
         self.engine_show_local_advanced = false;
         self.settings.local_qwen_url = LocalQwenASRClient::SHARED_ADDRESS.to_owned();
         match screen {
-            "sandbox" => {
+            "sandbox" | "sandbox_translation" => {
                 self.selected_tab = AppTab::Sandbox;
+                if screen == "sandbox_translation" {
+                    self.settings.dictation_shortcuts = AppSettings::default().dictation_shortcuts;
+                    let action = DictationAction::Translate(qingyu_core::TranslationLanguage::English);
+                    self.settings.set_hotkey_for(action, Some(CustomHotkey { key: 163, modifiers: 0, hold: true }));
+                }
                 self.settings.asr_mode = ASREngineMode::LocalQwenHTTP;
                 self.settings.commit_style = CommitStyle::CandidateBar;
                 self.engine_health = EngineHealth::new(
@@ -1580,7 +1592,11 @@ impl AppState {
                     Some(qingyu_core::LocalServiceState::Offline),
                 );
             }
-            "panels_showcase" | "hud_showcase" => {
+            "panels_showcase" | "panels_translating" | "hud_showcase" => {
+                let translating = screen == "panels_translating";
+                self.settings.dictation_translation = translating.then_some(qingyu_core::TranslationLanguage::English);
+                self.settings.ai_polish_enabled = translating;
+                self.settings.rewrite_tone_style = if translating { qingyu_core::RewriteToneStyle::Warm } else { qingyu_core::RewriteToneStyle::None };
                 self.settings.asr_mode = ASREngineMode::LocalQwenHTTP;
                 self.settings.commit_style = CommitStyle::DirectWithUndo;
                 self.launcher = LauncherState::Compact;
@@ -1593,14 +1609,18 @@ impl AppState {
                     Some(qingyu_core::LocalServiceState::Shared),
                 );
             }
-            "permissions" | "permissions_shortcuts" => {
-                self.selected_tab = AppTab::Permissions;
-                if screen == "permissions_shortcuts" {
+            "permissions" | "shortcuts" | "shortcuts_added" => {
+                self.settings.dictation_shortcuts = AppSettings::default().dictation_shortcuts;
+                self.selected_tab = if screen == "permissions" { AppTab::Permissions } else { AppTab::Shortcuts };
+                if screen == "shortcuts_added" {
                     use qingyu_core::{RewriteToneStyle::{Strict, Warm}, TranslationLanguage::{English, Japanese}};
                     for (i, action) in [DictationAction::Translate(English), DictationAction::Style(Warm),
                                         DictationAction::Translate(Japanese), DictationAction::Style(Strict)].into_iter().enumerate() {
                         self.settings.set_hotkey_for(action, Some(CustomHotkey { key: 49 + i as u16, modifiers: 2, hold: i == 1 }));
                     }
+                    let key = |key, modifiers, hold| Some(CustomHotkey { key, modifiers, hold });
+                    self.settings.set_hotkey_for(DictationAction::TranslateInStyle(English, Warm), key(163, 0, true));
+                    self.settings.set_hotkey_for(DictationAction::TranslateInStyle(Japanese, Strict), key(53, 2, false));
                 }
                 self.settings.asr_mode = ASREngineMode::LocalQwenHTTP;
                 self.engine_health = EngineHealth::new(
@@ -2540,7 +2560,12 @@ impl AppState {
                     // Releasing the key held to talk ends the recording as usual.
                     HotkeyEvent::ActionDuringHold(action) => { self.switch_action(action); }
                     HotkeyEvent::ToggledDuringHold => {
-                        if self.recorder.is_recording() { self.recording_action = None; } else { self.toggle_recording(false); }
+                        if self.recorder.is_recording() {
+                            let bundle_id = self.locked_focus.as_ref().map(|f| f.target.bundle_id.clone()).unwrap_or_default();
+                            self.recording_action = self.everyday_action(&bundle_id);
+                        } else {
+                            self.toggle_recording(false);
+                        }
                     }
                 },
                 AppMsg::Tray(ev) => match ev {
@@ -2629,6 +2654,11 @@ impl AppState {
         self.recorder.is_recording()
     }
 
+    /// For the ordinary key. It keeps working in private apps, where nothing is sent to a model.
+    pub fn everyday_action(&self, bundle_id: &str) -> Option<DictationAction> {
+        self.settings.everyday_action().filter(|_| !self.settings.is_private_app(bundle_id))
+    }
+
     fn action_problem(&self, bundle_id: &str) -> Option<String> {
         if self.settings.is_private_app(bundle_id) {
             return Some(ui_text("隐私应用里的内容不发给大模型"));
@@ -2669,6 +2699,7 @@ impl AppState {
 
         // Checked before the microphone opens, so nobody dictates a passage that cannot be handled.
         let bundle_id = focus.as_ref().map(|f| f.target.bundle_id.clone()).unwrap_or_default();
+        let action = action.or_else(|| self.everyday_action(&bundle_id));
         if let Some((action, problem)) = action.and_then(|a| Some((a, self.action_problem(&bundle_id)?))) {
             self.set_aside_unfinished();
             self.hud_mode = HUDMode::Error(HUDErrorInfo {
@@ -4980,6 +5011,43 @@ impl AppState {
         self.open_main_tab = Some(AppTab::Engines);
     }
 
+    fn ask_for_rewrite_service(&mut self) {
+        self.open_rewrite_settings();
+        let preset = self.settings.active_rewrite_preset();
+        let title = preset.localized_short_title();
+        let msg = if preset.is_local {
+            ui_text_fmt("请先在下方选择或填写 {0} 模型", &[&title])
+        } else {
+            ui_text_fmt("请先在下方填写 {0} API Key 或复用已有 ASR Key", &[&title])
+        };
+        self.show_banner(msg, false);
+    }
+
+    /// None inserts what was said. Without a service it changes nothing and returns `true`,
+    /// as the main window should be raised to finish setup.
+    pub fn choose_everyday_translation(&mut self, language: Option<qingyu_core::TranslationLanguage>) -> bool {
+        if language.is_some() {
+            self.refresh_all_llm_secret_presence();
+            if !self.pipeline.is_rewrite_configured(None, None) {
+                self.ask_for_rewrite_service();
+                return true;
+            }
+        }
+        self.settings.dictation_translation = language;
+        self.persist_settings();
+        false
+    }
+
+    /// A tone needs AI polish, so choosing one turns that on. Returns the same as `toggle_ai_polish`.
+    pub fn choose_everyday_tone(&mut self, tone: qingyu_core::RewriteToneStyle) -> bool {
+        if tone != qingyu_core::RewriteToneStyle::None && !self.settings.ai_polish_enabled && self.toggle_ai_polish(true) {
+            return true;
+        }
+        self.settings.rewrite_tone_style = tone;
+        self.persist_settings();
+        false
+    }
+
     /// Toggles AI backend polishing. Returns `true` if the main window should be raised to finish setup.
     pub fn toggle_ai_polish(&mut self, enabled: bool) -> bool {
         if enabled {
@@ -4988,15 +5056,7 @@ impl AppState {
                 self.settings.ai_polish_enabled = false;
                 self.settings.sync_legacy_rewrite_fields(None);
                 self.persist_settings();
-                self.open_rewrite_settings();
-                let preset = self.settings.active_rewrite_preset();
-                let title = preset.localized_short_title();
-                let msg = if preset.is_local {
-                    ui_text_fmt("请先在下方选择或填写 {0} 模型", &[&title])
-                } else {
-                    ui_text_fmt("请先在下方填写 {0} API Key 或复用已有 ASR Key", &[&title])
-                };
-                self.show_banner(msg, false);
+                self.ask_for_rewrite_service();
                 return true;
             }
             self.settings.ai_polish_enabled = true;
@@ -5594,7 +5654,7 @@ impl AppState {
         self.persist_settings();
     }
 
-    /// Clears the key of the two shortcuts that are always listed, and removes any other.
+    /// Clears the key of a shortcut that is always listed, and removes any other.
     pub fn remove_shortcut(&mut self, action: DictationAction) {
         self.settings.remove_shortcut(action);
         self.end_hotkey_capture();
@@ -6415,6 +6475,46 @@ mod tests {
         wait(&mut state, |s| !s.sandbox_text.is_empty());
         assert_eq!(state.sandbox_text, "我们周一见。");
         assert!(requests.try_recv().is_err());
+    }
+
+    #[test]
+    fn the_ordinary_key_translates_when_the_panel_says_so() {
+        use qingyu_core::{DictationAction::{Translate, TranslateInStyle}, RewriteToneStyle::{self, Warm}, TranslationLanguage::English};
+        let (language, requests) = chat(200, "See you on Monday, take care!", 600);
+        let mut state = shortcut_state(service(200, "嗯，我们周一见。".into(), 0).0, Some(language));
+        state.settings.rewrite_direct_timeout_seconds = 0.5;
+        assert!(!state.choose_everyday_translation(Some(English)));
+        assert_eq!(state.everyday_action(""), Some(Translate(English)));
+        assert!(!state.choose_everyday_tone(Warm) && state.settings.ai_polish_enabled, "a tone needs AI polish");
+        assert_eq!(state.everyday_action(PRIVATE_APP), None, "nothing leaves a private app");
+        let action = state.everyday_action("notepad.exe");
+        assert_eq!(action, Some(TranslateInStyle(English, Warm)));
+        dictate(&mut state, action, None);
+        wait(&mut state, |s| !s.sandbox_text.is_empty());
+        assert_eq!(state.sandbox_text, "See you on Monday, take care!");
+        let sent = requests.try_recv().unwrap();
+        assert!(sent.contains("英文") && sent.contains("温暖亲和"));
+        assert!(requests.try_recv().is_err(), "one request does both");
+
+        state.choose_everyday_tone(RewriteToneStyle::None);
+        assert_eq!(state.store.lock().unwrap().settings.everyday_action(), Some(Translate(English)));
+        state.choose_everyday_translation(None);
+        assert_eq!(state.everyday_action(""), None);
+    }
+
+    #[test]
+    fn the_panel_changes_nothing_without_a_service() {
+        use qingyu_core::{RewriteToneStyle, TranslationLanguage::English};
+        let mut state = shortcut_state(service(200, "x".into(), 0).0, None);
+        state.settings.rewrite_tone_style = RewriteToneStyle::None;
+        assert!(state.choose_everyday_translation(Some(English)) && state.settings.dictation_translation.is_none());
+        assert!(state.choose_everyday_tone(RewriteToneStyle::Warm) && !state.settings.ai_polish_enabled);
+        assert_eq!((state.settings.rewrite_tone_style, state.selected_tab), (RewriteToneStyle::None, AppTab::Engines));
+
+        // The service went away later: say so before recording.
+        state.settings.dictation_translation = Some(English);
+        state.begin_recording(true, None, None);
+        assert!(matches!(state.hud_mode, HUDMode::Error(_)) && !state.recorder.is_recording());
     }
 
     #[test]

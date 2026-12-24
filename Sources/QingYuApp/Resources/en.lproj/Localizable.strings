@@ -4,7 +4,7 @@
 "场景与排版" = "Writing Modes";
 "识别与润色" = "Speech & Style";
 "历史记录" = "History";
-"权限与快捷键" = "Permissions";
+"权限与隐私" = "Permissions";
 "沙盒试写区" = "Try Dictation";
 "中英混输 + 改口" = "Mixed languages & corrections";
 "高风险不静默" = "Review major edits";
@@ -127,7 +127,7 @@
 "已授权" = "Allowed";
 "未申请" = "Not requested";
 "已拒绝" = "Denied";
-"尚未获得麦克风权限，请在「权限与快捷键」或系统设置中授权后再录音。" = "Allow microphone access in Permissions or System Settings before recording.";
+"尚未获得麦克风权限，请在「权限与隐私」或系统设置中授权后再录音。" = "Allow microphone access in Permissions or System Settings before recording.";
 "无法启动麦克风录音，请检查当前默认输入设备。" = "Can’t start recording. Check your default input device.";
 "语音识别（ASR）" = "Speech recognition";
 "检测中…" = "Checking…";
@@ -454,7 +454,7 @@
 "未授权" = "Not allowed";
 "在其他应用中自动粘贴文字。未授权时只复制到剪贴板，仍可使用试写区。" = "Paste into other apps automatically. Without access, you can still copy text or try dictation here.";
 "打开系统授权" = "Open settings";
-"全局语音触发快捷键" = "Global dictation shortcut";
+"快捷键与翻译" = "Keys & Translation";
 "快捷键注册失败，请检查按键冲突或切换组合后重试" = "Shortcut unavailable. Check for conflicts or choose a different combination.";
 "说完直接把文字插入当前输入框（关闭则先弹出浮窗确认）" = "Insert text when you stop speaking. Turn off to review first.";
 "手动上屏前也检测前台应用变化（自动上屏始终检测）" = "Check focus before manual insertion too. Automatic insertion always checks.";
@@ -500,7 +500,7 @@
 "收起为浮标" = "Collapse to widget";
 "关闭浮标" = "Close widget";
 "取消识别" = "Cancel";
-"快捷键不可用，请在「权限与快捷键」中更换" = "Shortcut unavailable. Choose another in Permissions.";
+"快捷键不可用，请在「快捷键与翻译」中更换" = "Shortcut unavailable. Choose another in Keys & Translation.";
 "桌面浮标" = "Widget";
 "打开主窗口" = "Open QingYu";
 "退出" = "Quit";
@@ -1375,7 +1375,7 @@
 "AI 改动较大" = "AI changed too much";
 "更多快捷键" = "More shortcuts";
 "添加翻译或风格" = "Add translation or tone";
-"用这些键说话，说完直接得到译文或对应的风格，原来的快捷键不受影响。由「识别与润色」里的 AI 润色服务生成。" = "Speak with one of these keys to get a translation or a tone straight away. Your usual shortcut works as before. The AI polish service in Speech & Style writes the result.";
+"用这些键说话，说完直接得到译文或对应的风格，也可以两样一起。原来的快捷键不受影响。由「识别与润色」里的 AI 润色服务生成。" = "Speak with one of these keys to get a translation, a tone, or both at once. Your usual shortcut works as before. The AI polish service in Speech & Style writes the result.";
 "AI 润色服务还没有配置好，这些快捷键暂时用不了。" = "These shortcuts need AI polish, which is not set up yet.";
 "读音和词库里的「{0}」很像" = "Sounds like “{0}” in your dictionary";
 "已记住" = "Remembered";
@@ -1401,3 +1401,15 @@
 "这条规则像是学错了" = "This rule looks wrong";
 "删掉" = "Remove";
 "保留" = "Keep";
+"在任何输入框里按键说话。用翻译键说话，说完直接得到译文。" = "Press a key and speak in any text field. With the translation key you get the translation.";
+"听写" = "Dictation";
+"翻译与风格" = "Translation & tone";
+"上屏与取消" = "Inserting & canceling";
+"翻译成" = "Translate into";
+"录一个键，用它说话，说完直接得到译文" = "Record a key, then speak to get a translation";
+"更多" = "More";
+"AI 润色服务还没有配置好，翻译暂时用不了。" = "Translation needs AI polish, which is not set up yet.";
+"翻译＋风格" = "Translate + tone";
+"翻译成 {0} · {1}" = "Translate into {0} · {1}";
+"不翻译" = "No translation";
+"不选风格" = "No tone";

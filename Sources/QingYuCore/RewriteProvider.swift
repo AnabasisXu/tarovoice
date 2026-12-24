@@ -225,11 +225,13 @@ public enum RewritePromptBuilder {
         intensity: RewriteIntensity = .natural,
         toneStyle: RewriteToneStyle = .none,
         customInstruction: String = "",
-        translation: TranslationLanguage? = nil
+        translation: TranslationLanguage? = nil,
+        translationTone: RewriteToneStyle? = nil
     ) -> [[String: String]] {
         // Polish settings stay out of a translation. The extra instructions may even ask for another language.
         if let translation {
-            return translationMessages(preparedText: preparedText, scene: scene, matchedTerms: matchedTerms, target: translation)
+            return translationMessages(preparedText: preparedText, scene: scene, matchedTerms: matchedTerms,
+                                       target: translation, tone: translationTone)
         }
         var userLines: [String] = ["场景：\(scene.promptTitle)（\(scene.promptSubtitle)）"]
         let terms = matchedTerms
@@ -318,6 +320,8 @@ public final class OpenAICompatibleRewriter: TextRewriting {
     public let toneStyle: RewriteToneStyle
     public let customInstruction: String
     public let translation: TranslationLanguage?
+    /// Only for a translation. `toneStyle` is for text that stays in its language.
+    public let translationTone: RewriteToneStyle?
     public let formattingSettings: AppSettings
     private let session: URLSession
     private let dropCache: ThinkingPatchDropCache
@@ -366,6 +370,7 @@ public final class OpenAICompatibleRewriter: TextRewriting {
         toneStyle: RewriteToneStyle = .none,
         customInstruction: String = "",
         translation: TranslationLanguage? = nil,
+        translationTone: RewriteToneStyle? = nil,
         settings: AppSettings = AppSettings(),
         session: URLSession = OpenAICompatibleRewriter.sharedSession,
         dropCache: ThinkingPatchDropCache = .shared,
@@ -382,6 +387,7 @@ public final class OpenAICompatibleRewriter: TextRewriting {
         self.toneStyle = toneStyle
         self.customInstruction = customInstruction
         self.translation = translation
+        self.translationTone = translationTone
         self.formattingSettings = settings
         self.session = session
         self.dropCache = dropCache
@@ -417,7 +423,8 @@ public final class OpenAICompatibleRewriter: TextRewriting {
                 intensity: intensity,
                 toneStyle: toneStyle,
                 customInstruction: customInstruction,
-                translation: translation
+                translation: translation,
+                translationTone: translationTone
             )
         ]
         if includeTemperature {

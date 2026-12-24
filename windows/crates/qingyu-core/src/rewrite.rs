@@ -414,6 +414,8 @@ pub struct OpenAICompatibleLLMRewriteProvider {
     pub custom_instruction: String,
     /// The shortcut has its own language and tone. Extra polish instructions may ask for another language.
     pub translation: Option<crate::dictation_action::TranslationLanguage>,
+    /// Only for a translation. `tone_style` is for text that stays in its language.
+    pub translation_tone: Option<crate::rewrite_presets::RewriteToneStyle>,
     pub formatting_settings: AppSettings,
     legacy_missing_env_name: Option<String>,
 }
@@ -457,6 +459,7 @@ impl OpenAICompatibleLLMRewriteProvider {
             tone_style,
             custom_instruction,
             translation: None,
+            translation_tone: None,
             formatting_settings: settings,
             legacy_missing_env_name: if uses_legacy { Some(env_name) } else { None },
         }
@@ -483,6 +486,7 @@ impl OpenAICompatibleLLMRewriteProvider {
             tone_style: crate::rewrite_presets::RewriteToneStyle::None,
             custom_instruction: String::new(),
             translation: None,
+            translation_tone: None,
             formatting_settings: AppSettings::default(),
             legacy_missing_env_name: None,
         }
@@ -548,7 +552,7 @@ impl OpenAICompatibleLLMRewriteProvider {
         obj.insert(
             "messages".to_string(),
             match self.translation {
-                Some(translation) => translation.messages(prepared_text, scene, matched_terms),
+                Some(translation) => translation.messages(prepared_text, scene, matched_terms, self.translation_tone),
                 None => build_rewrite_messages_full(
                     prepared_text,
                     scene,

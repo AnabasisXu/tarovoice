@@ -291,6 +291,7 @@ public final class DictationPipeline {
             toneStyle: action?.tone ?? s.rewriteToneStyle,
             customInstruction: s.rewriteCustomInstruction,
             translation: action?.language,
+            translationTone: action?.tone,
             settings: s
         )
     }

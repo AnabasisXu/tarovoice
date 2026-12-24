@@ -6,6 +6,7 @@ import QingYuCore
 
 enum NavSection: String, CaseIterable, Identifiable {
     case sandbox
+    case shortcuts
     case lexicon
     case associations
     case modes
@@ -19,19 +20,21 @@ enum NavSection: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .sandbox: return uiText("试写与浮窗")
+        case .shortcuts: return uiText("快捷键与翻译")
         case .lexicon: return uiText("词库管理")
         case .associations: return uiText("联想与短语")
         case .modes: return uiText("场景与排版")
         case .engines: return uiText("识别与润色")
         case .theme: return uiText("主题")
         case .history: return uiText("历史记录")
-        case .permissions: return uiText("权限与快捷键")
+        case .permissions: return uiText("权限与隐私")
         }
     }
 
     var symbolName: String {
         switch self {
         case .sandbox: return "character.bubble"
+        case .shortcuts: return "keyboard"
         case .lexicon: return "books.vertical"
         case .associations: return "sparkles.rectangle.stack"
         case .modes: return "slider.horizontal.3"
@@ -213,8 +216,10 @@ extension RewriteToneStyle {
 }
 
 extension DictationAction {
-    var symbolName: String { tone?.symbolName ?? "character.bubble" }
-    var choice: String { language?.title ?? tone?.title ?? "" }
+    var symbolName: String { language == nil ? tone?.symbolName ?? "sparkles" : "character.bubble" }
+    var choice: String { [language?.title, tone?.title].compactMap { $0 }.joined(separator: " · ") }
+    /// What a row of the settings page is about.
+    var kind: String { language == nil ? uiText("风格") : tone == nil ? uiText("翻译") : uiText("翻译＋风格") }
     var progress: String { language == nil ? uiText("AI 润色中…") : uiText("翻译中…") }
     var cancelled: String { language == nil ? uiText("已取消润色") : uiText("已取消翻译") }
     var emptyResult: String { language == nil ? uiText("润色结果为空") : uiText("译文为空") }
@@ -935,6 +940,34 @@ final class AppViewModel: ObservableObject {
         }
     }
 
+    private func askForRewriteService() {
+        openRewriteSettings()
+        let preset = settings.activeRewritePreset
+        showBanner(preset.isLocal
+            ? uiText("请先在下方选择或填写 \(preset.localizedShortTitle) 模型")
+            : uiText("请先在下方填写 \(preset.localizedShortTitle) API Key 或复用已有 ASR Key"))
+    }
+
+    /// Nil inserts what was said. Without a service it opens the settings and changes nothing.
+    func chooseEverydayTranslation(_ language: TranslationLanguage?) {
+        if language != nil {
+            refreshAllLLMSecretPresence()
+            guard pipeline.isRewriteConfigured() else { return askForRewriteService() }
+        }
+        settings.dictationTranslation = language
+        persistSettings()
+    }
+
+    /// A tone needs AI polish, so choosing one turns that on.
+    func chooseEverydayTone(_ tone: RewriteToneStyle) {
+        if tone != .none, !settings.aiPolishEnabled {
+            toggleAIPolish(true)
+            guard settings.aiPolishEnabled else { return }
+        }
+        settings.rewriteToneStyle = tone
+        persistSettings()
+    }
+
     func toggleAIPolish(_ enabled: Bool) {
         if enabled {
             refreshAllLLMSecretPresence()
@@ -942,11 +975,7 @@ final class AppViewModel: ObservableObject {
                 settings.aiPolishEnabled = false
                 settings.syncLegacyRewriteFields()
                 persistSettings()
-                openRewriteSettings()
-                let preset = settings.activeRewritePreset
-                showBanner(preset.isLocal
-                    ? uiText("请先在下方选择或填写 \(preset.localizedShortTitle) 模型")
-                    : uiText("请先在下方填写 \(preset.localizedShortTitle) API Key 或复用已有 ASR Key"))
+                askForRewriteService()
                 return
             }
             settings.aiPolishEnabled = true
@@ -1266,7 +1295,7 @@ final class AppViewModel: ObservableObject {
         refreshActiveRewriteSecret()
     }
 
-    /// Clears the key of the two shortcuts that are always listed, and removes any other.
+    /// Clears the key of a shortcut that is always listed, and removes any other.
     func removeShortcut(for action: DictationAction) {
         cancelHotkeyCapture()
         settings.removeShortcut(for: action)
@@ -1274,6 +1303,10 @@ final class AppViewModel: ObservableObject {
     }
 
     func changeShortcut(_ action: DictationAction, to other: DictationAction) {
+        if capturingAction == action, !settings.dictationShortcuts.contains(where: { $0.action == action }) {
+            shortcutRole = .action(other) // Being added, so there is nothing to change yet.
+            return
+        }
         cancelHotkeyCapture()
         settings.changeShortcut(action, to: other)
         persistSettings()
@@ -1763,6 +1796,11 @@ final class AppViewModel: ObservableObject {
         return pipeline.isRewriteConfigured() ? nil : uiText("请先在「识别与润色」的 AI 润色里选好服务并填写 Key")
     }
 
+    /// For the ordinary key. It keeps working in private apps, where nothing is sent to a model.
+    func everydayAction(for bundleID: String) -> DictationAction? {
+        pipeline.isPrivateApp(bundleID: bundleID) ? nil : settings.everydayAction
+    }
+
     // Pressed during a dictation, a feature shortcut changes what happens to that one. The last key pressed wins.
     private func switchAction(to action: DictationAction) -> Bool {
         guard recorder.isRecording || startTask != nil else { return false }
@@ -1788,7 +1826,6 @@ final class AppViewModel: ObservableObject {
         preserveUnconfirmedResultIfAny()
         detachPreviousRecording()
         dismissHUD()
-        recordingAction = action
         interruptionNotice = nil
 
         let selfBundle = Bundle.main.bundleIdentifier ?? ""
@@ -1808,6 +1845,8 @@ final class AppViewModel: ObservableObject {
 
         let appName = activeRecordingTargetSandbox ? sandboxTargetAppName : (capturedTarget?.appName ?? uiText("当前应用"))
         let bundleID = activeRecordingTargetSandbox ? "local.qingyu.sandbox" : (capturedTarget?.bundleID ?? "")
+        let action = action ?? everydayAction(for: bundleID)
+        recordingAction = action
         let scene: SceneMode = activeRecordingTargetSandbox
             ? sandboxScene
             : (settings.defaultScene == .auto
@@ -3648,7 +3687,7 @@ final class AppViewModel: ObservableObject {
                 // The held key was only the start of this combination, such as Right Option in ⌥Space.
                 self.actionKeyManagers.values.forEach { $0.cancelHeldPress() }
                 if self.recorder.isRecording || self.startTask != nil {
-                    self.recordingAction = nil
+                    self.recordingAction = self.everydayAction(for: self.capturedTarget?.bundleID ?? "")
                     self.refreshFloatingPanelSizeIfVisible()
                     return
                 }

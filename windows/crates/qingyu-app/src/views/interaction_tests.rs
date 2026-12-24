@@ -20,6 +20,9 @@ struct Page {
     texts: Vec<(String, Rect)>,
     /// What the page asked of its window since the last `take_commands`.
     commands: Vec<ViewportCommand>,
+    /// Shows the quick panel instead of the main window.
+    panel: bool,
+    screen: egui::Vec2,
 }
 
 impl Page {
@@ -44,7 +47,7 @@ impl Page {
             .insert(egui::FontFamily::Name(crate::theme::FONT_BOLD.into()), prop);
         ctx.set_fonts(fonts);
         let theme = Theme::new(AppPalette::MonoWarmGray, false, false);
-        let mut page = Self { ctx, theme, state, time: 0.0, texts: Vec::new(), commands: Vec::new() };
+        let mut page = Self { ctx, theme, state, time: 0.0, texts: Vec::new(), commands: Vec::new(), panel: false, screen: SCREEN };
         page.frame(Vec::new());
         page.frame(Vec::new());
         page
@@ -53,13 +56,13 @@ impl Page {
     fn frame(&mut self, events: Vec<Event>) {
         self.time += 0.2;
         let input = RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SCREEN)),
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.screen)),
             time: Some(self.time),
             events,
             ..Default::default()
         };
-        let (theme, state) = (&self.theme, &mut self.state);
-        let output = self.ctx.run(input, |ctx| super::main_window::render_main_window(ctx, theme, state));
+        let (theme, state, panel) = (&self.theme, &mut self.state, self.panel);
+        let output = self.ctx.run(input, |ctx| if panel { show_panel(ctx, theme, state) } else { super::main_window::render_main_window(ctx, theme, state) });
         self.commands.extend(output.viewport_output[&ViewportId::ROOT].commands.iter().cloned());
         self.texts.clear();
         for clipped in output.shapes {
@@ -156,6 +159,23 @@ impl Page {
     }
 }
 
+/// The quick panel, where the page would be. Its choices are applied as in the app.
+fn show_panel(ctx: &egui::Context, theme: &Theme, state: &mut AppState) {
+    use crate::quick_panel::{render_quick_panel, QuickPanelAction};
+    let mut actions = Vec::new();
+    egui::CentralPanel::default().show(ctx, |ui| ui.horizontal_top(|ui| {
+        ui.add_space(theme.sidebar_width() + 40.0);
+        actions = render_quick_panel(ui, theme, state, true, true, "test_panel");
+    }));
+    for action in actions {
+        match action {
+            QuickPanelAction::SetTranslation(language) => assert!(!state.choose_everyday_translation(language)),
+            QuickPanelAction::SetTone(tone) => assert!(!state.choose_everyday_tone(tone)),
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
 fn collect_text(shape: &Shape, out: &mut Vec<(String, Rect)>) {
     match shape {
         Shape::Vec(shapes) => shapes.iter().for_each(|s| collect_text(s, out)),
@@ -214,7 +234,7 @@ fn focus_card_resolves_once_and_new_session_resets_to_copy() {
 #[test]
 fn cancel_key_editor_is_independent_and_can_restore_escape() {
     use qingyu_core::CustomHotkey;
-    let mut page = Page::open(AppTab::Permissions);
+    let mut page = Page::open(AppTab::Shortcuts);
     let original = page.stored().hotkey_title();
     let key = CustomHotkey { key: 75, modifiers: 5, hold: false };
     page.click("更改按键");
@@ -239,8 +259,8 @@ fn cancel_key_editor_is_independent_and_can_restore_escape() {
 
 #[test]
 fn feature_shortcuts_are_recorded_added_changed_and_removed() {
-    use qingyu_core::{CustomHotkey, DictationAction::{Style, Translate}, RewriteToneStyle::{Strict, Warm}, TranslationLanguage::*};
-    let mut page = Page::open(AppTab::Permissions);
+    use qingyu_core::{CustomHotkey, DictationAction::{Style, Translate, TranslateInStyle}, RewriteToneStyle::{Strict, Warm}, TranslationLanguage::*};
+    let mut page = Page::open(AppTab::Shortcuts);
     let trigger = page.stored().hotkey_title();
     // The match on the same line as the given choice.
     let on_row = |page: &Page, choice: &str, text: &str| {
@@ -289,18 +309,125 @@ fn feature_shortcuts_are_recorded_added_changed_and_removed() {
     let link = page.rect("去设置"); // Its box starts where the line does.
     page.click_at(pos2(link.right() - 6.0, link.center().y));
     assert_eq!(page.state.selected_tab, AppTab::Engines);
-    page.state.selected_tab = AppTab::Permissions;
+    page.state.selected_tab = AppTab::Shortcuts;
     page.frame(vec![]);
     page.click("清除");
     page.click("删除");
     assert_eq!(page.stored().dictation_shortcuts.iter().map(|s| (s.action, s.hotkey)).collect::<Vec<_>>(),
-               [(Translate(Japanese), None), (Style(Warm), None)]);
+               [(Translate(Japanese), None), (Style(Warm), None), (TranslateInStyle(English, Warm), None)]);
+}
+
+#[test]
+fn quick_panel_sets_the_language_and_the_tone_separately() {
+    use qingyu_core::{DictationAction::{Translate, TranslateInStyle}, RewriteToneStyle::Warm, TranslationLanguage::{self, *}};
+    let mut page = Page::open(AppTab::Sandbox);
+    page.state.settings.select_rewrite_preset("custom");
+    let mut config = page.state.settings.rewrite_config(Some("custom"));
+    (config.endpoint, config.model) = ("http://127.0.0.1:9/v1/chat/completions".into(), "test".into());
+    page.state.settings.set_rewrite_config(config, Some("custom"));
+    page.state.settings.ai_polish_enabled = false;
+    page.state.settings.rewrite_tone_style = qingyu_core::RewriteToneStyle::None;
+    page.state.persist_settings();
+    page.panel = true;
+    page.frame(vec![]);
+    // The app's window is only as large as the panel, and both lists have to fit in it.
+    let bottom = page.rect("打开主窗口").bottom() + 28.0;
+    page.screen = vec2(page.theme.sidebar_width() + 56.0 + page.theme.quick_panel_width(), bottom);
+    page.frame(vec![]);
+    let listed = |page: &mut Page, current: &str, names: Vec<String>| {
+        page.click(current);
+        page.frame(vec![]);
+        for name in names {
+            assert!(page.find(&name).iter().any(|r| r.top() > 0.0 && r.bottom() < bottom), "{name} is cut off");
+        }
+        page.click_at(page.rect("字号").center()); // Closes it.
+    };
+    listed(&mut page, "不翻译", TranslationLanguage::ALL.iter().map(|l| l.title().to_owned()).collect());
+    listed(&mut page, "不选风格", qingyu_core::RewriteToneStyle::ALL[1..].iter().map(|t| t.title()).collect());
+    page.click("不翻译");
+    page.click("English");
+    assert_eq!(page.stored().everyday_action(), Some(Translate(English)));
+    assert!(page.shows("不选风格"), "the tone stays as it was");
+    page.click("不选风格");
+    page.click("温暖亲和");
+    assert_eq!(page.stored().everyday_action(), Some(TranslateInStyle(English, Warm)));
+    page.click("English");
+    page.click("日本語");
+    assert_eq!(page.stored().everyday_action(), Some(TranslateInStyle(Japanese, Warm)));
+    page.click("日本語");
+    page.click("不翻译");
+    assert_eq!((page.stored().everyday_action(), page.stored().everyday_tone()), (None, Warm));
+}
+
+#[test]
+fn one_shortcut_can_translate_in_a_style() {
+    use qingyu_core::{CustomHotkey, DictationAction::TranslateInStyle, RewriteToneStyle::{Strict, Warm}, TranslationLanguage::*};
+    let mut page = Page::open(AppTab::Shortcuts);
+    let key = |key| CustomHotkey { key, modifiers: 2, hold: false };
+    // In the row at this height.
+    let click = |page: &mut Page, line: f32, text: &str| {
+        let found = page.find(text).into_iter().find(|r| (r.center().y - line).abs() < 12.0);
+        let pos = found.unwrap_or_else(|| panic!("{text} at {line}")).center();
+        page.click_at(pos);
+    };
+    let row = page.rect("翻译＋风格").center().y;
+    click(&mut page, row, "录制快捷键");
+    page.state.hotkey_draft = Some(key(49));
+    page.frame(vec![]);
+    page.click("保存");
+    assert_eq!(page.stored().active_dictation_shortcuts(), [(TranslateInStyle(English, Warm), key(49))]);
+
+    // The language and the style each have their own list.
+    click(&mut page, row, "English");
+    page.click("日本語");
+    assert_eq!(page.stored().hotkey_for(TranslateInStyle(Japanese, Warm)), Some(key(49)));
+    click(&mut page, row, "温暖亲和");
+    page.click("严谨专业");
+    assert_eq!(page.stored().active_dictation_shortcuts(), [(TranslateInStyle(Japanese, Strict), key(49))]);
+
+    // Another one, whose language is chosen before its key.
+    page.click("添加翻译或风格");
+    let item = page.find("翻译＋风格").into_iter().last().unwrap().center();
+    page.click_at(item);
+    assert_eq!(page.state.capturing_action, Some(TranslateInStyle(English, Warm)));
+    let added = page.rect("按下快捷键，Esc 取消").center().y;
+    click(&mut page, added, "English");
+    page.click("한국어");
+    assert_eq!(page.state.capturing_action, Some(TranslateInStyle(Korean, Warm)));
+    page.state.hotkey_draft = Some(key(50));
+    page.frame(vec![]);
+    page.click("保存");
+    assert_eq!(page.stored().added_shortcuts().iter().map(|s| (s.action, s.hotkey)).collect::<Vec<_>>(),
+               [(TranslateInStyle(Korean, Warm), Some(key(50)))]);
+    assert_eq!(page.stored().hotkey_for(TranslateInStyle(Japanese, Strict)), Some(key(49)));
+}
+
+#[test]
+fn a_translation_key_can_be_recorded_on_the_first_page() {
+    use qingyu_core::{CustomHotkey, DictationAction::{Translate, TranslateInStyle}, RewriteToneStyle::Warm, TranslationLanguage::*};
+    let mut page = Page::open(AppTab::Sandbox);
+    let key = CustomHotkey { key: 49, modifiers: 2, hold: false };
+    page.click("录制快捷键");
+    assert_eq!(page.state.capturing_action, Some(Translate(English)));
+    page.state.hotkey_draft = Some(key);
+    page.frame(vec![]);
+    page.click("保存");
+    assert_eq!(page.stored().active_dictation_shortcuts(), [(Translate(English), key)]);
+    page.click("更多");
+    assert_eq!(page.state.selected_tab, AppTab::Shortcuts);
+
+    // It shows the key that does both when that is the one in use.
+    page.state.remove_shortcut(Translate(English));
+    page.state.select_action_key(TranslateInStyle(English, Warm), key);
+    page.state.selected_tab = AppTab::Sandbox;
+    page.frame(vec![]);
+    assert!(page.shows("温暖亲和") && page.shows("更改按键"));
 }
 
 #[test]
 fn custom_shortcut_can_be_saved_cancelled_and_reselected() {
     use qingyu_core::{CustomHotkey, HotkeyTriggerMode};
-    let mut page = Page::open(AppTab::Permissions);
+    let mut page = Page::open(AppTab::Shortcuts);
     let mut k = CustomHotkey { key: 75, modifiers: 5, hold: false };
     page.click("录制快捷键");
     assert!(page.state.capturing_hotkey);
@@ -323,7 +450,7 @@ fn custom_shortcut_can_be_saved_cancelled_and_reselected() {
 #[test]
 fn right_ctrl_and_terminal_paste_are_independent_settings() {
     use qingyu_core::{HotkeyPreset, HotkeyTriggerMode, TerminalPaste};
-    let mut page = Page::open(AppTab::Permissions);
+    let mut page = Page::open(AppTab::Shortcuts);
     assert_eq!(page.stored().terminal_paste, TerminalPaste::CtrlV);
     page.click("右 Ctrl × 2");
     assert_eq!(page.stored().hotkey_preset, HotkeyPreset::RightControlDoubleTap);

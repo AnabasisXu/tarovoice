@@ -25,9 +25,8 @@ MASTER_ICON_SIZE = 1024
 MASTER_TILE_SIZE = 824
 I18N_OUT = ROOT / "windows" / "assets" / "i18n"
 ICON_OUT = ROOT / "windows" / "assets" / "icons"
-REWRITE_PRESETS_SRC = ROOT / "shared" / "rewrite-presets.json"
-REWRITE_PRESETS_WIN = ROOT / "windows" / "assets" / "rewrite-presets.json"
-REWRITE_PRESETS_SWIFT = ROOT / "Sources" / "QingYuCore" / "RewritePresetsData.swift"
+# Name in shared/ and windows/assets/, and the Swift type that holds the same text.
+SHARED_JSON = {"rewrite-presets": "RewritePresetsData", "translate-tone": "TranslateToneData"}
 
 UNESCAPE = {"n": "\n", "r": "\r", "t": "\t", '"': '"', "\\": "\\"}
 
@@ -214,35 +213,30 @@ def main() -> int:
             dst.write_text(rendered, encoding="utf-8")
             print(f"Wrote {dst} ({len(table)} entries)")
 
-    if not REWRITE_PRESETS_SRC.is_file():
-        print(f"MISSING SOURCE: {REWRITE_PRESETS_SRC}", file=sys.stderr)
-        return 1
-    presets_raw = REWRITE_PRESETS_SRC.read_text(encoding="utf-8")
-    presets_obj = json.loads(presets_raw)
-    presets_rendered = json.dumps(presets_obj, ensure_ascii=False, indent=2) + "\n"
-    swift_rendered = (
-        "// Generated from shared/rewrite-presets.json via windows/scripts/sync-assets.py.\n"
-        "// Do not edit by hand.\n"
-        "import Foundation\n\n"
-        "enum RewritePresetsData {\n"
-        '    static let json = #"""\n'
-        + presets_rendered
-        + '"""#\n'
-        "}\n"
-    )
-    if args.check:
-        if not REWRITE_PRESETS_WIN.is_file() or REWRITE_PRESETS_WIN.read_text(encoding="utf-8") != presets_rendered:
-            print(f"OUT OF SYNC: {REWRITE_PRESETS_WIN} does not match {REWRITE_PRESETS_SRC}", file=sys.stderr)
+    for name, swift_type in SHARED_JSON.items():
+        src = ROOT / "shared" / f"{name}.json"
+        if not src.is_file():
+            print(f"MISSING SOURCE: {src}", file=sys.stderr)
             return 1
-        if not REWRITE_PRESETS_SWIFT.is_file() or REWRITE_PRESETS_SWIFT.read_text(encoding="utf-8") != swift_rendered:
-            print(f"OUT OF SYNC: {REWRITE_PRESETS_SWIFT} does not match {REWRITE_PRESETS_SRC}", file=sys.stderr)
-            return 1
-        print(f"OK: rewrite-presets synced ({len(presets_obj.get('presets', []))} presets)")
-    else:
-        REWRITE_PRESETS_WIN.parent.mkdir(parents=True, exist_ok=True)
-        REWRITE_PRESETS_WIN.write_text(presets_rendered, encoding="utf-8")
-        REWRITE_PRESETS_SWIFT.write_text(swift_rendered, encoding="utf-8")
-        print(f"Wrote {REWRITE_PRESETS_WIN} and {REWRITE_PRESETS_SWIFT}")
+        rendered = json.dumps(json.loads(src.read_text(encoding="utf-8")), ensure_ascii=False, indent=2) + "\n"
+        swift = (
+            f"// Generated from shared/{name}.json via windows/scripts/sync-assets.py.\n"
+            "// Do not edit by hand.\n"
+            "import Foundation\n\n"
+            f"enum {swift_type} {{\n"
+            '    static let json = #"""\n' + rendered + '"""#\n'
+            "}\n"
+        )
+        for dst, text in ((ROOT / "windows" / "assets" / f"{name}.json", rendered),
+                          (ROOT / "Sources" / "QingYuCore" / f"{swift_type}.swift", swift)):
+            if not args.check:
+                dst.write_text(text, encoding="utf-8")
+                print(f"Wrote {dst}")
+            elif not dst.is_file() or dst.read_text(encoding="utf-8") != text:
+                print(f"OUT OF SYNC: {dst} does not match {src}", file=sys.stderr)
+                return 1
+        if args.check:
+            print(f"OK: {name} synced")
 
     if args.check:
         for req in ("qingyu.ico", "tray-32.png", "icon-256.png"):

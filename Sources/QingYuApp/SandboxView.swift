@@ -59,44 +59,49 @@ struct SandboxView: View {
         default: status = viewModel.currentASRTitle
         }
         let tint = recording ? QingYuTheme.danger : QingYuTheme.accent
-        return HStack(spacing: 20) {
-            VStack(alignment: .leading, spacing: 9) {
-                HStack(spacing: 9) {
-                    Image(systemName: recording ? "record.circle.fill" : viewModel.currentEngineLocation.symbolName)
-                        .foregroundStyle(tint)
-                    Text(status)
-                        .font(.qingYu(.editor, weight: .semibold))
-                    Text(viewModel.currentEngineLocation.label)
-                        .font(.qingYu(.caption, weight: .medium))
-                        .foregroundStyle(viewModel.currentEngineLocation == .cloud ? QingYuTheme.warning : QingYuTheme.success)
+        return VStack(alignment: .leading, spacing: 13) {
+            HStack(spacing: 20) {
+                VStack(alignment: .leading, spacing: 9) {
+                    HStack(spacing: 9) {
+                        Image(systemName: recording ? "record.circle.fill" : viewModel.currentEngineLocation.symbolName)
+                            .foregroundStyle(tint)
+                        Text(status)
+                            .font(.qingYu(.editor, weight: .semibold))
+                        Text(viewModel.currentEngineLocation.label)
+                            .font(.qingYu(.caption, weight: .medium))
+                            .foregroundStyle(viewModel.currentEngineLocation == .cloud ? QingYuTheme.warning : QingYuTheme.success)
+                    }
+                    HStack(spacing: 9) {
+                        KeycapBadge(text: viewModel.settings.hotkeyTitle)
+                        Text(viewModel.hotkeyRegistrationFailed ? uiText("快捷键不可用") :
+                                viewModel.settings.hotkeyHint)
+                            .font(.qingYu(.action))
+                            .foregroundStyle(QingYuTheme.inkSecondary)
+                    }
                 }
-                HStack(spacing: 9) {
-                    KeycapBadge(text: viewModel.settings.hotkeyTitle)
-                    Text(viewModel.hotkeyRegistrationFailed ? uiText("快捷键不可用") :
-                            viewModel.settings.hotkeyHint)
-                        .font(.qingYu(.action))
-                        .foregroundStyle(QingYuTheme.inkSecondary)
+                .fixedSize(horizontal: true, vertical: false)
+                SoundRibbon(levels: recording ? viewModel.recorder.levels : [])
+                    .frame(maxWidth: .infinity, minHeight: 54, maxHeight: 62)
+                    .accessibilityHidden(true)
+                Button {
+                    viewModel.toggleRecording(inSandbox: true)
+                } label: {
+                    Label(recording ? uiText("结束听写") : uiText("开始听写"), systemImage: recording ? "stop.fill" : "mic.fill")
+                        .font(.qingYu(.section, weight: .semibold))
+                        .foregroundStyle(recording ? Color.white : QingYuTheme.accentButtonFg)
+                        .frame(minWidth: 142, minHeight: 48)
+                        .background(recording ? QingYuTheme.recordingFill : QingYuTheme.accentButtonBg,
+                                    in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
+                .buttonStyle(.plain)
+                .help(uiText("在试写区录音，使用当前选择的识别引擎"))
             }
-            .fixedSize(horizontal: true, vertical: false)
-            SoundRibbon(levels: recording ? viewModel.recorder.levels : [])
-                .frame(maxWidth: .infinity, minHeight: 54, maxHeight: 62)
-                .accessibilityHidden(true)
-            Button {
-                viewModel.toggleRecording(inSandbox: true)
-            } label: {
-                Label(recording ? uiText("结束听写") : uiText("开始听写"), systemImage: recording ? "stop.fill" : "mic.fill")
-                    .font(.qingYu(.section, weight: .semibold))
-                    .foregroundStyle(recording ? Color.white : QingYuTheme.accentButtonFg)
-                    .frame(minWidth: 142, minHeight: 48)
-                    .background(recording ? QingYuTheme.recordingFill : QingYuTheme.accentButtonBg,
-                                in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            }
-            .buttonStyle(.plain)
-            .help(uiText("在试写区录音，使用当前选择的识别引擎"))
+            Divider().overlay(QingYuTheme.accentBorder.opacity(0.5))
+            HomeTranslationRow(viewModel: viewModel)
         }
         .padding(.horizontal, 22)
-        .padding(.vertical, 19)
+        .padding(.top, 19)
+        .padding(.bottom, 12)
         .background(LinearGradient(colors: [QingYuTheme.surface, QingYuTheme.accentSoft.opacity(0.9)],
                                    startPoint: .leading, endPoint: .trailing),
                     in: RoundedRectangle(cornerRadius: 18, style: .continuous))

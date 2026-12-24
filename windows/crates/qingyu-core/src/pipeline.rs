@@ -696,6 +696,7 @@ impl DictationPipeline {
         }
         let mut rewriter = self.make_openai_rewriter(None, None, timeout);
         rewriter.translation = action.and_then(DictationAction::language);
+        rewriter.translation_tone = action.and_then(DictationAction::tone);
         if let Some(tone) = action.and_then(DictationAction::tone) {
             rewriter.tone_style = tone;
         }

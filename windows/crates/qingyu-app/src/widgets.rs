@@ -791,6 +791,13 @@ pub fn secondary_button(ui: &mut Ui, theme: &Theme, text: &str, icon: Option<Ico
     styled_button(ui, theme, text, icon, None, ButtonStyle::secondary(theme), true)
 }
 
+/// Width of a `secondary_button` without an icon.
+pub fn secondary_button_width(ui: &Ui, theme: &Theme, text: &str) -> f32 {
+    let style = ButtonStyle::secondary(theme);
+    let font = if style.bold { theme.font_bold(style.scale) } else { theme.font(style.scale) };
+    (text_width(ui, text, font) + style.pad_x * 2.0).max(style.min_width)
+}
+
 #[allow(dead_code)]
 pub fn ghost_button(ui: &mut Ui, theme: &Theme, text: &str, icon: Option<Icon>) -> Response {
     styled_button(ui, theme, text, icon, None, ButtonStyle::ghost(theme), true)

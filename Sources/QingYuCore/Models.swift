@@ -1349,6 +1349,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var useCustomHotkey = false
     /// Extra keys that dictate straight into a translation or a style. None has a key until the user records one.
     public var dictationShortcuts = DictationShortcut.standard
+    /// The language ordinary dictation is translated into. Nil inserts what was said.
+    public var dictationTranslation: TranslationLanguage?
     public var hotkeyMode: HotkeyTriggerMode = .toggle
     public var hotkeyPreset: HotkeyPreset = .optionSpace
     public var showFloatingHUD: Bool = true
@@ -1618,6 +1620,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         if let saved = try? c.decode([DictationShortcut.Lenient].self, forKey: .dictationShortcuts) {
             dictationShortcuts = DictationShortcut.restored(saved.compactMap(\.value))
         }
+        dictationTranslation = try? c.decode(TranslationLanguage.self, forKey: .dictationTranslation)
         hotkeyMode = (activeHotkey?.hold ?? (hotkeyPreset == .rightOptionHold)) ? .pushToTalk : .toggle
         showFloatingHUD = (try? c.decodeIfPresent(Bool.self, forKey: .showFloatingHUD)) ?? d.showFloatingHUD
         hasCompletedOnboarding = (try? c.decodeIfPresent(Bool.self, forKey: .hasCompletedOnboarding)) ?? d.hasCompletedOnboarding

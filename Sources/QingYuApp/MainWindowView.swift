@@ -19,6 +19,8 @@ struct MainWindowView: View {
                     switch viewModel.selectedSection {
                     case .sandbox:
                         SandboxView(viewModel: viewModel)
+                    case .shortcuts:
+                        ShortcutsView(viewModel: viewModel)
                     case .lexicon:
                         LexiconView(viewModel: viewModel)
                     case .associations:
@@ -112,19 +114,26 @@ struct MainWindowView: View {
             .background(WindowDragArea())
             .padding(.bottom, 6)
 
-            ScrollView {
-                VStack(spacing: 3) {
-                    ForEach(NavSection.allCases) { section in
-                        if section == .engines { Divider().padding(.vertical, 3).padding(.horizontal, 10) }
-                        navRow(section)
-                    }
-                }
-                .padding(.horizontal, 12)
+            // Lower rows in a small window, so that every page stays in view.
+            ViewThatFits(in: .vertical) {
+                navigation(rowHeight: 42)
+                navigation(rowHeight: 37)
+                ScrollView { navigation(rowHeight: 37) }.scrollBounceBehavior(.basedOnSize)
             }
-            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: .infinity, alignment: .top)
 
             sidebarFooter
         }
+    }
+
+    private func navigation(rowHeight: CGFloat) -> some View {
+        VStack(spacing: 3) {
+            ForEach(NavSection.allCases) { section in
+                if section == .engines { Divider().padding(.vertical, 3).padding(.horizontal, 10) }
+                navRow(section, height: rowHeight)
+            }
+        }
+        .padding(.horizontal, 12)
     }
 
     /// Same columns as the navigation above, so it reads as one list instead of a stack of cards.
@@ -303,7 +312,7 @@ struct MainWindowView: View {
         .disabled(viewModel.checkingForUpdates && !highlight)
     }
 
-    private func navRow(_ section: NavSection) -> some View {
+    private func navRow(_ section: NavSection, height: CGFloat) -> some View {
         let selected = viewModel.selectedSection == section
         return Button { viewModel.selectedSection = section } label: {
             HStack(spacing: 11) {
@@ -322,7 +331,7 @@ struct MainWindowView: View {
             }
             .foregroundStyle(selected ? QingYuTheme.accent : QingYuTheme.inkSecondary)
             .padding(.horizontal, 12)
-            .frame(minHeight: 42)
+            .frame(minHeight: height)
             .background(selected ? QingYuTheme.surface : Color.clear, in: RoundedRectangle(cornerRadius: 11))
             .overlay(alignment: .leading) {
                 if selected { Capsule().fill(QingYuTheme.accent).frame(width: 3, height: 19) }
