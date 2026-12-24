@@ -8,19 +8,19 @@
 
 返信もメモも、ショートカットを押して話すだけ。**清語**がカーソルの位置に文章を入力します。よく使う人名や用語を覚えさせて、音声認識から文章の整形までパソコンの中で完結できます。
 
-**v0.9.4 の新機能** · [入力欄で直した語を自動で覚えます](#最近の更新)。Windows 版も対応しました。
+**v0.9.5 の新機能** · [翻訳と口調を 1 つのキーで](#最近の更新)。クイックパネルからも選べます。
 
-<a href="https://github.com/cloveric/tarovoice/releases/download/v0.9.4/QingYu-v0.9.4-arm64.dmg"><img src="docs/assets/badges/download-ja.svg" width="244" height="56" alt="Mac 版 · Apple シリコン" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.9.4/QingYu-v0.9.4-win-x64-setup.exe"><img src="docs/assets/badges/download-win-ja.svg" width="244" height="56" alt="Windows x64 版" /></a>
+<a href="https://github.com/cloveric/tarovoice/releases/download/v0.9.5/QingYu-v0.9.5-arm64.dmg"><img src="docs/assets/badges/download-ja.svg" width="244" height="56" alt="Mac 版 · Apple シリコン" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.9.5/QingYu-v0.9.5-win-x64-setup.exe"><img src="docs/assets/badges/download-win-ja.svg" width="244" height="56" alt="Windows x64 版" /></a>
 
-[Windows ポータブル版](https://github.com/cloveric/tarovoice/releases/download/v0.9.4/QingYu-v0.9.4-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.9.4/QingYu-CLI-v0.9.4-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.9.4/SHA256SUMS.txt) &nbsp; · &nbsp; [リリースノート](https://github.com/cloveric/tarovoice/releases/tag/v0.9.4)
+[Windows ポータブル版](https://github.com/cloveric/tarovoice/releases/download/v0.9.5/QingYu-v0.9.5-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.9.5/QingYu-CLI-v0.9.5-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.9.5/SHA256SUMS.txt) &nbsp; · &nbsp; [リリースノート](https://github.com/cloveric/tarovoice/releases/tag/v0.9.5)
 
 Mac 版は署名・公証済みです。Windows 版は未署名です。
 
 <p>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.9.4"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.9.4" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.9.5"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.9.5" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14+" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/windows.svg" height="22" alt="Windows 10 / 11" /></a>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.9.4"><img src="docs/assets/badges/verified-ja.svg" height="22" alt="Apple 公証済み" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.9.5"><img src="docs/assets/badges/verified-ja.svg" height="22" alt="Apple 公証済み" /></a>
   <a href="LICENSE"><img src="docs/assets/badges/license.svg" height="22" alt="Apache 2.0" /></a>
 </p>
 
@@ -30,13 +30,13 @@ Mac 版は署名・公証済みです。Windows 版は未署名です。
 
 ## 最近の更新
 
+**翻訳と口調を一緒に。** 1 つのキーを押して中国語で話せば、やさしい口調の英語が入ります。翻訳だけ、口調だけ、両方のそれぞれに専用のキーを「キーと翻訳」で設定できます。ウィジェット、Mac のメニューバー、Windows のトレイから開くクイックパネルでも、言語と口調を選べます。オフにするまで、いつもの音声入力キーに反映されます。
+
+<p align="center"><a href="docs/assets/shortcuts-ja.png"><img src="docs/assets/shortcuts-ja.png" width="736" alt="「キーと翻訳」のページ。翻訳、口調、翻訳＋口調のキーと、追加した 3 つのキーが並んでいる"></a></p>
+
 **一度直せば覚えます。** 聞き間違えた語を入力欄でそのまま直し、送信するか次の音声入力を始めると、清語がその語を覚えて「覚えました」と表示します。「取り消す」を押せば、以後は学習しません。GitHub が gutuup になるような、辞書の語と発音が近い間違いはその場で直します。どちらも「辞書」の上部でオフにできます。Mac と Windows の両方で使えます。
 
 <p align="center"><a href="docs/assets/learning-ja.png"><img src="docs/assets/learning-ja.png" width="736" alt="辞書の上部にある自動学習：2 つのスイッチ、最近覚えた語、確認待ちの修正"></a></p>
-
-**言語や口調ごとに専用のキー。** 1 つのキーで話すと英語、中国語、韓国語、日本語の訳文に、別のキーではやさしい口調やフォーマルな文章になります。「権限とキー設定」で設定でき、いつもの音声入力キーはそのままです。
-
-<p align="center"><a href="docs/assets/shortcuts-ja.png"><img src="docs/assets/shortcuts-ja.png" width="736" alt="翻訳キーと口調キー、追加した 2 つのキーが並ぶ設定画面"></a></p>
 
 **中国語向けの小型モデル Paraformer。** 高速で、メモリ使用量は SenseVoice の半分以下。古いパソコンでも使えます。句読点は付かないため、AI 整形の併用をおすすめします。日本語には対応していません。[Paraformer の設定方法](docs/LOCAL_ASR.md#paraformer)
 
@@ -105,13 +105,13 @@ Mac 版は署名・公証済みです。Windows 版は未署名です。
 
 ## ショートカットと入力
 
-録音中、文字起こし中、入力前の文章調整中に **Esc** を押すと、音声入力をキャンセルできます。押したまま話す場合も、先にキーを離す必要はありません。「権限とキー設定」でキャンセルキーを変更できます。
+録音中、文字起こし中、入力前の文章調整中に **Esc** を押すと、音声入力をキャンセルできます。押したまま話す場合も、先にキーを離す必要はありません。「キーと翻訳」でキャンセルキーを変更できます。
 
-**権限とキー設定 → ショートカットを記録** で使いたいキーを押し、「押して話す」か「切り替え」を選んで保存します。左右どちらかの Control だけでも登録できます。プリセットに戻しても、記録した設定は残ります。
+**キーと翻訳 → ショートカットを記録** で使いたいキーを押し、「押して話す」か「切り替え」を選んで保存します。左右どちらかの Control だけでも登録できます。プリセットに戻しても、記録した設定は残ります。
 
 Mac では右 Option、Windows では右 Alt の長押しも選べます。右 Ctrl がある場合は、2 回押して開始し、もう一度 2 回押して終了することもできます。
 
-**話した言葉を、別の言語で入力。** **権限とキー設定** の「翻訳」にキーを記録し、英語、中国語、日本語、韓国語から選びます。このキーで話すと訳文が入ります。「口調」にも専用のキーを設定でき、話した内容がやさしい口調やフォーマルな文章になります。足りなければ「その他のショートカット」で、言語や口調ごとにキーを追加できます。いつものキーは今までどおりです。結果は AI 整形で設定したサービスが作成し、整形をオフにしていても動きます。失敗したときはバーに原文を表示し、自動では入力しません。プライバシー指定アプリでは使えません。
+**話した言葉を、別の言語で入力。** **キーと翻訳** の「翻訳」にキーを記録し、英語、中国語、日本語、韓国語から選びます。このキーで話すと訳文が入ります。「口調」にも専用のキーを設定でき、話した内容がやさしい口調やフォーマルな文章になります。「翻訳＋口調」なら 1 つのキーで両方まとめて使えます。足りなければ「その他のショートカット」で追加できます。いつものキーは今までどおりです。結果は AI 整形で設定したサービスが作成し、整形をオフにしていても動きます。失敗したときはバーに原文を表示し、自動では入力しません。プライバシー指定アプリでは使えません。
 
 「貼り付け要求」は貼り付けキーを送ったことを示します。端末に文字が出ない場合は、バーのコピーアイコンから文章を取り出せます。Windows では[対応する端末やリモートデスクトップ](windows/README.md)用に **Ctrl+V**、**Ctrl+Shift+V**、**Shift+Insert** を選べます。Enter は自動送信されません。
 
