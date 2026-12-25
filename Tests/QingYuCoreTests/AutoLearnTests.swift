@@ -126,6 +126,11 @@ final class AutoLearnTests: XCTestCase {
         XCTAssertEqual(s.entries.first?.heardAs, ["实验"])
         XCTAssertTrue(s.learn([name], withModel: true).isEmpty, "already learned")
         XCTAssertEqual(LexiconStore(dataDirectory: s.dataDirectory, seedIfEmpty: false).entries.first?.heardAs, ["实验"])
+        var edited = s.entries[0]
+        edited.note = "同事"
+        s.upsertEntry(edited)
+        XCTAssertEqual(s.entries.first?.note, "同事")
+        XCTAssertEqual(s.entries.first?.heardAs, ["实验"], "a note does not change how the name sounds")
         XCTAssertEqual(s.recognitionWords(), ["时砚"])
         s.undoLearned(s.learned[0].id)
         XCTAssertTrue(s.entries.isEmpty)

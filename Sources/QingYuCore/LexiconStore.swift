@@ -441,6 +441,7 @@ public final class LexiconStore {
             if normalized.term == entries[idx].term {
                 normalized.historyAliases = entries[idx].historyAliases?.filter(normalized.aliases.contains)
                 normalized.rejectedAliases = entries[idx].rejectedAliases?.filter { !normalized.aliases.contains($0) }
+                normalized.heardAs = entries[idx].heardAs
             }
             entries[idx] = normalized
         } else if let idx = entries.firstIndex(where: { $0.term.caseInsensitiveCompare(normalized.term) == .orderedSame }) {
