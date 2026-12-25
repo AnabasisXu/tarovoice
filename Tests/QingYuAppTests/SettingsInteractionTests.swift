@@ -248,6 +248,17 @@ final class SettingsInteractionTests: XCTestCase {
     }
 
     @MainActor
+    func testInsertionSwitchOnTheFirstPage() async throws {
+        try await withPage(.sandbox) { page in
+            for (label, style) in [(uiText("浮窗确认"), CommitStyle.candidateBar), (uiText("直接上屏"), .directWithUndo)] {
+                try await page.click(label)
+                XCTAssertEqual(page.vm.settings.commitStyle, style)
+                XCTAssertEqual(saved(page).commitStyle, style)
+            }
+        }
+    }
+
+    @MainActor
     func testLocalPresetSwitchPersistsWithoutCloudUpload() async throws {
         try await withPage(.engines) { page in
             let vm = page.vm
