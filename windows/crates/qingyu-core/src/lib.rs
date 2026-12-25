@@ -52,7 +52,7 @@ pub use local_install::{
 };
 pub use models::{
     default_private_apps, default_terminal_processes, has_query_or_userinfo, is_bundle_identifier,
-    is_terminal_process_name, normalize_private_app_entry,
+    is_terminal_process_name, normalize_private_app_entry, normalize_terminal_process_entry,
     private_app_display_order, redact_secrets, ASREngineMode, ASRError,
     ASRProviderKind, ASRResult, AppPalette, AppSettings, AppearanceMode, AppliedReplacement, AssociationItem,
     AssociationRule, AssociationSource, CandidateItem, CandidateSession, CandidateStyle,

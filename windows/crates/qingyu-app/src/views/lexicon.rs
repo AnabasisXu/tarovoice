@@ -628,6 +628,7 @@ pub fn render_editor_modal(ctx: &egui::Context, theme: &Theme, state: &mut AppSt
                     );
                     if std::mem::take(&mut modal.focus_term) {
                         term_resp.request_focus();
+                        ctx.request_repaint();
                     }
                     if !draft.term.is_empty() {
                         ui.label(

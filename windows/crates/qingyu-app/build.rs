@@ -20,6 +20,14 @@ fn main() {
     res.set("OriginalFilename", "QingYu.exe");
     res.set_manifest_file("qingyu.manifest");
     if let Err(err) = res.compile() {
-        panic!("failed to compile Windows resources: {err}");
+        // Cross-host `cargo check --target x86_64-pc-windows-msvc` on macOS/Linux often runs
+        // without rc.exe/llvm-rc; warn there, while native Windows and MinGW cross-builds must fail.
+        let cross_msvc = std::env::consts::OS != "windows"
+            && std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc");
+        if cross_msvc {
+            println!("cargo:warning=skipping Windows resources on cross-host MSVC check: {err}");
+        } else {
+            panic!("failed to compile Windows resources: {err}");
+        }
     }
 }

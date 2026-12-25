@@ -51,10 +51,15 @@ impl Page {
     }
 
     fn frame(&mut self, events: Vec<Event>) {
+        self.frame_with_modifiers(events, Modifiers::NONE);
+    }
+
+    fn frame_with_modifiers(&mut self, events: Vec<Event>, modifiers: Modifiers) {
         self.time += 0.2;
         let input = RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SCREEN)),
             time: Some(self.time),
+            modifiers,
             events,
             ..Default::default()
         };
@@ -339,11 +344,49 @@ fn right_ctrl_and_terminal_paste_are_independent_settings() {
 fn terminal_process_list_is_user_editable() {
     let mut page = Page::open(AppTab::Permissions);
     assert!(page.stored().terminal_process_names.iter().any(|p| p == "emacs.exe"));
+    // Hand-edited duplicate entries must not trigger duplicate widget ID warnings.
+    page.state.settings.terminal_process_names.push("emacs.exe".into());
+    page.frame(vec![]);
+    page.state.settings.terminal_process_names.pop();
+    page.frame(vec![]);
+
+    let in_terminal_section = |page: &Page, text: &str| {
+        let section_top = page.rect("终端与远程桌面粘贴快捷键").bottom();
+        let private_top = page.rect("隐私应用").top();
+        page.find(text)
+            .into_iter()
+            .find(|r| r.top() > section_top && r.bottom() < private_top)
+            .unwrap_or_else(|| panic!("{text} not found in terminal section"))
+    };
+
+    page.state.new_terminal_app_draft = "emacs-29.4".into();
+    page.frame(vec![]);
+    let add_btn = in_terminal_section(&page, "添加").center();
+    page.click_at(add_btn);
+    assert!(page.stored().terminal_process_names.iter().any(|p| p.eq_ignore_ascii_case("emacs-29.4.exe")));
+    let count_after_add = page.stored().terminal_process_names.len();
+
+    // Adding the same entry again in different case is a no-op.
+    page.state.new_terminal_app_draft = "EMACS-29.4.EXE".into();
+    page.frame(vec![]);
+    let add_btn = in_terminal_section(&page, "添加").center();
+    page.click_at(add_btn);
+    assert_eq!(page.stored().terminal_process_names.len(), count_after_add);
+
+    // Clicking the chip's × removes that entry.
+    let chip_close = page.rect("emacs-29.4.exe").right_center() + vec2(12.0, 0.0);
+    page.click_at(chip_close);
+    assert!(!page.stored().terminal_process_names.iter().any(|p| p.eq_ignore_ascii_case("emacs-29.4.exe")));
+
+    // Add another entry and reset to defaults.
     page.state.new_terminal_app_draft = "MyTerm".into();
     page.frame(vec![]);
-    page.click("添加");
+    let add_btn = in_terminal_section(&page, "添加").center();
+    page.click_at(add_btn);
     assert!(page.stored().terminal_process_names.iter().any(|p| p.eq_ignore_ascii_case("myterm.exe")));
-    page.click("恢复默认");
+    let reset_link = in_terminal_section(&page, "恢复默认");
+    // Inside `horizontal_wrapped`, a link's galley box starts at the row's left edge.
+    page.click_at(pos2(reset_link.right() - 6.0, reset_link.center().y));
     let reset = page.stored().terminal_process_names;
     assert!(!reset.iter().any(|p| p.eq_ignore_ascii_case("myterm.exe")));
     assert!(reset.iter().any(|p| p == "emacs.exe"));
@@ -803,6 +846,40 @@ fn offline_local_setup_distinguishes_start_from_login_and_shared_service() {
     );
     page.frame(Vec::new());
     assert!(!page.shows("启动") && !page.shows("开启常驻"));
+}
+
+#[test]
+fn new_lexicon_entry_focuses_term_input_while_edit_does_not() {
+    let mut page = Page::open(AppTab::Lexicon);
+    page.click("新建词条");
+    page.frame(vec![Event::Text("测试词".into())]);
+    assert_eq!(page.state.lexicon_editor.as_ref().unwrap().term, "测试词");
+    page.click("取消");
+    assert!(page.state.lexicon_editor.is_none());
+
+    // Second open via Ctrl+N (form height already cached) still focuses the term input.
+    page.frame_with_modifiers(
+        vec![Event::Key {
+            key: egui::Key::N,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::CTRL,
+        }],
+        Modifiers::CTRL,
+    );
+    page.frame(vec![]);
+    page.frame(vec![Event::Text("再测".into())]);
+    assert_eq!(page.state.lexicon_editor.as_ref().unwrap().term, "再测");
+    page.click("取消");
+    assert!(page.state.lexicon_editor.is_none());
+
+    // Editing an existing entry does not steal focus into the term input.
+    let entry = page.state.entries.iter().find(|e| e.term == "清语").unwrap().clone();
+    page.state.lexicon_editor = Some(crate::state::LexiconEditorModal::from_entry(&entry));
+    page.frame(vec![]);
+    page.frame(vec![Event::Text("不该进来".into())]);
+    assert_eq!(page.state.lexicon_editor.as_ref().unwrap().term, "清语");
 }
 
 #[test]

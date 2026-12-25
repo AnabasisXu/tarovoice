@@ -1,7 +1,8 @@
 use egui::{vec2, Align, Color32, Frame, Layout, RichText, ScrollArea, Ui};
 use qingyu_core::{
     default_private_apps, default_terminal_processes, is_bundle_identifier, normalize_private_app_entry,
-    private_app_display_order, ui_text, ui_text_fmt, CommitStyle, DictationAction, HotkeyPreset, TerminalPaste,
+    normalize_terminal_process_entry, private_app_display_order, ui_text, ui_text_fmt, CommitStyle,
+    DictationAction, HotkeyPreset, TerminalPaste,
 };
 use qingyu_platform::MicPermissionStatus;
 
@@ -420,7 +421,7 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                         state.settings.terminal_process_names.remove(i);
                         changed = true;
                     }
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         let add_w = (ui.available_width() - 88.0).clamp(160.0, 280.0);
                         let field = styled_text_edit(
                             ui,
@@ -436,7 +437,7 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                         st.min_height = 30.0;
                         let entered = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && can_add;
                         if styled_button(ui, theme, &ui_text("添加"), Some(Icon::Plus), None, st, can_add).clicked() || entered {
-                            if let Some(next) = normalize_private_app_entry(&state.new_terminal_app_draft) {
+                            if let Some(next) = normalize_terminal_process_entry(&state.new_terminal_app_draft) {
                                 if !state.settings.is_terminal_process(&next) {
                                     state.settings.terminal_process_names.push(next);
                                     changed = true;

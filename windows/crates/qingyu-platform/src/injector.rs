@@ -1,4 +1,6 @@
-use qingyu_core::{is_terminal_process_name, FocusTarget, TerminalPaste};
+#[cfg(any(windows, test))]
+use qingyu_core::is_terminal_process_name;
+use qingyu_core::{FocusTarget, TerminalPaste};
 
 /// Only match the executable. A browser title can contain an arbitrary terminal name.
 #[cfg(any(windows, test))]
@@ -1016,9 +1018,15 @@ mod tests {
 
     #[test]
     fn terminal_process_list_is_editable() {
-        let custom = ["myterm.exe".to_string(), "C:\\Tools\\Extra".to_string()];
+        let custom = [
+            "myterm.exe".to_string(),
+            "C:\\Tools\\Extra".to_string(),
+            "emacs-29.4".to_string(),
+        ];
         assert_eq!(paste_plan("MyTerm.exe", TerminalPaste::ShiftInsert, &custom), (TerminalPaste::ShiftInsert, 1500));
         assert_eq!(paste_plan("extra.exe", TerminalPaste::ShiftInsert, &custom), (TerminalPaste::ShiftInsert, 1500));
+        assert_eq!(paste_plan("emacs-29.4.exe", TerminalPaste::ShiftInsert, &custom), (TerminalPaste::ShiftInsert, 1500));
+        assert_eq!(paste_plan("https://example.com/myterm.exe", TerminalPaste::ShiftInsert, &custom), (TerminalPaste::CtrlV, 450));
         assert_eq!(paste_plan("emacs.exe", TerminalPaste::ShiftInsert, &custom), (TerminalPaste::CtrlV, 450));
         assert_eq!(paste_plan("MyTerm.exe", TerminalPaste::ShiftInsert, &[]), (TerminalPaste::CtrlV, 450));
     }

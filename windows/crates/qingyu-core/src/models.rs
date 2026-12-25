@@ -1909,14 +1909,30 @@ pub fn default_terminal_processes() -> Vec<String> {
     .collect()
 }
 
-/// Whether an executable basename belongs to the user's terminal process list.
+/// Cleans up a user-entered Windows executable name for the terminal paste list:
+/// `C:\Tools\emacs-29.4` and `emacs-29.4` both become `emacs-29.4.exe`.
+pub fn normalize_terminal_process_entry(raw: &str) -> Option<String> {
+    let name = raw.trim().trim_matches(['"', '\'']);
+    let name = name.rsplit(['\\', '/']).next().unwrap_or(name).trim();
+    if name.is_empty() {
+        return None;
+    }
+    Some(if name.to_ascii_lowercase().ends_with(".exe") {
+        name.to_string()
+    } else {
+        format!("{name}.exe")
+    })
+}
+
+/// Whether a runtime executable basename belongs to the user's terminal process list.
 pub fn is_terminal_process_name(executable: &str, processes: &[String]) -> bool {
-    let Some(name) = normalize_private_app_entry(executable) else {
+    let name = executable.trim();
+    if name.is_empty() || name.contains(['\\', '/']) {
         return false;
-    };
+    }
     processes
         .iter()
-        .any(|p| normalize_private_app_entry(p).is_some_and(|entry| entry.eq_ignore_ascii_case(&name)))
+        .any(|p| normalize_terminal_process_entry(p).is_some_and(|entry| entry.eq_ignore_ascii_case(name)))
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
