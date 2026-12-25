@@ -404,6 +404,28 @@ fn tracker_separates_a_correction_from_the_next_dictation() {
 }
 
 #[test]
+fn tracker_follows_a_text_dictated_over_another() {
+    for second in ["实验负责设计。", "你去问实验吧。", "看下日程吧。"] {
+        let mut t = EditTracker::default();
+        see(&mut t, "你去问苏木吧。", 0.0);
+        assert!(t.adopt("你去问苏木吧。", "", Some(7)));
+        see(&mut t, second, 3.0);
+        assert!(t.adopt(second, "", Some(second.chars().count())), "{second}");
+        assert!(t.settle(4.0).is_empty(), "saying it again is no correction");
+        let fixed = second.replace("实验", "时砚").replace("日程", "日成");
+        see(&mut t, &fixed, 5.0);
+        let out: Vec<_> = t.settle(6.0).into_iter().map(|r| (r.typed, r.kept)).collect();
+        assert_eq!(out, [(second.to_owned(), fixed)]);
+    }
+    let mut same = EditTracker::default();
+    see(&mut same, "好的。", 0.0);
+    assert!(same.adopt("好的。", "", Some(3)));
+    assert!(!same.adopt("好的。", "", Some(3)), "the second one has not arrived yet");
+    see(&mut same, "好的。好的。", 1.0);
+    assert!(same.adopt("好的。", "", Some(6)));
+}
+
+#[test]
 fn tracker_needs_an_unambiguous_place() {
     let mut t = EditTracker::default();
     see(&mut t, "好 好", 0.0);

@@ -412,6 +412,10 @@ final class AIPolishTests: XCTestCase {
         XCTAssertEqual(unasked, [phrase])
         XCTAssertEqual(bodies.count, 0, "nothing is sent while polishing is off")
         store.settings.aiPolishEnabled = true
+        store.settings.rewriteTriggerMode = .chars
+        let readsAll = await pipeline.modelReadsDictations
+        XCTAssertFalse(readsAll, "short sentences would never reach the model")
+        store.settings.rewriteTriggerMode = .always
         let judged = await pipeline.judge([phrase, remark])
         XCTAssertEqual(judged.map(\.to), ["时砚", "大球"])
         XCTAssertEqual(judged.map(\.from), ["实验", "打球"])

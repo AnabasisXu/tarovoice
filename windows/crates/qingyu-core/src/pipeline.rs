@@ -716,11 +716,12 @@ impl DictationPipeline {
             .await
     }
 
-    /// Every sentence may go to the polish model, so it can also decide about words.
+    /// Every sentence goes to the polish model, short ones too, so words can be left to it.
     pub fn model_reads_dictations(&self) -> bool {
         let polishes = {
             let s = &self.store.lock().expect("store lock").settings;
-            s.ai_polish_enabled || s.rewrite_mode == RewriteEngineMode::OpenAICompatibleLLM
+            (s.ai_polish_enabled || s.rewrite_mode == RewriteEngineMode::OpenAICompatibleLLM)
+                && s.rewrite_trigger_mode == RewriteTriggerMode::Always
         };
         polishes && self.is_rewrite_configured(None, None)
     }

@@ -460,9 +460,10 @@ public final class DictationPipeline {
         )
     }
 
-    /// Every sentence may go to the polish model, so it can also decide about words.
+    /// Every sentence goes to the polish model, short ones too, so words can be left to it.
     public var modelReadsDictations: Bool {
-        (store.settings.aiPolishEnabled || store.settings.rewriteMode == .openAICompatibleLLM) && isRewriteConfigured()
+        (store.settings.aiPolishEnabled || store.settings.rewriteMode == .openAICompatibleLLM)
+            && store.settings.rewriteTriggerMode == .always && isRewriteConfigured()
     }
 
     /// Sends the corrected words and nothing around them. Unchanged when the model does not answer.

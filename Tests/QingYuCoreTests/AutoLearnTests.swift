@@ -306,6 +306,26 @@ final class AutoLearnTests: XCTestCase {
         XCTAssertEqual(t.settle(at: 8).map(\.kept), ["。再看 Opus"])
     }
 
+    func testTrackerFollowsATextDictatedOverAnother() {
+        for second in ["实验负责设计。", "你去问实验吧。", "看下日程吧。"] {
+            var t = EditTracker()
+            _ = t.update("你去问苏木吧。", at: 0)
+            XCTAssertTrue(t.adopt("你去问苏木吧。", raw: "", caret: 7))
+            _ = t.update(second, at: 3)
+            XCTAssertTrue(t.adopt(second, raw: "", caret: second.utf16.count), second)
+            XCTAssertTrue(t.settle(at: 4).isEmpty, "saying it again is no correction")
+            let fixed = second.replacingOccurrences(of: "实验", with: "时砚").replacingOccurrences(of: "日程", with: "日成")
+            _ = t.update(fixed, at: 5)
+            XCTAssertEqual(t.settle(at: 6).map { [$0.typed, $0.kept] }, [[second, fixed]])
+        }
+        var same = EditTracker()
+        _ = same.update("好的。", at: 0)
+        XCTAssertTrue(same.adopt("好的。", raw: "", caret: 3))
+        XCTAssertFalse(same.adopt("好的。", raw: "", caret: 3), "the second one has not arrived yet")
+        _ = same.update("好的。好的。", at: 1)
+        XCTAssertTrue(same.adopt("好的。", raw: "", caret: 6))
+    }
+
     func testTrackerNeedsAnUnambiguousPlace() {
         var t = EditTracker()
         _ = t.update("好 好", at: 0)

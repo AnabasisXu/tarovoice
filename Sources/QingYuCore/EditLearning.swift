@@ -384,8 +384,11 @@ public struct EditTracker: Sendable {
         // A correction and this text may have arrived between two looks. What sits right before the caret is ours,
         // so an earlier stretch that seems to reach into it ends where it begins.
         if let caret, caret <= value.count, caret >= want.count, value[caret - want.count..<caret].elementsEqual(want) {
-            for i in regions.indices where regions[i].range.contains(caret - want.count) && regions[i].range.lowerBound < caret - want.count {
-                regions[i].range = regions[i].range.lowerBound..<caret - want.count
+            let start = caret - want.count
+            // Dictated again over an earlier text. That was no correction, and the stretch is this text now.
+            regions.removeAll { (start..<caret).contains($0.range.lowerBound) && !value[$0.range].elementsEqual($0.settled) }
+            for i in regions.indices where regions[i].range.contains(start) && regions[i].range.lowerBound < start {
+                regions[i].range = regions[i].range.lowerBound..<start
             }
         }
         func matches(_ start: Int) -> Bool {

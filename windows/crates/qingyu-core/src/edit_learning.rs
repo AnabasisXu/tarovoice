@@ -510,6 +510,9 @@ impl EditTracker {
         // A correction and this text may have arrived between two looks. What sits right before the caret is ours,
         // so an earlier stretch that seems to reach into it ends where it begins.
         if let Some(start) = caret.and_then(|c| c.checked_sub(want.len())).filter(|&s| here(&self.value, s)) {
+            // Dictated again over an earlier text. That was no correction, and the stretch is this text now.
+            let ours = start..start + want.len();
+            self.regions.retain(|r| !ours.contains(&r.range.start) || self.value[r.range.clone()] == r.settled[..]);
             for region in self.regions.iter_mut().filter(|r| r.range.start < start && start < r.range.end) {
                 region.range.end = start;
             }
