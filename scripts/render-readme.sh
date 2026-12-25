@@ -52,6 +52,7 @@ PY
         cp "$dir/v03-$name.png" "$out/assets/$name$suffix.png"
     done
     cp "$dir/welcome-local.png" "$out/assets/onboarding-light$suffix.png"
+    cp "$dir/lexicon-learning.png" "$out/assets/learning$suffix.png"
 }
 jobs=()
 for lang in en zh-Hans ja; do render "$lang" & jobs+=($!); done

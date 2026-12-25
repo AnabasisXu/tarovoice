@@ -8,19 +8,19 @@
 
 返信もメモも、ショートカットを押して話すだけ。**清語**がカーソルの位置に文章を入力します。よく使う人名や用語を覚えさせて、音声認識から文章の整形までパソコンの中で完結できます。
 
-**v0.10.1 の新機能** · [声に合わせて光るガラスの珠](#最近の更新)が、Windows でもデスクトップにそのまま浮かぶようになりました。
+**v0.10.2 の新機能** · [一度直した名前](#最近の更新)が、AI 整形がオンのときも正しく入りやすくなりました。
 
-<a href="https://github.com/cloveric/tarovoice/releases/download/v0.10.1/QingYu-v0.10.1-arm64.dmg"><img src="docs/assets/badges/download-ja.svg" width="244" height="56" alt="Mac 版 · Apple シリコン" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.10.1/QingYu-v0.10.1-win-x64-setup.exe"><img src="docs/assets/badges/download-win-ja.svg" width="244" height="56" alt="Windows x64 版" /></a>
+<a href="https://github.com/cloveric/tarovoice/releases/download/v0.10.2/QingYu-v0.10.2-arm64.dmg"><img src="docs/assets/badges/download-ja.svg" width="244" height="56" alt="Mac 版 · Apple シリコン" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.10.2/QingYu-v0.10.2-win-x64-setup.exe"><img src="docs/assets/badges/download-win-ja.svg" width="244" height="56" alt="Windows x64 版" /></a>
 
-[Windows ポータブル版](https://github.com/cloveric/tarovoice/releases/download/v0.10.1/QingYu-v0.10.1-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.10.1/QingYu-CLI-v0.10.1-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.10.1/SHA256SUMS.txt) &nbsp; · &nbsp; [リリースノート](https://github.com/cloveric/tarovoice/releases/tag/v0.10.1)
+[Windows ポータブル版](https://github.com/cloveric/tarovoice/releases/download/v0.10.2/QingYu-v0.10.2-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.10.2/QingYu-CLI-v0.10.2-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.10.2/SHA256SUMS.txt) &nbsp; · &nbsp; [リリースノート](https://github.com/cloveric/tarovoice/releases/tag/v0.10.2)
 
 Mac 版は署名・公証済みです。Windows 版は未署名です。
 
 <p>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.10.1"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.10.1" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.10.2"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.10.2" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14+" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/windows.svg" height="22" alt="Windows 10 / 11" /></a>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.10.1"><img src="docs/assets/badges/verified-ja.svg" height="22" alt="Apple 公証済み" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.10.2"><img src="docs/assets/badges/verified-ja.svg" height="22" alt="Apple 公証済み" /></a>
   <a href="LICENSE"><img src="docs/assets/badges/license.svg" height="22" alt="Apache 2.0" /></a>
 </p>
 
@@ -30,6 +30,10 @@ Mac 版は署名・公証済みです。Windows 版は未署名です。
 
 ## 最近の更新
 
+**一度直せば覚えます。** 聞き間違えた語を入力欄でそのまま直し、送信するか次の音声入力を始めると、清語がその語を覚えて「覚えました」と表示します。「取り消す」を押せば、以後は学習しません。GitHub が gutuup になるような、辞書の語と発音が近い間違いはその場で直します。名前が一般的な語に聞き取られたときは、AI 整形が両方を見比べ、文全体から判断します。どの修正を覚えるかも、先に AI 整形が確かめます。どちらも「学習・予測と辞書」の上部でオフにできます。Mac と Windows の両方で使えます。
+
+<p align="center"><a href="docs/assets/learning-ja.png"><img src="docs/assets/learning-ja.png" width="736" alt="「学習・予測と辞書」のページ：確認待ちの修正、自動学習のスイッチ、分類ごとに折りたたまれた辞書"></a></p>
+
 **声に合わせて光る珠。** 最初のページにあるガラスの珠をクリックすると話せます。話している間は、大きな珠がデスクトップに現れて声に合わせて動きます。クリックで終了、ドラッグで移動できます。「テーマ」で 8 色から選べ、画面の色も変わります。細い表示がよければ「珠の入ったバー」を選んでください。
 
 <p align="center"><a href="docs/assets/theme-ja.png"><img src="docs/assets/theme-ja.png" width="736" alt="テーマのページ：8 色の珠と、話している間に表示される大きな珠と細いバー"></a></p>
@@ -37,10 +41,6 @@ Mac 版は署名・公証済みです。Windows 版は未署名です。
 **翻訳と口調を一緒に。** 1 つのキーを押して中国語で話せば、やさしい口調の英語が入ります。翻訳だけ、口調だけ、両方のそれぞれに専用のキーを「キーと翻訳」で設定できます。ウィジェット、Mac のメニューバー、Windows のトレイから開くクイックパネルでも、言語と口調を選べます。オフにするまで、いつもの音声入力キーに反映されます。
 
 <p align="center"><a href="docs/assets/shortcuts-ja.png"><img src="docs/assets/shortcuts-ja.png" width="736" alt="「キーと翻訳」のページ。翻訳、口調、翻訳＋口調のキーと、追加した 3 つのキーが並んでいる"></a></p>
-
-**一度直せば覚えます。** 聞き間違えた語を入力欄でそのまま直し、送信するか次の音声入力を始めると、清語がその語を覚えて「覚えました」と表示します。「取り消す」を押せば、以後は学習しません。GitHub が gutuup になるような、辞書の語と発音が近い間違いはその場で直します。どちらも「学習・予測と辞書」の上部でオフにできます。Mac と Windows の両方で使えます。
-
-<p align="center"><a href="docs/assets/learning-ja.png"><img src="docs/assets/learning-ja.png" width="736" alt="「学習・予測と辞書」のページ：確認待ちの修正、自動学習のスイッチ、分類ごとに折りたたまれた辞書"></a></p>
 
 **中国語向けの小型モデル Paraformer。** 高速で、メモリ使用量は SenseVoice の半分以下。古いパソコンでも使えます。句読点は付かないため、AI 整形の併用をおすすめします。日本語には対応していません。[Paraformer の設定方法](docs/LOCAL_ASR.md#paraformer)
 
