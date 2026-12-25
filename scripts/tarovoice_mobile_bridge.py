@@ -3,7 +3,7 @@
 TaroVoice Mobile LAN Bridge (v1)
 Cross-platform (macOS + Windows) lightweight HTTP adapter that lets TaroVoice
 iOS / Android phones upload recorded WAV audio over LAN / Tailscale to the
-desktop's local 127.0.0.1:8412 Qwen3-ASR / SenseVoice service without modifying
+desktop's local Qwen3-ASR, SenseVoice, X-ASR or Paraformer service without modifying
 the desktop loopback path protocol.
 
 Anyone who can reach the port can submit audio, and it travels over plain HTTP. Run it on
@@ -30,6 +30,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import PurePosixPath, PureWindowsPath
 from typing import Any, Dict, Optional, Tuple
 
 SERVICE_ID = "tarovoice-mobile-bridge-v1"
@@ -56,6 +57,25 @@ def local_service(url: str) -> str:
     return url.rstrip("/")
 
 
+def model_label(value: Any, upstream: str, *, fallback: bool = True) -> str:
+    """Local servers sometimes report an absolute directory instead of a model name."""
+    name = value.strip() if isinstance(value, str) else ""
+    if PurePosixPath(name).is_absolute() or PureWindowsPath(name).is_absolute() or name.startswith("~/"):
+        name = PureWindowsPath(name).name
+    if name or not fallback:
+        return name
+    presets = {18413: "SenseVoice", 18414: "X-ASR", 18415: "Paraformer"}
+    return presets.get(urllib.parse.urlsplit(upstream).port, "Qwen3-ASR-0.6B")
+
+
+def health_object(raw: str) -> Dict[str, Any]:
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
 def probe_upstream(upstream: str, timeout: float = 4.0) -> Dict[str, Any]:
     base = upstream.rstrip("/")
     req = urllib.request.Request(f"{base}/health", method="GET")
@@ -65,16 +85,13 @@ def probe_upstream(upstream: str, timeout: float = 4.0) -> Dict[str, Any]:
             raw = resp.read().decode("utf-8", errors="replace").strip()
     except urllib.error.HTTPError as err:
         raw = err.read().decode("utf-8", errors="replace").strip()
-        try:
-            parsed = json.loads(raw)
-        except Exception:
-            parsed = {}
+        parsed = health_object(raw)
         return {
             "service": SERVICE_ID,
             "protocol": PROTOCOL_VERSION,
             "ok": False,
             "state": parsed.get("state", "busy"),
-            "model": parsed.get("model", ""),
+            "model": model_label(parsed.get("model"), base, fallback=False),
             "formats": ["audio/wav"],
             "sample_rate": 16000,
             "max_bytes": MAX_AUDIO_BYTES,
@@ -132,13 +149,9 @@ def probe_upstream(upstream: str, timeout: float = 4.0) -> Dict[str, Any]:
                 "detail": str(exc),
             }
 
-    try:
-        parsed = json.loads(raw)
-    except Exception:
-        parsed = {}
-
+    parsed = health_object(raw)
     ok = status == 200 and bool(parsed.get("ok"))
-    model = str(parsed.get("model") or ("SenseVoice" if ":18413" in base else "Qwen3-ASR-0.6B"))
+    model = model_label(parsed.get("model"), base)
     state = str(parsed.get("state") or ("ready" if ok else "busy"))
     return {
         "service": SERVICE_ID,
@@ -189,7 +202,7 @@ def transcribe_via_upstream(upstream: str, audio_bytes: bytes, timeout: float = 
         try:
             with LOCAL.open(req, timeout=timeout) as resp:
                 text = resp.read().decode("utf-8", errors="replace").strip()
-                model = resp.headers.get("X-ASR-Model") or "Qwen3-ASR-0.6B"
+                model = model_label(resp.headers.get("X-ASR-Model"), upstream)
                 latency_ms = int((time.monotonic() - t0) * 1000)
                 if not text:
                     return 422, {"ok": False, "error": "empty transcript", "latency_ms": latency_ms}
