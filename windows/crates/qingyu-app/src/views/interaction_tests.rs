@@ -336,6 +336,20 @@ fn right_ctrl_and_terminal_paste_are_independent_settings() {
 }
 
 #[test]
+fn terminal_process_list_is_user_editable() {
+    let mut page = Page::open(AppTab::Permissions);
+    assert!(page.stored().terminal_process_names.iter().any(|p| p == "emacs.exe"));
+    page.state.new_terminal_app_draft = "MyTerm".into();
+    page.frame(vec![]);
+    page.click("添加");
+    assert!(page.stored().terminal_process_names.iter().any(|p| p.eq_ignore_ascii_case("myterm.exe")));
+    page.click("恢复默认");
+    let reset = page.stored().terminal_process_names;
+    assert!(!reset.iter().any(|p| p.eq_ignore_ascii_case("myterm.exe")));
+    assert!(reset.iter().any(|p| p == "emacs.exe"));
+}
+
+#[test]
 fn local_switch_persists_and_never_enables_uploads() {
     use qingyu_core::LocalQwenASRClient;
     let mut page = Page::open(AppTab::Engines);

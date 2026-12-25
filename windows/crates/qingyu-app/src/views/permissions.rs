@@ -1,6 +1,6 @@
 use egui::{vec2, Align, Color32, Frame, Layout, RichText, ScrollArea, Ui};
 use qingyu_core::{
-    default_private_apps, is_bundle_identifier, normalize_private_app_entry,
+    default_private_apps, default_terminal_processes, is_bundle_identifier, normalize_private_app_entry,
     private_app_display_order, ui_text, ui_text_fmt, CommitStyle, DictationAction, HotkeyPreset, TerminalPaste,
 };
 use qingyu_platform::MicPermissionStatus;
@@ -405,8 +405,50 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                         .map(|key| (key, key.label().to_owned()));
                     changed |= segmented_control(ui, theme, &mut state.settings.terminal_paste,
                         &choices, iw.min(490.0), 36.0);
-                    ui.label(RichText::new(ui_text("适用于 Windows Terminal、PuTTY、Xshell、远程桌面等。其他应用仍用 Ctrl+V。"))
+                    ui.label(RichText::new(ui_text("适用于 Windows Terminal、PuTTY、Xshell、远程桌面、Emacs 等，可在下方增删；其他应用仍用 Ctrl+V。"))
                         .font(theme.font(TypeScale::Note)).color(theme.ink_secondary));
+                    let mut remove_terminal: Option<usize> = None;
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = vec2(6.0, 7.0);
+                        for (idx, app) in state.settings.terminal_process_names.iter().enumerate() {
+                            if removable_chip(ui, theme, Icon::Keyboard, app, false) {
+                                remove_terminal = Some(idx);
+                            }
+                        }
+                    });
+                    if let Some(i) = remove_terminal {
+                        state.settings.terminal_process_names.remove(i);
+                        changed = true;
+                    }
+                    ui.horizontal(|ui| {
+                        let add_w = (ui.available_width() - 88.0).clamp(160.0, 280.0);
+                        let field = styled_text_edit(
+                            ui,
+                            theme,
+                            &mut state.new_terminal_app_draft,
+                            &ui_text("添加进程名（如 emacs.exe）"),
+                            false,
+                            add_w,
+                            None,
+                        );
+                        let can_add = !state.new_terminal_app_draft.trim().is_empty();
+                        let mut st = ButtonStyle::secondary(theme);
+                        st.min_height = 30.0;
+                        let entered = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && can_add;
+                        if styled_button(ui, theme, &ui_text("添加"), Some(Icon::Plus), None, st, can_add).clicked() || entered {
+                            if let Some(next) = normalize_private_app_entry(&state.new_terminal_app_draft) {
+                                if !state.settings.is_terminal_process(&next) {
+                                    state.settings.terminal_process_names.push(next);
+                                    changed = true;
+                                }
+                            }
+                            state.new_terminal_app_draft.clear();
+                        }
+                        if ui.link(ui_text("恢复默认")).clicked() {
+                            state.settings.terminal_process_names = default_terminal_processes();
+                            changed = true;
+                        }
+                    });
                     if changed {
                         state.persist_settings();
                     }

@@ -87,6 +87,7 @@ pub(crate) const WINDOWS_TEXT: &[(&str, &str, &str)] = &[
     // Engines, keys and the local service
     ("恢复默认", "Restore defaults", "初期値に戻す"),
     ("添加进程名（如 keepass.exe）", "Add a process, e.g. keepass.exe", "プロセス名を追加（例：keepass.exe）"),
+    ("添加进程名（如 emacs.exe）", "Add a process, e.g. emacs.exe", "プロセス名を追加（例：emacs.exe）"),
     ("已恢复默认参数", "Defaults restored", "初期値に戻しました"),
     ("当前环境无法使用系统凭据管理器，请切换为「仅本次生效」或「环境变量」。", "Credential Manager isn’t available here. Switch to session only or an environment variable.", "資格情報マネージャーを利用できません。「今回のみ」または環境変数に切り替えてください。"),
     ("密钥已安全保存", "Key saved", "キーを保存しました"),
@@ -127,7 +128,7 @@ pub(crate) const WINDOWS_TEXT: &[(&str, &str, &str)] = &[
     ("未检测到可用麦克风输入设备，请检查系统音频设置。", "No microphone found. Check your sound settings.", "使用できるマイクがありません。サウンド設定を確認してください。"),
     ("自动输入与焦点保护", "Auto-insert and focus protection", "自動入力とフォーカス保護"),
     ("终端与远程桌面粘贴快捷键", "Terminal and remote desktop paste shortcut", "ターミナルとリモートデスクトップの貼り付けキー"),
-    ("适用于 Windows Terminal、PuTTY、Xshell、远程桌面等。其他应用仍用 Ctrl+V。", "Applies to Windows Terminal, PuTTY, Xshell, Remote Desktop and similar clients. Other apps keep Ctrl+V.", "Windows Terminal、PuTTY、Xshell、リモートデスクトップなどに適用します。他のアプリは Ctrl+V のままです。"),
+    ("适用于 Windows Terminal、PuTTY、Xshell、远程桌面、Emacs 等，可在下方增删；其他应用仍用 Ctrl+V。", "Applies to Windows Terminal, PuTTY, Xshell, Remote Desktop, Emacs and similar clients; edit the list below. Other apps keep Ctrl+V.", "Windows Terminal、PuTTY、Xshell、リモートデスクトップ、Emacs などに適用します。下のリストで追加・削除できます。他のアプリは Ctrl+V のままです。"),
     ("发出粘贴请求后，若目标窗口未收到文字，可在浮窗点「复制」后手动粘贴。密码框或管理员权限窗口只复制。", "If text is missing, click Copy in the floating panel and paste manually. Password fields and elevated windows use copy only.", "入力されない場合はフロートからコピーして手動で貼り付けます。パスワード欄や管理者権限のウィンドウではコピーのみ行います。"),
     ("开机自启（登录 Windows 后自动在系统托盘运行）", "Start at sign-in and run in the system tray", "サインイン時に起動し、システムトレイで待機"),
     ("词库、联想、设置和历史记录保存在本机独立目录，API 密钥不写入配置文件。", "Your dictionary, predictions, settings and history stay in this folder. API keys are never written to it.", "辞書、予測、設定、履歴はこのフォルダーに保存します。API キーは書き込みません。"),
