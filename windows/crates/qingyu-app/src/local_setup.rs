@@ -17,8 +17,8 @@ use crate::widgets::{
 
 fn model_picker(ui: &mut Ui, theme: &Theme, selected: &mut &'static str, shared: bool) -> bool {
     let choices = [
-        (LocalQwenASRClient::PARAFORMER_ADDRESS, "Paraformer".to_owned(), ui_text("省内存")),
         (LocalQwenASRClient::SENSE_VOICE_ADDRESS, "SenseVoice".to_owned(), ui_text("轻量快速")),
+        (LocalQwenASRClient::PARAFORMER_ADDRESS, "Paraformer".to_owned(), ui_text("省内存")),
         (LocalQwenASRClient::XASR_ADDRESS, "X-ASR".to_owned(), ui_text("中英流式")),
         if shared {
             (LocalQwenASRClient::SHARED_ADDRESS, ui_text("共享服务"), "8412".to_owned())
@@ -203,8 +203,8 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
             } else {
                 let shared_name = if shared { ui_text("共享服务 · 8412") } else { "Qwen3-ASR".to_owned() };
                 let choices = [
-                    (LocalQwenASRClient::PARAFORMER_ADDRESS, "Paraformer".to_owned()),
                     (LocalQwenASRClient::SENSE_VOICE_ADDRESS, "SenseVoice".to_owned()),
+                    (LocalQwenASRClient::PARAFORMER_ADDRESS, "Paraformer".to_owned()),
                     (LocalQwenASRClient::XASR_ADDRESS, "X-ASR".to_owned()),
                     (LocalQwenASRClient::SHARED_ADDRESS, shared_name),
                 ];
