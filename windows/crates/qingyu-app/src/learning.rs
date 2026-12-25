@@ -373,6 +373,8 @@ mod tests {
         assert!(entry.aliases.is_empty() && entry.heard_as == ["实验"]);
         correct(&mut state, "上午一起打球吧", "上午一起大球吧");
         assert!(!state.entries.iter().any(|e| e.term.contains("大球")));
+        let log = state.store.lock().unwrap().learned.clone();
+        assert!(log.iter().any(|i| i.to.contains("大球") && i.declined && i.state == LearnedState::Waiting), "{log:?}");
         correct(&mut state, "上午看 gutuup 吧", "上午看 GitHub 吧");
         assert!(knows(&state, "gutuup", "GitHub"), "the rules decide when the model does not");
     }
