@@ -192,6 +192,9 @@ fn ordinary_words_are_left_to_the_model() {
     assert_eq!(s.entries[0].heard_as, ["实验"]);
     assert!(s.learn(&name, false, true).is_empty(), "already learned");
     assert_eq!(LexiconStore::open(Some(s.data_directory.clone()), false).entries[0].heard_as, ["实验"]);
+    s.upsert_entry(LexiconEntry { note: "同事".into(), ..s.entries[0].clone() });
+    assert_eq!(s.entries[0].note, "同事");
+    assert_eq!(s.entries[0].heard_as, ["实验"], "a note does not change how the name sounds");
     assert_eq!(s.recognition_words(), ["时砚"]);
     s.undo_learned(&[s.learned[0].id]);
     assert!(s.entries.is_empty());
