@@ -164,10 +164,10 @@ struct LocalSetupView: View {
         let sharedLabel = shared ? uiText("共享服务 · 8412") : "Qwen3-ASR"
         if compact {
             HStack(spacing: 10) {
-                modelOption("Paraformer", uiText("省内存"), address: LocalQwenASRClient.paraformerAddress,
-                            label: uiText("Paraformer · 省内存"))
                 modelOption("SenseVoice", uiText("轻量快速"), address: LocalQwenASRClient.senseVoiceAddress,
                             label: uiText("SenseVoice · 轻量"))
+                modelOption("Paraformer", uiText("省内存"), address: LocalQwenASRClient.paraformerAddress,
+                            label: uiText("Paraformer · 省内存"))
                 modelOption("X-ASR", uiText("中英流式"), address: LocalQwenASRClient.xasrAddress,
                             label: uiText("X-ASR · 流式"))
                 modelOption(shared ? uiText("共享服务") : "Qwen3-ASR", shared ? "8412" : uiText("多语言"),
@@ -176,8 +176,8 @@ struct LocalSetupView: View {
         } else {
             Picker(uiText("本机识别"), selection: selection) {
                 // Names only. Four labels with notes are wider than the welcome card in English and Japanese.
-                Text("Paraformer").tag(LocalQwenASRClient.paraformerAddress)
                 Text("SenseVoice").tag(LocalQwenASRClient.senseVoiceAddress)
+                Text("Paraformer").tag(LocalQwenASRClient.paraformerAddress)
                 Text("X-ASR").tag(LocalQwenASRClient.xasrAddress)
                 Text(sharedLabel).tag(LocalQwenASRClient.sharedAddress)
             }
