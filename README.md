@@ -8,19 +8,19 @@
 
 Speak a reply, a note or a line of code. **QingYu** types it at your cursor, remembers the names you teach it and can run entirely on your computer.
 
-**New in v0.10.1** · [A glass pearl that glows with your voice](#whats-new) now floats right on the Windows desktop too.
+**New in v0.10.2** · [Names you have fixed](#whats-new) now come out right more often, with AI polish on too.
 
-<a href="https://github.com/cloveric/tarovoice/releases/download/v0.10.1/QingYu-v0.10.1-arm64.dmg"><img src="docs/assets/badges/download-en.svg" width="244" height="56" alt="Download for Mac · Apple silicon" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.10.1/QingYu-v0.10.1-win-x64-setup.exe"><img src="docs/assets/badges/download-win-en.svg" width="244" height="56" alt="Download for Windows x64" /></a>
+<a href="https://github.com/cloveric/tarovoice/releases/download/v0.10.2/QingYu-v0.10.2-arm64.dmg"><img src="docs/assets/badges/download-en.svg" width="244" height="56" alt="Download for Mac · Apple silicon" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.10.2/QingYu-v0.10.2-win-x64-setup.exe"><img src="docs/assets/badges/download-win-en.svg" width="244" height="56" alt="Download for Windows x64" /></a>
 
-[Windows portable ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.10.1/QingYu-v0.10.1-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.10.1/QingYu-CLI-v0.10.1-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.10.1/SHA256SUMS.txt) &nbsp; · &nbsp; [Release notes](https://github.com/cloveric/tarovoice/releases/tag/v0.10.1)
+[Windows portable ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.10.2/QingYu-v0.10.2-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.10.2/QingYu-CLI-v0.10.2-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.10.2/SHA256SUMS.txt) &nbsp; · &nbsp; [Release notes](https://github.com/cloveric/tarovoice/releases/tag/v0.10.2)
 
 Apple silicon · macOS 14+　/　Windows 10 or 11 · x64 · unsigned
 
 <p>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.10.1"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.10.1" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.10.2"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.10.2" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14+" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/windows.svg" height="22" alt="Windows 10 / 11" /></a>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.10.1"><img src="docs/assets/badges/verified-en.svg" height="22" alt="Apple notarized" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.10.2"><img src="docs/assets/badges/verified-en.svg" height="22" alt="Apple notarized" /></a>
   <a href="LICENSE"><img src="docs/assets/badges/license.svg" height="22" alt="Apache 2.0" /></a>
 </p>
 
@@ -30,6 +30,10 @@ Apple silicon · macOS 14+　/　Windows 10 or 11 · x64 · unsigned
 
 ## What’s new
 
+**Fix it once, right where you type.** Correct a misheard word in the text field, then send it or start your next sentence. QingYu remembers the word and shows **Remembered**, with **Undo** if you change your mind. Words that sound like one in your dictionary, such as “gutuup” for GitHub, are corrected before they are inserted. If a name was heard as an ordinary word, AI polish sees both and decides from the whole sentence. It also checks which of your corrections are worth remembering. The switches are at the top of **Learning & Words**, above the words, which are folded by category. It works on Mac and Windows.
+
+<p align="center"><a href="docs/assets/learning-en.png"><img src="docs/assets/learning-en.png" width="736" alt="Learning &amp; Words page with corrections to confirm, the learning switches, and words folded by category"></a></p>
+
 **A pearl that glows with your voice.** Click the glass pearl on the first page and talk. While you speak, a large one floats on the desktop and moves with what it hears. Click it to finish, or drag it out of the way. Pick one of eight colors under **Theme**, and the window takes on that color. For something slimmer, choose **A bar with the pearl**.
 
 <p align="center"><a href="docs/assets/theme-en.png"><img src="docs/assets/theme-en.png" width="736" alt="Theme page with the pearl in eight colors, and the large pearl and slim bar shown while you speak"></a></p>
@@ -37,10 +41,6 @@ Apple silicon · macOS 14+　/　Windows 10 or 11 · x64 · unsigned
 **Translate and set the tone together.** Hold one key, speak Chinese, and warm English appears at your cursor. Translation, tone, or both can each have a key of their own under **Keys & Translation**. You can also pick a language and a tone in the quick panel, which opens from the widget, the Mac menu bar or the Windows tray. Your usual dictation key then follows them until you turn them off.
 
 <p align="center"><a href="docs/assets/shortcuts-en.png"><img src="docs/assets/shortcuts-en.png" width="736" alt="Keys &amp; Translation page with a key for translation, one for tone, one for both, and three more added below"></a></p>
-
-**Fix it once, right where you type.** Correct a misheard word in the text field, then send it or start your next sentence. QingYu remembers the word and shows **Remembered**, with **Undo** if you change your mind. Words that sound like one in your dictionary, such as “gutuup” for GitHub, are corrected before they are inserted. The switches are at the top of **Learning & Words**, above the words, which are folded by category. It works on Mac and Windows.
-
-<p align="center"><a href="docs/assets/learning-en.png"><img src="docs/assets/learning-en.png" width="736" alt="Learning &amp; Words page with corrections to confirm, the learning switches, and words folded by category"></a></p>
 
 **Paraformer, a small local model for Chinese.** It is fast, needs less than half the memory of SenseVoice and runs well on older computers. It adds no punctuation, so turn on AI polish as well. [Set up Paraformer](docs/LOCAL_ASR.md#paraformer)
 
