@@ -454,6 +454,20 @@ public final class LexiconStore {
         return (added, merged, preview.rows.count - added - merged)
     }
 
+    /// Keep the destination's identity, spelling and settings when combining two words.
+    public static func mergingEntry(_ source: LexiconEntry, into destination: LexiconEntry) -> LexiconEntry {
+        var dest = destination
+        mergeAliases(into: &dest, aliases: source.aliases, history: source.historyAliases,
+                     rejected: source.rejectedAliases, heard: source.heardAs)
+        dest.pinned = dest.pinned || source.pinned
+        dest.frequency = max(dest.frequency, source.frequency)
+        dest.lastUsedAt = [dest.lastUsedAt, source.lastUsedAt].compactMap { $0 }.max()
+        if !source.note.isEmpty, dest.note != source.note {
+            dest.note += (dest.note.isEmpty ? "" : "\n") + source.note
+        }
+        return dest
+    }
+
     public func upsertEntry(_ entry: LexiconEntry) {
         var normalized = LexiconEntry(
             id: entry.id,
@@ -470,17 +484,10 @@ public final class LexiconStore {
 
         if let idx = entries.firstIndex(where: { $0.id == normalized.id }) {
             if let target = entries.firstIndex(where: { $0.id != normalized.id && Self.same($0.term, normalized.term) }) {
-                let old = entries[idx]
-                var dest = entries[target]
-                Self.mergeAliases(into: &dest, aliases: normalized.aliases, history: old.historyAliases,
-                                  rejected: old.rejectedAliases, heard: old.heardAs)
-                dest.pinned = dest.pinned || normalized.pinned
-                dest.frequency = max(dest.frequency, normalized.frequency)
-                dest.lastUsedAt = [dest.lastUsedAt, normalized.lastUsedAt].compactMap { $0 }.max()
-                if !normalized.note.isEmpty, dest.note != normalized.note {
-                    dest.note += (dest.note.isEmpty ? "" : "\n") + normalized.note
-                }
-                entries[target] = dest
+                normalized.historyAliases = entries[idx].historyAliases
+                normalized.rejectedAliases = entries[idx].rejectedAliases
+                normalized.heardAs = entries[idx].heardAs
+                entries[target] = Self.mergingEntry(normalized, into: entries[target])
                 entries.remove(at: idx)
                 saveEntries()
                 return

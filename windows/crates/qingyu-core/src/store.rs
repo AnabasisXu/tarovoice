@@ -97,33 +97,39 @@ fn undo_rows<T: Clone + PartialEq>(
     before: &[T],
     after: &[T],
     id: impl Fn(&T) -> Uuid,
-    conflicts: impl Fn(&T, &T) -> bool,
-    reconcile: impl Fn(&mut T, &T, &T),
+    mut merge_conflict: impl FnMut(&mut T, &T) -> bool,
+    reconcile: impl Fn(&mut T, Option<&T>, &T) -> bool,
 ) {
     let old: HashMap<_, _> = before.iter().map(|e| (id(e), e)).collect();
     let post: HashMap<_, _> = after.iter().map(|e| (id(e), e)).collect();
     current.retain_mut(|live| {
         let Some(&end) = post.get(&id(live)) else { return true };
-        let Some(&start) = old.get(&id(live)) else {
-            return live != end;
-        };
-        if start != end {
-            if live == end {
-                *live = start.clone();
-            } else {
-                reconcile(live, start, end);
-            }
-        }
+        let start = old.get(&id(live)).copied();
+        if start == Some(end) { return true; }
+        if live != end { return reconcile(live, start, end); }
+        let Some(start) = start else { return false };
+        *live = start.clone();
         true
     });
     for (index, row) in before.iter().enumerate() {
-        if !post.contains_key(&id(row)) && !current.iter().any(|e| id(e) == id(row) || conflicts(e, row)) {
+        if !post.contains_key(&id(row)) && !current.iter_mut().any(|e| id(e) == id(row) || merge_conflict(e, row)) {
             current.insert(index.min(current.len()), row.clone());
         }
     }
 }
 
-fn undo_entry(live: &mut LexiconEntry, old: &LexiconEntry, end: &LexiconEntry) {
+fn undo_entry(live: &mut LexiconEntry, old: Option<&LexiconEntry>, end: &LexiconEntry) -> bool {
+    let Some(old) = old else {
+        // Dictating the word increases usage, not ownership. Keep only later rules.
+        let mut used = end.clone();
+        used.frequency = live.frequency;
+        used.last_used_at = live.last_used_at;
+        if *live == used { return false; }
+        live.aliases.retain(|a| !end.aliases.contains(a));
+        live.history_aliases.retain(|a| live.aliases.contains(a));
+        live.heard_as.retain(|a| !end.heard_as.contains(a));
+        return true;
+    };
     // Usage counters and aliases can change independently while a manual edit is on the stack.
     macro_rules! restore {
         ($($field:ident),*) => { $(if live.$field == end.$field { live.$field = old.$field.clone(); })* };
@@ -154,6 +160,7 @@ fn undo_entry(live: &mut LexiconEntry, old: &LexiconEntry, end: &LexiconEntry) {
     live.aliases.retain(|a| !live.rejected_aliases.contains(a));
     live.history_aliases.retain(|a| live.aliases.contains(a));
     live.heard_as.retain(|a| !live.rejected_aliases.contains(a));
+    true
 }
 
 pub struct LexiconStore {
@@ -212,6 +219,17 @@ fn merge_aliases(
         .cloned()
         .collect();
     extend_unique(&mut e.heard_as, &notes);
+}
+
+fn merge_word(dest: &mut LexiconEntry, source: &LexiconEntry, metadata: &LexiconEntry) {
+    merge_aliases(dest, &source.aliases, &metadata.history_aliases, &metadata.rejected_aliases, &metadata.heard_as);
+    dest.pinned |= source.pinned;
+    dest.frequency = dest.frequency.max(source.frequency);
+    dest.last_used_at = dest.last_used_at.max(source.last_used_at);
+    if !source.note.is_empty() && dest.note != source.note {
+        if !dest.note.is_empty() { dest.note.push('\n'); }
+        dest.note.push_str(&source.note);
+    }
 }
 
 fn merge_row(e: &mut LexiconEntry, row: &ImportPreviewRow) {
@@ -341,15 +359,30 @@ impl LexiconStore {
             StoreSnapshot::Entries { entries, learned, after, .. } => {
                 let Some((post, log)) = after else { return self.replace_entries(entries) };
                 self.change_learning(|l| {
-                    undo_rows(&mut l.entries, &entries, &post, |e| e.id, |a, b| eq_ignore_case(&a.term, &b.term), undo_entry);
-                    undo_rows(&mut l.log, &learned, &log, |e| e.id, |a, b| a.from == b.from && a.to == b.to, |_, _, _| {});
+                    let mut rebound = HashMap::new();
+                    undo_rows(&mut l.entries, &entries, &post, |e| e.id, |live, old| {
+                        if !eq_ignore_case(&live.term, &old.term) { return false; }
+                        // Relearned while deleted. Restore the old identity and keep both sets of rules.
+                        let mut restored = old.clone();
+                        merge_word(&mut restored, live, live);
+                        rebound.insert(live.id, old.id);
+                        *live = restored;
+                        true
+                    }, undo_entry);
+                    undo_rows(&mut l.log, &learned, &log, |e| e.id, |a, b| a.from == b.from && a.to == b.to, |_, _, _| true);
+                    for item in &mut l.log {
+                        if let Some(&id) = item.entry_id.and_then(|id| rebound.get(&id)) {
+                            item.entry_id = Some(id);
+                            item.added_entry = false;
+                        }
+                    }
                     true
                 })
             }
             StoreSnapshot::Associations { associations, after, .. } => {
                 let mut next = self.associations.clone();
                 undo_rows(&mut next, &associations, after.as_ref().unwrap_or(&self.associations),
-                    |a| a.id, |a, b| a.trigger == b.trigger && a.suggestion == b.suggestion, |_, _, _| {});
+                    |a| a.id, |a, b| a.trigger == b.trigger && a.suggestion == b.suggestion, |_, _, _| true);
                 if !self.write_json(&next, ASSOCIATIONS_FILE) { return false; }
                 self.associations = next;
                 true
@@ -965,14 +998,7 @@ impl LexiconStore {
             if let Some(target) = self.entries.iter().position(|e| e.id != normalized.id && eq_ignore_case(&e.term, &normalized.term)) {
                 let old = self.entries[idx].clone();
                 let dest = &mut self.entries[target];
-                merge_aliases(dest, &normalized.aliases, &old.history_aliases, &old.rejected_aliases, &old.heard_as);
-                dest.pinned |= normalized.pinned;
-                dest.frequency = dest.frequency.max(normalized.frequency);
-                dest.last_used_at = dest.last_used_at.max(normalized.last_used_at);
-                if !normalized.note.is_empty() && dest.note != normalized.note {
-                    if !dest.note.is_empty() { dest.note.push('\n'); }
-                    dest.note.push_str(&normalized.note);
-                }
+                merge_word(dest, &normalized, &old);
                 self.entries.remove(idx);
                 self.save_entries();
                 return;

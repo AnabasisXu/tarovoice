@@ -4,10 +4,22 @@ import QingYuCore
 extension LexiconUndoItem {
     func restore(in store: LexiconStore) -> Bool {
         guard let after else { return false }
+        var rebound: [UUID: UUID] = [:]
         let entries = reverting(store.entries, previousEntries, after.entries,
-            conflicts: { $0.term.caseInsensitiveCompare($1.term) == .orderedSame }, reconcile: restoreEntry)
-        let learned = reverting(store.learned, previousLearning, after.learned,
+            conflicts: { $0.term.caseInsensitiveCompare($1.term) == .orderedSame },
+            merge: { live, old in
+                // A correction recreated this word after deletion. Keep the original identity.
+                rebound[live.id] = old.id
+                return LexiconStore.mergingEntry(live, into: old)
+            }, reconcile: restoreEntry)
+        var learned = reverting(store.learned, previousLearning, after.learned,
             conflicts: { $0.from == $1.from && $0.to == $1.to })
+        for index in learned.indices {
+            if let current = learned[index].entryID, let original = rebound[current] {
+                learned[index].entryID = original
+                learned[index].addedEntry = false
+            }
+        }
         let rules = previousAssociations.map {
             reverting(store.associations, $0, after.rules,
                 conflicts: { $0.trigger == $1.trigger && $0.suggestion == $1.suggestion })
@@ -18,19 +30,22 @@ extension LexiconUndoItem {
     /// Revert only rows this action touched, leaving newer learning and decisions intact.
     private func reverting<T: Identifiable & Equatable>(
         _ current: [T], _ before: [T], _ after: [T],
-        conflicts: (T, T) -> Bool, reconcile: (T, T, T) -> T = { live, _, _ in live }
+        conflicts: (T, T) -> Bool, merge: (T, T) -> T = { live, _ in live },
+        reconcile: (T, T?, T) -> T? = { live, _, _ in live }
     ) -> [T] {
         guard before != after else { return current }
         let prior = Dictionary(before.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let post = Dictionary(after.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var result = current.compactMap { live -> T? in
             guard let end = post[live.id] else { return live }
-            guard let start = prior[live.id] else { return live == end ? nil : live }
+            let start = prior[live.id]
             if start == end { return live }
             return live == end ? start : reconcile(live, start, end)
         }
         for (i, row) in before.enumerated() where post[row.id] == nil {
-            if !result.contains(where: { $0.id == row.id || conflicts($0, row) }) {
+            if let j = result.firstIndex(where: { $0.id == row.id || conflicts($0, row) }) {
+                if result[j].id != row.id { result[j] = merge(result[j], row) }
+            } else {
                 result.insert(row, at: min(i, result.count))
             }
         }
@@ -38,8 +53,19 @@ extension LexiconUndoItem {
     }
 
     /// A later correction or usage count may belong to the very same entry.
-    private func restoreEntry(_ live: LexiconEntry, _ old: LexiconEntry, _ end: LexiconEntry) -> LexiconEntry {
+    private func restoreEntry(_ live: LexiconEntry, _ old: LexiconEntry?, _ end: LexiconEntry) -> LexiconEntry? {
         var entry = live
+        guard let old else {
+            // Using a word doesn't disable undo. Keep any rules learned after it was added.
+            var used = end
+            used.frequency = live.frequency
+            used.lastUsedAt = live.lastUsedAt
+            if used == live { return nil }
+            entry.aliases.removeAll(where: end.aliases.contains)
+            entry.historyAliases = live.historyAliases?.filter(entry.aliases.contains)
+            entry.heardAs?.removeAll { end.heardAs?.contains($0) == true }
+            return entry
+        }
         func restore<T: Equatable>(_ key: WritableKeyPath<LexiconEntry, T>) {
             if live[keyPath: key] == end[keyPath: key] { entry[keyPath: key] = old[keyPath: key] }
         }

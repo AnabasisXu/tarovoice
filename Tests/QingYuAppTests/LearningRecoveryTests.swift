@@ -107,6 +107,42 @@ import XCTest
         XCTAssertTrue(vm.associations.contains(rule))
         XCTAssertTrue(vm.entries.contains { $0.term == "云栖木" })
     }
+    func testUndoNewEntryAfterUsage() async throws {
+        let vm = viewModel()
+        let entry = LexiconEntry(term: "云栖木", aliases: ["原别名"])
+        vm.saveEntry(entry)
+        vm.store.recordUsage(in: entry.term)
+        vm.undoLexiconAction()
+        XCTAssertFalse(vm.entries.contains { $0.id == entry.id })
+    }
+
+    func testUndoNewEntryOnlyRemovesOriginalAlias() async throws {
+        let vm = viewModel()
+        vm.saveEntry(LexiconEntry(term: "云栖木", aliases: ["原别名"]))
+        learn(vm)
+        vm.undoLexiconAction()
+        XCTAssertEqual(vm.entries.first { $0.term == "云栖木" }?.aliases, ["云栖录"])
+    }
+
+    func testUndoDeletionCombinesRelearnedWord() async throws {
+        let vm = viewModel()
+        let entry = LexiconEntry(term: "云栖木", aliases: ["原别名"], pinned: true, note: "手工备注")
+        vm.saveEntry(entry)
+        vm.deleteEntry(id: entry.id)
+        learn(vm)
+        let correction = try XCTUnwrap(vm.store.learned.first)
+        vm.undoLexiconAction()
+        let rows = vm.entries.filter { $0.term == entry.term }
+        XCTAssertEqual(rows.count, 1)
+        let restored = try XCTUnwrap(rows.first)
+        XCTAssertEqual(restored.id, entry.id)
+        XCTAssertEqual(restored.note, entry.note)
+        XCTAssertTrue(restored.pinned)
+        XCTAssertEqual(Set(restored.aliases), ["原别名", "云栖录"])
+        vm.undoLearned(correction)
+        XCTAssertEqual(vm.entries.first { $0.id == entry.id }?.aliases, ["原别名"])
+    }
+
     func testUndoPinKeepsLaterAliasAndUsage() async throws {
         let vm = viewModel()
         let word = LexiconEntry(term: "云栖木", category: .custom)

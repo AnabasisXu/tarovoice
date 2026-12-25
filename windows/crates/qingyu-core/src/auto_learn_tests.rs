@@ -574,3 +574,45 @@ fn failed_learning_log_does_not_leave_a_rule_on_disk() {
         .entries
         .is_empty());
 }
+
+#[test]
+fn undo_added_word_ignores_usage_and_keeps_new_rules() {
+    for relearn in [false, true] {
+        let mut s = store();
+        let mut snap = s.snapshot_entries("add");
+        s.upsert_entry(entry("TaroBird<original"));
+        snap.finish(&s);
+        s.record_usage("TaroBird");
+        if relearn {
+            s.learn(&[EditPair::new("terroberg", "TaroBird", true)], false, false);
+        }
+        assert!(s.restore_snapshot(snap));
+        if relearn {
+            assert_eq!(s.entries[0].aliases, ["terroberg"]);
+        } else {
+            assert!(s.entries.is_empty());
+        }
+    }
+}
+
+#[test]
+fn undo_deleted_word_keeps_the_relearned_alias() {
+    let mut s = store();
+    let mut original = entry("TaroBird<original");
+    original.pinned = true;
+    original.note = "manual".into();
+    let id = original.id;
+    s.upsert_entry(original);
+    let mut snap = s.snapshot_entries("delete");
+    s.delete_entry(id);
+    snap.finish(&s);
+    let news = s.learn(&[EditPair::new("terroberg", "TaroBird", true)], false, false);
+    assert!(s.restore_snapshot(snap));
+    assert_eq!(s.entries.len(), 1);
+    assert_eq!(s.entries[0].id, id);
+    assert!(s.entries[0].pinned);
+    assert_eq!(s.entries[0].note, "manual");
+    assert!(s.entries[0].aliases.contains(&"terroberg".into()));
+    s.undo_learned(&[news[0].id]);
+    assert_eq!(s.entries[0].aliases, ["original"]);
+}
