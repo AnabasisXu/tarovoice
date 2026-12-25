@@ -277,7 +277,10 @@ final class HUDInteractionTests: XCTestCase {
             vm.hudMode = .transcribing(engineLabel: "Qwen", location: .local)
             vm.isFloatingPanelVisible = false
             try await hud.present()
-            func balls(_ view: NSView) -> [PearlLiveView] { (view as? PearlLiveView).map { [$0] } ?? view.subviews.flatMap(balls) }
+            @MainActor func balls(_ view: NSView) -> [PearlLiveView] {
+                if let ball = view as? PearlLiveView { return [ball] }
+                return view.subviews.flatMap { balls($0) }
+            }
             let ball = try XCTUnwrap(panel.contentView.map(balls)?.first)
             let middle = ball.convert(NSPoint(x: ball.bounds.midX, y: 50), to: nil)
             try hud.send(.leftMouseDown, middle)

@@ -89,7 +89,9 @@ struct HistoryView: View {
                 if let session = viewModel.unconfirmedResult {
                     unfinishedRow("text.badge.checkmark",
                                   uiText("「\(session.activeAppName)」有一段文字尚未上屏"),
-                                  uiText("隐私应用的内容只暂存在内存中，不写入历史，退出后即清除。")) {
+                                  session.isPrivateApp || viewModel.pipeline.isPrivateApp(bundleID: session.activeBundleID)
+                                    ? uiText("隐私应用的内容只暂存在内存中，不写入历史，退出后即清除。")
+                                    : uiText("上一段文字尚未上屏，可在历史记录页取回")) {
                         Button(uiText("取回")) { viewModel.restoreUnconfirmedResult() }
                         Button(uiText("丢弃"), role: .destructive) { viewModel.discardUnconfirmedResult() }
                     }

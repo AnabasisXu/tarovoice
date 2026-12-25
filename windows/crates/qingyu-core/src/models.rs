@@ -482,6 +482,9 @@ impl ImportRowStatus {
 pub struct ImportPreviewRow {
     pub line_number: usize,
     pub raw_line: String,
+    pub history_aliases: Vec<String>,
+    pub rejected_aliases: Vec<String>,
+    pub heard_as: Vec<String>,
     pub enabled: bool,
     pub last_used_at: Option<DateTime<Utc>>,
     pub status: ImportRowStatus,
@@ -506,6 +509,9 @@ impl ImportPreviewRow {
         Self {
             line_number,
             raw_line: raw_line.into(),
+            history_aliases: Vec::new(),
+            rejected_aliases: Vec::new(),
+            heard_as: Vec::new(),
             enabled: true,
             last_used_at: None,
             status,

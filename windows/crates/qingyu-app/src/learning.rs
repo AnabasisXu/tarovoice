@@ -79,7 +79,16 @@ impl AppState {
     pub(crate) fn start_edit_observer(&mut self) {
         CommonWords::install(COMMON_WORDS);
         let send = self.background_sender();
-        self.edit_observer = EditObserver::start(move |results| send(AppMsg::Corrected(results)));
+        let epoch = self.learning_epoch;
+        self.edit_observer = EditObserver::start(move |results| send(AppMsg::Corrected(epoch, results)));
+    }
+
+    pub(crate) fn discard_edit_tracking(&mut self) {
+        // Drop the old channel and invalidate both queued edits and late model replies.
+        self.learning_epoch = self.learning_epoch.wrapping_add(1);
+        self.forget_edits();
+        self.edit_observer = None;
+        for task in self.judgments.drain(..) { task.abort(); }
     }
 
     /// Sends a message from another thread, and wakes the interface even while its window is hidden.
@@ -131,7 +140,11 @@ impl AppState {
                 continue;
             }
             let (pipeline, send) = (self.pipeline.clone(), self.background_sender());
-            self.runtime.spawn(async move { send(AppMsg::Judged(pipeline.judge(pairs).await, result.hasty)) });
+            let epoch = self.learning_epoch;
+            self.judgments.retain(|t| !t.is_finished());
+            self.judgments.push(self.runtime.spawn(async move {
+                send(AppMsg::Judged(epoch, pipeline.judge(pairs).await, result.hasty));
+            }));
         }
     }
 
@@ -300,7 +313,7 @@ mod tests {
 
     fn corrected(state: &mut AppState, typed: &str, kept: &str) {
         let result = EditResult { typed: typed.into(), raw: typed.into(), kept: kept.into(), hasty: false };
-        let _ = state.tx.send(AppMsg::Corrected(vec![result]));
+        let _ = state.tx.send(AppMsg::Corrected(state.learning_epoch, vec![result]));
         state.tick(&egui::Context::default());
     }
 
@@ -313,6 +326,22 @@ mod tests {
             HUDMode::Notice(notice) => Some(&notice.news),
             _ => None,
         }
+    }
+
+    #[test]
+    fn changing_privacy_drops_queued_and_in_flight_corrections() {
+        let mut state = app();
+        let epoch = state.learning_epoch;
+        let edit = EditResult { typed: "打开 terroberg 看看".into(), raw: "打开 terroberg 看看".into(),
+            kept: "打开 TaroBird 看看".into(), hasty: false };
+        state.tx.send(AppMsg::Corrected(epoch, vec![edit])).unwrap();
+        state.settings.private_app_bundle_ids.push("new.private".into());
+        state.persist_settings();
+        state.tx.send(AppMsg::Judged(epoch, vec![EditPair::new("terroberg", "TaroBird", true)], false)).unwrap();
+        state.tick(&egui::Context::default());
+        assert!(!knows(&state, "terroberg", "TaroBird"));
+        corrected(&mut state, "打开 terroberg 看看", "打开 TaroBird 看看");
+        assert!(knows(&state, "terroberg", "TaroBird"));
     }
 
     #[test]

@@ -475,3 +475,102 @@ fn tracker_survives_random_edits() {
         }
     }
 }
+
+#[test]
+fn undo_learning_keeps_a_recreated_word() {
+    let mut s = store();
+    let news = s.learn(&[EditPair::new("terroberg", "TaroBird", true)], false, false);
+    s.delete_entry(s.entries[0].id);
+    let mut new = LexiconEntry::new("TaroBird");
+    new.pinned = true;
+    new.note = "manual".into();
+    let id = new.id;
+    s.upsert_entry(new);
+    assert_eq!(s.entries[0].id, id);
+    s.undo_learned(&[news[0].id]);
+    assert!(
+        s.entries.iter().any(|e| e.id == id),
+        "different manually created UUID removed"
+    );
+}
+#[test]
+fn manual_undo_preserves_subsequent_learning() {
+    let mut s = store();
+    let mut prior = s.snapshot_entries("manual");
+    s.upsert_entry(LexiconEntry::new("manual"));
+    prior.finish(&s);
+    let _ = s.learn(&[EditPair::new("terroberg", "TaroBird", true)], false, false);
+    assert!(s.entries.iter().any(|e| e.term == "TaroBird"));
+    assert!(s.restore_snapshot(prior));
+    assert!(!s.entries.iter().any(|e| e.term == "manual"));
+    assert!(
+        s.entries.iter().any(|e| e.term == "TaroBird"),
+        "new word lost after undo"
+    );
+}
+#[test]
+fn renaming_into_an_existing_word_merges_entries() {
+    let mut s = store();
+    let mut a = LexiconEntry::new("original");
+    let b = LexiconEntry::new("target");
+    s.upsert_entry(a.clone());
+    s.upsert_entry(b);
+    a.term = "target".into();
+    s.upsert_entry(a);
+    assert_eq!(s.entries.iter().filter(|e| e.term == "target").count(), 1);
+}
+#[test]
+fn failed_write_reports_no_new_learning() {
+    let mut s = store();
+    std::fs::write(s.data_directory.join("lexicon.json"), b"[invalid").unwrap();
+    s = LexiconStore::open(Some(s.data_directory.clone()), false);
+    assert!(s.unreadable_files.contains("lexicon.json"));
+    let news = s.learn(&[EditPair::new("terroberg", "TaroBird", true)], false, false);
+    assert!(s.entries.is_empty());
+    assert!(s.last_persistence_error.is_some());
+    assert!(news.is_empty(), "reported a learned word after failed write");
+}
+
+#[test]
+fn json_round_trip_preserves_correction_metadata() {
+    let mut a = store();
+    a.replace_entries(vec![entry("时砚~实验"), entry("AGY<HY"), entry("云栖木!云栖录")]);
+    let data = a.export_json().unwrap();
+    assert!(data.contains("实验") && data.contains("HY") && data.contains("云栖录"));
+    let mut b = store();
+    b.import_json(&data).unwrap();
+    assert_eq!(b.entries.len(), 3);
+    assert!(
+        b.entries.iter().any(|e| e.heard_as == ["实验"])
+            && b.entries.iter().any(|e| e.history_aliases == ["HY"])
+            && b.entries.iter().any(|e| e.rejected_aliases == ["云栖录"]),
+        "learning metadata lost"
+    );
+}
+
+#[test]
+fn metadata_merges_into_an_existing_alias_once() {
+    let mut a = store();
+    a.replace_entries(vec![entry("AGY<HY")]);
+    let data = a.export_json().unwrap();
+    let mut b = store();
+    let mut existing = entry("AGY<HY");
+    existing.history_aliases.clear();
+    b.replace_entries(vec![existing]);
+    b.import_json(&data).unwrap();
+    b.import_json(&data).unwrap();
+    assert_eq!(b.entries[0].history_aliases, ["HY"]);
+}
+
+#[test]
+fn failed_learning_log_does_not_leave_a_rule_on_disk() {
+    let mut s = store();
+    s.unreadable_files.insert("learned.json".into());
+    assert!(s
+        .learn(&[EditPair::new("terroberg", "TaroBird", true)], false, false)
+        .is_empty());
+    assert!(s.last_persistence_error.is_some());
+    assert!(LexiconStore::open(Some(s.data_directory.clone()), false)
+        .entries
+        .is_empty());
+}

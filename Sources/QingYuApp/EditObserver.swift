@@ -52,6 +52,7 @@ final class EditObserver {
     init(focused: @escaping FocusLookup = { EditObserver.focusedElement(of: $0) }) { self.focused = focused }
 
     private var session: Session?
+    var isFollowing: Bool { session != nil }
     private var loop: Task<Void, Never>?
     private var sleepTasks: [pid_t: Task<Void, Never>] = [:]
 
