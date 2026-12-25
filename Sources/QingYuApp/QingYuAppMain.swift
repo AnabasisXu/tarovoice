@@ -560,7 +560,7 @@ private enum PreviewSnapshotRenderer {
             return saveOffscreenWindow(panelView, size: NSSize(width: 960, height: 760), dark: dark,
                 to: dirURL.appendingPathComponent("panels-\(name ?? (dark ? "dark" : "light")).png"))
         }
-        guard panels(false) else { return false }
+        guard panels(false), panels(true) else { return false }
         let everyday = vmPanel.settings
         vmPanel.settings.dictationTranslation = .english
         vmPanel.settings.aiPolishEnabled = true
