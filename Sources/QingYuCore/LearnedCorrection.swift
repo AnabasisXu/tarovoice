@@ -20,6 +20,8 @@ public struct LearnedCorrection: Codable, Identifiable, Equatable, Sendable {
     public var firstSeen: Date
     public var lastSeen: Date
     public var addedEntry = false
+    /// Older logs have no ID and cannot establish ownership of a whole entry.
+    public var entryID: UUID?
     /// The model saw nothing worth remembering. Kept for a second correction, but no reason to ask.
     public var declined: Bool?
 

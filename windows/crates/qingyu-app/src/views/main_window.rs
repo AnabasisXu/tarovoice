@@ -217,11 +217,11 @@ pub fn render_main_window(ctx: &egui::Context, theme: &Theme, state: &mut AppSta
 
 /// Unfinished dictations, shown on every page until the user deals with them.
 fn render_unfinished_strips(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
-    if let Some((app, _)) = &state.unconfirmed_private_text {
+    if let Some((app, _)) = state.unconfirmed_private_text.front() {
         let msg = ui_text_fmt("「{0}」有一段文字尚未上屏。隐私应用的内容不写入历史，退出后即清除。", &[app]);
         match notice_strip(ui, theme, &msg, &[(ui_text("复制"), Some(Icon::Copy), false), (ui_text("丢弃"), None, true)]) {
             Some(0) => state.copy_unconfirmed_private_text(),
-            Some(_) => state.unconfirmed_private_text = None,
+            Some(_) => { state.unconfirmed_private_text.pop_front(); }
             None => {}
         }
     }

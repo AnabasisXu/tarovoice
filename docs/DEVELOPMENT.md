@@ -47,6 +47,8 @@ cd tarovoice
 
 macOS 可从[发布页](https://github.com/cloveric/tarovoice/releases/latest)下载独立的 Mac CLI ZIP。解压后在 `QingYu-CLI` 目录运行 `./qingyu-cli --help`。Windows 安装版和便携版内含 `qingyu-cli.exe`。下方示例使用源码编译后的 Mac 路径。
 
+桌面应用会加载内置常用词表（common-words.txt），两端 CLI 默认省略这份词表。复核同音纠错时，请在桌面应用中验证，并在评测记录里注明是否加载了词表。
+
 `--data-dir` 用于切换设置和词库目录。Windows CLI 仍可调用系统凭据。手写配置时请注意，`rewritePresetID` 大小写敏感。启用 AI 润色但拼错字段名时，程序可能回退到默认的在线服务。离线试用可以指定一个全新空目录，保留默认关闭的 AI 润色和音频上传设置。
 
 ```bash

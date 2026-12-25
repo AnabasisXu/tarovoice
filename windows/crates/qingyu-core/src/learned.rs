@@ -39,6 +39,8 @@ pub struct LearnedCorrection {
     pub last_seen: DateTime<Utc>,
     #[serde(default)]
     pub added_entry: bool,
+    #[serde(default, rename = "entryID", skip_serializing_if = "Option::is_none")]
+    pub entry_id: Option<Uuid>,
     /// The model saw nothing worth remembering. Kept for a second correction, but no reason to ask.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub declined: bool,
@@ -56,6 +58,7 @@ impl LearnedCorrection {
             first_seen: now,
             last_seen: now,
             added_entry: false,
+            entry_id: None,
             declined: false,
         }
     }
@@ -130,6 +133,7 @@ impl Learning {
         };
         if taught {
             item.state = LearnedState::Learned;
+            item.entry_id = self.entries.iter().find(|e| same(&e.term, &item.to)).map(|e| e.id);
         }
         taught
     }
@@ -157,9 +161,12 @@ impl Learning {
     pub fn undo(&mut self, id: Uuid) {
         let Some(item) = self.log.iter_mut().find(|i| i.id == id) else { return };
         if item.state == LearnedState::Learned {
-            if let Some(at) = self.entries.iter().position(|e| same(&e.term, &item.to)) {
+            if let Some(at) = self.entries.iter().position(|e| {
+                item.entry_id.is_none_or(|id| id == e.id) && same(&e.term, &item.to)
+                    && e.history_aliases.iter().chain(&e.heard_as).any(|a| same(a, &item.from))
+            }) {
                 reject(&mut self.entries[at], &item.from);
-                if item.added_entry && self.entries[at].aliases.is_empty() && self.entries[at].heard_as.is_empty() {
+                if item.added_entry && item.entry_id.is_some() && self.entries[at].aliases.is_empty() && self.entries[at].heard_as.is_empty() {
                     self.entries.remove(at);
                 }
             }

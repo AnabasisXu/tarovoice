@@ -66,11 +66,101 @@ pub enum StoreSnapshot {
     Entries {
         label: String,
         entries: Vec<LexiconEntry>,
+        learned: Vec<LearnedCorrection>,
+        after: Option<(Vec<LexiconEntry>, Vec<LearnedCorrection>)>,
     },
     Associations {
         label: String,
         associations: Vec<AssociationRule>,
+        after: Option<Vec<AssociationRule>>,
     },
+}
+
+impl StoreSnapshot {
+    /// End the manual edit before background learning can change the store.
+    pub fn finish(&mut self, store: &LexiconStore) {
+        match self {
+            Self::Entries { after, .. } if after.is_none() => {
+                *after = Some((store.entries.clone(), store.learned.clone()));
+            }
+            Self::Associations { after, .. } if after.is_none() => {
+                *after = Some(store.associations.clone());
+            }
+            _ => {}
+        }
+    }
+}
+
+// Revert only the rows this edit touched. Later additions and changes survive.
+fn undo_rows<T: Clone + PartialEq>(
+    current: &mut Vec<T>,
+    before: &[T],
+    after: &[T],
+    id: impl Fn(&T) -> Uuid,
+    mut merge_conflict: impl FnMut(&mut T, &T) -> bool,
+    reconcile: impl Fn(&mut T, Option<&T>, &T) -> bool,
+) {
+    let old: HashMap<_, _> = before.iter().map(|e| (id(e), e)).collect();
+    let post: HashMap<_, _> = after.iter().map(|e| (id(e), e)).collect();
+    current.retain_mut(|live| {
+        let Some(&end) = post.get(&id(live)) else { return true };
+        let start = old.get(&id(live)).copied();
+        if start == Some(end) { return true; }
+        if live != end { return reconcile(live, start, end); }
+        let Some(start) = start else { return false };
+        *live = start.clone();
+        true
+    });
+    for (index, row) in before.iter().enumerate() {
+        if !post.contains_key(&id(row)) && !current.iter_mut().any(|e| id(e) == id(row) || merge_conflict(e, row)) {
+            current.insert(index.min(current.len()), row.clone());
+        }
+    }
+}
+
+fn undo_entry(live: &mut LexiconEntry, old: Option<&LexiconEntry>, end: &LexiconEntry) -> bool {
+    let Some(old) = old else {
+        // Dictating the word increases usage, not ownership. Keep only later rules.
+        let mut used = end.clone();
+        used.frequency = live.frequency;
+        used.last_used_at = live.last_used_at;
+        if *live == used { return false; }
+        live.aliases.retain(|a| !end.aliases.contains(a));
+        live.history_aliases.retain(|a| live.aliases.contains(a));
+        live.heard_as.retain(|a| !end.heard_as.contains(a));
+        return true;
+    };
+    // Usage counters and aliases can change independently while a manual edit is on the stack.
+    macro_rules! restore {
+        ($($field:ident),*) => { $(if live.$field == end.$field { live.$field = old.$field.clone(); })* };
+    }
+    restore!(
+        term,
+        pinyin,
+        initials,
+        category,
+        pinned,
+        enabled,
+        note,
+        frequency,
+        last_used_at
+    );
+    fn revert(live: &mut Vec<String>, old: &[String], end: &[String]) {
+        live.retain(|a| !end.contains(a) || old.contains(a));
+        for a in old {
+            if !end.contains(a) && !live.contains(a) {
+                live.push(a.clone());
+            }
+        }
+    }
+    revert(&mut live.aliases, &old.aliases, &end.aliases);
+    revert(&mut live.history_aliases, &old.history_aliases, &end.history_aliases);
+    revert(&mut live.rejected_aliases, &old.rejected_aliases, &end.rejected_aliases);
+    revert(&mut live.heard_as, &old.heard_as, &end.heard_as);
+    live.aliases.retain(|a| !live.rejected_aliases.contains(a));
+    live.history_aliases.retain(|a| live.aliases.contains(a));
+    live.heard_as.retain(|a| !live.rejected_aliases.contains(a));
+    true
 }
 
 pub struct LexiconStore {
@@ -86,6 +176,70 @@ pub struct LexiconStore {
     /// Grows with every reported problem, so that a repeated one is noticed too.
     pub persistence_failures: u64,
     pub unreadable_files: HashSet<String>,
+}
+
+// Preserve the spelling already in use. Repeated imports must be idempotent.
+fn extend_unique(values: &mut Vec<String>, incoming: &[String]) {
+    let mut seen: HashSet<_> = values.iter().map(|a| a.to_lowercase()).collect();
+    values.extend(
+        incoming
+            .iter()
+            .filter(|a| !a.trim().is_empty() && seen.insert(a.to_lowercase()))
+            .cloned(),
+    );
+}
+
+fn merge_aliases(
+    e: &mut LexiconEntry,
+    aliases: &[String],
+    history: &[String],
+    rejected: &[String],
+    heard: &[String],
+) {
+    let accepted: Vec<_> = aliases
+        .iter()
+        .filter(|a| *a != &e.term && !e.rejected_aliases.iter().any(|r| eq_ignore_case(a, r)))
+        .cloned()
+        .collect();
+    extend_unique(&mut e.aliases, &accepted);
+    let rules: Vec<_> = history
+        .iter()
+        .filter_map(|h| e.aliases.iter().find(|a| eq_ignore_case(a, h)).cloned())
+        .collect();
+    extend_unique(&mut e.history_aliases, &rules);
+    let blocked: Vec<_> = rejected
+        .iter()
+        .filter(|r| !e.aliases.iter().chain(&e.heard_as).any(|a| eq_ignore_case(r, a)))
+        .cloned()
+        .collect();
+    extend_unique(&mut e.rejected_aliases, &blocked);
+    let notes: Vec<_> = heard
+        .iter()
+        .filter(|a| !e.rejected_aliases.iter().any(|r| eq_ignore_case(a, r)))
+        .cloned()
+        .collect();
+    extend_unique(&mut e.heard_as, &notes);
+}
+
+fn merge_word(dest: &mut LexiconEntry, source: &LexiconEntry, metadata: &LexiconEntry) {
+    merge_aliases(dest, &source.aliases, &metadata.history_aliases, &metadata.rejected_aliases, &metadata.heard_as);
+    dest.pinned |= source.pinned;
+    dest.frequency = dest.frequency.max(source.frequency);
+    dest.last_used_at = dest.last_used_at.max(source.last_used_at);
+    if !source.note.is_empty() && dest.note != source.note {
+        if !dest.note.is_empty() { dest.note.push('\n'); }
+        dest.note.push_str(&source.note);
+    }
+}
+
+fn merge_row(e: &mut LexiconEntry, row: &ImportPreviewRow) {
+    merge_aliases(
+        e,
+        &row.aliases,
+        &row.history_aliases,
+        &row.rejected_aliases,
+        &row.heard_as,
+    );
 }
 
 impl LexiconStore {
@@ -187,6 +341,8 @@ impl LexiconStore {
         StoreSnapshot::Entries {
             label: label.into(),
             entries: self.entries.clone(),
+            learned: self.learned.clone(),
+            after: None,
         }
     }
 
@@ -194,14 +350,42 @@ impl LexiconStore {
         StoreSnapshot::Associations {
             label: label.into(),
             associations: self.associations.clone(),
+            after: None,
         }
     }
 
     pub fn restore_snapshot(&mut self, snapshot: StoreSnapshot) -> bool {
         match snapshot {
-            StoreSnapshot::Entries { entries, .. } => self.replace_entries(entries),
-            StoreSnapshot::Associations { associations, .. } => {
-                self.replace_associations(associations)
+            StoreSnapshot::Entries { entries, learned, after, .. } => {
+                let Some((post, log)) = after else { return self.replace_entries(entries) };
+                self.change_learning(|l| {
+                    let mut rebound = HashMap::new();
+                    undo_rows(&mut l.entries, &entries, &post, |e| e.id, |live, old| {
+                        if !eq_ignore_case(&live.term, &old.term) { return false; }
+                        // Relearned while deleted. Restore the old identity and keep both sets of rules.
+                        let mut restored = old.clone();
+                        merge_word(&mut restored, live, live);
+                        rebound.insert(live.id, old.id);
+                        *live = restored;
+                        true
+                    }, undo_entry);
+                    undo_rows(&mut l.log, &learned, &log, |e| e.id, |a, b| a.from == b.from && a.to == b.to, |_, _, _| true);
+                    for item in &mut l.log {
+                        if let Some(&id) = item.entry_id.and_then(|id| rebound.get(&id)) {
+                            item.entry_id = Some(id);
+                            item.added_entry = false;
+                        }
+                    }
+                    true
+                })
+            }
+            StoreSnapshot::Associations { associations, after, .. } => {
+                let mut next = self.associations.clone();
+                undo_rows(&mut next, &associations, after.as_ref().unwrap_or(&self.associations),
+                    |a| a.id, |a, b| a.trigger == b.trigger && a.suggestion == b.suggestion, |_, _, _| true);
+                if !self.write_json(&next, ASSOCIATIONS_FILE) { return false; }
+                self.associations = next;
+                true
             }
         }
     }
@@ -491,6 +675,7 @@ impl LexiconStore {
             ImportPreviewRow::new(n, raw, ImportRowStatus::Invalid, "", default_category, detail)
         };
 
+        let mut imported: HashMap<_, _> = self.entries.iter().map(|e| (e.term.to_lowercase(), e.clone())).collect();
         let mut classify_row = |mut row: ImportPreviewRow| -> ImportPreviewRow {
             row.term = row.term.trim().to_string();
             if row.term.is_empty() || !(0..=1_000_000_000).contains(&row.frequency) {
@@ -533,9 +718,15 @@ impl LexiconStore {
                     .filter(|a| !known.contains(&a.to_lowercase()))
                     .map(String::as_str)
                     .collect();
-                if additions.is_empty() {
+                let current = &imported[&key];
+                let mut merged = current.clone();
+                merge_row(&mut merged, &row);
+                if merged == *current {
                     row.status = ImportRowStatus::Duplicate;
                     row.detail = ui_text("词条已存在，无新增别名");
+                } else if additions.is_empty() {
+                    row.status = ImportRowStatus::Merge;
+                    row.detail = ui_text("合并到已有词条");
                 } else {
                     row.status = ImportRowStatus::Merge;
                     let joined = additions.join(&ui_text("、"));
@@ -549,6 +740,7 @@ impl LexiconStore {
             }
 
             if row.status != ImportRowStatus::Conflict {
+                merge_row(imported.entry(key.clone()).or_insert_with(|| LexiconEntry::new(&row.term)), &row);
                 let entry_set = terms.entry(key.clone()).or_default();
                 for a in seen {
                     entry_set.insert(a.clone());
@@ -596,6 +788,9 @@ impl LexiconStore {
                 row.note = e.note;
                 row.enabled = e.enabled;
                 row.last_used_at = e.last_used_at;
+                row.history_aliases = e.history_aliases;
+                row.rejected_aliases = e.rejected_aliases;
+                row.heard_as = e.heard_as;
                 rows.push(classify_row(row));
             }
             return ImportPreviewResult { rows };
@@ -745,22 +940,15 @@ impl LexiconStore {
                 if !merge_existing {
                     continue;
                 }
-                let mut seen: HashSet<String> =
-                    next[i].aliases.iter().map(|a| a.to_lowercase()).collect();
-                let additions: Vec<String> = row
-                    .aliases
-                    .iter()
-                    .filter(|a| *a != &next[i].term && seen.insert(a.to_lowercase()))
-                    .cloned()
-                    .collect();
-                if additions.is_empty() {
+                let prior = next[i].clone();
+                merge_row(&mut next[i], row);
+                if next[i] == prior {
                     continue;
                 }
-                next[i].aliases.extend(additions);
                 merged += 1;
             } else {
                 index.insert(key.clone(), next.len());
-                next.push(LexiconEntry::with_options(
+                let mut entry = LexiconEntry::with_options(
                     Uuid::new_v4(),
                     row.term.clone(),
                     row.category,
@@ -770,7 +958,9 @@ impl LexiconStore {
                     row.pinned,
                     row.enabled,
                     row.note.clone(),
-                ));
+                );
+                merge_row(&mut entry, row);
+                next.push(entry);
                 added += 1;
             }
             for alias in &row.aliases {
@@ -805,6 +995,14 @@ impl LexiconStore {
             return;
         }
         if let Some(idx) = self.entries.iter().position(|e| e.id == normalized.id) {
+            if let Some(target) = self.entries.iter().position(|e| e.id != normalized.id && eq_ignore_case(&e.term, &normalized.term)) {
+                let old = self.entries[idx].clone();
+                let dest = &mut self.entries[target];
+                merge_word(dest, &normalized, &old);
+                self.entries.remove(idx);
+                self.save_entries();
+                return;
+            }
             if normalized.term == self.entries[idx].term {
                 normalized.history_aliases = self.entries[idx].history_aliases.iter()
                     .filter(|alias| normalized.aliases.contains(alias)).cloned().collect();
@@ -1029,19 +1227,23 @@ impl LexiconStore {
 
     // MARK: - Automatic learning
 
-    fn change_learning<T>(&mut self, change: impl FnOnce(&mut Learning) -> T) -> T {
+    fn change_learning<T: Default>(&mut self, change: impl FnOnce(&mut Learning) -> T) -> T {
         let mut next = Learning { entries: self.entries.clone(), log: self.learned.clone() };
         let result = change(&mut next);
         next.log.truncate(200);
-        if next.entries != self.entries {
-            if !self.write_json(&next.entries, ENTRIES_FILE) {
-                return result;
+        let changed = next.entries != self.entries;
+        if changed && !self.write_json(&next.entries, ENTRIES_FILE) {
+            return T::default();
+        }
+        if next.log != self.learned && !self.write_json(&next.log, LEARNED_FILE) {
+            let error = self.last_persistence_error.clone();
+            if changed && self.save_entries() {
+                self.last_persistence_error = error;
             }
-            self.entries = next.entries;
+            return T::default();
         }
-        if next.log != self.learned && self.write_json(&next.log, LEARNED_FILE) {
-            self.learned = next.log;
-        }
+        self.entries = next.entries;
+        self.learned = next.log;
         result
     }
 

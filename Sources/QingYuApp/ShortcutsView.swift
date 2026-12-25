@@ -124,7 +124,15 @@ struct CustomShortcutRow: View {
                     }.buttonStyle(.plain)
                     Spacer(minLength: 0)
                     Picker(uiText("触发方式"), selection: Binding(
-                        get: { binding.hold }, set: { viewModel.changeShortcutHold($0) }
+                        get: { binding.hold }, set: { hold in
+                            // A segmented picker can notify during a SwiftUI update.
+                            DispatchQueue.main.async {
+                                let current = recording ? viewModel.hotkeyDraft : viewModel.settings.customHotkey
+                                guard recording == (viewModel.capturingHotkey && viewModel.shortcutRole == .dictation),
+                                      current == binding else { return }
+                                viewModel.changeShortcutHold(hold)
+                            }
+                        }
                     )) {
                         Text(uiText("按住说话")).tag(true)
                         Text(uiText("按键切换")).tag(false)
@@ -351,7 +359,13 @@ private struct ActionShortcutRow: View {
     @ViewBuilder private func controls(_ binding: CustomHotkey?, saved: CustomHotkey?, recording: Bool) -> some View {
         if let binding {
             Picker(uiText("触发方式"), selection: Binding(
-                get: { binding.hold }, set: { viewModel.changeShortcutHold($0, for: action) }
+                get: { binding.hold }, set: { hold in
+                    DispatchQueue.main.async {
+                        let current = recording ? viewModel.hotkeyDraft : viewModel.settings.hotkey(for: action)
+                        guard recording == (viewModel.capturingAction == action), current == binding else { return }
+                        viewModel.changeShortcutHold(hold, for: action)
+                    }
+                }
             )) {
                 Text(uiText("按住说话")).tag(true)
                 Text(uiText("按键切换")).tag(false)

@@ -323,6 +323,7 @@ pub struct LastInjection {
     pub target: Option<FocusSnapshot>,
     pub expected_after_caret: Option<CaretRange>,
     pub can_undo: bool,
+    pub may_observe_replacement: bool,
     pub location: EngineLocation,
     pub history_record_id: Option<Uuid>,
 }
@@ -546,9 +547,9 @@ pub enum AppMsg {
         result: Result<(), String>,
     },
     /// What became of the text we typed, reported by the edit observer.
-    Corrected(Vec<EditResult>),
+    Corrected(u64, Vec<EditResult>),
     /// The polish model has looked at these corrections. The flag is `EditResult::hasty`.
-    Judged(Vec<EditPair>, bool),
+    Judged(u64, Vec<EditPair>, bool),
     DoubtsFound {
         request: u64,
         doubts: Vec<LexiconDoubt>,
@@ -765,7 +766,7 @@ pub struct AppState {
     pub recovered_audio_files: Vec<RecoveredAudio>,
     finishing: HashMap<Uuid, FinishingDictation>,
     /// Text from a private app that was never inserted: (app, text). Memory only, never on disk.
-    pub unconfirmed_private_text: Option<(String, String)>,
+    pub unconfirmed_private_text: std::collections::VecDeque<(String, String)>,
     interruption_notice: Option<String>,
     seen_persistence_failures: u64,
     theme_preview_cache: Option<(InterfaceLanguage, CandidateSession)>,
@@ -793,6 +794,8 @@ pub struct AppState {
 
     // Automatic learning
     pub(crate) edit_observer: Option<EditObserver>,
+    pub(crate) learning_epoch: u64,
+    pub(crate) judgments: Vec<tokio::task::JoinHandle<()>>,
     /// Words only the owner can decide about.
     pub doubts: Vec<LexiconDoubt>,
     pub(crate) doubts_request: u64,
@@ -1025,7 +1028,7 @@ impl AppState {
             in_flight_owned_audio: std::collections::HashSet::new(),
             recovered_audio_files: Vec::new(),
             finishing: HashMap::new(),
-            unconfirmed_private_text: None,
+            unconfirmed_private_text: Default::default(),
             interruption_notice: None,
             seen_persistence_failures: 0,
             theme_preview_cache: None,
@@ -1047,6 +1050,8 @@ impl AppState {
             lexicon_editor: None,
             lexicon_import: None,
             edit_observer: None,
+            learning_epoch: 0,
+            judgments: Vec::new(),
             doubts: Vec::new(),
             doubts_request: 0,
             waiting_notice: None,
@@ -1463,6 +1468,8 @@ impl AppState {
 
         self.lexicon_undo_stack.push(StoreSnapshot::Entries {
             label: ui_text("示例撤销"),
+            learned: self.learned.clone(),
+            after: Some((self.entries.clone(), self.learned.clone())),
             entries: self.entries.clone(),
         });
 
@@ -1666,6 +1673,9 @@ impl AppState {
 
     pub fn sync_from_store(&mut self) {
         if let Ok(guard) = self.store.lock() {
+            if let Some(edit) = self.lexicon_undo_stack.last_mut() {
+                edit.finish(&guard);
+            }
             self.settings = guard.settings.clone();
             self.ui_preferences = guard.ui_preferences.clone();
             self.entries = guard.entries.clone();
@@ -1676,6 +1686,13 @@ impl AppState {
     }
 
     pub fn persist_settings(&mut self) {
+        let reset_learning = self.store.lock().is_ok_and(|s|
+            s.settings.learn_from_edits != self.settings.learn_from_edits
+                || s.settings.private_app_bundle_ids != self.settings.private_app_bundle_ids);
+        if reset_learning {
+            self.discard_edit_tracking();
+            if self.system_hooks_enabled && self.settings.learn_from_edits { self.start_edit_observer(); }
+        }
         if self.xasr_preview.is_some() && (!self.can_preview_xasr() || !self.settings.xasr_inline_preview
             || self.settings.commit_style != CommitStyle::DirectWithUndo
             || self.recording_destination.as_ref().is_some_and(|d| !d.permits(&self.current_audio_destination(self.recording_in_sandbox)))) {
@@ -1957,8 +1974,10 @@ impl AppState {
                             };
                             self.recording_action = action;
                             let is_empty = matches!(err, ASRError::EmptyTranscript);
-                            let can_retry = !is_empty && (delete_on_success || audio_path.is_file());
-                            if is_empty {
+                            // A long empty transcript may indicate an engine failure, not silence.
+                            let discard = is_empty && self.preserved_audio_duration_ms < 10_000;
+                            let can_retry = !discard && (delete_on_success || audio_path.is_file());
+                            if discard {
                                 if delete_on_success {
                                     AudioRecorder::cleanup_file(&audio_path);
                                 }
@@ -1985,7 +2004,7 @@ impl AppState {
                                 title,
                                 message: err.to_string(),
                                 location: loc,
-                                can_retry_audio: can_retry && !matches!(kind, HUDErrorKind::EmptyTranscript),
+                                can_retry_audio: can_retry,
                                 can_retry_recording: matches!(kind, HUDErrorKind::EmptyTranscript),
                                 can_open_mic_settings: false,
                                 can_recheck_engine: can_recheck,
@@ -2531,8 +2550,12 @@ impl AppState {
                         }
                     }
                 }
-                AppMsg::Corrected(results) => self.learn_from(results),
-                AppMsg::Judged(pairs, hasty) => self.learn_pairs(&pairs, hasty, true),
+                AppMsg::Corrected(epoch, results) => {
+                    if epoch == self.learning_epoch { self.learn_from(results); }
+                }
+                AppMsg::Judged(epoch, pairs, hasty) => {
+                    if epoch == self.learning_epoch { self.learn_pairs(&pairs, hasty, true); }
+                }
                 AppMsg::DoubtsFound { request, doubts } => self.doubts_found(request, doubts),
                 AppMsg::Hotkey(ev) => match ev {
                     HotkeyEvent::CancelCapture => self.end_hotkey_capture(),
@@ -2900,19 +2923,22 @@ impl AppState {
         self.save_uninserted(&session, &text, ui_text("上一段文字尚未上屏，已保存到历史记录"));
     }
 
-    fn save_uninserted(&mut self, session: &CandidateSession, text: &str, notice: String) {
-        if session.is_private_app {
-            self.unconfirmed_private_text = Some((session.active_app_name.clone(), text.to_owned()));
-            return;
+    fn save_uninserted(&mut self, session: &CandidateSession, text: &str, notice: String) -> bool {
+        if session.is_private_app || self.settings.is_private_app(&session.active_bundle_id) {
+            self.unconfirmed_private_text.push_back((session.active_app_name.clone(), text.to_owned()));
+            return true;
         }
         // Not `last_history_record_id`: undo and "restore original" must keep pointing at the last insertion.
         let record = Self::history_record(session, &session.raw_text, text, session.primary_style);
-        if let Ok(mut store) = self.store.lock() {
+        let saved = self.store.lock().is_ok_and(|mut store| {
             store.record_usage(text);
-            store.append_history(record);
-        }
+            store.append_history(record)
+        });
         self.sync_from_store();
-        self.show_banner(notice, false);
+        if saved {
+            self.show_banner(notice, false);
+        }
+        saved
     }
 
     fn keep_unrecognized(&mut self, mut audio: RecoveredAudio) {
@@ -2973,13 +2999,16 @@ impl AppState {
     fn finish_in_background(&mut self, audio: RecoveredAudio, result: Result<(CandidateSession, bool), ASRError>) {
         match result {
             Ok((session, _)) => {
-                AudioRecorder::cleanup_file(&audio.path);
                 let text = session.edited_text.clone();
-                if !text.trim().is_empty() {
-                    self.save_uninserted(&session, &text, ui_text("上一段听写已保存到历史记录"));
+                if !text.trim().is_empty()
+                    && self.save_uninserted(&session, &text, ui_text("上一段听写已保存到历史记录")) {
+                    AudioRecorder::cleanup_file(&audio.path);
+                } else {
+                    self.keep_unrecognized(audio);
+                    self.show_banner(ui_text("上一段录音识别失败，录音已保留"), false);
                 }
             }
-            Err(ASRError::EmptyTranscript) => AudioRecorder::cleanup_file(&audio.path),
+            Err(ASRError::EmptyTranscript) if audio.duration_ms < 10_000 => AudioRecorder::cleanup_file(&audio.path),
             Err(_) => {
                 self.keep_unrecognized(audio);
                 self.show_banner(ui_text("上一段录音识别失败，录音已保留"), false);
@@ -3588,6 +3617,7 @@ impl AppState {
                 target: None,
                 expected_after_caret: None,
                 can_undo: true,
+                may_observe_replacement: false,
                 location: session.engine_location,
                 history_record_id: hid,
             });
@@ -3740,7 +3770,9 @@ impl AppState {
                 let hid = self.last_history_record_id;
                 let note = target.target.app_name.clone();
                 // Corrections of a translation say nothing about what was heard.
-                if session.action.and_then(DictationAction::language).is_none() && !session.is_private_app {
+                let may_observe_replacement = session.action.and_then(DictationAction::language).is_none()
+                    && !session.is_private_app && !self.settings.is_private_app(&target.target.bundle_id);
+                if may_observe_replacement {
                     self.watch_edits(&text, &raw_text, &target);
                 }
                 self.last_injection = Some(LastInjection {
@@ -3752,6 +3784,7 @@ impl AppState {
                     target: Some(target),
                     expected_after_caret,
                     can_undo,
+                    may_observe_replacement,
                     location: session.engine_location,
                     history_record_id: hid,
                 });
@@ -4069,7 +4102,9 @@ impl AppState {
                         self.settings.terminal_paste,
                     );
                     if matches!(outcome, InjectionOutcome::PasteRequested { .. }) {
-                        self.watch_edits(replacement, &last.raw_text, target);
+                        if last.may_observe_replacement {
+                            self.watch_edits(replacement, &last.raw_text, target);
+                        }
                         if let Some(hid) = last.history_record_id {
                             self.update_history_record(hid, replacement, history_style);
                         }
@@ -4400,7 +4435,7 @@ impl AppState {
         final_text: &str,
         style: CandidateStyle,
     ) {
-        if session.is_private_app || final_text.trim().is_empty() {
+        if session.is_private_app || self.settings.is_private_app(&session.active_bundle_id) || final_text.trim().is_empty() {
             self.last_history_record_id = None;
             return;
         }
@@ -4468,10 +4503,17 @@ impl AppState {
         let label = undo_label_text(match &snap {
             StoreSnapshot::Entries { label, .. } | StoreSnapshot::Associations { label, .. } => label,
         });
-        if let Ok(mut guard) = self.store.lock() {
-            guard.restore_snapshot(snap);
+        let error = {
+            let Ok(mut guard) = self.store.lock() else { self.lexicon_undo_stack.push(snap); return };
+            if guard.restore_snapshot(snap.clone()) { None } else { guard.last_persistence_error.clone() }
+        };
+        if let Some(error) = error {
+            self.lexicon_undo_stack.push(snap);
+            self.show_banner(error, false);
+            return;
         }
         self.sync_from_store();
+        self.refresh_doubts();
         self.show_banner(ui_text_fmt("已撤销：{0}", &[&label]), false);
     }
 
@@ -4527,6 +4569,7 @@ impl AppState {
     }
 
     pub fn learn_pair(&mut self, wrong: &str, right: &str) {
+        self.push_undo_entries(ui_text_fmt("已记住：{0} → {1}", &[wrong, right]));
         if let Ok(mut guard) = self.store.lock() {
             guard.learn_correction(wrong, right, LexiconCategory::Custom);
         }
@@ -5765,9 +5808,9 @@ impl AppState {
     }
 
     pub fn copy_unconfirmed_private_text(&mut self) {
-        let Some((_, text)) = self.unconfirmed_private_text.clone() else { return };
+        let Some((_, text)) = self.unconfirmed_private_text.front().cloned() else { return };
         if self.copy_text(&text) {
-            self.unconfirmed_private_text = None;
+            self.unconfirmed_private_text.pop_front();
             self.show_banner(ui_text("已复制到剪贴板"), false);
         } else {
             self.show_banner(ui_text("剪贴板写入失败，请重试"), false);
@@ -5813,7 +5856,7 @@ impl AppState {
             || self.preserved_audio_path.is_some()
             || self.history_draft.is_some()
             || !self.finishing.is_empty()
-            || self.unconfirmed_private_text.is_some()
+            || !self.unconfirmed_private_text.is_empty()
             || self.recovered_audio_files.iter().any(|a| AudioRecorder::is_private_recording(&a.path))
     }
 
@@ -6054,7 +6097,7 @@ impl AppState {
     }
 
     pub fn shutdown(&mut self) {
-        self.edit_observer = None;
+        self.discard_edit_tracking();
         self.end_xasr_preview();
         self.preserve_pending_direct_polish();
         self.set_aside_unfinished();
@@ -6644,6 +6687,38 @@ mod tests {
     }
 
     #[test]
+    fn long_empty_transcript_keeps_retry_audio() {
+        let mut state = preview_state();
+        let (id, audio) = transcribing(&mut state, "rec-");
+        state.active_transcription_audio.as_mut().unwrap().1 = 45000;
+        state.preserved_audio_duration_ms = 45000;
+        std::fs::write(&audio, vec![1u8; 44 + 45 * 32000]).unwrap();
+        finish(&mut state, id, &audio, Err(ASRError::EmptyTranscript));
+        let kept = audio.is_file() || !state.recovered_audio_files.is_empty();
+        state.shutdown();
+        assert!(kept, "45-second recording lost on empty result");
+    }
+
+    #[test]
+    fn background_save_failure_keeps_retry_audio() {
+        let mut state = preview_state();
+        state
+            .store
+            .lock()
+            .unwrap()
+            .unreadable_files
+            .insert("history.json".into());
+        let (id, audio) = transcribing(&mut state, "rec-");
+        press_hotkey_again(&mut state);
+        let session = state.build_showcase_session("尚未保存的模拟文本", SceneMode::General, "Demo", 1);
+        finish(&mut state, id, &audio, Ok((session, false)));
+        assert!(state.store.lock().unwrap().persistence_failures > 0);
+        let kept = audio.is_file() || !state.recovered_audio_files.is_empty();
+        state.shutdown();
+        assert!(kept, "background audio removed even though history save failed");
+    }
+
+    #[test]
     fn private_dictation_is_kept_in_memory_only() {
         let mut state = preview_state();
         let before = state.history.len();
@@ -6654,7 +6729,13 @@ mod tests {
         let text = session.edited_text.clone();
         finish(&mut state, id, &audio, Ok((session, false)));
         assert_eq!(state.history.len(), before);
-        assert_eq!(state.unconfirmed_private_text.as_ref().map(|t| t.1.clone()), Some(text));
+        let mut second = state.build_showcase_session("第二条", SceneMode::General, "Demo", 1);
+        second.active_bundle_id = "new.private".to_string();
+        state.settings.private_app_bundle_ids.push(second.active_bundle_id.clone());
+        assert!(state.save_uninserted(&second, "第二条", String::new()));
+        assert_eq!(state.history.len(), before);
+        assert_eq!(state.unconfirmed_private_text.pop_front().map(|t| t.1), Some(text));
+        assert_eq!(state.unconfirmed_private_text.front().unwrap().1, "第二条");
         assert!(state.is_dictation_busy(), "restarting would lose it");
 
         let (id, audio) = transcribing(&mut state, "private-");

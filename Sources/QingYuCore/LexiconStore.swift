@@ -257,14 +257,41 @@ public final class LexiconStore {
         return quoted ? nil : fields + [current]
     }
 
+    /// Keep the local spelling and any explicit rejection when combining dictionaries.
+    private static func mergeAliases(into entry: inout LexiconEntry, aliases: [String], history: [String]?,
+                                     rejected: [String]?, heard: [String]?) {
+        func union(_ local: [String]?, _ incoming: [String]) -> [String]? {
+            var seen = Set((local ?? []).map { $0.lowercased() })
+            let extra = incoming.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && seen.insert($0.lowercased()).inserted }
+            return extra.isEmpty ? local : (local ?? []) + extra
+        }
+        let accepted = aliases.filter { a in
+            a != entry.term && entry.rejectedAliases?.contains(where: { same(a, $0) }) != true
+        }
+        entry.aliases = union(entry.aliases, accepted) ?? []
+        let rules = (history ?? []).compactMap { h in entry.aliases.first { same($0, h) } }
+        entry.historyAliases = union(entry.historyAliases, rules)
+        let blocked = (rejected ?? []).filter { r in !(entry.aliases + (entry.heardAs ?? [])).contains { same(r, $0) } }
+        entry.rejectedAliases = union(entry.rejectedAliases, blocked)
+        let notes = (heard ?? []).filter { h in entry.rejectedAliases?.contains { same(h, $0) } != true }
+        entry.heardAs = union(entry.heardAs, notes)
+    }
+
+    private static func merging(_ row: ImportPreviewRow, into existing: LexiconEntry) -> LexiconEntry {
+        var entry = existing
+        mergeAliases(into: &entry, aliases: row.aliases, history: row.historyAliases,
+                     rejected: row.rejectedAliases, heard: row.heardAs)
+        return entry
+    }
+
     public func previewImport(_ text: String, defaultCategory: LexiconCategory = .custom,
                               fileExtension: String? = nil) -> ImportPreviewResult {
         var rows: [ImportPreviewRow] = []
-        var terms: [String: Set<String>] = [:]
+        var terms: [String: LexiconEntry] = [:]
         var owners: [String: Set<String>] = [:]
         for e in entries {
             let key = e.term.lowercased()
-            terms[key, default: []].formUnion(e.aliases.map { $0.lowercased() })
+            terms[key] = e
             for alias in e.aliases { owners[alias.lowercased(), default: []].insert(key) }
         }
         func invalid(_ n: Int, _ raw: String, _ detail: String) -> ImportPreviewRow {
@@ -297,15 +324,17 @@ public final class LexiconStore {
                 row.status = .conflict
                 row.detail = reasons.joined(separator: "；")
             } else if let known = terms[key] {
-                let additions = row.aliases.filter { !known.contains($0.lowercased()) }
-                row.status = additions.isEmpty ? .duplicate : .merge
-                row.detail = additions.isEmpty ? uiText("词条已存在，无新增别名") : uiText("合并别名「\(additions.joined(separator: uiText("、")))」")
+                let merged = Self.merging(row, into: known)
+                let additions = merged.aliases.dropFirst(known.aliases.count)
+                row.status = merged == known ? .duplicate : .merge
+                row.detail = merged == known ? uiText("词条已存在，无新增别名")
+                    : additions.isEmpty ? uiText("合并到已有词条") : uiText("合并别名「\(additions.joined(separator: uiText("、")))」")
             } else {
                 row.status = .add
                 row.detail = uiText("新增词条（\(row.category.title)）及 \(row.aliases.count) 个别名")
             }
             if row.status != .conflict {
-                terms[key, default: []].formUnion(seen)
+                terms[key] = Self.merging(row, into: terms[key] ?? LexiconEntry(term: row.term))
                 for a in seen { owners[a, default: []].insert(key) }
             }
             rows.append(row)
@@ -326,6 +355,9 @@ public final class LexiconStore {
                                            frequency: e.frequency, pinned: e.pinned, note: e.note, detail: "")
                 row.enabled = e.enabled
                 row.lastUsedAt = e.lastUsedAt
+                row.historyAliases = e.historyAliases
+                row.rejectedAliases = e.rejectedAliases
+                row.heardAs = e.heardAs
                 append(row)
             }
             return ImportPreviewResult(rows: rows)
@@ -402,16 +434,15 @@ public final class LexiconStore {
                 })) { continue }
             if let i = index[key] {
                 guard mergeExisting else { continue }
-                var seen = Set(next[i].aliases.map { $0.lowercased() })
-                let additions = row.aliases.filter { $0 != next[i].term && seen.insert($0.lowercased()).inserted }
-                guard !additions.isEmpty else { continue }
-                next[i].aliases += additions
+                let combined = Self.merging(row, into: next[i])
+                guard combined != next[i] else { continue }
+                next[i] = combined
                 merged += 1
             } else {
                 index[key] = next.count
-                next.append(LexiconEntry(term: row.term, category: row.category, aliases: row.aliases,
-                                         frequency: row.frequency, lastUsedAt: row.lastUsedAt,
-                                         pinned: row.pinned, enabled: row.enabled, note: row.note))
+                let entry = LexiconEntry(term: row.term, category: row.category, frequency: row.frequency,
+                                         lastUsedAt: row.lastUsedAt, pinned: row.pinned, enabled: row.enabled, note: row.note)
+                next.append(Self.merging(row, into: entry))
                 added += 1
             }
             for alias in row.aliases { owners[alias.lowercased(), default: []].insert(key) }
@@ -421,6 +452,20 @@ public final class LexiconStore {
             entries = next
         }
         return (added, merged, preview.rows.count - added - merged)
+    }
+
+    /// Keep the destination's identity, spelling and settings when combining two words.
+    public static func mergingEntry(_ source: LexiconEntry, into destination: LexiconEntry) -> LexiconEntry {
+        var dest = destination
+        mergeAliases(into: &dest, aliases: source.aliases, history: source.historyAliases,
+                     rejected: source.rejectedAliases, heard: source.heardAs)
+        dest.pinned = dest.pinned || source.pinned
+        dest.frequency = max(dest.frequency, source.frequency)
+        dest.lastUsedAt = [dest.lastUsedAt, source.lastUsedAt].compactMap { $0 }.max()
+        if !source.note.isEmpty, dest.note != source.note {
+            dest.note += (dest.note.isEmpty ? "" : "\n") + source.note
+        }
+        return dest
     }
 
     public func upsertEntry(_ entry: LexiconEntry) {
@@ -438,6 +483,15 @@ public final class LexiconStore {
         guard !normalized.term.isEmpty else { return }
 
         if let idx = entries.firstIndex(where: { $0.id == normalized.id }) {
+            if let target = entries.firstIndex(where: { $0.id != normalized.id && Self.same($0.term, normalized.term) }) {
+                normalized.historyAliases = entries[idx].historyAliases
+                normalized.rejectedAliases = entries[idx].rejectedAliases
+                normalized.heardAs = entries[idx].heardAs
+                entries[target] = Self.mergingEntry(normalized, into: entries[target])
+                entries.remove(at: idx)
+                saveEntries()
+                return
+            }
             if normalized.term == entries[idx].term {
                 normalized.historyAliases = entries[idx].historyAliases?.filter(normalized.aliases.contains)
                 normalized.rejectedAliases = entries[idx].rejectedAliases?.filter { !normalized.aliases.contains($0) }
@@ -652,14 +706,14 @@ public final class LexiconStore {
                 item.addedEntry = !next.contains { Self.same($0.term, pair.to) }
                 if pair.ordinary && withModel ? Self.note(pair, in: &next) : HistoryCorrection(from: pair.from, to: pair.to).teach(&next) {
                     item.state = .learned
+                    item.entryID = next.first { Self.same($0.term, pair.to) }?.id
                     news.append(item)
                 }
             }
             if let i { log.remove(at: i) }
             log.insert(item, at: 0)
         }
-        saveLearning(next, log)
-        return news
+        return saveLearning(next, log) ? news : []
     }
 
     /// Remembers the name and what it was heard as, without a rule that would replace the ordinary word.
@@ -683,22 +737,44 @@ public final class LexiconStore {
         entry.rejectedAliases = (entry.rejectedAliases ?? []) + [alias]
     }
 
-    private func saveLearning(_ next: [LexiconEntry], _ log: [LearnedCorrection]) {
-        if next != entries {
-            guard writeJSON(next, to: entriesURL) else { return }
-            entries = next
-        }
+    @discardableResult
+    private func saveLearning(_ next: [LexiconEntry], _ log: [LearnedCorrection]) -> Bool {
+        let changed = next != entries
+        if changed, !writeJSON(next, to: entriesURL) { return false }
         let kept = Array(log.prefix(200))
-        if kept != learned, writeJSON(kept, to: learnedURL) { learned = kept }
+        if kept != learned, !writeJSON(kept, to: learnedURL) {
+            let error = lastPersistenceError
+            if changed, writeJSON(entries, to: entriesURL) { lastPersistenceError = error }
+            return false
+        }
+        entries = next
+        learned = kept
+        return true
+    }
+
+    /// Undo uses the same paired write as learning. Do not pop its record on failure.
+    @discardableResult
+    public func restoreLexicon(entries next: [LexiconEntry], learned log: [LearnedCorrection],
+                               associations rules: [AssociationRule]?) -> Bool {
+        guard saveLearning(next, log) else { return false }
+        if let rules, rules != associations {
+            guard writeJSON(rules, to: associationsURL) else { return false }
+            associations = rules
+        }
+        return true
     }
 
     /// Takes a learned word back, and remembers not to learn it again.
     public func undoLearned(_ id: UUID) {
         guard let i = learned.firstIndex(where: { $0.id == id }) else { return }
         var log = learned, next = entries
-        if log[i].state == .learned, let j = next.firstIndex(where: { Self.same($0.term, log[i].to) }) {
+        let item = log[i]
+        if item.state == .learned, let j = next.firstIndex(where: { entry in
+            (item.entryID == nil || item.entryID == entry.id) && Self.same(entry.term, item.to)
+                && ((entry.historyAliases ?? []) + (entry.heardAs ?? [])).contains { Self.same($0, item.from) }
+        }) {
             Self.reject(log[i].from, for: &next[j])
-            if log[i].addedEntry && next[j].aliases.isEmpty && next[j].heardAs?.isEmpty != false { next.remove(at: j) }
+            if item.addedEntry && item.entryID != nil && next[j].aliases.isEmpty && next[j].heardAs?.isEmpty != false { next.remove(at: j) }
         }
         log[i].state = .undone
         saveLearning(next, log)
@@ -714,8 +790,7 @@ public final class LexiconStore {
                 // 大球不错 was no word to begin with. A name like TaroBird stays without the bad rule.
                 if next[j].category == .custom, next[j].aliases.isEmpty, next[j].heardAs?.isEmpty != false,
                    PinyinHelper.isPureCJK(to) { next.remove(at: j) }
-                saveLearning(next, log)
-                return true
+                return saveLearning(next, log)
             }
             return false
         }
@@ -723,9 +798,9 @@ public final class LexiconStore {
         item.addedEntry = !next.contains { Self.same($0.term, to) }
         guard HistoryCorrection(from: from, to: to).teach(&next) else { return false }
         log.removeAll { Self.same($0.from, from) && Self.same($0.to, to) }
+        item.entryID = next.first { Self.same($0.term, to) }?.id
         log.insert(item, at: 0)
-        saveLearning(next, log)
-        return true
+        return saveLearning(next, log)
     }
 
     /// The owner says there is nothing wrong. Never ask about this pair again.

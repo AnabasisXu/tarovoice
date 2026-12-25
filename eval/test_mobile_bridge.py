@@ -41,11 +41,14 @@ class Speech(BaseHTTPRequestHandler):
     def answer(self, data, status=200):
         self.send_response(status)
         self.send_header("Content-Length", str(len(data)))
+        if hasattr(self.server, "model_header"):
+            self.send_header("X-ASR-Model", self.server.model_header)
         self.end_headers()
         self.wfile.write(data)
 
     def do_GET(self):
-        self.answer(b'{"ok":true,"model":"Qwen3-ASR-0.6B"}')
+        self.answer(getattr(self.server, "health", b'{"ok":true,"model":"Qwen3-ASR-0.6B"}'),
+                    getattr(self.server, "status", 200))
 
     def do_POST(self):
         path = json.loads(self.rfile.read(int(self.headers["Content-Length"])))["path"]
@@ -86,6 +89,27 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual((status, reply["ok"]), (200, True))
         self.assertEqual(self.speech.audio, [WAV, WAV])
         self.assertFalse([p for p in self.speech.paths if os.path.exists(p)], "temporary audio left behind")
+
+    def test_model_paths_never_become_phone_labels(self):
+        for location in ("/home/tester/models/Qwen3-ASR-0.6B/", r"C:\test\models\Qwen3-ASR-0.6B"):
+            self.speech.model_header = location
+            self.speech.health = json.dumps({"ok": True, "model": location}).encode()
+            for status in (200, 503):
+                self.speech.status = status
+                info = self.request(None, method="GET", path="/v1/capabilities")[1]
+                self.assertEqual(info["model"], "Qwen3-ASR-0.6B")
+            self.assertEqual(self.request(WAV)[1]["model"], "Qwen3-ASR-0.6B")
+
+    def test_model_names_and_preset_fallbacks(self):
+        self.assertEqual(bridge.model_label("org/model", self.upstream), "org/model")
+        for port, name in [(8412, "Qwen3-ASR-0.6B"), (18413, "SenseVoice"), (18414, "X-ASR"), (18415, "Paraformer")]:
+            self.assertEqual(bridge.model_label(None, f"http://127.0.0.1:{port}"), name)
+
+    def test_unexpected_health_json_is_not_a_service_crash(self):
+        self.speech.health = b'[]'
+        for status in (200, 503):
+            self.speech.status = status
+            self.assertFalse(self.request(None, method="GET", path="/health")[1]["ok"])
 
     def test_interrupted_upload_is_not_transcribed(self):
         with socket.create_connection(("127.0.0.1", self.port), timeout=5) as s:

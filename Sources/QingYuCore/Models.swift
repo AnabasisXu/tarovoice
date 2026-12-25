@@ -295,6 +295,9 @@ public struct ImportPreviewRow: Identifiable, Equatable, Sendable {
     public var id: Int { lineNumber }
     public var lineNumber: Int
     public var rawLine: String
+    public var historyAliases: [String]?
+    public var rejectedAliases: [String]?
+    public var heardAs: [String]?
     public var enabled = true
     public var lastUsedAt: Date? = nil
     public var status: ImportRowStatus

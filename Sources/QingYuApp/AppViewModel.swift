@@ -115,6 +115,7 @@ struct CommittedToast: Equatable {
     var polishPending: Bool = false
     var latePolishedText: String? = nil
     var latePolishLabel: String? = nil
+    var mayObserveReplacement = false
     var isPasteRequest: Bool { !insertedIntoSandbox && !isClipboardFallback }
 }
 
@@ -181,6 +182,8 @@ struct LexiconUndoItem: Identifiable {
     let previousEntries: [LexiconEntry]
     var previousAssociations: [AssociationRule]? = nil
     var learnedFromHistory = false
+    var previousLearning: [LearnedCorrection] = []
+    var after: (entries: [LexiconEntry], learned: [LearnedCorrection], rules: [AssociationRule])?
 }
 
 struct DemoSample: Identifiable {
@@ -398,8 +401,9 @@ final class AppViewModel: ObservableObject {
     }
     private var finishing: [URL: (task: Task<Void, Never>, clip: PendingRecording)] = [:]
     @Published private(set) var pendingRecordings: [PendingRecording] = []
-    /// Text from a private app that a newer dictation replaced. Kept in memory only, never in history.
-    @Published private(set) var unconfirmedResult: CandidateSession?
+    /// Private or unsaved results displaced by newer dictations, in recovery order.
+    @Published private var unconfirmedResults: [CandidateSession] = []
+    var unconfirmedResult: CandidateSession? { unconfirmedResults.first }
     private var interruptionNotice: String?
     var editingHistory = false
     var hasPendingDictation: Bool { hasActiveDictation || !pendingRecordings.isEmpty || unconfirmedResult != nil }
@@ -407,12 +411,22 @@ final class AppViewModel: ObservableObject {
         recorder.isRecording || startTask != nil || pasteTask != nil || preservedAudioURL != nil || !finishing.isEmpty
     }
     /// Content from private apps is not kept on disk, so a restart would lose it.
-    var hasPrivateLeftovers: Bool { unconfirmedResult != nil || pendingRecordings.contains(where: isPrivate) }
+    var hasPrivateLeftovers: Bool {
+        unconfirmedResults.contains { $0.isPrivateApp || pipeline.isPrivateApp(bundleID: $0.activeBundleID) }
+            || pendingRecordings.contains(where: isPrivate)
+    }
     private var preservedAudioURL: URL?
     private var preservedAudioDurationMs: Int = 0
     private var preservedAudioSandbox: Bool = true
     private var cancellables = Set<AnyCancellable>()
-    let editObserver = EditObserver()
+    let editObserver: EditObserver
+    private var wordJudgments: [UUID: Task<Void, Never>] = [:]
+
+    private func discardEditTracking() {
+        editObserver.forget() // stop() would submit the very changes we need to discard.
+        for task in wordJudgments.values { task.cancel() }
+        wordJudgments.removeAll()
+    }
     @Published var doubts: [LexiconDoubt] = []
     private var doubtsTask: Task<Void, Never>?
     private var waitingNotice: LearningNotice?
@@ -448,7 +462,9 @@ final class AppViewModel: ObservableObject {
         )
     ] }
 
-    init(dataDirectory: URL? = nil, enableSystemHooks: Bool = true, secretStore: SecretStoring? = nil) {
+    init(dataDirectory: URL? = nil, enableSystemHooks: Bool = true, secretStore: SecretStoring? = nil,
+         editObserver: EditObserver? = nil) {
+        self.editObserver = editObserver ?? EditObserver()
         let store = LexiconStore(dataDirectory: dataDirectory)
         let resolvedSecrets: SecretStoring = secretStore ?? (enableSystemHooks ? KeychainSecretStore() : InMemorySecretStore())
         systemHooksEnabled = enableSystemHooks
@@ -482,7 +498,7 @@ final class AppViewModel: ObservableObject {
         }
 
         if let problem = store.lastPersistenceError { showBanner(problem) }
-        editObserver.onChange = { [weak self] in self?.learn(from: $0) }
+        self.editObserver.onChange = { [weak self] in self?.learn(from: $0) }
         if enableSystemHooks {
             Self.installCommonWords()
             syncLocalAgent()
@@ -540,6 +556,7 @@ final class AppViewModel: ObservableObject {
     }
 
     func shutDown(keepsUnfinishedAudio: Bool? = nil) {
+        discardEditTracking()
         editObserver.shutDown()
         let keepsAudio = keepsUnfinishedAudio ?? systemHooksEnabled
         // Speech that has no text yet stays on disk and is offered again at the next launch.
@@ -561,7 +578,7 @@ final class AppViewModel: ObservableObject {
         }
         pendingRecordings.removeAll()
         preserveUnconfirmedResultIfAny()
-        unconfirmedResult = nil
+        unconfirmedResults.removeAll()
         reopenMainWindow = nil
         launcher = .closed
         preservePendingDirectPolishIfAny()
@@ -1137,6 +1154,10 @@ final class AppViewModel: ObservableObject {
     }
 
     func syncFromStore() {
+        // Seal a manual edit before asynchronous learning can change its result.
+        if let i = lexiconUndoStack.indices.last, lexiconUndoStack[i].after == nil {
+            lexiconUndoStack[i].after = (store.entries, store.learned, store.associations)
+        }
         entries = store.entries
         associations = store.associations
         history = store.history
@@ -1180,6 +1201,9 @@ final class AppViewModel: ObservableObject {
         QingYuTheme.currentPalette = settings.palette
         QingYuTheme.pearl = settings.pearl
         applyAppearance()
+        if !settings.learnFromEdits || settings.privateAppBundleIDs != store.settings.privateAppBundleIDs {
+            discardEditTracking()
+        }
         let hotkeyChanged = settings.hotkeyPreset != store.settings.hotkeyPreset
             || settings.activeHotkey != store.settings.activeHotkey
         let engineChanged = settings.asrMode != store.settings.asrMode
@@ -1554,9 +1578,27 @@ final class AppViewModel: ObservableObject {
         cancelPolishTasks(clearPending: false)
         let text = pending.session.editedText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
-        recordHistory(text: pending.session.editedText, session: pending.session, style: pending.session.primaryStyle)
-        _ = injector.copyToClipboard(pending.session.editedText)
-        showBanner(uiText("已保留上一段规则版到历史与剪贴板"))
+        let session = pending.session
+        if session.isPrivateApp || pipeline.isPrivateApp(bundleID: session.activeBundleID) {
+            keepInMemory(session)
+            return
+        }
+        let lastID = lastHistoryRecordID
+        let saved = recordHistory(text: session.editedText, session: session, style: session.primaryStyle)
+        lastHistoryRecordID = lastID
+        let copied = injector.copyToClipboard(session.editedText)
+        if saved {
+            showBanner(copied ? uiText("已保留上一段规则版到历史与剪贴板") : uiText("上一段听写已保存到历史记录"))
+        } else {
+            keepInMemory(session, error: store.lastPersistenceError)
+        }
+    }
+
+    private func keepInMemory(_ result: CandidateSession, error: String? = nil) {
+        var session = result
+        session.isPolishing = false
+        unconfirmedResults.append(session)
+        showBanner(error ?? uiText("上一段文字尚未上屏，可在历史记录页取回"))
     }
 
     /// Recognition deletes its audio on success, so an unconfirmed result exists only in the HUD.
@@ -1576,20 +1618,22 @@ final class AppViewModel: ObservableObject {
         guard session.audioDurationMs > 0,
               !session.editedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         if session.isPrivateApp || pipeline.isPrivateApp(bundleID: session.activeBundleID) {
-            session.isPolishing = false
-            unconfirmedResult = session
-            showBanner(uiText("上一段文字尚未上屏，可在历史记录页取回"))
+            keepInMemory(session)
         } else {
             let lastID = lastHistoryRecordID
-            recordHistory(text: session.editedText, session: session, style: style)
+            let saved = recordHistory(text: session.editedText, session: session, style: style)
             lastHistoryRecordID = lastID
-            showBanner(uiText("上一段听写已保存到历史记录"))
+            if saved {
+                showBanner(uiText("上一段听写已保存到历史记录"))
+            } else {
+                keepInMemory(session, error: store.lastPersistenceError)
+            }
         }
     }
 
     func restoreUnconfirmedResult() {
         guard let session = unconfirmedResult, canReplaceHUD else { return }
-        unconfirmedResult = nil
+        unconfirmedResults.removeFirst()
         detachPreviousRecording()
         dismissHUD()
         activeRecordingTargetSandbox = session.target == nil
@@ -1597,7 +1641,7 @@ final class AppViewModel: ObservableObject {
         setHUDMode(.candidates(session), openPanel: true)
     }
 
-    func discardUnconfirmedResult() { unconfirmedResult = nil }
+    func discardUnconfirmedResult() { if !unconfirmedResults.isEmpty { unconfirmedResults.removeFirst() } }
 
     private var canReplaceHUD: Bool {
         guard !recorder.isRecording, startTask == nil, pasteTask == nil else { return false }
@@ -3047,14 +3091,17 @@ final class AppViewModel: ObservableObject {
         case .pasteRequested:
             var actualSession = session
             actualSession.activeAppName = target.appName
-            actualSession.isPrivateApp = session.isPrivateApp || pipeline.isPrivateApp(bundleID: target.bundleID)
+            actualSession.isPrivateApp = session.isPrivateApp || pipeline.isPrivateApp(bundleID: session.activeBundleID)
+                || pipeline.isPrivateApp(bundleID: target.bundleID)
             recordHistory(text: text, session: actualSession, style: style)
             // Corrections of a translation say nothing about what was heard.
-            if session.action?.language == nil, watchesEdits(in: target, isPrivate: actualSession.isPrivateApp) {
+            let mayObserve = session.action?.language == nil && !actualSession.isPrivateApp
+            if mayObserve, watchesEdits(in: target, isPrivate: false) {
                 editObserver.pasted(text, raw: session.rawText, into: target)
             }
             presentCommittedToast(
                 target: target,
+                mayObserveReplacement: mayObserve,
                 text: text,
                 rawText: session.rawText,
                 inSandbox: false,
@@ -3129,6 +3176,7 @@ final class AppViewModel: ObservableObject {
 
     private func presentCommittedToast(
         target: FocusTarget? = nil,
+        mayObserveReplacement: Bool = false,
         text: String,
         rawText: String,
         inSandbox: Bool,
@@ -3149,7 +3197,8 @@ final class AppViewModel: ObservableObject {
             target: target,
             committedSandboxText: inSandbox ? sandboxText : nil,
             previousSandboxText: previousSandbox,
-            location: location
+            location: location,
+            mayObserveReplacement: mayObserveReplacement
         )
         setHUDMode(.committed(toast), openPanel: openPanel)
         scheduleToastDismissal()
@@ -3342,7 +3391,7 @@ final class AppViewModel: ObservableObject {
                 let outcome = injector.insertIntoActiveApp(replacement, target: target,
                                                            restoreClipboard: settings.restoreClipboard, expectedFocus: focus)
                 if case .pasteRequested = outcome {
-                    if watchesEdits(in: target, isPrivate: false) {
+                    if toast.mayObserveReplacement, watchesEdits(in: target, isPrivate: false) {
                         editObserver.pasted(replacement, raw: toast.rawText, into: target)
                     }
                     recordUpdated()
@@ -3386,18 +3435,24 @@ final class AppViewModel: ObservableObject {
                                            entries: store.entries, words: words, withModel: asks)
             guard !pairs.isEmpty else { continue }
             guard asks, pairs.contains(where: { !$0.reverts }) else {
-                apply(store.learn(pairs, hasty: result.hasty))
+                apply(pairs, hasty: result.hasty)
                 continue
             }
-            Task { [weak self, pipeline] in
+            let id = UUID()
+            wordJudgments[id] = Task { [weak self, pipeline] in
+                defer { self?.wordJudgments[id] = nil }
+                guard !Task.isCancelled else { return }
                 let judged = await pipeline.judge(pairs)
-                guard let self, self.settings.learnFromEdits else { return }
-                self.apply(self.store.learn(judged, hasty: result.hasty, withModel: true))
+                guard !Task.isCancelled, let self, self.settings.learnFromEdits else { return }
+                self.apply(judged, hasty: result.hasty, withModel: true)
             }
         }
     }
 
-    private func apply(_ news: [LearnedCorrection]) {
+    private func apply(_ pairs: [EditPair], hasty: Bool, withModel: Bool = false) {
+        let failures = store.persistenceFailures
+        let news = store.learn(pairs, hasty: hasty, withModel: withModel)
+        if store.persistenceFailures != failures, let error = store.lastPersistenceError { showBanner(error) }
         guard !news.isEmpty else { return }
         syncFromStore()
         let learned = news.filter { $0.state == .learned }
@@ -3484,7 +3539,7 @@ final class AppViewModel: ObservableObject {
                                  learnedFromHistory: Bool = false) {
         lexiconUndoStack.append(LexiconUndoItem(label: label, previousEntries: previous ?? store.entries,
                                                previousAssociations: includeAssociations ? store.associations : nil,
-                                               learnedFromHistory: learnedFromHistory))
+                                               learnedFromHistory: learnedFromHistory, previousLearning: store.learned))
         if lexiconUndoStack.count > 20 {
             lexiconUndoStack.removeFirst()
         }
@@ -3504,11 +3559,11 @@ final class AppViewModel: ObservableObject {
     }
 
     func undoLexiconAction() {
-        guard let item = lexiconUndoStack.popLast() else { return }
+        guard let item = lexiconUndoStack.last else { return }
         changeStore(uiText("已撤销：\(item.label)")) {
-            store.replaceEntries(item.previousEntries)
-            if let rules = item.previousAssociations { store.replaceAssociations(rules) }
+            if item.restore(in: store) { lexiconUndoStack.removeLast() }
         }
+        refreshDoubts()
     }
 
     func saveEntry(_ entry: LexiconEntry) {
