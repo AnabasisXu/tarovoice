@@ -37,10 +37,10 @@ final class AutoLearnTests: XCTestCase {
     override func setUp() { CommonWords.install(Self.words) }
     override func tearDown() { CommonWords.install(nil) }
 
-    /// "Term<learned alias", "Term!rejected alias" and "Term~ordinary word it was heard as".
+    /// "Term<learned alias", "Term!rejected alias", "Term~ordinary word it was heard as" and "Term@" for one that ships with the app.
     private func entry(_ spec: String) -> LexiconEntry {
-        let parts = spec.split(whereSeparator: { "<!~".contains($0) }).map(String.init)
-        var entry = LexiconEntry(term: parts[0], category: .custom, aliases: spec.contains("<") ? [parts[1]] : [])
+        let parts = spec.split(whereSeparator: { "<!~@".contains($0) }).map(String.init)
+        var entry = LexiconEntry(term: parts[0], category: spec.contains("@") ? .tech : .custom, aliases: spec.contains("<") ? [parts[1]] : [])
         if spec.contains("<") { entry.historyAliases = [parts[1]] }
         if spec.contains("!") { entry.rejectedAliases = [parts[1]] }
         if spec.contains("~") { entry.heardAs = [parts[1]] }

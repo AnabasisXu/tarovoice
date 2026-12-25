@@ -22,6 +22,7 @@ pub mod scene;
 mod sound_alike;
 pub mod store;
 pub mod update_check;
+mod word_judge;
 
 pub use asr::{ASRClient, ASRClientFactory, ASRProvider, BoxFuture, LocalQwenASRClient};
 pub use cloud_asr::{
@@ -83,6 +84,7 @@ pub use scene::AppSceneDetector;
 pub use store::{
     ImportApplyResult, JsonImportResult, LexiconStore, PendingDraft, StoreSnapshot, HISTORY_CAP,
 };
+pub use sound_alike::SoundHint;
 pub use dictation_action::{DictationAction, DictationShortcut, TranslationLanguage};
 pub use update_check::{
     check_latest_release, download_and_verify_asset, env_update_api_base, format_byte_size,

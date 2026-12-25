@@ -82,7 +82,7 @@
     {"text": "十一我们出去玩", "terms": ["拾逸"], "hints": []},
     {"text": "实验负责这次的设计", "terms": ["时砚!实验"], "hints": []},
     {"text": "这个 MVP 要重启", "terms": ["MBP~MVP"], "hints": [["MVP", "MBP"]]},
-    {"text": "用 cloud和S 对比，book 和受限制的", "terms": ["Claude", "BYOK", "优先级"], "hints": [["cloud", "Claude"]]},
+    {"text": "用 cloud和S 对比，book 和受限制的", "terms": ["Claude", "BYOK@", "优先级@"], "hints": [["cloud", "Claude"]]},
     {"text": "今天天气不错，出去走走", "terms": ["时砚", "Claude", "沈亦舟", "Notion"], "hints": []}
   ],
   "judge": [
