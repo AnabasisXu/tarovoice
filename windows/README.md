@@ -114,6 +114,6 @@ cargo run -p qingyu-cli -- health --local-agent
 ## 隐私与安全说明
 
 - 所有 HTTP 客户端禁用重定向（`redirect::Policy::none()`），非本机回环地址强制要求 `https://`。
-- 个人词库热词（`context_hints`）**仅**发送给本机千问服务，绝不随外部云端请求发送。
+- 个人词库热词（`words`）**仅**发送给本机千问服务，绝不随云端识别请求发送。AI 润色时只附上和这段话读音相近的词条，最多 8 个。
 - 所有错误日志与界面提示在展示前均对已知密钥执行最长优先脱敏（`[REDACTED]`）。
 - CI 见 `.github/workflows/windows-ci.yml`，在 `windows-latest` 上自动执行资源一致性校验、单元测试、Release 构建与产物上传。
