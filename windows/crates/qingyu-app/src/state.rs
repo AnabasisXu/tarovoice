@@ -350,6 +350,8 @@ pub fn undo_label_text(label: &str) -> String {
 #[derive(Clone, Debug, PartialEq)]
 pub struct LexiconEditorModal {
     pub editing_id: Option<Uuid>,
+    /// Set while a freshly opened editor still owes the term field the caret.
+    pub focus_term: bool,
     pub frequency: i64,
     pub enabled: bool,
     pub term: String,
@@ -363,6 +365,7 @@ impl LexiconEditorModal {
     pub fn new_empty() -> Self {
         Self {
             editing_id: None,
+            focus_term: true,
             frequency: 5,
             enabled: true,
             term: String::new(),
@@ -376,6 +379,7 @@ impl LexiconEditorModal {
     pub fn from_entry(entry: &LexiconEntry) -> Self {
         Self {
             editing_id: Some(entry.id),
+            focus_term: false,
             frequency: entry.frequency,
             enabled: entry.enabled,
             term: entry.term.clone(),

@@ -58,10 +58,15 @@ impl Page {
     }
 
     fn frame(&mut self, events: Vec<Event>) {
+        self.frame_with_modifiers(events, Modifiers::NONE);
+    }
+
+    fn frame_with_modifiers(&mut self, events: Vec<Event>, modifiers: Modifiers) {
         self.time += 0.2;
         let input = RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.screen)),
             time: Some(self.time),
+            modifiers,
             events,
             ..Default::default()
         };
@@ -1005,6 +1010,40 @@ fn offline_local_setup_distinguishes_start_from_login_and_shared_service() {
     );
     page.frame(Vec::new());
     assert!(!page.shows("启动") && !page.shows("开启常驻"));
+}
+
+#[test]
+fn new_lexicon_entry_focuses_term_input_while_edit_does_not() {
+    let mut page = Page::open(AppTab::Lexicon);
+    page.click("新建词条");
+    page.frame(vec![Event::Text("测试词".into())]);
+    assert_eq!(page.state.lexicon_editor.as_ref().unwrap().term, "测试词");
+    page.click("取消");
+    assert!(page.state.lexicon_editor.is_none());
+
+    // Second open via Ctrl+N (form height already cached) still focuses the term input.
+    page.frame_with_modifiers(
+        vec![Event::Key {
+            key: egui::Key::N,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::CTRL,
+        }],
+        Modifiers::CTRL,
+    );
+    page.frame(vec![]);
+    page.frame(vec![Event::Text("再测".into())]);
+    assert_eq!(page.state.lexicon_editor.as_ref().unwrap().term, "再测");
+    page.click("取消");
+    assert!(page.state.lexicon_editor.is_none());
+
+    // Editing an existing entry does not steal focus into the term input.
+    let entry = page.state.entries.iter().find(|e| e.term == "清语").unwrap().clone();
+    page.state.lexicon_editor = Some(crate::state::LexiconEditorModal::from_entry(&entry));
+    page.frame(vec![]);
+    page.frame(vec![Event::Text("不该进来".into())]);
+    assert_eq!(page.state.lexicon_editor.as_ref().unwrap().term, "清语");
 }
 
 #[test]
