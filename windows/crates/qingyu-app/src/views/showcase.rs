@@ -2,7 +2,7 @@ use std::time::Instant;
 
 use egui::{vec2, Align, Color32, Frame, Layout, Margin, RichText, ScrollArea};
 use qingyu_core::{
-    ui_text, CandidateSession, ChineseFormatter, DictationAction, EngineLocation, FocusTarget, RewriteToneStyle, SceneMode,
+    ui_text, CandidateSession, ChineseFormatter, DictationAction, EngineLocation, FocusTarget, RecordingLook, RewriteToneStyle, SceneMode,
 };
 use qingyu_platform::FocusSnapshot;
 
@@ -15,7 +15,7 @@ use crate::quick_panel::{render_floating_launcher, render_quick_panel};
 use crate::state::{
     AppState, CommittedToast, FocusMismatchPrompt, HUDDrawer, HUDErrorInfo, HUDErrorKind,
 };
-use crate::theme::{Theme, TypeScale};
+use crate::theme::{FloatingChrome, Theme, TypeScale};
 
 const SAMPLE_LEVELS: [f32; 24] = [
     0.16, 0.28, 0.48, 0.72, 0.56, 0.88, 0.94, 0.64, 0.38, 0.74, 0.86, 0.52,
@@ -187,6 +187,29 @@ pub fn render_hud_showcase(ctx: &egui::Context, theme: &Theme, state: &AppState)
         });
 }
 
+/// What stands on the desktop while somebody speaks, in both looks: where windows can be see-through, and on Windows.
+pub fn render_recording_showcase(ctx: &egui::Context, theme: &Theme, state: &AppState) {
+    let bg = if theme.dark { Color32::from_rgb(28, 32, 44) } else { Color32::from_rgb(196, 206, 220) };
+    let action = DictationAction::TranslateInStyle(qingyu_core::TranslationLanguage::English, RewriteToneStyle::Warm);
+    egui::CentralPanel::default().frame(Frame::new().fill(bg).inner_margin(Margin::same(26))).show(ctx, |ui| {
+        ui.columns(2, |uis| for (i, chrome) in [FloatingChrome::Painted, FloatingChrome::Dwm].into_iter().enumerate() {
+            let (ui, logo, mut dummy) = (&mut uis[i], state.logo_texture.as_ref(), Vec::new());
+            ui.spacing_mut().item_spacing.y = 14.0;
+            for look in RecordingLook::ALL {
+                let theme = Theme { recording_look: look, ..theme.with_floating_chrome(chrome) };
+                let action = (look == RecordingLook::Bar).then_some(action);
+                ui.push_id((look.title(), i), |ui| {
+                    render_recording_capsule(ui, &theme, logo, &ui_text("微信"), SceneMode::Chat, EngineLocation::Local, action,
+                                             3.4, &SAMPLE_LEVELS, false, false, &mut dummy);
+                    ui.push_id("working", |ui| render_transcribing_capsule(ui, &theme, logo, "DeepSeek", EngineLocation::Cloud, false, None,
+                                                false, false, &mut dummy));
+                });
+            }
+            let _ = render_floating_launcher(ui, &theme.with_floating_chrome(chrome), state, false, None);
+        });
+    });
+}
+
 pub fn render_shortcuts_showcase(ctx: &egui::Context, theme: &Theme, state: &AppState) {
     let bg = if theme.dark { Color32::from_rgb(10, 10, 10) } else { Color32::from_rgb(232, 227, 222) };
     let session = |action, result: Option<&str>| {
@@ -201,7 +224,8 @@ pub fn render_shortcuts_showcase(ctx: &egui::Context, theme: &Theme, state: &App
     let columns = [
         (DictationAction::Translate(qingyu_core::TranslationLanguage::English),
          "We're having the product review tomorrow at 3:30 p.m. Don't forget to bring your materials."),
-        (DictationAction::Style(RewriteToneStyle::Warm), "明天下午三点半我们一起开产品评审会哦，记得带上资料。"),
+        (DictationAction::TranslateInStyle(qingyu_core::TranslationLanguage::English, RewriteToneStyle::Warm),
+         "We're having our product review tomorrow at 3:30 p.m. Please remember to bring your materials, and take care!"),
     ];
     egui::CentralPanel::default()
         .frame(Frame::new().fill(bg).inner_margin(Margin::same(26)))
@@ -224,10 +248,11 @@ pub fn render_shortcuts_showcase(ctx: &egui::Context, theme: &Theme, state: &App
 pub fn render_learning_showcase(ctx: &egui::Context, theme: &Theme, state: &AppState) {
     let learned: Vec<_> =
         state.learned.iter().filter(|i| i.state == qingyu_core::LearnedState::Learned).cloned().collect();
+    let Some(first) = learned.first().cloned() else { return };
     let news = [
-        LearningNews::Learned(learned.iter().take(1).cloned().collect()),
+        LearningNews::Learned(vec![first.clone()]),
         LearningNews::Learned(learned),
-        LearningNews::Doubts(3),
+        LearningNews::Forgotten(first),
     ];
     egui::CentralPanel::default().frame(Frame::new().fill(theme.canvas).inner_margin(Margin::same(24))).show(ctx, |ui| {
         ui.spacing_mut().item_spacing.y = 16.0;
@@ -250,7 +275,7 @@ pub fn render_panels_showcase(ctx: &egui::Context, theme: &Theme, state: &AppSta
             let panel_w = theme.quick_panel_width();
             let group_w = panel_w * 2.0 + 52.0;
             let pad_x = ((total.x - group_w) * 0.5).max(0.0);
-            let pad_y = ((total.y - 520.0) * 0.5).max(0.0);
+            let pad_y = ((total.y - 600.0) * 0.5).max(0.0);
             ui.add_space(pad_y);
             ui.horizontal_top(|ui| {
                 if pad_x > 0.0 {
@@ -258,7 +283,7 @@ pub fn render_panels_showcase(ctx: &egui::Context, theme: &Theme, state: &AppSta
                 }
                 ui.spacing_mut().item_spacing.x = 52.0;
 
-                ui.allocate_ui_with_layout(vec2(panel_w, 520.0), Layout::top_down(Align::Center), |ui| {
+                ui.allocate_ui_with_layout(vec2(panel_w, 600.0), Layout::top_down(Align::Center), |ui| {
                     ui.add_space(44.0);
                     ui.spacing_mut().item_spacing.y = 24.0;
                     let _ = render_floating_launcher(ui, theme, state, false, None);

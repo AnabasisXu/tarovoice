@@ -10,6 +10,7 @@ final class DictationActionTests: XCTestCase {
             let scene: SceneMode
             let terms: [String]
             let language: TranslationLanguage
+            let tone: RewriteToneStyle?
             let messages: [[String: String]]
         }
         let checks: [Check]
@@ -27,8 +28,19 @@ final class DictationActionTests: XCTestCase {
             // Ordinary polish settings must not leak in. The extra instruction asks for the opposite here.
             let messages = RewritePromptBuilder.buildMessages(
                 preparedText: item.text, scene: item.scene, matchedTerms: item.terms, intensity: .concise, toneStyle: .cold,
-                customInstruction: "不要翻译", translation: item.language)
-            XCTAssertEqual(messages, item.messages, item.language.rawValue)
+                customInstruction: "不要翻译", translation: item.language, translationTone: item.tone)
+            XCTAssertEqual(messages, item.messages, "\(item.language) \(String(describing: item.tone))")
+        }
+    }
+
+    func testEveryLanguageCanBeWrittenInEveryTone() {
+        for case .translateInStyle(let language, let tone) in DictationAction.all {
+            let messages = RewritePromptBuilder.buildMessages(preparedText: "明天三点开会", scene: .chat, matchedTerms: [],
+                                                              translation: language, translationTone: tone)
+            XCTAssertEqual(messages.count, 6, "\(language) \(tone)")
+            let text = messages.compactMap { $0["content"] }.joined(separator: "\n")
+            XCTAssertTrue(text.contains(tone.title) && text.contains("明天三点开会"), "\(language) \(tone)")
+            XCTAssertFalse(text.contains("{"), "\(language) \(tone)")
         }
     }
 
@@ -55,6 +67,8 @@ final class DictationActionTests: XCTestCase {
         XCTAssertEqual(done.primaryStyle, .aiPolished)
         XCTAssertTrue(done.corrections.isEmpty)
         XCTAssertEqual(done.candidates.map(\.style), [.aiPolished, .polished, .raw])
+        XCTAssertEqual(format(result, .translateInStyle(.english, .warm)).primaryText, result, "judged as a translation, whatever the tone")
+        XCTAssertNotEqual(format("明天下午三点半开会哦，别迟到呀。", .translateInStyle(.english, .warm)).primaryStyle, .aiPolished)
         XCTAssertEqual(ChineseFormatter.recomputeText(rawText: raw, edits: done.edits, settings: settings, scene: .chat,
                                                       action: english), result)
 
@@ -98,9 +112,10 @@ final class DictationActionTests: XCTestCase {
 
     func testSettingsKeepTheListAndLeaveOutConflicts() throws {
         var settings = try JSONDecoder().decode(AppSettings.self, from: Data("{}".utf8))
-        XCTAssertEqual(settings.mainShortcuts, [.init(action: .translate(.english)), .init(action: .style(.warm))])
+        XCTAssertEqual(settings.mainShortcuts, [.init(action: .translate(.english)), .init(action: .style(.warm)),
+                                                .init(action: .translateInStyle(.english, .warm))])
         XCTAssertTrue(settings.activeDictationShortcuts.isEmpty, "no key is taken until the user records one")
-        XCTAssertEqual(DictationAction.all.count, 11)
+        XCTAssertEqual(DictationAction.all.count, 39)
 
         let first = CustomHotkey(key: 49, modifiers: 2, hold: false), second = CustomHotkey(key: 50, modifiers: 2, hold: true)
         settings.setHotkey(first, for: .translate(.english))
@@ -137,7 +152,52 @@ final class DictationActionTests: XCTestCase {
         settings.removeShortcut(for: .translate(.japanese))
         XCTAssertEqual(settings.mainShortcuts.first, .init(action: .translate(.japanese)), "the first row stays and only loses its key")
         settings.removeShortcut(for: .translate(.korean))
-        XCTAssertEqual(settings.dictationShortcuts.map(\.action), [.translate(.japanese), .style(.warm)])
+        XCTAssertEqual(settings.dictationShortcuts.map(\.action), [.translate(.japanese), .style(.warm), .translateInStyle(.english, .warm)])
+    }
+
+    func testOrdinaryDictationTakesALanguageAndAToneSeparately() throws {
+        var settings = AppSettings()
+        XCTAssertNil(settings.everydayAction)
+        settings.dictationTranslation = .japanese
+        settings.rewriteToneStyle = .warm
+        XCTAssertEqual(settings.everydayAction, .translate(.japanese), "the tone belongs to AI polish, which is off")
+        XCTAssertEqual(settings.everydayTone, .none)
+        settings.aiPolishEnabled = true
+        XCTAssertEqual(settings.everydayAction, .translateInStyle(.japanese, .warm))
+        XCTAssertEqual(try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(settings)).everydayAction, settings.everydayAction)
+        settings.rewriteToneStyle = .none
+        XCTAssertEqual(settings.everydayAction, .translate(.japanese))
+        settings.dictationTranslation = nil
+        settings.rewriteToneStyle = .warm
+        XCTAssertNil(settings.everydayAction, "AI polish handles a tone by itself")
+        XCTAssertEqual(settings.everydayTone, .warm)
+        for old in ["{}", #"{"dictationTranslation":"klingon"}"#] {
+            XCTAssertNil(try JSONDecoder().decode(AppSettings.self, from: Data(old.utf8)).dictationTranslation)
+        }
+    }
+
+    func testOneKeyForATranslationInAStyle() throws {
+        var settings = AppSettings()
+        let both = DictationAction.translateInStyle(.english, .warm), key = CustomHotkey(key: 163, modifiers: 0, hold: true)
+        XCTAssertEqual([both.language?.title, both.tone?.title], ["English", RewriteToneStyle.warm.title])
+        settings.setHotkey(key, for: both)
+        settings.changeShortcut(both, to: .translateInStyle(.japanese, .warm))
+        settings.changeShortcut(.translateInStyle(.japanese, .warm), to: .translateInStyle(.japanese, .strict))
+        let changed = DictationAction.translateInStyle(.japanese, .strict)
+        XCTAssertEqual(settings.hotkey(for: changed), key, "language and style change on their own")
+        settings.changeShortcut(changed, to: .translate(.korean))
+        XCTAssertEqual(settings.mainShortcuts.map(\.action), [.translate(.english), .style(.warm), changed], "it stays a key that does both")
+        XCTAssertEqual(settings.nextStyledTranslation, both)
+
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        XCTAssertEqual(String(decoding: try encoder.encode(changed), as: UTF8.self), #"{"style":"strict","translate":"japanese"}"#)
+        settings = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(settings))
+        XCTAssertEqual(settings.activeDictationShortcuts, [.init(action: changed, hotkey: key)])
+        // Saved by a version that had only the first two kinds.
+        let old = #"{"dictationShortcuts":[{"action":{"translate":"korean"}},{"action":{"style":"cold"}}]}"#
+        XCTAssertEqual(try JSONDecoder().decode(AppSettings.self, from: Data(old.utf8)).mainShortcuts.map(\.action),
+                       [.translate(.korean), .style(.cold), both])
     }
 
     /// The Windows app reads and writes the same file format.
@@ -158,7 +218,8 @@ final class DictationActionTests: XCTestCase {
         let list = try JSONDecoder().decode(AppSettings.self, from: Data(saved.utf8)).dictationShortcuts
         XCTAssertEqual(list, [.init(action: .translate(.korean), hotkey: .init(key: 49, modifiers: 2, hold: false)),
                               .init(action: .style(.cold)),
-                              .init(action: .style(.strict), hotkey: .init(key: 54, modifiers: 2, hold: true))])
+                              .init(action: .style(.strict), hotkey: .init(key: 54, modifiers: 2, hold: true)),
+                              .init(action: .translateInStyle(.english, .warm))])
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         XCTAssertEqual(String(decoding: try encoder.encode(list[2]), as: UTF8.self),
@@ -192,6 +253,9 @@ final class DictationActionTests: XCTestCase {
         XCTAssertEqual(pipeline.makeOpenAIRewriter(action: .style(.warm)).toneStyle, .warm)
         XCTAssertNil(pipeline.makeOpenAIRewriter(action: .style(.warm)).translation)
         XCTAssertEqual(pipeline.makeOpenAIRewriter(action: english).translation, .english)
+        XCTAssertNil(pipeline.makeOpenAIRewriter(action: english).translationTone)
+        let both = pipeline.makeOpenAIRewriter(action: .translateInStyle(.japanese, .strict))
+        XCTAssertEqual([both.translation?.rawValue, both.translationTone?.rawValue], ["japanese", "strict"])
         XCTAssertEqual(pipeline.makeOpenAIRewriter().toneStyle, .none)
         XCTAssertNil(pipeline.onlineEndpoints(for: "test.editor").polish)
         XCTAssertNotNil(pipeline.onlineEndpoints(for: "test.editor", requested: true).polish)

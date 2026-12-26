@@ -22,6 +22,7 @@ pub mod scene;
 mod sound_alike;
 pub mod store;
 pub mod update_check;
+mod word_judge;
 
 pub use asr::{ASRClient, ASRClientFactory, ASRProvider, BoxFuture, LocalQwenASRClient};
 pub use cloud_asr::{
@@ -54,7 +55,7 @@ pub use models::{
     default_private_apps, default_terminal_processes, has_query_or_userinfo, is_bundle_identifier,
     is_terminal_process_name, normalize_private_app_entry, normalize_terminal_process_entry,
     private_app_display_order, redact_secrets, ASREngineMode, ASRError,
-    ASRProviderKind, ASRResult, AppPalette, AppSettings, AppearanceMode, AppliedReplacement, AssociationItem,
+    ASRProviderKind, ASRResult, AppPalette, PearlColour, RecordingLook, AppSettings, AppearanceMode, AppliedReplacement, AssociationItem,
     AssociationRule, AssociationSource, CandidateItem, CandidateSession, CandidateStyle,
     CloudASRConfig, CommitStyle, ConflictSeverity, CorrectionHint, CorrectionReason,
     CredentialStorageMode, EditKind, EditRisk, EditSuggestion, EngineEndpoint, EngineHealth,
@@ -86,6 +87,7 @@ pub use scene::AppSceneDetector;
 pub use store::{
     ImportApplyResult, JsonImportResult, LexiconStore, PendingDraft, StoreSnapshot, HISTORY_CAP,
 };
+pub use sound_alike::SoundHint;
 pub use dictation_action::{DictationAction, DictationShortcut, TranslationLanguage};
 pub use update_check::{
     check_latest_release, download_and_verify_asset, env_update_api_base, format_byte_size,

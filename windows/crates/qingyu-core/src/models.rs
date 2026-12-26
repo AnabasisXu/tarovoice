@@ -304,6 +304,9 @@ pub struct LexiconEntry {
     /// Words the owner changed back. Never corrected to this term again.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rejected_aliases: Vec<String>,
+    /// Ordinary words the owner has changed into this term. Only the polish model may do the same, where it fits.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub heard_as: Vec<String>,
     #[serde(default = "default_one")]
     pub frequency: i64,
     #[serde(default, with = "iso8601_utc_opt", skip_serializing_if = "Option::is_none")]
@@ -360,6 +363,7 @@ impl LexiconEntry {
             aliases: dedup_aliases,
             history_aliases: Vec::new(),
             rejected_aliases: Vec::new(),
+            heard_as: Vec::new(),
             frequency: frequency.max(0),
             last_used_at,
             pinned,
@@ -478,6 +482,9 @@ impl ImportRowStatus {
 pub struct ImportPreviewRow {
     pub line_number: usize,
     pub raw_line: String,
+    pub history_aliases: Vec<String>,
+    pub rejected_aliases: Vec<String>,
+    pub heard_as: Vec<String>,
     pub enabled: bool,
     pub last_used_at: Option<DateTime<Utc>>,
     pub status: ImportRowStatus,
@@ -502,6 +509,9 @@ impl ImportPreviewRow {
         Self {
             line_number,
             raw_line: raw_line.into(),
+            history_aliases: Vec::new(),
+            rejected_aliases: Vec::new(),
+            heard_as: Vec::new(),
             enabled: true,
             last_used_at: None,
             status,
@@ -1729,6 +1739,7 @@ impl AppearanceMode {
 #[serde(rename_all = "camelCase")]
 pub enum AppPalette {
     #[default]
+    Pearl,
     MonoWarmGray,
     WhiteOrange,
     WhiteViolet,
@@ -1736,7 +1747,8 @@ pub enum AppPalette {
 }
 
 impl AppPalette {
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
+        Self::Pearl,
         Self::MonoWarmGray,
         Self::WhiteOrange,
         Self::WhiteViolet,
@@ -1745,6 +1757,7 @@ impl AppPalette {
 
     pub fn as_str(self) -> &'static str {
         match self {
+            Self::Pearl => "pearl",
             Self::MonoWarmGray => "monoWarmGray",
             Self::WhiteOrange => "whiteOrange",
             Self::WhiteViolet => "whiteViolet",
@@ -1754,6 +1767,7 @@ impl AppPalette {
 
     pub fn title(self) -> String {
         match self {
+            Self::Pearl => ui_text("珠"),
             Self::MonoWarmGray => ui_text("黑白 · 浅暖灰"),
             Self::WhiteOrange => ui_text("白瓷橙"),
             Self::WhiteViolet => ui_text("白瓷紫"),
@@ -1763,11 +1777,68 @@ impl AppPalette {
 
     pub fn subtitle(self) -> String {
         match self {
+            Self::Pearl => ui_text("八种颜色"),
             Self::MonoWarmGray => ui_text("TaroBird 默认"),
             Self::WhiteOrange => ui_text("小鸟羽色"),
             Self::WhiteViolet => ui_text("芋泥尾羽"),
             Self::WhiteBlue => ui_text("清爽纯白"),
         }
+    }
+}
+
+/// The eight colours of the pearl, in the order of the shader and of the phone keyboard.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PearlColour {
+    #[default]
+    Dawn,
+    Sea,
+    Jade,
+    Peach,
+    Violet,
+    Amber,
+    Moon,
+    Smoke,
+}
+
+impl PearlColour {
+    pub const ALL: [Self; 8] = [Self::Dawn, Self::Sea, Self::Jade, Self::Peach, Self::Violet, Self::Amber, Self::Moon, Self::Smoke];
+
+    pub fn index(self) -> usize {
+        self as usize
+    }
+
+    pub fn title(self) -> String {
+        ui_text(match self {
+            Self::Dawn => "霞",
+            Self::Sea => "海",
+            Self::Jade => "玉",
+            Self::Peach => "桃",
+            Self::Violet => "紫",
+            Self::Amber => "琥珀",
+            Self::Moon => "月白",
+            Self::Smoke => "墨晶",
+        })
+    }
+}
+
+/// What is on the desktop under the pearl while somebody speaks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RecordingLook {
+    #[default]
+    Ball,
+    Bar,
+}
+
+impl RecordingLook {
+    pub const ALL: [Self; 2] = [Self::Ball, Self::Bar];
+
+    pub fn title(self) -> String {
+        ui_text(match self {
+            Self::Bar => "一条里有颗珠",
+            Self::Ball => "只有一颗珠",
+        })
     }
 }
 
@@ -1939,8 +2010,9 @@ pub fn is_terminal_process_name(executable: &str, processes: &[String]) -> bool 
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
     pub palette: AppPalette,
+    pub pearl: PearlColour,
+    pub recording_look: RecordingLook,
     pub appearance_mode: AppearanceMode,
-    pub prefers_large_text: bool,
     pub asr_mode: ASREngineMode,
     #[serde(default)]
     pub xasr_inline_preview: bool,
@@ -2011,6 +2083,9 @@ pub struct AppSettings {
     /// Correct words that sound almost like a lexicon term, unless they are ordinary words.
     pub fix_sound_alikes: bool,
     pub restore_clipboard: bool,
+    /// A line on the desktop after every insertion. The text itself is there to see, so it is off.
+    #[serde(default)]
+    pub show_paste_notice: bool,
     pub terminal_paste: TerminalPaste,
     pub terminal_process_names: Vec<String>,
     pub guard_focus_change: bool,
@@ -2022,6 +2097,9 @@ pub struct AppSettings {
     pub use_custom_hotkey: bool,
     /// Extra keys that dictate straight into a translation or a style. None has a key until the user records one.
     pub dictation_shortcuts: Vec<DictationShortcut>,
+    /// The language ordinary dictation is translated into. None inserts what was said.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dictation_translation: Option<crate::dictation_action::TranslationLanguage>,
     #[serde(rename = "showFloatingHUD")]
     pub show_floating_hud: bool,
     pub has_completed_onboarding: bool,
@@ -2030,9 +2108,10 @@ pub struct AppSettings {
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
-            palette: AppPalette::MonoWarmGray,
+            palette: AppPalette::Pearl,
+            pearl: PearlColour::Dawn,
+            recording_look: RecordingLook::Ball,
             appearance_mode: AppearanceMode::System,
-            prefers_large_text: false,
             asr_mode: ASREngineMode::LocalQwenHTTP,
             xasr_inline_preview: false,
             local_qwen_url: "http://127.0.0.1:8412".to_string(),
@@ -2089,6 +2168,7 @@ impl Default for AppSettings {
             learn_from_edits: true,
             fix_sound_alikes: true,
             restore_clipboard: true,
+            show_paste_notice: false,
             terminal_paste: TerminalPaste::default(),
             terminal_process_names: default_terminal_processes(),
             guard_focus_change: true,
@@ -2099,6 +2179,7 @@ impl Default for AppSettings {
             cancel_hotkey: None,
             use_custom_hotkey: false,
             dictation_shortcuts: DictationShortcut::STANDARD.to_vec(),
+            dictation_translation: None,
             show_floating_hud: true,
             has_completed_onboarding: false,
         }
@@ -2457,11 +2538,20 @@ impl<'de> Deserialize<'de> for AppSettings {
         if let Some(x) = decode_field(obj, "palette") {
             s.palette = x;
         }
+        // There is only the pearl now. Who had chosen one of the older colours gets the ball closest to it.
+        let closest = match s.palette {
+            AppPalette::WhiteOrange => PearlColour::Amber,
+            AppPalette::WhiteViolet => PearlColour::Violet,
+            AppPalette::WhiteBlue => PearlColour::Sea,
+            AppPalette::Pearl | AppPalette::MonoWarmGray => s.pearl,
+        };
+        s.pearl = decode_field(obj, "pearl").unwrap_or(closest);
+        s.palette = AppPalette::Pearl;
+        if let Some(x) = decode_field(obj, "recordingLook") {
+            s.recording_look = x;
+        }
         if let Some(x) = decode_field(obj, "appearanceMode") {
             s.appearance_mode = x;
-        }
-        if let Some(x) = decode_field(obj, "prefersLargeText") {
-            s.prefers_large_text = x;
         }
         if let Some(x) = decode_field(obj, "asrMode") {
             s.asr_mode = x;
@@ -2681,6 +2771,9 @@ impl<'de> Deserialize<'de> for AppSettings {
         if let Some(x) = decode_field(obj, "restoreClipboard") {
             s.restore_clipboard = x;
         }
+        if let Some(x) = decode_field(obj, "showPasteNotice") {
+            s.show_paste_notice = x;
+        }
         if let Some(x) = decode_field(obj, "terminalPaste") {
             s.terminal_paste = x;
         }
@@ -2700,6 +2793,7 @@ impl<'de> Deserialize<'de> for AppSettings {
         if let Some(saved) = decode_field(obj, "dictationShortcuts") {
             s.dictation_shortcuts = DictationShortcut::restored(saved);
         }
+        s.dictation_translation = decode_field(obj, "dictationTranslation");
         s.hotkey_mode = if s.active_hotkey().map_or(s.hotkey_preset == HotkeyPreset::RightOptionHold, |k| k.hold) {
             HotkeyTriggerMode::PushToTalk
         } else {

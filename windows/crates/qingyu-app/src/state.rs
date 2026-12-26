@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -15,11 +15,11 @@ use qingyu_core::{
     set_interface_language, should_auto_check, ui_text,
     ui_text_fmt, ASREngineMode, ASRError, AppPalette, AppSettings, AppearanceMode, AssociationItem,
     AssociationRule, CandidateItem, CandidateSession, CandidateStyle, ChineseFormatter,
-    CloudASRConfig, CommitStyle, CredentialStorageMode, DictationAction, DictationPipeline, EditKind, EditResult,
+    CloudASRConfig, CommitStyle, CredentialStorageMode, DictationAction, DictationPipeline, EditKind, EditPair, EditResult,
     EngineEndpoint, EngineHealth, EngineLocation, FocusGuard, FocusTarget, FormatOutput, HUDPosition,
     HistoryRecord, CustomHotkey, HotkeyPreset, ImportPreviewResult, InsertionDecision, InterfaceLanguage,
     LearnedCorrection, LexiconCategory, LexiconDoubt, LexiconEntry, LexiconStore, LocalASRInstallation, LocalLLMProbeResult,
-    LocalQwenASRClient, LocalServiceState, OpenAICompatibleLLMRewriteProvider, PendingDraft, ProcessTextRequest,
+    LocalQwenASRClient, LocalServiceState, OpenAICompatibleLLMRewriteProvider, PearlColour, PendingDraft, ProcessTextRequest,
     ReleaseInfo, RewriteError, RewritePresetCatalog, RewriteProviderConfig, RewriteResult,
     RewriteTestOutcome, RewriteTriggerMode, RuleSessionOptions, SceneMode, SecretSlot, SecretStore,
     StoreSnapshot, TextDiff, UiPreferences, UpdateCheckError, VolcengineAuthMode, RELEASE_PAGE_URL,
@@ -48,8 +48,8 @@ const MAX_UNDO_STEPS: usize = 20;
 pub enum AppTab {
     #[default]
     Sandbox,
+    Shortcuts,
     Lexicon,
-    Associations,
     Modes,
     Engines,
     Theme,
@@ -60,8 +60,8 @@ pub enum AppTab {
 impl AppTab {
     pub const ALL: [Self; 8] = [
         Self::Sandbox,
+        Self::Shortcuts,
         Self::Lexicon,
-        Self::Associations,
         Self::Modes,
         Self::Engines,
         Self::Theme,
@@ -72,21 +72,21 @@ impl AppTab {
     pub fn title(self) -> String {
         match self {
             Self::Sandbox => ui_text("试写与浮窗"),
-            Self::Lexicon => ui_text("词库管理"),
-            Self::Associations => ui_text("联想与短语"),
+            Self::Shortcuts => ui_text("快捷键与翻译"),
+            Self::Lexicon => ui_text("行为联想及词库"),
             Self::Modes => ui_text("场景与排版"),
             Self::Engines => ui_text("识别与润色"),
             Self::Theme => ui_text("主题"),
             Self::History => ui_text("历史记录"),
-            Self::Permissions => ui_text("权限与快捷键"),
+            Self::Permissions => ui_text("权限与隐私"),
         }
     }
 
     pub fn icon(self) -> Icon {
         match self {
             Self::Sandbox => Icon::Sandbox,
+            Self::Shortcuts => Icon::Keyboard,
             Self::Lexicon => Icon::Lexicon,
-            Self::Associations => Icon::Associations,
             Self::Modes => Icon::Modes,
             Self::Engines => Icon::Engines,
             Self::Theme => Icon::Theme,
@@ -94,6 +94,14 @@ impl AppTab {
             Self::Permissions => Icon::Permissions,
         }
     }
+}
+
+/// What is folded away under one line on the page of words.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum LexiconFold {
+    Suggestions,
+    Words(LexiconCategory),
+    Rules,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -316,6 +324,7 @@ pub struct LastInjection {
     pub target: Option<FocusSnapshot>,
     pub expected_after_caret: Option<CaretRange>,
     pub can_undo: bool,
+    pub may_observe_replacement: bool,
     pub location: EngineLocation,
     pub history_record_id: Option<Uuid>,
 }
@@ -543,7 +552,9 @@ pub enum AppMsg {
         result: Result<(), String>,
     },
     /// What became of the text we typed, reported by the edit observer.
-    Corrected(Vec<EditResult>),
+    Corrected(u64, Vec<EditResult>),
+    /// The polish model has looked at these corrections. The flag is `EditResult::hasty`.
+    Judged(u64, Vec<EditPair>, bool),
     DoubtsFound {
         request: u64,
         doubts: Vec<LexiconDoubt>,
@@ -557,7 +568,7 @@ pub struct PreviewConfig {
     pub dark: bool,
     pub language: InterfaceLanguage,
     pub palette: AppPalette,
-    pub large_text: bool,
+    pub pearl: PearlColour,
     /// Height of the settings pages, to look at content below the fold.
     pub page_height: Option<f32>,
 }
@@ -595,7 +606,6 @@ impl Default for EnginesUiState {
 pub struct PreviewRunner {
     pub output_dir: PathBuf,
     pub screens: Vec<&'static str>,
-    pub large_text: bool,
     pub page_height: Option<f32>,
     pub current_index: usize,
     pub settle_frames: u32,
@@ -625,21 +635,25 @@ impl PreviewRunner {
             "onboarding",
             "hud_showcase",
             "panels_showcase",
+            "panels_translating",
             "permissions",
             "modes",
             "theme",
-            "associations",
+            "lexicon_open",
             "history",
             "history_revision",
             "hud_shortcuts",
-            "permissions_shortcuts",
+            "shortcuts",
+            "shortcuts_added",
+            "sandbox_translation",
             "learning_notice",
+            "sandbox_listening",
+            "recording_looks",
         ];
         Self {
             output_dir,
             screens,
             page_height: None,
-            large_text: false,
             current_index: 0,
             settle_frames: 0,
             screenshot_sent: false,
@@ -652,24 +666,22 @@ impl PreviewRunner {
 
     pub fn desired_size(screen: &str) -> egui::Vec2 {
         match screen {
-            "hud_showcase" => egui::vec2(1190.0, 1148.0),
-            "panels_showcase" => egui::vec2(960.0, 680.0),
+            "hud_showcase" => egui::vec2(1190.0, 1172.0),
+            "panels_showcase" | "panels_translating" => egui::vec2(960.0, 850.0),
             "hud_shortcuts" => egui::vec2(1190.0, 560.0),
             "learning_notice" => egui::vec2(520.0, 230.0),
-            "permissions_shortcuts" => egui::vec2(1180.0, 1000.0),
+            "recording_looks" => egui::vec2(1190.0, 640.0),
+            "shortcuts_added" => egui::vec2(1180.0, 1080.0),
             "onboarding" => egui::vec2(980.0, 740.0),
-            "sandbox" => crate::MAIN_WINDOW_SIZE,
+            "sandbox" | "sandbox_translation" | "sandbox_listening" => crate::MAIN_WINDOW_SIZE,
             _ => egui::vec2(1180.0, 780.0),
         }
     }
 
     pub fn size_of(&self, screen: &str) -> egui::Vec2 {
-        let mut size = Self::desired_size(screen);
-        if self.large_text && screen == "hud_showcase" {
-            size += egui::vec2(120.0, 130.0);
-        }
+        let size = Self::desired_size(screen);
         match (screen, self.page_height) {
-            ("sandbox" | "onboarding" | "hud_showcase" | "hud_shortcuts" | "learning_notice" | "panels_showcase", _) | (_, None) => size,
+            ("sandbox" | "onboarding" | "hud_showcase" | "hud_shortcuts" | "learning_notice" | "recording_looks" | "panels_showcase" | "panels_translating", _) | (_, None) => size,
             (_, Some(height)) => egui::vec2(size.x, height),
         }
     }
@@ -755,11 +767,11 @@ pub struct AppState {
     pub preserved_audio_sandbox: bool,
     pub preserved_audio_delete_on_success: bool,
     pub preserved_audio_destination: Option<AudioDestination>,
-    pub in_flight_owned_audio: std::collections::HashSet<PathBuf>,
+    pub in_flight_owned_audio: HashSet<PathBuf>,
     pub recovered_audio_files: Vec<RecoveredAudio>,
     finishing: HashMap<Uuid, FinishingDictation>,
     /// Text from a private app that was never inserted: (app, text). Memory only, never on disk.
-    pub unconfirmed_private_text: Option<(String, String)>,
+    pub unconfirmed_private_text: std::collections::VecDeque<(String, String)>,
     interruption_notice: Option<String>,
     seen_persistence_failures: u64,
     theme_preview_cache: Option<(InterfaceLanguage, CandidateSession)>,
@@ -778,7 +790,7 @@ pub struct AppState {
     // Lexicon
     pub lexicon_search: String,
     pub lexicon_focus_search: bool,
-    pub lexicon_category: Option<LexiconCategory>,
+    pub lexicon_open: HashSet<LexiconFold>,
     pub lexicon_conflicts_only: bool,
     pub selected_lexicon_id: Option<Uuid>,
     pub lexicon_undo_stack: Vec<StoreSnapshot>,
@@ -787,6 +799,8 @@ pub struct AppState {
 
     // Automatic learning
     pub(crate) edit_observer: Option<EditObserver>,
+    pub(crate) learning_epoch: u64,
+    pub(crate) judgments: Vec<tokio::task::JoinHandle<()>>,
     /// Words only the owner can decide about.
     pub doubts: Vec<LexiconDoubt>,
     pub(crate) doubts_request: u64,
@@ -794,8 +808,6 @@ pub struct AppState {
     pub(crate) lexicon_was_open: bool,
 
     // Associations
-    pub assoc_search: String,
-    pub assoc_category_filter: Option<String>,
     pub assoc_preview_input: String,
     pub assoc_adding: bool,
     pub assoc_new_trigger: String,
@@ -901,7 +913,7 @@ impl AppState {
         if let Some(cfg) = preview_cfg {
             raw_store.ui_preferences.interface_language = cfg.language;
             raw_store.settings.palette = cfg.palette;
-            raw_store.settings.prefers_large_text = cfg.large_text;
+            raw_store.settings.pearl = cfg.pearl;
             raw_store.settings.has_completed_onboarding = true;
             set_interface_language(cfg.language);
         } else {
@@ -1022,7 +1034,7 @@ impl AppState {
             in_flight_owned_audio: std::collections::HashSet::new(),
             recovered_audio_files: Vec::new(),
             finishing: HashMap::new(),
-            unconfirmed_private_text: None,
+            unconfirmed_private_text: Default::default(),
             interruption_notice: None,
             seen_persistence_failures: 0,
             theme_preview_cache: None,
@@ -1037,19 +1049,19 @@ impl AppState {
             sandbox_initialized: false,
             lexicon_search: String::new(),
             lexicon_focus_search: false,
-            lexicon_category: None,
+            lexicon_open: HashSet::new(),
             lexicon_conflicts_only: false,
             selected_lexicon_id: None,
             lexicon_undo_stack: Vec::new(),
             lexicon_editor: None,
             lexicon_import: None,
             edit_observer: None,
+            learning_epoch: 0,
+            judgments: Vec::new(),
             doubts: Vec::new(),
             doubts_request: 0,
             waiting_notice: None,
             lexicon_was_open: false,
-            assoc_search: String::new(),
-            assoc_category_filter: None,
             assoc_preview_input: "明天下午三点半开产品评审会。".to_string(),
             assoc_adding: false,
             assoc_new_trigger: String::new(),
@@ -1113,7 +1125,6 @@ impl AppState {
             preview: preview_dir.map(|dir| {
                 let mut runner = PreviewRunner::new(dir);
                 runner.page_height = preview_cfg.and_then(|cfg| cfg.page_height);
-                runner.large_text = preview_cfg.is_some_and(|cfg| cfg.large_text);
                 runner
             }),
         };
@@ -1234,7 +1245,10 @@ impl AppState {
     }
 
     pub fn theme(&self) -> Theme {
-        Theme::new(self.settings.palette, self.is_dark(), self.settings.prefers_large_text)
+        Theme {
+            recording_look: self.settings.recording_look,
+            ..Theme::new(self.settings.palette, self.settings.pearl, self.is_dark())
+        }
     }
 
     pub fn current_engine_location(&self) -> EngineLocation {
@@ -1320,10 +1334,17 @@ impl AppState {
         if self.preview.is_some() {
             return false;
         }
-        if self.is_floating_panel_visible && !self.hud_mode.is_hidden() {
-            return true;
-        }
-        self.launcher != LauncherState::Closed
+        self.shows_live_hud() || self.launcher != LauncherState::Closed
+    }
+
+    pub fn shows_live_hud(&self) -> bool {
+        self.is_floating_panel_visible && !self.hud_mode.is_hidden() && !self.is_quietly_done()
+    }
+
+    /// The text is in place and there is nothing to choose, so nobody needs to be told.
+    pub fn is_quietly_done(&self) -> bool {
+        matches!(&self.hud_mode, HUDMode::Committed(toast)
+            if !self.settings.show_paste_notice && toast.is_paste_request() && toast.late_polished_text.is_none())
     }
 
     pub fn demo_samples() -> Vec<DemoSample> {
@@ -1454,6 +1475,8 @@ impl AppState {
 
         self.lexicon_undo_stack.push(StoreSnapshot::Entries {
             label: ui_text("示例撤销"),
+            learned: self.learned.clone(),
+            after: Some((self.entries.clone(), self.learned.clone())),
             entries: self.entries.clone(),
         });
 
@@ -1472,10 +1495,18 @@ impl AppState {
         self.engine_show_local_advanced = false;
         self.settings.local_qwen_url = LocalQwenASRClient::SHARED_ADDRESS.to_owned();
         match screen {
-            "sandbox" => {
+            "sandbox" | "sandbox_translation" | "sandbox_listening" => {
                 self.selected_tab = AppTab::Sandbox;
+                if screen == "sandbox_translation" {
+                    self.settings.dictation_shortcuts = AppSettings::default().dictation_shortcuts;
+                    let action = DictationAction::Translate(qingyu_core::TranslationLanguage::English);
+                    self.settings.set_hotkey_for(action, Some(CustomHotkey { key: 163, modifiers: 0, hold: true }));
+                }
                 self.settings.asr_mode = ASREngineMode::LocalQwenHTTP;
                 self.settings.commit_style = CommitStyle::CandidateBar;
+                if screen == "sandbox_listening" {
+                    self.hud_mode = HUDMode::Recording { app_name: ui_text("试写与浮窗"), scene: SceneMode::General, location: EngineLocation::Local };
+                }
                 self.engine_health = EngineHealth::new(
                     true,
                     EngineLocation::Local,
@@ -1556,7 +1587,6 @@ impl AppState {
             "lexicon" | "lexicon_learning" => {
                 self.settings.ai_polish_enabled = false;
                 self.selected_tab = AppTab::Lexicon;
-                self.selected_lexicon_id = self.entries.get(2).map(|e| e.id);
                 if screen == "lexicon_learning" {
                     self.seed_learning_preview();
                 }
@@ -1586,7 +1616,11 @@ impl AppState {
                     Some(qingyu_core::LocalServiceState::Offline),
                 );
             }
-            "panels_showcase" | "hud_showcase" => {
+            "panels_showcase" | "panels_translating" | "hud_showcase" => {
+                let translating = screen == "panels_translating";
+                self.settings.dictation_translation = translating.then_some(qingyu_core::TranslationLanguage::English);
+                self.settings.ai_polish_enabled = translating;
+                self.settings.rewrite_tone_style = if translating { qingyu_core::RewriteToneStyle::Warm } else { qingyu_core::RewriteToneStyle::None };
                 self.settings.asr_mode = ASREngineMode::LocalQwenHTTP;
                 self.settings.commit_style = CommitStyle::DirectWithUndo;
                 self.launcher = LauncherState::Compact;
@@ -1599,14 +1633,18 @@ impl AppState {
                     Some(qingyu_core::LocalServiceState::Shared),
                 );
             }
-            "permissions" | "permissions_shortcuts" => {
-                self.selected_tab = AppTab::Permissions;
-                if screen == "permissions_shortcuts" {
+            "permissions" | "shortcuts" | "shortcuts_added" => {
+                self.settings.dictation_shortcuts = AppSettings::default().dictation_shortcuts;
+                self.selected_tab = if screen == "permissions" { AppTab::Permissions } else { AppTab::Shortcuts };
+                if screen == "shortcuts_added" {
                     use qingyu_core::{RewriteToneStyle::{Strict, Warm}, TranslationLanguage::{English, Japanese}};
                     for (i, action) in [DictationAction::Translate(English), DictationAction::Style(Warm),
                                         DictationAction::Translate(Japanese), DictationAction::Style(Strict)].into_iter().enumerate() {
                         self.settings.set_hotkey_for(action, Some(CustomHotkey { key: 49 + i as u16, modifiers: 2, hold: i == 1 }));
                     }
+                    let key = |key, modifiers, hold| Some(CustomHotkey { key, modifiers, hold });
+                    self.settings.set_hotkey_for(DictationAction::TranslateInStyle(English, Warm), key(163, 0, true));
+                    self.settings.set_hotkey_for(DictationAction::TranslateInStyle(Japanese, Strict), key(53, 2, false));
                 }
                 self.settings.asr_mode = ASREngineMode::LocalQwenHTTP;
                 self.engine_health = EngineHealth::new(
@@ -1620,7 +1658,11 @@ impl AppState {
             }
             "modes" => self.selected_tab = AppTab::Modes,
             "theme" => self.selected_tab = AppTab::Theme,
-            "associations" => self.selected_tab = AppTab::Associations,
+            "lexicon_open" => {
+                self.selected_tab = AppTab::Lexicon;
+                self.selected_lexicon_id = self.entries.iter().find(|e| e.term == "GitHub").map(|e| e.id);
+                self.lexicon_open.extend([LexiconFold::Words(LexiconCategory::Tech), LexiconFold::Rules]);
+            }
             "history" => self.selected_tab = AppTab::History,
             "history_revision" => {
                 self.selected_tab = AppTab::History;
@@ -1638,6 +1680,9 @@ impl AppState {
 
     pub fn sync_from_store(&mut self) {
         if let Ok(guard) = self.store.lock() {
+            if let Some(edit) = self.lexicon_undo_stack.last_mut() {
+                edit.finish(&guard);
+            }
             self.settings = guard.settings.clone();
             self.ui_preferences = guard.ui_preferences.clone();
             self.entries = guard.entries.clone();
@@ -1648,6 +1693,13 @@ impl AppState {
     }
 
     pub fn persist_settings(&mut self) {
+        let reset_learning = self.store.lock().is_ok_and(|s|
+            s.settings.learn_from_edits != self.settings.learn_from_edits
+                || s.settings.private_app_bundle_ids != self.settings.private_app_bundle_ids);
+        if reset_learning {
+            self.discard_edit_tracking();
+            if self.system_hooks_enabled && self.settings.learn_from_edits { self.start_edit_observer(); }
+        }
         if self.xasr_preview.is_some() && (!self.can_preview_xasr() || !self.settings.xasr_inline_preview
             || self.settings.commit_style != CommitStyle::DirectWithUndo
             || self.recording_destination.as_ref().is_some_and(|d| !d.permits(&self.current_audio_destination(self.recording_in_sandbox)))) {
@@ -1929,8 +1981,10 @@ impl AppState {
                             };
                             self.recording_action = action;
                             let is_empty = matches!(err, ASRError::EmptyTranscript);
-                            let can_retry = !is_empty && (delete_on_success || audio_path.is_file());
-                            if is_empty {
+                            // A long empty transcript may indicate an engine failure, not silence.
+                            let discard = is_empty && self.preserved_audio_duration_ms < 10_000;
+                            let can_retry = !discard && (delete_on_success || audio_path.is_file());
+                            if discard {
                                 if delete_on_success {
                                     AudioRecorder::cleanup_file(&audio_path);
                                 }
@@ -1957,7 +2011,7 @@ impl AppState {
                                 title,
                                 message: err.to_string(),
                                 location: loc,
-                                can_retry_audio: can_retry && !matches!(kind, HUDErrorKind::EmptyTranscript),
+                                can_retry_audio: can_retry,
                                 can_retry_recording: matches!(kind, HUDErrorKind::EmptyTranscript),
                                 can_open_mic_settings: false,
                                 can_recheck_engine: can_recheck,
@@ -2503,7 +2557,12 @@ impl AppState {
                         }
                     }
                 }
-                AppMsg::Corrected(results) => self.learn_from(results),
+                AppMsg::Corrected(epoch, results) => {
+                    if epoch == self.learning_epoch { self.learn_from(results); }
+                }
+                AppMsg::Judged(epoch, pairs, hasty) => {
+                    if epoch == self.learning_epoch { self.learn_pairs(&pairs, hasty, true); }
+                }
                 AppMsg::DoubtsFound { request, doubts } => self.doubts_found(request, doubts),
                 AppMsg::Hotkey(ev) => match ev {
                     HotkeyEvent::CancelCapture => self.end_hotkey_capture(),
@@ -2546,7 +2605,12 @@ impl AppState {
                     // Releasing the key held to talk ends the recording as usual.
                     HotkeyEvent::ActionDuringHold(action) => { self.switch_action(action); }
                     HotkeyEvent::ToggledDuringHold => {
-                        if self.recorder.is_recording() { self.recording_action = None; } else { self.toggle_recording(false); }
+                        if self.recorder.is_recording() {
+                            let bundle_id = self.locked_focus.as_ref().map(|f| f.target.bundle_id.clone()).unwrap_or_default();
+                            self.recording_action = self.everyday_action(&bundle_id);
+                        } else {
+                            self.toggle_recording(false);
+                        }
                     }
                 },
                 AppMsg::Tray(ev) => match ev {
@@ -2635,6 +2699,11 @@ impl AppState {
         self.recorder.is_recording()
     }
 
+    /// For the ordinary key. It keeps working in private apps, where nothing is sent to a model.
+    pub fn everyday_action(&self, bundle_id: &str) -> Option<DictationAction> {
+        self.settings.everyday_action().filter(|_| !self.settings.is_private_app(bundle_id))
+    }
+
     fn action_problem(&self, bundle_id: &str) -> Option<String> {
         if self.settings.is_private_app(bundle_id) {
             return Some(ui_text("隐私应用里的内容不发给大模型"));
@@ -2675,6 +2744,7 @@ impl AppState {
 
         // Checked before the microphone opens, so nobody dictates a passage that cannot be handled.
         let bundle_id = focus.as_ref().map(|f| f.target.bundle_id.clone()).unwrap_or_default();
+        let action = action.or_else(|| self.everyday_action(&bundle_id));
         if let Some((action, problem)) = action.and_then(|a| Some((a, self.action_problem(&bundle_id)?))) {
             self.set_aside_unfinished();
             self.hud_mode = HUDMode::Error(HUDErrorInfo {
@@ -2860,19 +2930,22 @@ impl AppState {
         self.save_uninserted(&session, &text, ui_text("上一段文字尚未上屏，已保存到历史记录"));
     }
 
-    fn save_uninserted(&mut self, session: &CandidateSession, text: &str, notice: String) {
-        if session.is_private_app {
-            self.unconfirmed_private_text = Some((session.active_app_name.clone(), text.to_owned()));
-            return;
+    fn save_uninserted(&mut self, session: &CandidateSession, text: &str, notice: String) -> bool {
+        if session.is_private_app || self.settings.is_private_app(&session.active_bundle_id) {
+            self.unconfirmed_private_text.push_back((session.active_app_name.clone(), text.to_owned()));
+            return true;
         }
         // Not `last_history_record_id`: undo and "restore original" must keep pointing at the last insertion.
         let record = Self::history_record(session, &session.raw_text, text, session.primary_style);
-        if let Ok(mut store) = self.store.lock() {
+        let saved = self.store.lock().is_ok_and(|mut store| {
             store.record_usage(text);
-            store.append_history(record);
-        }
+            store.append_history(record)
+        });
         self.sync_from_store();
-        self.show_banner(notice, false);
+        if saved {
+            self.show_banner(notice, false);
+        }
+        saved
     }
 
     fn keep_unrecognized(&mut self, mut audio: RecoveredAudio) {
@@ -2933,13 +3006,16 @@ impl AppState {
     fn finish_in_background(&mut self, audio: RecoveredAudio, result: Result<(CandidateSession, bool), ASRError>) {
         match result {
             Ok((session, _)) => {
-                AudioRecorder::cleanup_file(&audio.path);
                 let text = session.edited_text.clone();
-                if !text.trim().is_empty() {
-                    self.save_uninserted(&session, &text, ui_text("上一段听写已保存到历史记录"));
+                if !text.trim().is_empty()
+                    && self.save_uninserted(&session, &text, ui_text("上一段听写已保存到历史记录")) {
+                    AudioRecorder::cleanup_file(&audio.path);
+                } else {
+                    self.keep_unrecognized(audio);
+                    self.show_banner(ui_text("上一段录音识别失败，录音已保留"), false);
                 }
             }
-            Err(ASRError::EmptyTranscript) => AudioRecorder::cleanup_file(&audio.path),
+            Err(ASRError::EmptyTranscript) if audio.duration_ms < 10_000 => AudioRecorder::cleanup_file(&audio.path),
             Err(_) => {
                 self.keep_unrecognized(audio);
                 self.show_banner(ui_text("上一段录音识别失败，录音已保留"), false);
@@ -3548,6 +3624,7 @@ impl AppState {
                 target: None,
                 expected_after_caret: None,
                 can_undo: true,
+                may_observe_replacement: false,
                 location: session.engine_location,
                 history_record_id: hid,
             });
@@ -3700,7 +3777,9 @@ impl AppState {
                 let hid = self.last_history_record_id;
                 let note = target.target.app_name.clone();
                 // Corrections of a translation say nothing about what was heard.
-                if session.action.and_then(DictationAction::language).is_none() && !session.is_private_app {
+                let may_observe_replacement = session.action.and_then(DictationAction::language).is_none()
+                    && !session.is_private_app && !self.settings.is_private_app(&target.target.bundle_id);
+                if may_observe_replacement {
                     self.watch_edits(&text, &raw_text, &target);
                 }
                 self.last_injection = Some(LastInjection {
@@ -3712,6 +3791,7 @@ impl AppState {
                     target: Some(target),
                     expected_after_caret,
                     can_undo,
+                    may_observe_replacement,
                     location: session.engine_location,
                     history_record_id: hid,
                 });
@@ -4030,7 +4110,9 @@ impl AppState {
                         &self.settings.terminal_process_names,
                     );
                     if matches!(outcome, InjectionOutcome::PasteRequested { .. }) {
-                        self.watch_edits(replacement, &last.raw_text, target);
+                        if last.may_observe_replacement {
+                            self.watch_edits(replacement, &last.raw_text, target);
+                        }
                         if let Some(hid) = last.history_record_id {
                             self.update_history_record(hid, replacement, history_style);
                         }
@@ -4361,7 +4443,7 @@ impl AppState {
         final_text: &str,
         style: CandidateStyle,
     ) {
-        if session.is_private_app || final_text.trim().is_empty() {
+        if session.is_private_app || self.settings.is_private_app(&session.active_bundle_id) || final_text.trim().is_empty() {
             self.last_history_record_id = None;
             return;
         }
@@ -4429,15 +4511,29 @@ impl AppState {
         let label = undo_label_text(match &snap {
             StoreSnapshot::Entries { label, .. } | StoreSnapshot::Associations { label, .. } => label,
         });
-        if let Ok(mut guard) = self.store.lock() {
-            guard.restore_snapshot(snap);
+        let error = {
+            let Ok(mut guard) = self.store.lock() else { self.lexicon_undo_stack.push(snap); return };
+            if guard.restore_snapshot(snap.clone()) { None } else { guard.last_persistence_error.clone() }
+        };
+        if let Some(error) = error {
+            self.lexicon_undo_stack.push(snap);
+            self.show_banner(error, false);
+            return;
         }
         self.sync_from_store();
+        self.refresh_doubts();
         self.show_banner(ui_text_fmt("已撤销：{0}", &[&label]), false);
+    }
+
+    pub fn toggle_lexicon_fold(&mut self, fold: LexiconFold) {
+        if !self.lexicon_open.remove(&fold) {
+            self.lexicon_open.insert(fold);
+        }
     }
 
     pub fn save_entry(&mut self, entry: LexiconEntry) {
         let term = entry.term.clone();
+        self.lexicon_open.insert(LexiconFold::Words(entry.category));
         self.push_undo_entries(ui_text_fmt("保存「{0}」", &[&term]));
         if let Ok(mut guard) = self.store.lock() {
             guard.upsert_entry(entry);
@@ -4481,6 +4577,7 @@ impl AppState {
     }
 
     pub fn learn_pair(&mut self, wrong: &str, right: &str) {
+        self.push_undo_entries(ui_text_fmt("已记住：{0} → {1}", &[wrong, right]));
         if let Ok(mut guard) = self.store.lock() {
             guard.learn_correction(wrong, right, LexiconCategory::Custom);
         }
@@ -4987,6 +5084,43 @@ impl AppState {
         self.open_main_tab = Some(AppTab::Engines);
     }
 
+    fn ask_for_rewrite_service(&mut self) {
+        self.open_rewrite_settings();
+        let preset = self.settings.active_rewrite_preset();
+        let title = preset.localized_short_title();
+        let msg = if preset.is_local {
+            ui_text_fmt("请先在下方选择或填写 {0} 模型", &[&title])
+        } else {
+            ui_text_fmt("请先在下方填写 {0} API Key 或复用已有 ASR Key", &[&title])
+        };
+        self.show_banner(msg, false);
+    }
+
+    /// None inserts what was said. Without a service it changes nothing and returns `true`,
+    /// as the main window should be raised to finish setup.
+    pub fn choose_everyday_translation(&mut self, language: Option<qingyu_core::TranslationLanguage>) -> bool {
+        if language.is_some() {
+            self.refresh_all_llm_secret_presence();
+            if !self.pipeline.is_rewrite_configured(None, None) {
+                self.ask_for_rewrite_service();
+                return true;
+            }
+        }
+        self.settings.dictation_translation = language;
+        self.persist_settings();
+        false
+    }
+
+    /// A tone needs AI polish, so choosing one turns that on. Returns the same as `toggle_ai_polish`.
+    pub fn choose_everyday_tone(&mut self, tone: qingyu_core::RewriteToneStyle) -> bool {
+        if tone != qingyu_core::RewriteToneStyle::None && !self.settings.ai_polish_enabled && self.toggle_ai_polish(true) {
+            return true;
+        }
+        self.settings.rewrite_tone_style = tone;
+        self.persist_settings();
+        false
+    }
+
     /// Toggles AI backend polishing. Returns `true` if the main window should be raised to finish setup.
     pub fn toggle_ai_polish(&mut self, enabled: bool) -> bool {
         if enabled {
@@ -4995,15 +5129,7 @@ impl AppState {
                 self.settings.ai_polish_enabled = false;
                 self.settings.sync_legacy_rewrite_fields(None);
                 self.persist_settings();
-                self.open_rewrite_settings();
-                let preset = self.settings.active_rewrite_preset();
-                let title = preset.localized_short_title();
-                let msg = if preset.is_local {
-                    ui_text_fmt("请先在下方选择或填写 {0} 模型", &[&title])
-                } else {
-                    ui_text_fmt("请先在下方填写 {0} API Key 或复用已有 ASR Key", &[&title])
-                };
-                self.show_banner(msg, false);
+                self.ask_for_rewrite_service();
                 return true;
             }
             self.settings.ai_polish_enabled = true;
@@ -5601,7 +5727,7 @@ impl AppState {
         self.persist_settings();
     }
 
-    /// Clears the key of the two shortcuts that are always listed, and removes any other.
+    /// Clears the key of a shortcut that is always listed, and removes any other.
     pub fn remove_shortcut(&mut self, action: DictationAction) {
         self.settings.remove_shortcut(action);
         self.end_hotkey_capture();
@@ -5690,9 +5816,9 @@ impl AppState {
     }
 
     pub fn copy_unconfirmed_private_text(&mut self) {
-        let Some((_, text)) = self.unconfirmed_private_text.clone() else { return };
+        let Some((_, text)) = self.unconfirmed_private_text.front().cloned() else { return };
         if self.copy_text(&text) {
-            self.unconfirmed_private_text = None;
+            self.unconfirmed_private_text.pop_front();
             self.show_banner(ui_text("已复制到剪贴板"), false);
         } else {
             self.show_banner(ui_text("剪贴板写入失败，请重试"), false);
@@ -5738,7 +5864,7 @@ impl AppState {
             || self.preserved_audio_path.is_some()
             || self.history_draft.is_some()
             || !self.finishing.is_empty()
-            || self.unconfirmed_private_text.is_some()
+            || !self.unconfirmed_private_text.is_empty()
             || self.recovered_audio_files.iter().any(|a| AudioRecorder::is_private_recording(&a.path))
     }
 
@@ -5979,7 +6105,7 @@ impl AppState {
     }
 
     pub fn shutdown(&mut self) {
-        self.edit_observer = None;
+        self.discard_edit_tracking();
         self.end_xasr_preview();
         self.preserve_pending_direct_polish();
         self.set_aside_unfinished();
@@ -6137,7 +6263,7 @@ mod tests {
             dark: false,
             language: InterfaceLanguage::ZhHans,
             palette: AppPalette::MonoWarmGray,
-            large_text: false,
+            pearl: qingyu_core::PearlColour::Dawn,
             page_height: None,
         }), false)
     }
@@ -6425,6 +6551,46 @@ mod tests {
     }
 
     #[test]
+    fn the_ordinary_key_translates_when_the_panel_says_so() {
+        use qingyu_core::{DictationAction::{Translate, TranslateInStyle}, RewriteToneStyle::{self, Warm}, TranslationLanguage::English};
+        let (language, requests) = chat(200, "See you on Monday, take care!", 600);
+        let mut state = shortcut_state(service(200, "嗯，我们周一见。".into(), 0).0, Some(language));
+        state.settings.rewrite_direct_timeout_seconds = 0.5;
+        assert!(!state.choose_everyday_translation(Some(English)));
+        assert_eq!(state.everyday_action(""), Some(Translate(English)));
+        assert!(!state.choose_everyday_tone(Warm) && state.settings.ai_polish_enabled, "a tone needs AI polish");
+        assert_eq!(state.everyday_action(PRIVATE_APP), None, "nothing leaves a private app");
+        let action = state.everyday_action("notepad.exe");
+        assert_eq!(action, Some(TranslateInStyle(English, Warm)));
+        dictate(&mut state, action, None);
+        wait(&mut state, |s| !s.sandbox_text.is_empty());
+        assert_eq!(state.sandbox_text, "See you on Monday, take care!");
+        let sent = requests.try_recv().unwrap();
+        assert!(sent.contains("英文") && sent.contains("温暖亲和"));
+        assert!(requests.try_recv().is_err(), "one request does both");
+
+        state.choose_everyday_tone(RewriteToneStyle::None);
+        assert_eq!(state.store.lock().unwrap().settings.everyday_action(), Some(Translate(English)));
+        state.choose_everyday_translation(None);
+        assert_eq!(state.everyday_action(""), None);
+    }
+
+    #[test]
+    fn the_panel_changes_nothing_without_a_service() {
+        use qingyu_core::{RewriteToneStyle, TranslationLanguage::English};
+        let mut state = shortcut_state(service(200, "x".into(), 0).0, None);
+        state.settings.rewrite_tone_style = RewriteToneStyle::None;
+        assert!(state.choose_everyday_translation(Some(English)) && state.settings.dictation_translation.is_none());
+        assert!(state.choose_everyday_tone(RewriteToneStyle::Warm) && !state.settings.ai_polish_enabled);
+        assert_eq!((state.settings.rewrite_tone_style, state.selected_tab), (RewriteToneStyle::None, AppTab::Engines));
+
+        // The service went away later: say so before recording.
+        state.settings.dictation_translation = Some(English);
+        state.begin_recording(true, None, None);
+        assert!(matches!(state.hud_mode, HUDMode::Error(_)) && !state.recorder.is_recording());
+    }
+
+    #[test]
     fn a_failed_style_never_types_the_original() {
         // The last reply changes the time, which the check for facts refuses.
         for (status, text) in [(500, ""), (200, ""), (200, "我们8点见哦")] {
@@ -6529,6 +6695,38 @@ mod tests {
     }
 
     #[test]
+    fn long_empty_transcript_keeps_retry_audio() {
+        let mut state = preview_state();
+        let (id, audio) = transcribing(&mut state, "rec-");
+        state.active_transcription_audio.as_mut().unwrap().1 = 45000;
+        state.preserved_audio_duration_ms = 45000;
+        std::fs::write(&audio, vec![1u8; 44 + 45 * 32000]).unwrap();
+        finish(&mut state, id, &audio, Err(ASRError::EmptyTranscript));
+        let kept = audio.is_file() || !state.recovered_audio_files.is_empty();
+        state.shutdown();
+        assert!(kept, "45-second recording lost on empty result");
+    }
+
+    #[test]
+    fn background_save_failure_keeps_retry_audio() {
+        let mut state = preview_state();
+        state
+            .store
+            .lock()
+            .unwrap()
+            .unreadable_files
+            .insert("history.json".into());
+        let (id, audio) = transcribing(&mut state, "rec-");
+        press_hotkey_again(&mut state);
+        let session = state.build_showcase_session("尚未保存的模拟文本", SceneMode::General, "Demo", 1);
+        finish(&mut state, id, &audio, Ok((session, false)));
+        assert!(state.store.lock().unwrap().persistence_failures > 0);
+        let kept = audio.is_file() || !state.recovered_audio_files.is_empty();
+        state.shutdown();
+        assert!(kept, "background audio removed even though history save failed");
+    }
+
+    #[test]
     fn private_dictation_is_kept_in_memory_only() {
         let mut state = preview_state();
         let before = state.history.len();
@@ -6539,7 +6737,13 @@ mod tests {
         let text = session.edited_text.clone();
         finish(&mut state, id, &audio, Ok((session, false)));
         assert_eq!(state.history.len(), before);
-        assert_eq!(state.unconfirmed_private_text.as_ref().map(|t| t.1.clone()), Some(text));
+        let mut second = state.build_showcase_session("第二条", SceneMode::General, "Demo", 1);
+        second.active_bundle_id = "new.private".to_string();
+        state.settings.private_app_bundle_ids.push(second.active_bundle_id.clone());
+        assert!(state.save_uninserted(&second, "第二条", String::new()));
+        assert_eq!(state.history.len(), before);
+        assert_eq!(state.unconfirmed_private_text.pop_front().map(|t| t.1), Some(text));
+        assert_eq!(state.unconfirmed_private_text.front().unwrap().1, "第二条");
         assert!(state.is_dictation_busy(), "restarting would lose it");
 
         let (id, audio) = transcribing(&mut state, "private-");

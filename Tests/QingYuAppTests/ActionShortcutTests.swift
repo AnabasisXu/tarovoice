@@ -158,6 +158,72 @@ final class ActionShortcutTests: XCTestCase {
         XCTAssertEqual(language.requests.count, 1)
     }
 
+    func testOneShortcutTranslatesInItsStyle() async throws {
+        let dir = try folder(), language = Service.chat("See you on Monday, take care!", delay: 0.6)
+        let vm = model(dir, speech: Service(body: "嗯，我们周一见。"), language: language)
+        defer { vm.shutDown() }
+        vm.settings.rewriteDirectTimeoutSeconds = 0.5
+        vm.settings.rewriteToneStyle = .strict // For ordinary polish only.
+        vm.settings.rewriteStrictGuard = true
+        vm.persistSettings()
+        try dictate(vm, in: dir, .translateInStyle(.english, .warm))
+        await wait(for: vm) { !vm.sandboxText.isEmpty }
+        XCTAssertEqual(vm.sandboxText, "See you on Monday, take care!")
+        XCTAssertEqual(vm.history.first?.finalText, "See you on Monday, take care!")
+        XCTAssertEqual(language.requests.count, 1, "one request does both")
+        let sent = try XCTUnwrap(language.requests.first)
+        XCTAssertTrue(sent.contains("英文") && sent.contains("温暖亲和"))
+        XCTAssertFalse(sent.contains("严谨专业"))
+    }
+
+    func testTheOrdinaryKeyTranslatesWhenThePanelSaysSo() async throws {
+        let dir = try folder(), language = Service.chat("See you on Monday, take care!", delay: 0.6)
+        let vm = model(dir, speech: Service(body: "嗯，我们周一见。"), language: language)
+        defer { vm.shutDown() }
+        vm.settings.rewriteDirectTimeoutSeconds = 0.5
+        vm.chooseEverydayTranslation(.english)
+        XCTAssertEqual(vm.settings.everydayAction, .translate(.english))
+        vm.chooseEverydayTone(.warm)
+        XCTAssertTrue(vm.settings.aiPolishEnabled, "a tone needs AI polish")
+        try dictate(vm, in: dir, nil)
+        await wait(for: vm) { !vm.sandboxText.isEmpty }
+        XCTAssertEqual(vm.sandboxText, "See you on Monday, take care!")
+        XCTAssertEqual(language.requests.count, 1)
+        let sent = try XCTUnwrap(language.requests.first)
+        XCTAssertTrue(sent.contains("英文") && sent.contains("温暖亲和"))
+
+        // A key of its own still decides for its dictation, and nothing leaves a private app.
+        vm.startRecording(inSandbox: true, action: .style(.strict))
+        XCTAssertEqual(vm.recordingAction, .style(.strict))
+        vm.dismissHUD()
+        XCTAssertNil(vm.everydayAction(for: "com.bitwarden.desktop"))
+        XCTAssertEqual(vm.everydayAction(for: "com.apple.TextEdit"), .translateInStyle(.english, .warm))
+
+        vm.chooseEverydayTone(.none)
+        XCTAssertEqual(LexiconStore(dataDirectory: dir.appendingPathComponent("data")).settings.everydayAction, .translate(.english))
+        vm.chooseEverydayTranslation(nil)
+        XCTAssertNil(vm.settings.everydayAction)
+    }
+
+    func testThePanelChangesNothingWithoutAService() throws {
+        let vm = model(try folder(), speech: Service(body: "x"), language: nil)
+        defer { vm.shutDown() }
+        vm.chooseEverydayTranslation(.english)
+        XCTAssertNil(vm.settings.dictationTranslation)
+        XCTAssertEqual(vm.selectedSection, .engines)
+        vm.selectedSection = .sandbox
+        vm.chooseEverydayTone(.warm)
+        XCTAssertEqual(vm.settings.rewriteToneStyle, .none)
+        XCTAssertFalse(vm.settings.aiPolishEnabled)
+        XCTAssertEqual(vm.selectedSection, .engines)
+
+        // The service went away later: say so before recording.
+        vm.settings.dictationTranslation = .english
+        vm.startRecording(inSandbox: true)
+        guard case .error = vm.hudMode else { return XCTFail("expected an explanation before recording") }
+        XCTAssertFalse(vm.hasActiveDictation)
+    }
+
     func testAFailedStyleNeverTypesTheOriginal() async throws {
         // The last reply changes the time, which the check for facts refuses.
         for language in [Service.chat("", status: 500), Service.chat(""), Service.chat("我们8点见哦")] {
@@ -176,11 +242,12 @@ final class ActionShortcutTests: XCTestCase {
     }
 
     func testAFailedTranslationNeverTypesTheOriginal() async throws {
-        for language in [Service.chat("", status: 500), Service.chat("我们周一见"), Service.chat("")] {
-            let dir = try folder()
+        let replies: [(String, Int)] = [("", 500), ("我们周一见", 200), ("", 200)]
+        for (action, reply) in [DictationAction.translate(.english), .translateInStyle(.english, .warm)].flatMap({ a in replies.map { (a, $0) } }) {
+            let dir = try folder(), language = Service.chat(reply.0, status: reply.1)
             let vm = model(dir, speech: Service(body: "我们周一见。"), language: language)
             defer { vm.shutDown() }
-            try dictate(vm, in: dir, .translate(.english))
+            try dictate(vm, in: dir, action)
             await wait(for: vm) { candidate(vm) != nil }
             let session = try XCTUnwrap(candidate(vm))
             XCTAssertEqual(vm.sandboxText, "")
@@ -267,12 +334,12 @@ final class ActionShortcutTests: XCTestCase {
         XCTAssertEqual(saved().hotkey(for: .translate(.english)), key)
         XCTAssertEqual(vm.settings.triggerBinding, trigger)
 
-        // One more, next to the two rows that are always there.
+        // One more, next to the three rows that are always there.
         vm.beginHotkeyCapture(for: .action(.style(.poetic)))
         try press(kVK_Space, [.option, .shift])
         XCTAssertNotNil(vm.shortcutError, "the translation already uses this key")
         vm.cancelHotkeyCapture()
-        XCTAssertEqual(vm.settings.dictationShortcuts.count, 2, "nothing is added without a key")
+        XCTAssertEqual(vm.settings.dictationShortcuts.count, 3, "nothing is added without a key")
         vm.beginHotkeyCapture(for: .action(.style(.poetic)))
         try press(kVK_ANSI_1, .option)
         vm.chooseShortcut(try XCTUnwrap(vm.hotkeyDraft), for: .style(.poetic))
@@ -284,7 +351,31 @@ final class ActionShortcutTests: XCTestCase {
         XCTAssertEqual(saved().hotkey(for: .translate(.korean))?.key, 32)
         vm.removeShortcut(for: .translate(.korean))
         vm.removeShortcut(for: .style(.poetic))
-        XCTAssertEqual(saved().dictationShortcuts, [.init(action: .translate(.korean)), .init(action: .style(.warm))])
+        XCTAssertEqual(saved().dictationShortcuts, [.init(action: .translate(.korean)), .init(action: .style(.warm)),
+                                                    .init(action: .translateInStyle(.english, .warm))])
+    }
+
+    func testOneShortcutCanTranslateInAStyle() throws {
+        let dir = try folder()
+        let vm = AppViewModel(dataDirectory: dir, enableSystemHooks: false, secretStore: InMemorySecretStore())
+        defer { vm.shutDown() }
+        func saved() -> AppSettings { LexiconStore(dataDirectory: dir).settings }
+        let first = CustomHotkey(key: 49, modifiers: 2, hold: false), second = CustomHotkey(key: 50, modifiers: 2, hold: false)
+        vm.beginHotkeyCapture(for: .action(.translateInStyle(.english, .warm)))
+        vm.chooseShortcut(first, for: .translateInStyle(.english, .warm))
+        vm.changeShortcut(.translateInStyle(.english, .warm), to: .translateInStyle(.japanese, .warm))
+        vm.changeShortcut(.translateInStyle(.japanese, .warm), to: .translateInStyle(.japanese, .strict))
+        XCTAssertEqual(saved().activeDictationShortcuts, [.init(action: .translateInStyle(.japanese, .strict), hotkey: first)])
+
+        // Another one, whose language is chosen before its key.
+        let next = try XCTUnwrap(vm.settings.nextStyledTranslation)
+        vm.beginHotkeyCapture(for: .action(next))
+        vm.changeShortcut(next, to: .translateInStyle(.korean, .warm))
+        XCTAssertEqual(vm.capturingAction, .translateInStyle(.korean, .warm))
+        XCTAssertEqual(vm.settings.dictationShortcuts.count, 3, "nothing is added without a key")
+        vm.chooseShortcut(second, for: .translateInStyle(.korean, .warm))
+        XCTAssertEqual(saved().addedShortcuts, [.init(action: .translateInStyle(.korean, .warm), hotkey: second)])
+        XCTAssertEqual(saved().hotkey(for: .translateInStyle(.japanese, .strict)), first)
     }
 
     func testAFeatureKeyDoesNotDisturbAHeldDictationKey() throws {

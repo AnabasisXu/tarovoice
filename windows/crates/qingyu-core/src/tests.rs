@@ -198,8 +198,8 @@ async fn unused_loopback_url() -> String {
 
 #[test]
 fn test_i18n_counts_and_lookups() {
-    assert_eq!(translation_count(InterfaceLanguage::En), 1385);
-    assert_eq!(translation_count(InterfaceLanguage::Ja), 1385);
+    assert_eq!(translation_count(InterfaceLanguage::En), 1403);
+    assert_eq!(translation_count(InterfaceLanguage::Ja), 1403);
     assert_eq!(ui_text_for("服务与安装", InterfaceLanguage::En, false), "Service & setup");
     assert_eq!(ui_text_for("服务与安装", InterfaceLanguage::Ja, false), "サービスと設定");
     assert_eq!(ui_text_for("心理咨询", InterfaceLanguage::En, false), "Counseling");
@@ -1073,7 +1073,7 @@ async fn paraformer_is_shared_on_the_common_port_and_named_by_the_service() {
     let wav = dir.path().join("sample.wav");
     fs::write(&wav, make_pcm16_wav(16_000, 1, &[0u8; 320])).unwrap();
     let (backup, requests) = spawn_mock_server(|_| MockResponse::text(503, "not ready")).await;
-    let (shared, _) = spawn_mock_server(|req| match req.target.as_str() {
+    let (shared, seen) = spawn_mock_server(|req| match req.target.as_str() {
         "/health" => MockResponse::json(200, json!({"ok": true, "model": "Paraformer-zh-small-int8"})),
         "/transcribe" => MockResponse::text(200, "语音测试"),
         _ => MockResponse::text(404, "nope"),
@@ -1082,8 +1082,9 @@ async fn paraformer_is_shared_on_the_common_port_and_named_by_the_service() {
     let status = c.check_health().await;
     assert_eq!(status.local_state, Some(LocalServiceState::Shared));
     assert!(status.is_healthy && status.is_paraformer && !status.is_sense_voice && !status.is_xasr);
-    assert_eq!(c.transcribe(&wav, &[], None).await.unwrap().engine_label, "Paraformer");
+    assert_eq!(c.transcribe(&wav, &["时砚".into()], None).await.unwrap().engine_label, "Paraformer");
     assert!(requests.lock().unwrap().is_empty());
+    assert!(!String::from_utf8_lossy(&seen.lock().unwrap().last().unwrap().body).contains("words"), "only Qwen reads a word list");
     for (address, name) in [
         (LocalQwenASRClient::PARAFORMER_ADDRESS, Some("Paraformer")),
         (LocalQwenASRClient::SENSE_VOICE_ADDRESS, Some("SenseVoice")),
@@ -1182,8 +1183,12 @@ async fn test_local_qwen_503_replay_422_redirect_and_size_limit() {
     .await;
 
     let client = LocalQwenASRClient::with_test_resident(&shared_url, &resident_url, 5.0, true, true);
-    let res = client.transcribe(&wav_path, &[], Some("zh")).await.unwrap();
+    let res = client.transcribe(&wav_path, &["时砚".into()], Some("zh")).await.unwrap();
     assert_eq!(res.text, "已切换成功");
+    for reqs in [&resident_reqs, &shared_reqs] {
+        let sent = reqs.lock().unwrap().iter().find(|r| r.method == "POST").unwrap().body.clone();
+        assert_eq!(serde_json::from_slice::<serde_json::Value>(&sent).unwrap()["words"], json!(["时砚"]));
+    }
     assert_eq!(resident_reqs.lock().unwrap().iter().filter(|r| r.method == "POST").count(), 1);
     assert_eq!(shared_reqs.lock().unwrap().iter().filter(|r| r.method == "POST").count(), 1);
 
@@ -3151,15 +3156,26 @@ fn translation_requests_and_checks_match_the_shared_cases() {
         let mut rewriter = OpenAICompatibleLLMRewriteProvider::new(settings);
         rewriter.config.model = "test".into();
         rewriter.translation = Some(serde_json::from_value(from(&item["language"])).unwrap());
+        rewriter.translation_tone = serde_json::from_value(from(&item["tone"])).unwrap();
         let terms: Vec<String> = serde_json::from_value(from(&item["terms"])).unwrap();
         let scene: SceneMode = serde_json::from_value(from(&item["scene"])).unwrap();
         let (body, _) = rewriter.build_request_body(item["text"].as_str().unwrap(), scene, &terms, false).unwrap();
-        assert_eq!(body["messages"], item["messages"], "{}", item["language"]);
+        assert_eq!(body["messages"], item["messages"], "{} {}", item["language"], item["tone"]);
     }
     for item in cases["checks"].as_array().unwrap() {
         let language = serde_json::from_value(from(&item["language"])).unwrap();
         let text = item["text"].as_str().unwrap();
         assert_eq!(ChineseFormatter::translation_review_note(text, language).is_none(), item["accepted"].as_bool().unwrap(), "{text}");
+    }
+}
+
+#[test]
+fn every_language_can_be_written_in_every_tone() {
+    for action in DictationAction::all().filter(|a| a.language().is_some() && a.tone().is_some()) {
+        let messages = action.language().unwrap().messages("明天三点开会", SceneMode::Chat, &[], &[], action.tone());
+        assert_eq!(messages.as_array().unwrap().len(), 6, "{action:?}");
+        let text = messages.as_array().unwrap().iter().map(|m| m["content"].as_str().unwrap()).collect::<String>();
+        assert!(text.contains(&action.tone().unwrap().title()) && text.contains("明天三点开会") && !text.contains('{'), "{action:?}");
     }
 }
 
@@ -3181,6 +3197,10 @@ fn translation_is_used_where_ordinary_polish_would_hold_it_back() {
     let styles: Vec<_> = done.candidates.iter().map(|c| c.style).collect();
     assert_eq!(styles, [CandidateStyle::AiPolished, CandidateStyle::Polished, CandidateStyle::Raw]);
     assert_eq!(ChineseFormatter::recompute_for_action(raw, &done.edits, &settings, SceneMode::Chat, english), result);
+
+    let warm = Some(DictationAction::TranslateInStyle(TranslationLanguage::English, RewriteToneStyle::Warm));
+    assert_eq!(format(result, warm).primary_text, result, "judged as a translation, whatever the tone");
+    assert_ne!(format("明天下午三点半开会哦，别迟到呀。", warm).primary_style, CandidateStyle::AiPolished);
 
     let untranslated = format("明天下午三点半开会，别迟到。", english);
     assert_ne!(untranslated.primary_style, CandidateStyle::AiPolished);
@@ -3224,7 +3244,7 @@ fn feature_shortcuts_round_trip_and_never_share_a_key() {
     let mut s: AppSettings = serde_json::from_str("{}").unwrap();
     assert_eq!(s.dictation_shortcuts, DictationShortcut::STANDARD);
     assert!(s.active_dictation_shortcuts().is_empty(), "no key is taken until the user records one");
-    assert_eq!(DictationAction::all().count(), 11);
+    assert_eq!(DictationAction::all().count(), 39);
 
     let translate = DictationAction::Translate;
     let (english, japanese, korean) = (translate(TranslationLanguage::English), translate(TranslationLanguage::Japanese), translate(TranslationLanguage::Korean));
@@ -3247,7 +3267,8 @@ fn feature_shortcuts_round_trip_and_never_share_a_key() {
     assert_eq!((s.hotkey_for(korean), s.hotkey_for(cold)), (Some(key(51, false)), None));
     s.remove_shortcut(korean);
     s.remove_shortcut(japanese);
-    assert_eq!(s.dictation_shortcuts.iter().map(|x| (x.action, x.hotkey.is_some())).collect::<Vec<_>>(), [(japanese, false), (warm, true)],
+    let both = DictationAction::TranslateInStyle(TranslationLanguage::English, RewriteToneStyle::Warm);
+    assert_eq!(s.dictation_shortcuts.iter().map(|x| (x.action, x.hotkey.is_some())).collect::<Vec<_>>(), [(japanese, false), (warm, true), (both, false)],
                "the first row of each kind stays and only loses its key");
 
     s.set_hotkey_for(japanese, Some(key(32, false)));
@@ -3256,6 +3277,57 @@ fn feature_shortcuts_round_trip_and_never_share_a_key() {
     assert_eq!(s.active_dictation_shortcuts().len(), 2, "Alt+Space can be pressed while Right Alt is held to talk");
     s.cancel_hotkey = Some(key(32, false));
     assert_eq!(s.active_dictation_shortcuts().len(), 1);
+}
+
+#[test]
+fn ordinary_dictation_takes_a_language_and_a_tone_separately() {
+    use DictationAction::{Translate, TranslateInStyle};
+    use RewriteToneStyle::Warm;
+    use TranslationLanguage::Japanese;
+    let mut s = AppSettings::default();
+    assert_eq!(s.everyday_action(), None);
+    s.dictation_translation = Some(Japanese);
+    s.rewrite_tone_style = Warm;
+    assert_eq!(s.everyday_action(), Some(Translate(Japanese)), "the tone belongs to AI polish, which is off");
+    assert_eq!(s.everyday_tone(), RewriteToneStyle::None);
+    s.ai_polish_enabled = true;
+    assert_eq!(s.everyday_action(), Some(TranslateInStyle(Japanese, Warm)));
+    let saved = serde_json::to_value(&s).unwrap();
+    assert_eq!(saved["dictationTranslation"], "japanese", "as on the Mac");
+    assert_eq!(serde_json::from_value::<AppSettings>(saved).unwrap().everyday_action(), s.everyday_action());
+    s.rewrite_tone_style = RewriteToneStyle::None;
+    assert_eq!(s.everyday_action(), Some(Translate(Japanese)));
+    s.dictation_translation = None;
+    s.rewrite_tone_style = Warm;
+    assert_eq!((s.everyday_action(), s.everyday_tone()), (None, Warm), "AI polish handles a tone by itself");
+    for old in ["{}", r#"{"dictationTranslation":"klingon"}"#] {
+        assert_eq!(serde_json::from_str::<AppSettings>(old).unwrap().dictation_translation, None);
+    }
+}
+
+#[test]
+fn one_key_for_a_translation_in_a_style() {
+    use DictationAction::{Style, Translate, TranslateInStyle};
+    use RewriteToneStyle::{Cold, Strict, Warm};
+    use TranslationLanguage::{English, Japanese, Korean};
+    let mut s = AppSettings::default();
+    let key = Some(CustomHotkey { key: 163, modifiers: 0, hold: true });
+    s.set_hotkey_for(TranslateInStyle(English, Warm), key);
+    s.change_shortcut(TranslateInStyle(English, Warm), TranslateInStyle(Japanese, Warm));
+    s.change_shortcut(TranslateInStyle(Japanese, Warm), TranslateInStyle(Japanese, Strict));
+    let changed = TranslateInStyle(Japanese, Strict);
+    assert_eq!(s.hotkey_for(changed), key, "language and style change on their own");
+    s.change_shortcut(changed, Translate(Korean));
+    let actions = |s: &AppSettings| s.main_shortcuts().iter().map(|x| x.action).collect::<Vec<_>>();
+    assert_eq!(actions(&s), [Translate(English), Style(Warm), changed], "it stays a key that does both");
+    assert_eq!(s.next_styled_translation(), Some(TranslateInStyle(English, Warm)));
+
+    assert_eq!(serde_json::to_value(changed).unwrap(), serde_json::json!({ "translate": "japanese", "style": "strict" }));
+    let s: AppSettings = serde_json::from_value(serde_json::to_value(&s).unwrap()).unwrap();
+    assert_eq!(s.active_dictation_shortcuts(), [(changed, key.unwrap())]);
+    // Saved by a version that had only the first two kinds.
+    let old = r#"{"dictationShortcuts":[{"action":{"translate":"korean"}},{"action":{"style":"cold"}}]}"#;
+    assert_eq!(actions(&serde_json::from_str(old).unwrap()), [Translate(Korean), Style(Cold), TranslateInStyle(English, Warm)]);
 }
 
 #[test]
@@ -3276,6 +3348,7 @@ fn feature_shortcuts_are_saved_as_on_the_mac_and_skip_unknown_ones() {
         { "action": { "translate": "korean" }, "hotkey": { "key": 49, "modifiers": 2, "hold": false } },
         { "action": { "style": "cold" } },
         { "action": { "style": "strict" }, "hotkey": { "key": 54, "modifiers": 2, "hold": true } },
+        { "action": { "translate": "english", "style": "warm" } },
     ]);
     assert_eq!(serde_json::to_value(&list).unwrap(), expected);
     let empty: AppSettings = serde_json::from_str(r#"{"dictationShortcuts":[]}"#).unwrap();
@@ -3306,4 +3379,41 @@ fn a_feature_key_works_whatever_automatic_polish_is_set_to() {
     assert!(pipeline.online_endpoints("1password.exe", true).1.is_none());
     assert_eq!(DictationAction::timeout(&"长".repeat(9000)).as_secs(), 60);
     assert_eq!(DictationAction::timeout("好").as_secs(), 12);
+}
+
+#[test]
+fn the_pearl_is_all_there_is_and_takes_the_nearest_of_its_colours() {
+    use crate::{AppPalette, PearlColour, RecordingLook};
+    let read = |v: serde_json::Value| serde_json::from_value::<AppSettings>(v).unwrap();
+
+    let fresh = AppSettings::default();
+    assert_eq!((fresh.palette, fresh.pearl, fresh.recording_look), (AppPalette::Pearl, PearlColour::Dawn, RecordingLook::Ball));
+    assert!(!fresh.show_paste_notice && !read(json!({})).show_paste_notice);
+    assert!(read(json!({ "showPasteNotice": true })).show_paste_notice);
+
+    for (name, pearl) in [
+        ("whiteOrange", PearlColour::Amber),
+        ("whiteViolet", PearlColour::Violet),
+        ("whiteBlue", PearlColour::Sea),
+        ("monoWarmGray", PearlColour::Dawn),
+        ("neon", PearlColour::Dawn),
+    ] {
+        let old = read(json!({ "palette": name }));
+        assert_eq!((old.palette, old.pearl, old.recording_look), (AppPalette::Pearl, pearl, RecordingLook::Ball), "{name}");
+        // Somebody who had tried the pearl before going back to it gets the one they had.
+        assert_eq!(read(json!({ "palette": name, "pearl": "jade" })).pearl, PearlColour::Jade, "{name}");
+    }
+    let odd = read(json!({ "palette": "neon", "pearl": "coal", "recordingLook": 7 }));
+    assert_eq!((odd.palette, odd.pearl, odd.recording_look), (AppPalette::Pearl, PearlColour::Dawn, RecordingLook::Ball));
+
+    for pearl in PearlColour::ALL {
+        for recording_look in RecordingLook::ALL {
+            let kept = AppSettings { pearl, recording_look, show_paste_notice: true, ..AppSettings::default() };
+            let back = read(serde_json::to_value(&kept).unwrap());
+            assert_eq!((back.palette, back.pearl, back.recording_look, back.show_paste_notice), (AppPalette::Pearl, pearl, recording_look, true));
+        }
+    }
+    // The names the Mac writes.
+    let written = serde_json::to_value(AppSettings { pearl: PearlColour::Smoke, recording_look: RecordingLook::Bar, ..AppSettings::default() }).unwrap();
+    assert_eq!((&written["palette"], &written["pearl"], &written["recordingLook"], &written["showPasteNotice"]), (&json!("pearl"), &json!("smoke"), &json!("bar"), &json!(false)));
 }

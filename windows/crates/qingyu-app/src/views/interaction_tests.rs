@@ -20,16 +20,23 @@ struct Page {
     texts: Vec<(String, Rect)>,
     /// What the page asked of its window since the last `take_commands`.
     commands: Vec<ViewportCommand>,
+    /// Shows the quick panel instead of the main window.
+    panel: bool,
+    screen: egui::Vec2,
 }
 
 impl Page {
     fn open(tab: AppTab) -> Self {
+        Self::open_in(tab, AppPalette::MonoWarmGray)
+    }
+
+    fn open_in(tab: AppTab, palette: AppPalette) -> Self {
         let dir = std::env::temp_dir().join(format!("qingyu-ui-test-{}", uuid::Uuid::new_v4().simple()));
         let cfg = PreviewConfig {
             dark: false,
             language: InterfaceLanguage::ZhHans,
-            palette: AppPalette::MonoWarmGray,
-            large_text: false,
+            palette,
+            pearl: qingyu_core::PearlColour::Dawn,
             page_height: None,
         };
         let mut state = AppState::new(Some(dir), Some(cfg), false);
@@ -43,8 +50,8 @@ impl Page {
             .families
             .insert(egui::FontFamily::Name(crate::theme::FONT_BOLD.into()), prop);
         ctx.set_fonts(fonts);
-        let theme = Theme::new(AppPalette::MonoWarmGray, false, false);
-        let mut page = Self { ctx, theme, state, time: 0.0, texts: Vec::new(), commands: Vec::new() };
+        let theme = Theme::new(palette, qingyu_core::PearlColour::Dawn, false);
+        let mut page = Self { ctx, theme, state, time: 0.0, texts: Vec::new(), commands: Vec::new(), panel: false, screen: SCREEN };
         page.frame(Vec::new());
         page.frame(Vec::new());
         page
@@ -57,14 +64,14 @@ impl Page {
     fn frame_with_modifiers(&mut self, events: Vec<Event>, modifiers: Modifiers) {
         self.time += 0.2;
         let input = RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SCREEN)),
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.screen)),
             time: Some(self.time),
             modifiers,
             events,
             ..Default::default()
         };
-        let (theme, state) = (&self.theme, &mut self.state);
-        let output = self.ctx.run(input, |ctx| super::main_window::render_main_window(ctx, theme, state));
+        let (theme, state, panel) = (&self.theme, &mut self.state, self.panel);
+        let output = self.ctx.run(input, |ctx| if panel { show_panel(ctx, theme, state) } else { super::main_window::render_main_window(ctx, theme, state) });
         self.commands.extend(output.viewport_output[&ViewportId::ROOT].commands.iter().cloned());
         self.texts.clear();
         for clipped in output.shapes {
@@ -161,6 +168,23 @@ impl Page {
     }
 }
 
+/// The quick panel, where the page would be. Its choices are applied as in the app.
+fn show_panel(ctx: &egui::Context, theme: &Theme, state: &mut AppState) {
+    use crate::quick_panel::{render_quick_panel, QuickPanelAction};
+    let mut actions = Vec::new();
+    egui::CentralPanel::default().show(ctx, |ui| ui.horizontal_top(|ui| {
+        ui.add_space(theme.sidebar_width() + 40.0);
+        actions = render_quick_panel(ui, theme, state, true, true, "test_panel");
+    }));
+    for action in actions {
+        match action {
+            QuickPanelAction::SetTranslation(language) => assert!(!state.choose_everyday_translation(language)),
+            QuickPanelAction::SetTone(tone) => assert!(!state.choose_everyday_tone(tone)),
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
 fn collect_text(shape: &Shape, out: &mut Vec<(String, Rect)>) {
     match shape {
         Shape::Vec(shapes) => shapes.iter().for_each(|s| collect_text(s, out)),
@@ -219,7 +243,7 @@ fn focus_card_resolves_once_and_new_session_resets_to_copy() {
 #[test]
 fn cancel_key_editor_is_independent_and_can_restore_escape() {
     use qingyu_core::CustomHotkey;
-    let mut page = Page::open(AppTab::Permissions);
+    let mut page = Page::open(AppTab::Shortcuts);
     let original = page.stored().hotkey_title();
     let key = CustomHotkey { key: 75, modifiers: 5, hold: false };
     page.click("更改按键");
@@ -244,8 +268,8 @@ fn cancel_key_editor_is_independent_and_can_restore_escape() {
 
 #[test]
 fn feature_shortcuts_are_recorded_added_changed_and_removed() {
-    use qingyu_core::{CustomHotkey, DictationAction::{Style, Translate}, RewriteToneStyle::{Strict, Warm}, TranslationLanguage::*};
-    let mut page = Page::open(AppTab::Permissions);
+    use qingyu_core::{CustomHotkey, DictationAction::{Style, Translate, TranslateInStyle}, RewriteToneStyle::{Strict, Warm}, TranslationLanguage::*};
+    let mut page = Page::open(AppTab::Shortcuts);
     let trigger = page.stored().hotkey_title();
     // The match on the same line as the given choice.
     let on_row = |page: &Page, choice: &str, text: &str| {
@@ -294,18 +318,125 @@ fn feature_shortcuts_are_recorded_added_changed_and_removed() {
     let link = page.rect("去设置"); // Its box starts where the line does.
     page.click_at(pos2(link.right() - 6.0, link.center().y));
     assert_eq!(page.state.selected_tab, AppTab::Engines);
-    page.state.selected_tab = AppTab::Permissions;
+    page.state.selected_tab = AppTab::Shortcuts;
     page.frame(vec![]);
     page.click("清除");
     page.click("删除");
     assert_eq!(page.stored().dictation_shortcuts.iter().map(|s| (s.action, s.hotkey)).collect::<Vec<_>>(),
-               [(Translate(Japanese), None), (Style(Warm), None)]);
+               [(Translate(Japanese), None), (Style(Warm), None), (TranslateInStyle(English, Warm), None)]);
+}
+
+#[test]
+fn quick_panel_sets_the_language_and_the_tone_separately() {
+    use qingyu_core::{DictationAction::{Translate, TranslateInStyle}, RewriteToneStyle::Warm, TranslationLanguage::{self, *}};
+    let mut page = Page::open(AppTab::Sandbox);
+    page.state.settings.select_rewrite_preset("custom");
+    let mut config = page.state.settings.rewrite_config(Some("custom"));
+    (config.endpoint, config.model) = ("http://127.0.0.1:9/v1/chat/completions".into(), "test".into());
+    page.state.settings.set_rewrite_config(config, Some("custom"));
+    page.state.settings.ai_polish_enabled = false;
+    page.state.settings.rewrite_tone_style = qingyu_core::RewriteToneStyle::None;
+    page.state.persist_settings();
+    page.panel = true;
+    page.frame(vec![]);
+    // The app's window is only as large as the panel, and both lists have to fit in it.
+    let bottom = page.rect("打开主窗口").bottom() + 28.0;
+    page.screen = vec2(page.theme.sidebar_width() + 56.0 + page.theme.quick_panel_width(), bottom);
+    page.frame(vec![]);
+    let listed = |page: &mut Page, current: &str, names: Vec<String>| {
+        page.click(current);
+        page.frame(vec![]);
+        for name in names {
+            assert!(page.find(&name).iter().any(|r| r.top() > 0.0 && r.bottom() < bottom), "{name} is cut off");
+        }
+        page.click_at(page.rect("打开主窗口").center() - vec2(0.0, 24.0)); // Closes it.
+    };
+    listed(&mut page, "不翻译", TranslationLanguage::ALL.iter().map(|l| l.title().to_owned()).collect());
+    listed(&mut page, "不选风格", qingyu_core::RewriteToneStyle::ALL[1..].iter().map(|t| t.title()).collect());
+    page.click("不翻译");
+    page.click("English");
+    assert_eq!(page.stored().everyday_action(), Some(Translate(English)));
+    assert!(page.shows("不选风格"), "the tone stays as it was");
+    page.click("不选风格");
+    page.click("温暖亲和");
+    assert_eq!(page.stored().everyday_action(), Some(TranslateInStyle(English, Warm)));
+    page.click("English");
+    page.click("日本語");
+    assert_eq!(page.stored().everyday_action(), Some(TranslateInStyle(Japanese, Warm)));
+    page.click("日本語");
+    page.click("不翻译");
+    assert_eq!((page.stored().everyday_action(), page.stored().everyday_tone()), (None, Warm));
+}
+
+#[test]
+fn one_shortcut_can_translate_in_a_style() {
+    use qingyu_core::{CustomHotkey, DictationAction::TranslateInStyle, RewriteToneStyle::{Strict, Warm}, TranslationLanguage::*};
+    let mut page = Page::open(AppTab::Shortcuts);
+    let key = |key| CustomHotkey { key, modifiers: 2, hold: false };
+    // In the row at this height.
+    let click = |page: &mut Page, line: f32, text: &str| {
+        let found = page.find(text).into_iter().find(|r| (r.center().y - line).abs() < 12.0);
+        let pos = found.unwrap_or_else(|| panic!("{text} at {line}")).center();
+        page.click_at(pos);
+    };
+    let row = page.rect("翻译＋风格").center().y;
+    click(&mut page, row, "录制快捷键");
+    page.state.hotkey_draft = Some(key(49));
+    page.frame(vec![]);
+    page.click("保存");
+    assert_eq!(page.stored().active_dictation_shortcuts(), [(TranslateInStyle(English, Warm), key(49))]);
+
+    // The language and the style each have their own list.
+    click(&mut page, row, "English");
+    page.click("日本語");
+    assert_eq!(page.stored().hotkey_for(TranslateInStyle(Japanese, Warm)), Some(key(49)));
+    click(&mut page, row, "温暖亲和");
+    page.click("严谨专业");
+    assert_eq!(page.stored().active_dictation_shortcuts(), [(TranslateInStyle(Japanese, Strict), key(49))]);
+
+    // Another one, whose language is chosen before its key.
+    page.click("添加翻译或风格");
+    let item = page.find("翻译＋风格").into_iter().last().unwrap().center();
+    page.click_at(item);
+    assert_eq!(page.state.capturing_action, Some(TranslateInStyle(English, Warm)));
+    let added = page.rect("按下快捷键，Esc 取消").center().y;
+    click(&mut page, added, "English");
+    page.click("한국어");
+    assert_eq!(page.state.capturing_action, Some(TranslateInStyle(Korean, Warm)));
+    page.state.hotkey_draft = Some(key(50));
+    page.frame(vec![]);
+    page.click("保存");
+    assert_eq!(page.stored().added_shortcuts().iter().map(|s| (s.action, s.hotkey)).collect::<Vec<_>>(),
+               [(TranslateInStyle(Korean, Warm), Some(key(50)))]);
+    assert_eq!(page.stored().hotkey_for(TranslateInStyle(Japanese, Strict)), Some(key(49)));
+}
+
+#[test]
+fn a_translation_key_can_be_recorded_on_the_first_page() {
+    use qingyu_core::{CustomHotkey, DictationAction::{Translate, TranslateInStyle}, RewriteToneStyle::Warm, TranslationLanguage::*};
+    let mut page = Page::open(AppTab::Sandbox);
+    let key = CustomHotkey { key: 49, modifiers: 2, hold: false };
+    page.click("录制快捷键");
+    assert_eq!(page.state.capturing_action, Some(Translate(English)));
+    page.state.hotkey_draft = Some(key);
+    page.frame(vec![]);
+    page.click("保存");
+    assert_eq!(page.stored().active_dictation_shortcuts(), [(Translate(English), key)]);
+    page.click("更多");
+    assert_eq!(page.state.selected_tab, AppTab::Shortcuts);
+
+    // It shows the key that does both when that is the one in use.
+    page.state.remove_shortcut(Translate(English));
+    page.state.select_action_key(TranslateInStyle(English, Warm), key);
+    page.state.selected_tab = AppTab::Sandbox;
+    page.frame(vec![]);
+    assert!(page.shows("温暖亲和") && page.shows("更改按键"));
 }
 
 #[test]
 fn custom_shortcut_can_be_saved_cancelled_and_reselected() {
     use qingyu_core::{CustomHotkey, HotkeyTriggerMode};
-    let mut page = Page::open(AppTab::Permissions);
+    let mut page = Page::open(AppTab::Shortcuts);
     let mut k = CustomHotkey { key: 75, modifiers: 5, hold: false };
     page.click("录制快捷键");
     assert!(page.state.capturing_hotkey);
@@ -328,7 +459,7 @@ fn custom_shortcut_can_be_saved_cancelled_and_reselected() {
 #[test]
 fn right_ctrl_and_terminal_paste_are_independent_settings() {
     use qingyu_core::{HotkeyPreset, HotkeyTriggerMode, TerminalPaste};
-    let mut page = Page::open(AppTab::Permissions);
+    let mut page = Page::open(AppTab::Shortcuts);
     assert_eq!(page.stored().terminal_paste, TerminalPaste::CtrlV);
     page.click("右 Ctrl × 2");
     assert_eq!(page.stored().hotkey_preset, HotkeyPreset::RightControlDoubleTap);
@@ -342,7 +473,7 @@ fn right_ctrl_and_terminal_paste_are_independent_settings() {
 
 #[test]
 fn terminal_process_list_is_user_editable() {
-    let mut page = Page::open(AppTab::Permissions);
+    let mut page = Page::open(AppTab::Shortcuts);
     assert!(page.stored().terminal_process_names.iter().any(|p| p == "emacs.exe"));
     // Hand-edited duplicate entries must not trigger duplicate widget ID warnings.
     page.state.settings.terminal_process_names.push("emacs.exe".into());
@@ -352,10 +483,10 @@ fn terminal_process_list_is_user_editable() {
 
     let in_terminal_section = |page: &Page, text: &str| {
         let section_top = page.rect("终端与远程桌面粘贴快捷键").bottom();
-        let private_top = page.rect("隐私应用").top();
+        let autostart_top = page.rect("开机自启（登录 Windows 后自动在系统托盘运行）").top();
         page.find(text)
             .into_iter()
-            .find(|r| r.top() > section_top && r.bottom() < private_top)
+            .find(|r| r.top() > section_top && r.bottom() < autostart_top)
             .unwrap_or_else(|| panic!("{text} not found in terminal section"))
     };
 
@@ -397,8 +528,8 @@ fn local_switch_persists_and_never_enables_uploads() {
     use qingyu_core::LocalQwenASRClient;
     let mut page = Page::open(AppTab::Engines);
     assert_eq!(page.stored().local_qwen_url, LocalQwenASRClient::SHARED_ADDRESS);
-    assert!(page.rect("Paraformer").right() < page.rect("SenseVoice").left());
-    assert!(page.rect("SenseVoice").right() < page.rect("X-ASR").left());
+    assert!(page.rect("SenseVoice").right() < page.rect("Paraformer").left());
+    assert!(page.rect("Paraformer").right() < page.rect("X-ASR").left());
     assert!(page.shows("省内存") && page.shows("建议开润色") && !page.shows("推荐 · 省内存"));
     assert!(page.rect("X-ASR").right() < page.rect("Qwen3-ASR").left());
     page.click("Paraformer");
@@ -686,31 +817,39 @@ fn quick_engine_panel_lands_on_the_speech_page() {
     assert!(page.state.engines_ui.model_picker_open);
 }
 
+/// From the right edge of the window: page margin, row padding, switch, gap, frame of the buttons.
+fn row_button_x(from_right: f32) -> f32 {
+    SCREEN.x - 24.0 - 16.0 - 32.0 - 8.0 - 2.0 - 14.0 - from_right * 30.0
+}
+
+const ROW_SWITCH_X: f32 = SCREEN.x - 24.0 - 16.0 - 16.0;
+
 #[test]
 fn dictionary_row_controls_work() {
     let mut page = Page::open(AppTab::Lexicon);
     let entry = page.state.entries.iter().find(|e| e.term == "API").expect("API").clone();
     let current = |page: &Page| page.state.entries.iter().find(|e| e.id == entry.id).cloned();
-    // From the right edge of the window: page margin, border and row padding.
-    let right = SCREEN.x - 24.0 - 1.0 - 16.0;
-    let switch_x = right - 16.0;
-    let button_x = |i: f32| right - 44.0 - 12.0 - 44.0 - 12.0 - 2.0 - 14.0 - (2.0 - i) * 30.0;
+    page.screen.y = 1400.0;
+    page.frame(Vec::new());
 
+    // Folded, a kind only shows a few of its words, all in one piece.
+    assert!(!page.shows("API"));
+    page.click("技术开发");
     // Selects the row. Its buttons do not exist before, so the click cannot hit one.
     let y = page.rect("API").center().y;
     page.click("API");
     assert_eq!(page.state.selected_lexicon_id, Some(entry.id));
 
-    page.click_at(pos2(switch_x, y));
+    page.click_at(pos2(ROW_SWITCH_X, y));
     assert_eq!(current(&page).unwrap().enabled, !entry.enabled);
-    page.click_at(pos2(switch_x, y));
+    page.click_at(pos2(ROW_SWITCH_X, y));
     assert_eq!(current(&page).unwrap().enabled, entry.enabled);
 
-    page.click_at(pos2(button_x(1.0), y));
+    page.click_at(pos2(row_button_x(1.0), y));
     assert_eq!(page.state.lexicon_editor.take().and_then(|m| m.editing_id), Some(entry.id));
     page.frame(Vec::new());
 
-    page.click_at(pos2(button_x(2.0), y));
+    page.click_at(pos2(row_button_x(0.0), y));
     assert!(current(&page).is_none());
     page.state.undo_lexicon_action();
     page.frame(Vec::new());
@@ -718,8 +857,85 @@ fn dictionary_row_controls_work() {
 
     let y = page.rect("API").center().y;
     page.click("API");
-    page.click_at(pos2(button_x(0.0), y));
+    page.click_at(pos2(row_button_x(2.0), y));
     assert_eq!(current(&page).unwrap().pinned, !entry.pinned);
+
+    page.click("技术开发");
+    assert!(!page.shows("API"));
+    // A search looks into what is folded.
+    page.state.lexicon_search = "api".into();
+    page.frame(Vec::new());
+    page.frame(Vec::new());
+    assert!(page.shows("API") && page.shows("技术开发") && !page.shows("行为联想"));
+}
+
+#[test]
+fn the_arrow_keys_walk_through_what_is_unfolded() {
+    use crate::state::LexiconFold;
+    use qingyu_core::LexiconCategory;
+    let mut page = Page::open(AppTab::Lexicon);
+    let key = |key| vec![Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }];
+    page.frame(key(egui::Key::ArrowDown));
+    assert_eq!(page.state.selected_lexicon_id, None, "everything is folded");
+
+    page.state.lexicon_open.insert(LexiconFold::Words(LexiconCategory::Product));
+    page.frame(Vec::new());
+    let mut seen = Vec::new();
+    for _ in 0..12 {
+        page.frame(key(egui::Key::ArrowDown));
+        let id = page.state.selected_lexicon_id.unwrap();
+        if !seen.contains(&id) {
+            seen.push(id);
+        }
+    }
+    let products: Vec<_> = page.state.entries.iter().filter(|e| e.category == LexiconCategory::Product).map(|e| e.id).collect();
+    assert_eq!(seen.len(), products.len());
+    assert!(seen.iter().all(|id| products.contains(id)));
+    page.frame(key(egui::Key::Enter));
+    assert_eq!(page.state.lexicon_editor.as_ref().and_then(|m| m.editing_id), seen.last().copied());
+}
+
+#[test]
+fn predictions_are_managed_under_the_words() {
+    let mut page = Page::open(AppTab::Lexicon);
+    page.screen.y = 2400.0;
+    page.frame(Vec::new());
+    assert!(!page.shows("实时联想预览"));
+    page.click("联想与短语");
+    assert!(page.shows("实时联想预览"));
+
+    let count = page.state.associations.len();
+    page.click("添加联想规则");
+    page.state.assoc_new_trigger = "周报".into();
+    page.state.assoc_new_suggestion = "我周五下班前同步。".into();
+    page.frame(Vec::new());
+    page.click("添加");
+    assert_eq!(page.state.associations.len(), count + 1);
+    assert!(!page.state.assoc_adding && page.shows("我周五下班前同步。"));
+    let rule = page.state.associations.iter().find(|r| r.trigger == "周报").unwrap().clone();
+    let current = |page: &Page| page.state.associations.iter().find(|r| r.id == rule.id).cloned();
+
+    // Found by a search as well. To change one, its form opens where all of them are.
+    page.state.lexicon_search = "周报".into();
+    page.frame(Vec::new());
+    page.frame(Vec::new());
+    let y = page.rect("我周五下班前同步。").center().y;
+    page.click_at(pos2(ROW_SWITCH_X, y));
+    assert!(!current(&page).unwrap().enabled);
+    page.frame(vec![Event::PointerMoved(pos2(500.0, y))]);
+    // The row shows its buttons while the pointer is on it.
+    page.click_at(pos2(row_button_x(1.0), y));
+    assert!(page.state.lexicon_search.is_empty() && page.state.assoc_adding);
+    assert_eq!((page.state.assoc_editing_id, page.state.assoc_new_trigger.as_str()), (Some(rule.id), "周报"));
+    page.state.assoc_new_suggestion = "周五见。".into();
+    page.frame(Vec::new());
+    page.click("保存");
+    let kept = current(&page).unwrap();
+    assert_eq!((kept.suggestion.as_str(), kept.enabled, kept.category), ("周五见。", false, rule.category.clone()));
+
+    let y = page.rect("周五见。").center().y;
+    page.click_at(pos2(row_button_x(0.0), y));
+    assert!(current(&page).is_none());
 }
 
 #[test]
@@ -890,7 +1106,7 @@ fn dictionary_editor_accepts_typing_after_dismissing_the_backdrop() {
     page.frame(Vec::new());
     page.frame(Vec::new());
     let y = page.find("清语").last().unwrap().center().y;
-    let pencil = pos2(SCREEN.x - 24.0 - 1.0 - 16.0 - 44.0 - 12.0 - 44.0 - 12.0 - 2.0 - 14.0 - 30.0, y);
+    let pencil = pos2(row_button_x(1.0), y);
     page.click_at(pencil);
     assert!(page.shows("编辑词条"));
     page.click_at(pos2(30.0, 400.0));
@@ -924,6 +1140,8 @@ fn learned_words_and_doubts_are_settled_with_one_click() {
     assert!(!page.shows("terroberg") && !aliases(&page, "TaroBird").contains(&"terroberg".to_owned()));
     assert!(page.shows("以后不再把「terroberg」改成「TaroBird」"));
 
+    assert!(!page.shows("这条规则像是学错了") && !page.shows("是不是听错了？"));
+    page.click("其他纠错建议（可选）");
     page.click("删掉");
     assert!(aliases(&page, "WorkBuddy").is_empty() && !page.shows("这条规则像是学错了"));
     page.click("是，以后都改");
@@ -932,10 +1150,91 @@ fn learned_words_and_doubts_are_settled_with_one_click() {
     page.state.undo_lexicon_action();
     assert!(!aliases(&page, "Bot").contains(&"boat".to_owned()));
 
-    let half = page.rect("我改过的词自动记住");
-    let line = page.rect("读音很像的词直接改对").left() - 16.0;
-    page.click_at(pos2(line - 16.0 - 20.0, half.center().y));
-    assert!(!page.stored().learn_from_edits && page.stored().fix_sound_alikes);
-    page.click_at(pos2(SCREEN.x - 24.0 - 1.0 - 16.0 - 20.0, half.center().y));
-    assert!(!page.stored().fix_sound_alikes);
+    let switches: [(&str, fn(&AppSettings) -> bool); 6] = [
+        ("我改过的词自动记住", |s| s.learn_from_edits),
+        ("读音很像的词直接改对", |s| s.fix_sound_alikes),
+        ("模糊音匹配", |s| s.enable_fuzzy_pinyin),
+        ("中文联想与续写", |s| s.enable_associations),
+        ("同音纠错建议", |s| s.enable_homophone_hints),
+        ("选过的同音建议记进词库", |s| s.auto_learn_corrections),
+    ];
+    for (title, on) in switches {
+        let before = page.stored();
+        page.click_at(pos2(SCREEN.x - 24.0 - 16.0 - 20.0, page.rect(title).center().y));
+        let after = page.stored();
+        assert_eq!(on(&after), !on(&before), "{title}");
+        for (other, on) in switches.iter().filter(|(other, _)| *other != title) {
+            assert_eq!(on(&after), on(&before), "{title} changed {other}");
+        }
+    }
+}
+
+#[test]
+fn a_pearl_can_be_chosen() {
+    use qingyu_core::{PearlColour, RecordingLook};
+    let mut page = Page::open_in(AppTab::Theme, AppPalette::Pearl);
+    page.click("海");
+    assert_eq!((page.stored().palette, page.stored().pearl), (AppPalette::Pearl, PearlColour::Sea));
+    page.click("一条里有颗珠");
+    assert_eq!(page.stored().recording_look, RecordingLook::Bar);
+    page.click("只有一颗珠");
+    assert_eq!(page.stored().recording_look, RecordingLook::Ball);
+    page.click("墨晶");
+    assert_eq!(page.stored().pearl, PearlColour::Smoke);
+    assert!(!page.shows(&AppPalette::WhiteBlue.title()), "there is only the pearl");
+}
+
+#[test]
+fn a_finished_dictation_says_nothing_unless_asked_to() {
+    use crate::state::{CommittedToast, HUDMode};
+    let mut page = Page::open(AppTab::Shortcuts);
+    page.state.is_floating_panel_visible = true;
+    let toast = |page: &mut Page, late: Option<&str>| {
+        page.state.hud_mode = HUDMode::Committed(CommittedToast {
+            text: "好的。".into(),
+            raw_text: "好的。".into(),
+            inserted_into_sandbox: false,
+            outcome_title: String::new(),
+            outcome_note: String::new(),
+            is_clipboard_fallback: false,
+            can_undo: false,
+            polish_pending: false,
+            late_polished_text: late.map(Into::into),
+            late_polish_label: None,
+            history_record_id: None,
+            show_more: false,
+            committed_at: std::time::Instant::now(),
+        });
+        (page.state.is_quietly_done(), page.state.shows_live_hud())
+    };
+    assert_eq!(toast(&mut page, None), (true, false));
+    assert_eq!(toast(&mut page, Some("好的，收到。")), (false, true), "a better version is something to choose");
+    page.state.settings.show_paste_notice = true;
+    assert_eq!(toast(&mut page, None), (false, true));
+}
+
+#[test]
+fn the_ball_on_the_first_page_is_the_button() {
+    use crate::state::HUDMode;
+    let mut page = Page::open_in(AppTab::Sandbox, AppPalette::Pearl);
+    // Without a service for the translation it stops before the microphone is opened.
+    page.state.settings.dictation_translation = Some(qingyu_core::TranslationLanguage::English);
+    page.state.hud_mode = HUDMode::Hidden;
+    page.frame(vec![]);
+    let caption = page.rect("点一下说话");
+    page.click_at(caption.center() - vec2(0.0, 90.0));
+    let HUDMode::Error(problem) = &page.state.hud_mode else { panic!("{:?}", page.state.hud_mode) };
+    assert_eq!(problem.title, "现在不能翻译");
+    assert!(!page.state.recorder.is_recording());
+
+    // Beside the ball nothing happens.
+    page.state.hud_mode = HUDMode::Hidden;
+    page.click_at(caption.center() - vec2(300.0, 90.0));
+    assert!(matches!(page.state.hud_mode, HUDMode::Hidden));
+
+    for (polishing, words) in [(false, "正在识别"), (true, "正在润色")] {
+        page.state.hud_mode = HUDMode::Transcribing { engine_label: String::new(), location: qingyu_core::EngineLocation::Local, is_polishing: polishing };
+        page.frame(vec![]);
+        assert!(page.shows(words));
+    }
 }

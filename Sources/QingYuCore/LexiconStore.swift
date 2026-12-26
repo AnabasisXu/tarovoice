@@ -257,14 +257,41 @@ public final class LexiconStore {
         return quoted ? nil : fields + [current]
     }
 
+    /// Keep the local spelling and any explicit rejection when combining dictionaries.
+    private static func mergeAliases(into entry: inout LexiconEntry, aliases: [String], history: [String]?,
+                                     rejected: [String]?, heard: [String]?) {
+        func union(_ local: [String]?, _ incoming: [String]) -> [String]? {
+            var seen = Set((local ?? []).map { $0.lowercased() })
+            let extra = incoming.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && seen.insert($0.lowercased()).inserted }
+            return extra.isEmpty ? local : (local ?? []) + extra
+        }
+        let accepted = aliases.filter { a in
+            a != entry.term && entry.rejectedAliases?.contains(where: { same(a, $0) }) != true
+        }
+        entry.aliases = union(entry.aliases, accepted) ?? []
+        let rules = (history ?? []).compactMap { h in entry.aliases.first { same($0, h) } }
+        entry.historyAliases = union(entry.historyAliases, rules)
+        let blocked = (rejected ?? []).filter { r in !(entry.aliases + (entry.heardAs ?? [])).contains { same(r, $0) } }
+        entry.rejectedAliases = union(entry.rejectedAliases, blocked)
+        let notes = (heard ?? []).filter { h in entry.rejectedAliases?.contains { same(h, $0) } != true }
+        entry.heardAs = union(entry.heardAs, notes)
+    }
+
+    private static func merging(_ row: ImportPreviewRow, into existing: LexiconEntry) -> LexiconEntry {
+        var entry = existing
+        mergeAliases(into: &entry, aliases: row.aliases, history: row.historyAliases,
+                     rejected: row.rejectedAliases, heard: row.heardAs)
+        return entry
+    }
+
     public func previewImport(_ text: String, defaultCategory: LexiconCategory = .custom,
                               fileExtension: String? = nil) -> ImportPreviewResult {
         var rows: [ImportPreviewRow] = []
-        var terms: [String: Set<String>] = [:]
+        var terms: [String: LexiconEntry] = [:]
         var owners: [String: Set<String>] = [:]
         for e in entries {
             let key = e.term.lowercased()
-            terms[key, default: []].formUnion(e.aliases.map { $0.lowercased() })
+            terms[key] = e
             for alias in e.aliases { owners[alias.lowercased(), default: []].insert(key) }
         }
         func invalid(_ n: Int, _ raw: String, _ detail: String) -> ImportPreviewRow {
@@ -297,15 +324,17 @@ public final class LexiconStore {
                 row.status = .conflict
                 row.detail = reasons.joined(separator: "；")
             } else if let known = terms[key] {
-                let additions = row.aliases.filter { !known.contains($0.lowercased()) }
-                row.status = additions.isEmpty ? .duplicate : .merge
-                row.detail = additions.isEmpty ? uiText("词条已存在，无新增别名") : uiText("合并别名「\(additions.joined(separator: uiText("、")))」")
+                let merged = Self.merging(row, into: known)
+                let additions = merged.aliases.dropFirst(known.aliases.count)
+                row.status = merged == known ? .duplicate : .merge
+                row.detail = merged == known ? uiText("词条已存在，无新增别名")
+                    : additions.isEmpty ? uiText("合并到已有词条") : uiText("合并别名「\(additions.joined(separator: uiText("、")))」")
             } else {
                 row.status = .add
                 row.detail = uiText("新增词条（\(row.category.title)）及 \(row.aliases.count) 个别名")
             }
             if row.status != .conflict {
-                terms[key, default: []].formUnion(seen)
+                terms[key] = Self.merging(row, into: terms[key] ?? LexiconEntry(term: row.term))
                 for a in seen { owners[a, default: []].insert(key) }
             }
             rows.append(row)
@@ -326,6 +355,9 @@ public final class LexiconStore {
                                            frequency: e.frequency, pinned: e.pinned, note: e.note, detail: "")
                 row.enabled = e.enabled
                 row.lastUsedAt = e.lastUsedAt
+                row.historyAliases = e.historyAliases
+                row.rejectedAliases = e.rejectedAliases
+                row.heardAs = e.heardAs
                 append(row)
             }
             return ImportPreviewResult(rows: rows)
@@ -402,16 +434,15 @@ public final class LexiconStore {
                 })) { continue }
             if let i = index[key] {
                 guard mergeExisting else { continue }
-                var seen = Set(next[i].aliases.map { $0.lowercased() })
-                let additions = row.aliases.filter { $0 != next[i].term && seen.insert($0.lowercased()).inserted }
-                guard !additions.isEmpty else { continue }
-                next[i].aliases += additions
+                let combined = Self.merging(row, into: next[i])
+                guard combined != next[i] else { continue }
+                next[i] = combined
                 merged += 1
             } else {
                 index[key] = next.count
-                next.append(LexiconEntry(term: row.term, category: row.category, aliases: row.aliases,
-                                         frequency: row.frequency, lastUsedAt: row.lastUsedAt,
-                                         pinned: row.pinned, enabled: row.enabled, note: row.note))
+                let entry = LexiconEntry(term: row.term, category: row.category, frequency: row.frequency,
+                                         lastUsedAt: row.lastUsedAt, pinned: row.pinned, enabled: row.enabled, note: row.note)
+                next.append(Self.merging(row, into: entry))
                 added += 1
             }
             for alias in row.aliases { owners[alias.lowercased(), default: []].insert(key) }
@@ -421,6 +452,20 @@ public final class LexiconStore {
             entries = next
         }
         return (added, merged, preview.rows.count - added - merged)
+    }
+
+    /// Keep the destination's identity, spelling and settings when combining two words.
+    public static func mergingEntry(_ source: LexiconEntry, into destination: LexiconEntry) -> LexiconEntry {
+        var dest = destination
+        mergeAliases(into: &dest, aliases: source.aliases, history: source.historyAliases,
+                     rejected: source.rejectedAliases, heard: source.heardAs)
+        dest.pinned = dest.pinned || source.pinned
+        dest.frequency = max(dest.frequency, source.frequency)
+        dest.lastUsedAt = [dest.lastUsedAt, source.lastUsedAt].compactMap { $0 }.max()
+        if !source.note.isEmpty, dest.note != source.note {
+            dest.note += (dest.note.isEmpty ? "" : "\n") + source.note
+        }
+        return dest
     }
 
     public func upsertEntry(_ entry: LexiconEntry) {
@@ -438,9 +483,19 @@ public final class LexiconStore {
         guard !normalized.term.isEmpty else { return }
 
         if let idx = entries.firstIndex(where: { $0.id == normalized.id }) {
+            if let target = entries.firstIndex(where: { $0.id != normalized.id && Self.same($0.term, normalized.term) }) {
+                normalized.historyAliases = entries[idx].historyAliases
+                normalized.rejectedAliases = entries[idx].rejectedAliases
+                normalized.heardAs = entries[idx].heardAs
+                entries[target] = Self.mergingEntry(normalized, into: entries[target])
+                entries.remove(at: idx)
+                saveEntries()
+                return
+            }
             if normalized.term == entries[idx].term {
                 normalized.historyAliases = entries[idx].historyAliases?.filter(normalized.aliases.contains)
                 normalized.rejectedAliases = entries[idx].rejectedAliases?.filter { !normalized.aliases.contains($0) }
+                normalized.heardAs = entries[idx].heardAs
             }
             entries[idx] = normalized
         } else if let idx = entries.firstIndex(where: { $0.term.caseInsensitiveCompare(normalized.term) == .orderedSame }) {
@@ -574,12 +629,14 @@ public final class LexiconStore {
         guard let i = history.firstIndex(where: { $0.id == id }),
               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         let pairs = HistoryCorrection.review(history[i], draft: text, entries: entries).filter(selected.contains)
+        let repair = EditLearning.repair(before: history[i].displayText, after: text, raw: history[i].rawText, entries: entries)
         var changed = history
         changed[i].revisedText = text == history[i].finalText ? nil : text
         var next = entries
-        let count = pairs.filter { $0.teach(&next) }.count
         guard writeJSON(changed, to: historyURL) else { return nil }
         history = changed
+        if let repair, !pairs.isEmpty { return learn([repair]).count }
+        let count = pairs.filter { $0.teach(&next) }.count
         if count > 0 {
             guard writeJSON(next, to: entriesURL) else { return 0 }
             entries = next
@@ -620,67 +677,192 @@ public final class LexiconStore {
 
     /// Applies what the owner just corrected. Returns only what changed the lexicon.
     /// A word that is ordinary, or was cut off by sending, needs the same correction twice.
+    /// `withModel`: ordinary words are left to the polish model instead of being replaced everywhere.
     @discardableResult
-    public func learn(_ pairs: [EditPair], hasty: Bool = false, now: Date = Date()) -> [LearnedCorrection] {
+    public func learn(_ pairs: [EditPair], hasty: Bool = false, withModel: Bool = false, now: Date = Date()) -> [LearnedCorrection] {
         var next = entries
         var log = learned
         var news: [LearnedCorrection] = []
         for pair in pairs {
+            if let wrong = pair.replacing {
+                // Stage both changes. Never drop the old alias if the new target conflicts.
+                var revised = next, revisedLog = log
+                guard Self.retire(pair.from, from: wrong, entries: &revised, log: &revisedLog),
+                      !revisedLog.contains(where: { $0.state == .undone && Self.same($0.from, pair.from) && Self.same($0.to, pair.to) }),
+                      !revised.contains(where: { Self.same($0.term, pair.to) && $0.rejectedAliases?.contains(where: { Self.same($0, pair.from) }) == true })
+                else { continue }
+                var item = LearnedCorrection(from: pair.from, to: pair.to, state: .waiting, now: now)
+                guard Self.teach(&item, in: &revised, contextual: false) else { continue }
+                revisedLog.removeAll { Self.same($0.from, pair.from) && Self.same($0.to, pair.to) }
+                revisedLog.insert(item, at: 0)
+                (next, log) = (revised, revisedLog)
+                news.append(item)
+                continue
+            }
             if pair.reverts {
                 guard let i = next.firstIndex(where: { Self.same($0.term, pair.from) }),
                       next[i].rejectedAliases?.contains(where: { Self.same($0, pair.to) }) != true else { continue }
-                Self.reject(pair.to, for: &next[i])
-                for j in log.indices where Self.same(log[j].from, pair.to) && Self.same(log[j].to, pair.from) { log[j].state = .undone }
-                news.append(LearnedCorrection(from: pair.to, to: next[i].term, state: .undone, now: now))
+                let term = next[i].term
+                if !Self.retire(pair.to, from: term, entries: &next, log: &log) {
+                    Self.reject(pair.to, for: &next[i])
+                    for j in log.indices where Self.same(log[j].from, pair.to) && Self.same(log[j].to, term) { log[j].state = .undone }
+                }
+                news.append(LearnedCorrection(from: pair.to, to: term, state: .undone, now: now))
                 continue
             }
+            let target = next.first { Self.same($0.term, pair.to) }
+            guard target?.rejectedAliases?.contains(where: { Self.same($0, pair.from) }) != true,
+                  !log.contains(where: { $0.state == .undone && Self.same($0.from, pair.from) && Self.same($0.to, pair.to) })
+            else { continue }
             let i = log.firstIndex { Self.same($0.from, pair.from) && $0.to == pair.to }
             var item = i.map { log[$0] } ?? LearnedCorrection(from: pair.from, to: pair.to, state: .waiting, now: now)
             // The rule was deleted from the lexicon since. A new correction counts from the start.
             if item.state == .learned, !next.contains(where: { entry in
-                Self.same(entry.term, pair.to) && entry.aliases.contains { Self.same($0, pair.from) }
+                Self.same(entry.term, pair.to) && (entry.aliases + (entry.heardAs ?? [])).contains { Self.same($0, pair.from) }
             }) { (item.state, item.count) = (.waiting, 0) }
             // Undone once means never again. The owner can still add it by hand.
             guard item.state == .waiting else { continue }
             if i != nil { item.count += 1 }
             item.lastSeen = now
-            let known = next.contains { $0.term == pair.to }
-            if item.count > 1 || (pair.certain && (!hasty || known)) {
-                item.addedEntry = !next.contains { Self.same($0.term, pair.to) }
-                if HistoryCorrection(from: pair.from, to: pair.to).teach(&next) {
-                    item.state = .learned
-                    news.append(item)
-                }
+            item.declined = pair.declined ? true : nil
+            if item.count > 1 || (pair.certain && (!hasty || target?.term == pair.to)) {
+                if Self.teach(&item, in: &next, contextual: pair.ordinary && withModel) { news.append(item) }
             }
             if let i { log.remove(at: i) }
             log.insert(item, at: 0)
         }
+        return saveLearning(next, log) ? news : []
+    }
+
+    /// Retire only the learned alias involved in this edit. An empty auto-created
+    /// typo must not survive as a recognition hint or a near-match candidate.
+    private static func retire(_ alias: String, from term: String, entries: inout [LexiconEntry],
+                               log: inout [LearnedCorrection]) -> Bool {
+        guard let i = entries.firstIndex(where: { $0.enabled && $0.term == term }),
+              entries[i].historyAliases?.contains(alias) == true else { return false }
+        let entry = entries[i]
+        let owned = log.contains { $0.addedEntry && $0.entryID == entry.id && Self.same($0.to, term) }
+        for j in log.indices where same(log[j].from, alias) && same(log[j].to, term) { log[j].state = .undone }
+        reject(alias, for: &entries[i])
+        if owned && entry.category == .custom && !entry.pinned && entry.note.isEmpty
+            && entries[i].aliases.isEmpty && entry.heardAs?.isEmpty != false { entries.remove(at: i) }
+        return true
+    }
+
+    private static func teach(_ item: inout LearnedCorrection, in next: inout [LexiconEntry], contextual: Bool) -> Bool {
+        let target = next.first { same($0.term, item.to) }
+        let old = target?.term
+        var spelling = item.to
+        if let target, old != spelling, contextual || !HistoryCorrection.canRefine(target) {
+            // An alias can still be taught to a curated name without changing that name.
+            spelling = target.term
+        }
+        let from = item.from
+        let taught = contextual
+            ? note(EditPair(from: from, to: spelling, certain: true), in: &next)
+            : HistoryCorrection(from: from, to: spelling).teach(&next)
+        guard taught else {
+            // Already covered by a previous history correction. Don't ask about it on every launch.
+            if let target, target.enabled, target.term == item.to,
+               ((target.historyAliases ?? []) + (target.heardAs ?? [])).contains(where: { same($0, from) }) {
+                item.state = .confirmed
+            }
+            return false
+        }
+        item.to = spelling
+        item.previousTerm = old == spelling ? nil : old
+        item.addedEntry = target == nil
+        item.state = .learned
+        item.entryID = next.first { same($0.term, spelling) }?.id
+        return true
+    }
+
+    /// Retry repeated edits stranded by the old case-sensitive teach path. Use the saved
+    /// evidence as-is, never increment counts, mine dictation history or call the model.
+    public func recoverRepeatedSpellings(words: CommonWords) {
+        guard settings.learnFromEdits else { return }
+        var next = entries, log = learned
+        let candidates = learned.indices.filter { i in
+            let item = learned[i]
+            guard item.state == .waiting, item.count >= 2, item.declined != true,
+                  item.to.allSatisfy({ $0.isASCII && $0.isLetter }),
+                  item.from.allSatisfy({ $0.isASCII && ($0.isLetter || $0 == " ") }),
+                  !EditLearning.ordinary(item.from, words),
+                  let target = entries.first(where: { Self.same($0.term, item.to) }),
+                  target.enabled, target.term != item.to,
+                  target.rejectedAliases?.contains(where: { Self.same($0, item.from) }) != true else { return false }
+            return !learned.contains { other in
+                Self.same(other.to, item.to) && ((other.state == .undone && Self.same(other.from, item.from))
+                    || (other.state == .waiting && other.count >= 2 && other.to != item.to))
+            }
+        }
+        guard !candidates.isEmpty else { return }
+        for i in candidates { _ = Self.teach(&log[i], in: &next, contextual: false) }
         saveLearning(next, log)
-        return news
+    }
+
+    /// Remembers the name and what it was heard as, without a rule that would replace the ordinary word.
+    private static func note(_ pair: EditPair, in entries: inout [LexiconEntry]) -> Bool {
+        if let i = entries.firstIndex(where: { same($0.term, pair.to) }) {
+            guard entries[i].enabled, entries[i].heardAs?.contains(where: { same($0, pair.from) }) != true else { return false }
+            entries[i].heardAs = (entries[i].heardAs ?? []) + [pair.from]
+        } else {
+            guard !entries.contains(where: { $0.aliases.contains { same($0, pair.to) } }) else { return false }
+            var entry = LexiconEntry(term: pair.to, category: .custom)
+            entry.heardAs = [pair.from]
+            entries.insert(entry, at: 0)
+        }
+        return true
     }
 
     private static func reject(_ alias: String, for entry: inout LexiconEntry) {
         entry.aliases.removeAll { same($0, alias) }
+        entry.heardAs?.removeAll { same($0, alias) }
         entry.historyAliases?.removeAll { same($0, alias) }
         entry.rejectedAliases = (entry.rejectedAliases ?? []) + [alias]
     }
 
-    private func saveLearning(_ next: [LexiconEntry], _ log: [LearnedCorrection]) {
-        if next != entries {
-            guard writeJSON(next, to: entriesURL) else { return }
-            entries = next
-        }
+    @discardableResult
+    private func saveLearning(_ next: [LexiconEntry], _ log: [LearnedCorrection]) -> Bool {
+        let changed = next != entries
+        if changed, !writeJSON(next, to: entriesURL) { return false }
         let kept = Array(log.prefix(200))
-        if kept != learned, writeJSON(kept, to: learnedURL) { learned = kept }
+        if kept != learned, !writeJSON(kept, to: learnedURL) {
+            let error = lastPersistenceError
+            if changed, writeJSON(entries, to: entriesURL) { lastPersistenceError = error }
+            return false
+        }
+        entries = next
+        learned = kept
+        return true
+    }
+
+    /// Undo uses the same paired write as learning. Do not pop its record on failure.
+    @discardableResult
+    public func restoreLexicon(entries next: [LexiconEntry], learned log: [LearnedCorrection],
+                               associations rules: [AssociationRule]?) -> Bool {
+        guard saveLearning(next, log) else { return false }
+        if let rules, rules != associations {
+            guard writeJSON(rules, to: associationsURL) else { return false }
+            associations = rules
+        }
+        return true
     }
 
     /// Takes a learned word back, and remembers not to learn it again.
     public func undoLearned(_ id: UUID) {
         guard let i = learned.firstIndex(where: { $0.id == id }) else { return }
         var log = learned, next = entries
-        if log[i].state == .learned, let j = next.firstIndex(where: { Self.same($0.term, log[i].to) }) {
+        let item = log[i]
+        if item.state == .learned, let j = next.firstIndex(where: { entry in
+            (item.entryID == nil || item.entryID == entry.id) && Self.same(entry.term, item.to)
+                && ((entry.historyAliases ?? []) + (entry.heardAs ?? [])).contains { Self.same($0, item.from) }
+        }) {
             Self.reject(log[i].from, for: &next[j])
-            if log[i].addedEntry && next[j].aliases.isEmpty { next.remove(at: j) }
+            if let old = item.previousTerm, next[j].term == item.to, Self.same(old, item.to) {
+                next[j].term = old
+            }
+            if item.addedEntry && item.entryID != nil && next[j].aliases.isEmpty && next[j].heardAs?.isEmpty != false { next.remove(at: j) }
         }
         log[i].state = .undone
         saveLearning(next, log)
@@ -693,19 +875,18 @@ public final class LexiconStore {
         guard case .misheard(let from, let to) = doubt.kind else {
             if case .oddRule(let from, let to) = doubt.kind, let j = next.firstIndex(where: { Self.same($0.term, to) }) {
                 Self.reject(from, for: &next[j])
-                // “Telegram” was the only reason the entry existed.
-                saveLearning(next, log)
-                return true
+                // 大球不错 was no word to begin with. A name like TaroBird stays without the bad rule.
+                if next[j].category == .custom, next[j].aliases.isEmpty, next[j].heardAs?.isEmpty != false,
+                   PinyinHelper.isPureCJK(to) { next.remove(at: j) }
+                return saveLearning(next, log)
             }
             return false
         }
-        var item = LearnedCorrection(from: from, to: to, state: .learned, now: now)
-        item.addedEntry = !next.contains { Self.same($0.term, to) }
-        guard HistoryCorrection(from: from, to: to).teach(&next) else { return false }
+        var item = LearnedCorrection(from: from, to: to, state: .waiting, now: now)
+        guard Self.teach(&item, in: &next, contextual: false) || item.state == .confirmed else { return false }
         log.removeAll { Self.same($0.from, from) && Self.same($0.to, to) }
         log.insert(item, at: 0)
-        saveLearning(next, log)
-        return true
+        return saveLearning(next, log)
     }
 
     /// The owner says there is nothing wrong. Never ask about this pair again.
@@ -740,16 +921,19 @@ public final class LexiconStore {
         }
     }
 
-    /// Exports hotword prompt hints for engines that accept `context` biasing.
-    public func contextHints(limit: Int = 40) -> [String] {
-        entries
-            .filter(\.enabled)
-            .sorted { lhs, rhs in
-                if lhs.pinned != rhs.pinned { return lhs.pinned }
-                return lhs.frequency > rhs.frequency
-            }
-            .prefix(limit)
-            .map(\.term)
+    /// Names for a recogniser on this computer that takes a word list. Only what the owner added or taught:
+    /// every extra word also pulls ordinary speech towards it a little.
+    public func recognitionWords(limit: Int = 24) -> [String] {
+        Array(entries.filter { entry in
+            entry.enabled && SoundAlike.owned(entry) && entry.category != .phrase
+                && (2...(PinyinHelper.containsCJK(entry.term) ? 8 : 24)).contains(entry.term.count)
+                && entry.term.allSatisfy { $0.isLetter || $0.isNumber || " -.+".contains($0) }
+        }
+        .sorted { a, b in
+            func rank(_ e: LexiconEntry) -> (Int, Int, Date) { (e.pinned ? 1 : 0, e.frequency, e.lastUsedAt ?? .distantPast) }
+            return rank(a) > rank(b)
+        }
+        .prefix(limit).map(\.term))
     }
 
     public func exportJSONData() throws -> Data {

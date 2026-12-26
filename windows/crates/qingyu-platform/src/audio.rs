@@ -151,7 +151,7 @@ impl AudioRecorder {
 
         if Self::check_permission() == MicPermissionStatus::Denied {
             return Err(ui_text(
-                "尚未获得麦克风权限，请在「权限与快捷键」或系统设置中授权后再录音。",
+                "尚未获得麦克风权限，请在「权限与隐私」或系统设置中授权后再录音。",
             ));
         }
 

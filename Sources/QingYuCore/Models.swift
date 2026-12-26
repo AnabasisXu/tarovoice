@@ -140,7 +140,7 @@ public enum LexiconCategory: String, CaseIterable, Codable, Identifiable, Sendab
 
     public var symbolName: String {
         switch self {
-        case .general: return "textformat"
+        case .general: return "text.alignleft"
         case .tech: return "terminal"
         case .product: return "rectangle.3.group"
         case .peopleBrand: return "person.text.rectangle"
@@ -164,6 +164,8 @@ public struct LexiconEntry: Codable, Identifiable, Equatable, Sendable {
     public var historyAliases: [String]?
     /// Words the owner changed back. Never corrected to this term again.
     public var rejectedAliases: [String]?
+    /// Ordinary words the owner has changed into this term. Only the polish model may do the same, where it fits.
+    public var heardAs: [String]?
     public var aliases: [String]
     public var frequency: Int
     public var lastUsedAt: Date?
@@ -293,6 +295,9 @@ public struct ImportPreviewRow: Identifiable, Equatable, Sendable {
     public var id: Int { lineNumber }
     public var lineNumber: Int
     public var rawLine: String
+    public var historyAliases: [String]?
+    public var rejectedAliases: [String]?
+    public var heardAs: [String]?
     public var enabled = true
     public var lastUsedAt: Date? = nil
     public var status: ImportRowStatus
@@ -1186,6 +1191,7 @@ public enum AppearanceMode: String, CaseIterable, Codable, Identifiable, Sendabl
 }
 
 public enum AppPalette: String, CaseIterable, Codable, Identifiable, Sendable {
+    case pearl
     case monoWarmGray
     case whiteOrange
     case whiteViolet
@@ -1195,6 +1201,7 @@ public enum AppPalette: String, CaseIterable, Codable, Identifiable, Sendable {
 
     public var title: String {
         switch self {
+        case .pearl: return uiText("珠")
         case .monoWarmGray: return uiText("黑白 · 浅暖灰")
         case .whiteOrange: return uiText("白瓷橙")
         case .whiteViolet: return uiText("白瓷紫")
@@ -1204,12 +1211,41 @@ public enum AppPalette: String, CaseIterable, Codable, Identifiable, Sendable {
 
     public var subtitle: String {
         switch self {
+        case .pearl: return uiText("八种颜色")
         case .monoWarmGray: return uiText("TaroBird 默认")
         case .whiteOrange: return uiText("小鸟羽色")
         case .whiteViolet: return uiText("芋泥尾羽")
         case .whiteBlue: return uiText("清爽纯白")
         }
     }
+}
+
+/// The eight colours of the pearl, in the order of the shader and of the phone keyboard.
+public enum PearlColour: String, CaseIterable, Codable, Identifiable, Sendable {
+    case dawn, sea, jade, peach, violet, amber, moon, smoke
+
+    public var id: String { rawValue }
+    public var index: Int { Self.allCases.firstIndex(of: self)! }
+    public var title: String {
+        switch self {
+        case .dawn: return uiText("霞")
+        case .sea: return uiText("海")
+        case .jade: return uiText("玉")
+        case .peach: return uiText("桃")
+        case .violet: return uiText("紫")
+        case .amber: return uiText("琥珀")
+        case .moon: return uiText("月白")
+        case .smoke: return uiText("墨晶")
+        }
+    }
+}
+
+/// What is on the desktop under the pearl while somebody speaks.
+public enum RecordingLook: String, CaseIterable, Codable, Identifiable, Sendable {
+    case ball, bar
+
+    public var id: String { rawValue }
+    public var title: String { self == .bar ? uiText("一条里有颗珠") : uiText("只有一颗珠") }
 }
 
 public enum PunctuationStyle: String, CaseIterable, Codable, Identifiable, Sendable {
@@ -1245,9 +1281,10 @@ public enum PunctuationStyle: String, CaseIterable, Codable, Identifiable, Senda
 }
 
 public struct AppSettings: Codable, Equatable, Sendable {
-    public var palette: AppPalette = .monoWarmGray
+    public var palette: AppPalette = .pearl
+    public var pearl: PearlColour = .dawn
+    public var recordingLook: RecordingLook = .ball
     public var appearanceMode: AppearanceMode = .system
-    public var prefersLargeText: Bool = false
     public var asrMode: ASREngineMode = .localQwenHTTP
     public var xasrInlinePreview = false
     public var localQwenURL: String = "http://127.0.0.1:8412"
@@ -1342,6 +1379,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     /// Correct words that sound almost like a lexicon term, unless they are ordinary words.
     public var fixSoundAlikes: Bool = true
     public var restoreClipboard: Bool = true
+    /// A line on the desktop after every insertion. The text itself is there to see, so it is off.
+    public var showPasteNotice: Bool = false
     public var guardFocusChange: Bool = true
 
     public var customHotkey: CustomHotkey?
@@ -1349,6 +1388,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var useCustomHotkey = false
     /// Extra keys that dictate straight into a translation or a style. None has a key until the user records one.
     public var dictationShortcuts = DictationShortcut.standard
+    /// The language ordinary dictation is translated into. Nil inserts what was said.
+    public var dictationTranslation: TranslationLanguage?
     public var hotkeyMode: HotkeyTriggerMode = .toggle
     public var hotkeyPreset: HotkeyPreset = .optionSpace
     public var showFloatingHUD: Bool = true
@@ -1499,8 +1540,12 @@ public struct AppSettings: Codable, Equatable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let d = AppSettings()
         palette = (try? c.decodeIfPresent(AppPalette.self, forKey: .palette)) ?? d.palette
+        // There is only the pearl now. Who had chosen one of the older colours gets the ball closest to it.
+        let closest: PearlColour = switch palette { case .whiteOrange: .amber; case .whiteViolet: .violet; case .whiteBlue: .sea; default: d.pearl }
+        pearl = (try? c.decodeIfPresent(PearlColour.self, forKey: .pearl)) ?? closest
+        palette = .pearl
+        recordingLook = (try? c.decodeIfPresent(RecordingLook.self, forKey: .recordingLook)) ?? d.recordingLook
         appearanceMode = (try? c.decodeIfPresent(AppearanceMode.self, forKey: .appearanceMode)) ?? d.appearanceMode
-        prefersLargeText = (try? c.decodeIfPresent(Bool.self, forKey: .prefersLargeText)) ?? d.prefersLargeText
         asrMode = (try? c.decodeIfPresent(ASREngineMode.self, forKey: .asrMode)) ?? d.asrMode
         xasrInlinePreview = (try? c.decode(Bool.self, forKey: .xasrInlinePreview)) ?? false
         localQwenURL = (try? c.decodeIfPresent(String.self, forKey: .localQwenURL)) ?? d.localQwenURL
@@ -1605,6 +1650,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         learnFromEdits = (try? c.decodeIfPresent(Bool.self, forKey: .learnFromEdits)) ?? d.learnFromEdits
         fixSoundAlikes = (try? c.decodeIfPresent(Bool.self, forKey: .fixSoundAlikes)) ?? d.fixSoundAlikes
         restoreClipboard = (try? c.decodeIfPresent(Bool.self, forKey: .restoreClipboard)) ?? d.restoreClipboard
+        showPasteNotice = (try? c.decodeIfPresent(Bool.self, forKey: .showPasteNotice)) ?? d.showPasteNotice
         guardFocusChange = (try? c.decodeIfPresent(Bool.self, forKey: .guardFocusChange)) ?? d.guardFocusChange
         hotkeyPreset = (try? c.decodeIfPresent(HotkeyPreset.self, forKey: .hotkeyPreset)) ?? d.hotkeyPreset
         if let saved = try? c.decode(CustomHotkey.self, forKey: .customHotkey), saved.isValid {
@@ -1618,6 +1664,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         if let saved = try? c.decode([DictationShortcut.Lenient].self, forKey: .dictationShortcuts) {
             dictationShortcuts = DictationShortcut.restored(saved.compactMap(\.value))
         }
+        dictationTranslation = try? c.decode(TranslationLanguage.self, forKey: .dictationTranslation)
         hotkeyMode = (activeHotkey?.hold ?? (hotkeyPreset == .rightOptionHold)) ? .pushToTalk : .toggle
         showFloatingHUD = (try? c.decodeIfPresent(Bool.self, forKey: .showFloatingHUD)) ?? d.showFloatingHUD
         hasCompletedOnboarding = (try? c.decodeIfPresent(Bool.self, forKey: .hasCompletedOnboarding)) ?? d.hasCompletedOnboarding

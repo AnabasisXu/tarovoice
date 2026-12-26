@@ -3,9 +3,8 @@
 
 use std::time::{Duration, Instant};
 
-use chrono::Utc;
 use qingyu_core::{
-    edit_pairs, ui_text, ui_text_fmt, CommonWords, EditResult, LearnedCorrection, LearnedState, LexiconDoubt,
+    edit_pairs, ui_text, ui_text_fmt, CommonWords, EditPair, EditResult, LearnedCorrection, LearnedState, LexiconDoubt,
 };
 use qingyu_platform::{wake_window_paint, EditObserver, FocusSnapshot};
 
@@ -15,15 +14,12 @@ use crate::state::{AppMsg, AppState, AppTab, HUDMode};
 /// Shared with the Mac app.
 static COMMON_WORDS: &[u8] = include_bytes!("../../../../Sources/QingYuApp/Resources/common-words.txt");
 const NOTICE_TIME: Duration = Duration::from_secs(6);
-/// Doubtful words are collected, and asked about at most once a day.
-const DOUBTS_TO_ASK: usize = 3;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum LearningNews {
     Learned(Vec<LearnedCorrection>),
     /// The owner changed our correction back.
     Forgotten(LearnedCorrection),
-    Doubts(usize),
 }
 
 /// What automatic learning has to say, in one line.
@@ -42,7 +38,6 @@ impl LearningNotice {
         match self.news {
             LearningNews::Learned(_) => Icon::CheckCircle,
             LearningNews::Forgotten(_) => Icon::Undo,
-            LearningNews::Doubts(_) => Icon::HelpCircle,
         }
     }
 
@@ -50,7 +45,6 @@ impl LearningNotice {
         match &self.news {
             LearningNews::Learned(_) => ui_text("已记住"),
             LearningNews::Forgotten(_) => ui_text("以后不改成"),
-            LearningNews::Doubts(count) => ui_text_fmt("有 {0} 个词拿不准", &[&count.to_string()]),
         }
     }
 
@@ -66,7 +60,6 @@ impl LearningNotice {
                 terms.join(&ui_text("、"))
             }
             LearningNews::Forgotten(item) => item.to.clone(),
-            LearningNews::Doubts(_) => String::new(),
         }
     }
 
@@ -78,8 +71,22 @@ impl LearningNotice {
 impl AppState {
     pub(crate) fn start_edit_observer(&mut self) {
         CommonWords::install(COMMON_WORDS);
+        if let (Some(words), Ok(mut store)) = (CommonWords::shared(), self.store.lock()) {
+            store.recover_repeated_spellings(words);
+            self.entries.clone_from(&store.entries);
+            self.learned.clone_from(&store.learned);
+        }
         let send = self.background_sender();
-        self.edit_observer = EditObserver::start(move |results| send(AppMsg::Corrected(results)));
+        let epoch = self.learning_epoch;
+        self.edit_observer = EditObserver::start(move |results| send(AppMsg::Corrected(epoch, results)));
+    }
+
+    pub(crate) fn discard_edit_tracking(&mut self) {
+        // Drop the old channel and invalidate both queued edits and late model replies.
+        self.learning_epoch = self.learning_epoch.wrapping_add(1);
+        self.forget_edits();
+        self.edit_observer = None;
+        for task in self.judgments.drain(..) { task.abort(); }
     }
 
     /// Sends a message from another thread, and wakes the interface even while its window is hidden.
@@ -120,13 +127,31 @@ impl AppState {
 
     pub(crate) fn learn_from(&mut self, results: Vec<EditResult>) {
         let Some(words) = CommonWords::shared().filter(|_| self.settings.learn_from_edits) else { return };
-        let mut news = Vec::new();
-        if let Ok(mut store) = self.store.lock() {
-            for result in results {
-                let pairs = edit_pairs(&result.typed, &result.kept, &result.raw, &store.entries, words);
-                news.extend(store.learn(&pairs, result.hasty));
+        let asks = self.pipeline.model_reads_dictations();
+        for result in results {
+            let pairs = {
+                let Ok(store) = self.store.lock() else { return };
+                edit_pairs(&result.typed, &result.kept, &result.raw, &store.entries, words, asks)
+            };
+            if !asks || pairs.iter().all(|p| p.reverts || p.replacing.is_some()) {
+                self.learn_pairs(&pairs, result.hasty, false);
+                continue;
             }
+            let (pipeline, send) = (self.pipeline.clone(), self.background_sender());
+            let epoch = self.learning_epoch;
+            self.judgments.retain(|t| !t.is_finished());
+            self.judgments.push(self.runtime.spawn(async move {
+                send(AppMsg::Judged(epoch, pipeline.judge(pairs).await, result.hasty));
+            }));
         }
+    }
+
+    /// `with_model`: the polish model has seen these pairs, and will see the sentences they matter in.
+    pub(crate) fn learn_pairs(&mut self, pairs: &[EditPair], hasty: bool, with_model: bool) {
+        if !self.settings.learn_from_edits {
+            return;
+        }
+        let news = self.store.lock().map(|mut s| s.learn(pairs, hasty, with_model)).unwrap_or_default();
         if news.is_empty() {
             return;
         }
@@ -220,17 +245,6 @@ impl AppState {
             return;
         }
         self.doubts = doubts;
-        let asked = self.ui_preferences.learning_doubts_asked_at;
-        if !self.settings.learn_from_edits
-            || self.doubts.len() < DOUBTS_TO_ASK
-            || self.showing_lexicon()
-            || asked.is_some_and(|at| Utc::now().signed_duration_since(at) < chrono::Duration::hours(24))
-        {
-            return;
-        }
-        self.ui_preferences.learning_doubts_asked_at = Some(Utc::now());
-        self.persist_ui_preferences();
-        self.waiting_notice.get_or_insert(LearningNews::Doubts(self.doubts.len()));
     }
 
     fn showing_lexicon(&self) -> bool {
@@ -242,9 +256,6 @@ impl AppState {
 impl AppState {
     pub(crate) fn seed_learning_preview(&mut self) {
         CommonWords::install(COMMON_WORDS);
-        let pair = |from: &str, to: &str, certain| qingyu_core::EditPair {
-            from: from.into(), to: to.into(), certain, reverts: false,
-        };
         if let Ok(mut store) = self.store.lock() {
             if !store.learned.is_empty() {
                 return;
@@ -255,9 +266,9 @@ impl AppState {
             odd.history_aliases = odd.aliases.clone();
             store.entries.insert(0, odd);
             store.learn(&[
-                pair("terroberg", "TaroBird", true), pair("gutuup", "GitHub", true),
-                pair("云栖录", "云栖木", true), pair("boat", "Bot", false),
-            ], false);
+                EditPair::new("terroberg", "TaroBird", true), EditPair::new("gutuup", "GitHub", true),
+                EditPair::new("云栖录", "云栖木", true), EditPair::new("boat", "Bot", false),
+            ], false, false);
         }
         self.sync_from_store();
         if let Some(words) = CommonWords::shared() {
@@ -278,7 +289,7 @@ mod tests {
             dark: false,
             language: InterfaceLanguage::ZhHans,
             palette: AppPalette::MonoWarmGray,
-            large_text: false,
+            pearl: qingyu_core::PearlColour::Dawn,
             page_height: None,
         }), false);
         CommonWords::install(COMMON_WORDS);
@@ -289,7 +300,7 @@ mod tests {
 
     fn corrected(state: &mut AppState, typed: &str, kept: &str) {
         let result = EditResult { typed: typed.into(), raw: typed.into(), kept: kept.into(), hasty: false };
-        let _ = state.tx.send(AppMsg::Corrected(vec![result]));
+        let _ = state.tx.send(AppMsg::Corrected(state.learning_epoch, vec![result]));
         state.tick(&egui::Context::default());
     }
 
@@ -305,6 +316,22 @@ mod tests {
     }
 
     #[test]
+    fn changing_privacy_drops_queued_and_in_flight_corrections() {
+        let mut state = app();
+        let epoch = state.learning_epoch;
+        let edit = EditResult { typed: "打开 terroberg 看看".into(), raw: "打开 terroberg 看看".into(),
+            kept: "打开 TaroBird 看看".into(), hasty: false };
+        state.tx.send(AppMsg::Corrected(epoch, vec![edit])).unwrap();
+        state.settings.private_app_bundle_ids.push("new.private".into());
+        state.persist_settings();
+        state.tx.send(AppMsg::Judged(epoch, vec![EditPair::new("terroberg", "TaroBird", true)], false)).unwrap();
+        state.tick(&egui::Context::default());
+        assert!(!knows(&state, "terroberg", "TaroBird"));
+        corrected(&mut state, "打开 terroberg 看看", "打开 TaroBird 看看");
+        assert!(knows(&state, "terroberg", "TaroBird"));
+    }
+
+    #[test]
     fn a_correction_is_learned_announced_and_can_be_undone() {
         let mut state = app();
         corrected(&mut state, "打开 terroberg 看看", "打开 TaroBird 看看");
@@ -315,6 +342,57 @@ mod tests {
         assert!(state.hud_mode.is_hidden() && !state.is_floating_panel_visible);
         corrected(&mut state, "打开 terroberg 看看", "打开 TaroBird 看看");
         assert!(!knows(&state, "terroberg", "TaroBird") && news(&state).is_none(), "undone once means never again");
+    }
+
+    /// With polishing on, the model that reads the dictations says which corrections are names.
+    #[test]
+    fn the_polish_model_decides_what_is_worth_remembering() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let (tx, seen) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for (stream, verdict) in listener.incoming().zip(["[\"时砚\"]", "[null]", "sorry"]) {
+                let (mut stream, mut body, mut chunk) = (stream.unwrap(), String::new(), [0u8; 8192]);
+                while !body.contains("]}") && !body.ends_with("}") {
+                    let n = stream.read(&mut chunk).unwrap();
+                    body.push_str(&String::from_utf8_lossy(&chunk[..n]));
+                }
+                let reply = serde_json::json!({"choices": [{"finish_reason": "stop", "message": {"content": verdict}}]}).to_string();
+                write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}", reply.len()).unwrap();
+                tx.send(body).unwrap();
+            }
+        });
+        let mut state = app();
+        state.settings.select_rewrite_preset("custom");
+        let mut config = state.settings.rewrite_config(Some("custom"));
+        config.endpoint = format!("http://{address}/v1/chat/completions");
+        config.model = "test".into();
+        state.settings.set_rewrite_config(config, Some("custom"));
+        state.settings.ai_polish_enabled = true;
+        state.persist_settings();
+        let correct = |state: &mut AppState, typed: &str, kept: &str| {
+            corrected(state, typed, kept);
+            let body = seen.recv_timeout(Duration::from_secs(10)).expect("the model is asked");
+            assert!(!body.contains("上午"), "only the corrected words are sent: {body}");
+            for _ in 0..200 {
+                std::thread::sleep(Duration::from_millis(10));
+                let before = state.learned.len();
+                state.tick(&egui::Context::default());
+                if state.store.lock().unwrap().learned.len() > before {
+                    break;
+                }
+            }
+        };
+        correct(&mut state, "实验负责上午的会", "时砚负责上午的会");
+        let entry = state.entries.iter().find(|e| e.term == "时砚").expect("learned");
+        assert!(entry.aliases.is_empty() && entry.heard_as == ["实验"]);
+        correct(&mut state, "上午一起打球吧", "上午一起大球吧");
+        assert!(!state.entries.iter().any(|e| e.term.contains("大球")));
+        let log = state.store.lock().unwrap().learned.clone();
+        assert!(log.iter().any(|i| i.to.contains("大球") && i.declined && i.state == LearnedState::Waiting), "{log:?}");
+        correct(&mut state, "上午看 gutuup 吧", "上午看 GitHub 吧");
+        assert!(knows(&state, "gutuup", "GitHub"), "the rules decide when the model does not");
     }
 
     #[test]
@@ -337,7 +415,7 @@ mod tests {
         state.preserved_audio_path = Some("kept.wav".into());
         state.cancel_transcription();
         assert!(state.hud_mode.is_hidden() && state.preserved_audio_path.is_some(), "closing it touches nothing else");
-        state.hud_mode = HUDMode::Notice(LearningNotice::new(LearningNews::Doubts(3)));
+        state.hud_mode = HUDMode::Notice(LearningNotice::new(LearningNews::Learned(Vec::new())));
         if let HUDMode::Notice(notice) = &mut state.hud_mode {
             notice.shown_at = Instant::now().checked_sub(NOTICE_TIME).unwrap();
         }
@@ -389,7 +467,7 @@ mod tests {
     }
 
     #[test]
-    fn doubts_are_asked_about_once_a_day_and_not_on_their_own_page() {
+    fn optional_suggestions_do_not_interrupt_dictation() {
         let mut state = app();
         let doubts: Vec<_> = ["a", "b", "c"]
             .map(|from| LexiconDoubt { from: from.into(), to: "Bot".into(), odd_rule: false, count: 1 })
@@ -403,11 +481,7 @@ mod tests {
         state.doubts_found(0, doubts[..2].to_vec());
         assert!(state.waiting_notice.is_none());
         state.doubts_found(0, doubts.clone());
-        assert_eq!(state.waiting_notice.take(), Some(LearningNews::Doubts(3)));
-        state.doubts_found(0, doubts.clone());
+        assert_eq!(state.doubts, doubts);
         assert!(state.waiting_notice.is_none());
-        state.ui_preferences.learning_doubts_asked_at = Some(Utc::now() - chrono::Duration::hours(25));
-        state.doubts_found(0, doubts);
-        assert!(state.waiting_notice.is_some());
     }
 }

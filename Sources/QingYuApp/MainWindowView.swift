@@ -9,20 +9,20 @@ struct MainWindowView: View {
     var body: some View {
         HStack(spacing: 0) {
             sidebar
-                .frame(width: QingYuTheme.largeText ? 254 : 238)
+                .frame(width: 238)
                 .background(QingYuTheme.sidebar)
 
-            Divider().overlay(QingYuTheme.border)
+            if !QingYuTheme.isPearl { Divider().overlay(QingYuTheme.border) }
 
             ZStack(alignment: .bottom) {
                 Group {
                     switch viewModel.selectedSection {
                     case .sandbox:
                         SandboxView(viewModel: viewModel)
+                    case .shortcuts:
+                        ShortcutsView(viewModel: viewModel)
                     case .lexicon:
                         LexiconView(viewModel: viewModel)
-                    case .associations:
-                        AssociationsView(viewModel: viewModel)
                     case .modes:
                         ModesView(viewModel: viewModel)
                     case .engines:
@@ -56,7 +56,7 @@ struct MainWindowView: View {
                         Text(banner)
                             .font(.qingYu(.action, weight: .medium))
                             .foregroundStyle(QingYuTheme.ink)
-                        if [.lexicon, .associations].contains(viewModel.selectedSection), viewModel.latestLexiconUndo != nil {
+                        if viewModel.selectedSection == .lexicon, viewModel.latestLexiconUndo != nil {
                             Button(uiText("撤销")) {
                                 viewModel.undoLexiconAction()
                             }
@@ -85,6 +85,7 @@ struct MainWindowView: View {
         .frame(minWidth: 1040, minHeight: 640 - MainWindowChrome.nativeBarHeight)
         .font(.qingYu(.body))
         .tint(QingYuTheme.accent)
+        .modifier(PearlButtons())
         .onAppear {
             // An AppKit-hosted panel has no SwiftUI scene of its own.
             let action = openWindow
@@ -112,19 +113,26 @@ struct MainWindowView: View {
             .background(WindowDragArea())
             .padding(.bottom, 6)
 
-            ScrollView {
-                VStack(spacing: 3) {
-                    ForEach(NavSection.allCases) { section in
-                        if section == .engines { Divider().padding(.vertical, 3).padding(.horizontal, 10) }
-                        navRow(section)
-                    }
-                }
-                .padding(.horizontal, 12)
+            // Lower rows in a small window, so that every page stays in view.
+            ViewThatFits(in: .vertical) {
+                navigation(rowHeight: 42)
+                navigation(rowHeight: 37)
+                ScrollView { navigation(rowHeight: 37) }.scrollBounceBehavior(.basedOnSize)
             }
-            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: .infinity, alignment: .top)
 
             sidebarFooter
         }
+    }
+
+    private func navigation(rowHeight: CGFloat) -> some View {
+        VStack(spacing: 3) {
+            ForEach(NavSection.allCases) { section in
+                if section == .engines { Divider().padding(.vertical, 3).padding(.horizontal, 10) }
+                navRow(section, height: rowHeight)
+            }
+        }
+        .padding(.horizontal, 12)
     }
 
     /// Same columns as the navigation above, so it reads as one list instead of a stack of cards.
@@ -142,7 +150,7 @@ struct MainWindowView: View {
                     set: { viewModel.setLauncher($0 ? .compact : .closed) }
                 ))
                 .labelsHidden()
-                .toggleStyle(.switch)
+                .toggleStyle(QingYuSwitch())
                 .controlSize(.mini)
                 .accessibilityLabel(uiText("桌面浮标"))
             }
@@ -163,7 +171,7 @@ struct MainWindowView: View {
                     set: { viewModel.toggleAIPolish($0) }
                 ))
                 .labelsHidden()
-                .toggleStyle(.switch)
+                .toggleStyle(QingYuSwitch())
                 .controlSize(.mini)
                 .accessibilityLabel(uiText("开关 AI 润色"))
             }
@@ -303,11 +311,12 @@ struct MainWindowView: View {
         .disabled(viewModel.checkingForUpdates && !highlight)
     }
 
-    private func navRow(_ section: NavSection) -> some View {
+    private func navRow(_ section: NavSection, height: CGFloat) -> some View {
         let selected = viewModel.selectedSection == section
         return Button { viewModel.selectedSection = section } label: {
             HStack(spacing: 11) {
                 Image(systemName: section.symbolName)
+                    .foregroundStyle(selected ? QingYuTheme.accent : QingYuTheme.inkSecondary)
                     .font(.qingYu(.section, weight: selected ? .semibold : .regular))
                     .frame(width: 23)
                 Text(section.title).font(.qingYu(.body, weight: selected ? .semibold : .medium))
@@ -320,12 +329,19 @@ struct MainWindowView: View {
                         .background(selected ? QingYuTheme.accentSoft : QingYuTheme.surface.opacity(0.76), in: Capsule())
                 }
             }
-            .foregroundStyle(selected ? QingYuTheme.accent : QingYuTheme.inkSecondary)
+            .foregroundStyle(selected ? (QingYuTheme.isPearl ? QingYuTheme.ink : QingYuTheme.accent) : QingYuTheme.inkSecondary)
             .padding(.horizontal, 12)
-            .frame(minHeight: 42)
-            .background(selected ? QingYuTheme.surface : Color.clear, in: RoundedRectangle(cornerRadius: 11))
+            .frame(minHeight: height)
+            .background {
+                if selected {
+                    if QingYuTheme.isPearl { PorcelainGround(shape: RoundedRectangle(cornerRadius: 11, style: .continuous)) }
+                    else { RoundedRectangle(cornerRadius: 11).fill(QingYuTheme.surface) }
+                }
+            }
             .overlay(alignment: .leading) {
-                if selected { Capsule().fill(QingYuTheme.accent).frame(width: 3, height: 19) }
+                if selected {
+                    if !QingYuTheme.isPearl { Capsule().fill(QingYuTheme.accent).frame(width: 3, height: 19) }
+                }
             }
             .contentShape(Rectangle())
         }
@@ -335,8 +351,6 @@ struct MainWindowView: View {
 
     private func badgeCount(for section: NavSection) -> Int? {
         switch section {
-        case .lexicon: return viewModel.entries.count
-        case .associations: return viewModel.associations.count
         case .history: return viewModel.history.isEmpty ? nil : viewModel.history.count
         default: return nil
         }

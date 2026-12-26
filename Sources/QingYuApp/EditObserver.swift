@@ -40,7 +40,7 @@ final class EditObserver {
         var field: Field?
         var pending: [(text: String, raw: String, since: TimeInterval)] = []
         var deadline: TimeInterval
-        let limit: TimeInterval
+        var limit: TimeInterval
         var misses = 0
     }
 
@@ -52,6 +52,7 @@ final class EditObserver {
     init(focused: @escaping FocusLookup = { EditObserver.focusedElement(of: $0) }) { self.focused = focused }
 
     private var session: Session?
+    var isFollowing: Bool { session != nil }
     private var loop: Task<Void, Never>?
     private var sleepTasks: [pid_t: Task<Void, Never>] = [:]
 
@@ -70,7 +71,8 @@ final class EditObserver {
         if session?.target.matches(target) != true { stop() }
         let now = Self.now
         var current = session ?? Session(target: target, deadline: now, limit: now + 180)
-        current.deadline = now + 60
+        // Every dictation gets its own time, also the tenth one in the same document.
+        (current.deadline, current.limit) = (now + 60, now + 180)
         current.pending.append((text, raw, now))
         session = current
         wake(target)

@@ -30,13 +30,13 @@ cd tarovoice
 # 2. 启动应用（数据独立存于 ./data，不污染其他目录）
 ./scripts/run.sh
 
-# 3.（可选）打包成可直接拖拽安装的 DMG（dist/QingYu-v0.9.4-arm64.dmg）
-./scripts/build-dmg.sh 0.9.4
+# 3.（可选）打包成可直接拖拽安装的 DMG（dist/QingYu-v0.10.5-arm64.dmg）
+./scripts/build-dmg.sh 0.10.5
 
 # 4.（可选，维护者发布）使用本机 Apple Developer ID 签名并公证
 # SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" \
 # NOTARY_PROFILE="your-notarytool-profile" \
-#   ./scripts/build-dmg.sh 0.9.4
+#   ./scripts/build-dmg.sh 0.10.5
 ```
 
 ---
@@ -46,6 +46,8 @@ cd tarovoice
 ## 命令行工具（`qingyu-cli`）
 
 macOS 可从[发布页](https://github.com/cloveric/tarovoice/releases/latest)下载独立的 Mac CLI ZIP。解压后在 `QingYu-CLI` 目录运行 `./qingyu-cli --help`。Windows 安装版和便携版内含 `qingyu-cli.exe`。下方示例使用源码编译后的 Mac 路径。
+
+桌面应用会加载内置常用词表（common-words.txt），两端 CLI 默认省略这份词表。复核同音纠错时，请在桌面应用中验证，并在评测记录里注明是否加载了词表。
 
 `--data-dir` 用于切换设置和词库目录。Windows CLI 仍可调用系统凭据。手写配置时请注意，`rewritePresetID` 大小写敏感。启用 AI 润色但拼错字段名时，程序可能回退到默认的在线服务。离线试用可以指定一个全新空目录，保留默认关闭的 AI 润色和音频上传设置。
 

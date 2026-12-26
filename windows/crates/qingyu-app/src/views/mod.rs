@@ -1,4 +1,3 @@
-pub mod associations;
 pub mod engines;
 pub mod history;
 pub mod learning_card;
@@ -7,6 +6,7 @@ pub mod main_window;
 pub mod modes;
 pub mod permissions;
 pub mod sandbox;
+pub mod shortcuts;
 pub mod showcase;
 pub mod theme;
 

@@ -163,7 +163,7 @@ final class SettingsInteractionTests: XCTestCase {
 
     @MainActor
     func testRecordSaveAndReapplyShortcut() async throws {
-        try await withPage(.permissions) { page in
+        try await withPage(.shortcuts) { page in
             try await page.click(uiText("录制快捷键"))
             XCTAssertTrue(page.vm.capturingHotkey)
             let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero,
@@ -185,7 +185,7 @@ final class SettingsInteractionTests: XCTestCase {
 
     @MainActor
     func testCancelKeyEditorKeepsTheStartShortcutAndResetsToEscape() async throws {
-        try await withPage(.permissions) { page in
+        try await withPage(.shortcuts) { page in
             let original = saved(page).hotkeyTitle
             XCTAssertEqual(saved(page).activeCancelHotkey, .escape)
             try await page.click(uiText("更改按键"))
@@ -202,6 +202,23 @@ final class SettingsInteractionTests: XCTestCase {
             try await page.click(uiText("恢复 Esc"))
             XCTAssertEqual(saved(page).activeCancelHotkey, .escape)
             XCTAssertEqual(saved(page).hotkeyTitle, original)
+        }
+    }
+
+    @MainActor
+    func testTranslationKeyCanBeRecordedOnTheFirstPage() async throws {
+        try await withPage(.sandbox) { page in
+            try await page.click(uiText("录制快捷键"))
+            XCTAssertEqual(page.vm.capturingAction, .translate(.english))
+            let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero,
+                modifierFlags: [.control, .shift], timestamp: 1, windowNumber: page.window.windowNumber,
+                context: nil, characters: "K", charactersIgnoringModifiers: "k", isARepeat: false, keyCode: 40))
+            page.vm.recordShortcut(event)
+            try await page.click(uiText("保存"))
+            XCTAssertEqual(saved(page).activeDictationShortcuts,
+                           [.init(action: .translate(.english), hotkey: .init(key: 75, modifiers: 5, hold: false))])
+            try await page.click(uiText("更多"))
+            XCTAssertEqual(page.vm.selectedSection, .shortcuts)
         }
     }
 
@@ -231,6 +248,17 @@ final class SettingsInteractionTests: XCTestCase {
     }
 
     @MainActor
+    func testInsertionSwitchOnTheFirstPage() async throws {
+        try await withPage(.sandbox) { page in
+            for (label, style) in [(uiText("浮窗确认"), CommitStyle.candidateBar), (uiText("直接上屏"), .directWithUndo)] {
+                try await page.click(label)
+                XCTAssertEqual(page.vm.settings.commitStyle, style)
+                XCTAssertEqual(saved(page).commitStyle, style)
+            }
+        }
+    }
+
+    @MainActor
     func testLocalPresetSwitchPersistsWithoutCloudUpload() async throws {
         try await withPage(.engines) { page in
             let vm = page.vm
@@ -239,8 +267,8 @@ final class SettingsInteractionTests: XCTestCase {
             let shared = try await page.controlFrame("Qwen3-ASR")
             let streaming = try await page.controlFrame(uiText("X-ASR · 流式"))
             let small = try await page.controlFrame(uiText("Paraformer · 省内存"))
-            XCTAssertLessThan(small.midX, lite.midX)
-            XCTAssertLessThan(lite.midX, streaming.midX)
+            XCTAssertLessThan(lite.midX, small.midX)
+            XCTAssertLessThan(small.midX, streaming.midX)
             XCTAssertLessThan(streaming.midX, shared.midX)
             try await page.click(uiText("Paraformer · 省内存"))
             XCTAssertEqual(saved(page).localQwenURL, LocalQwenASRClient.paraformerAddress)
@@ -536,8 +564,19 @@ final class SettingsInteractionTests: XCTestCase {
             let toggle = uiText("启用词条「\(entry.term)」")
             let edit = uiText("编辑词条「\(entry.term)」")
 
+            // The page opens folded: nobody wants to see every word at once.
+            let folded = try await page.isShown(toggle, expecting: false)
+            XCTAssertFalse(folded)
+            let kind = entry.category.title
+            try await page.click(uiText("展开\(kind)"))
+            let unfolded = try await page.isShown(toggle)
+            XCTAssertTrue(unfolded)
             let early = try await page.isShown(edit, expecting: false)
             XCTAssertFalse(early, "A row shows its buttons only when pointed at or selected")
+            try await page.click(uiText("收起\(kind)"))
+            let again = try await page.isShown(toggle, expecting: false)
+            XCTAssertFalse(again)
+            // Whatever is selected is brought into view.
             // Set directly: tap gestures in a scroll view do not react to clicks made inside the process.
             vm.selectedLexiconID = entry.id
             let shown = try await page.isShown(edit)
@@ -558,6 +597,27 @@ final class SettingsInteractionTests: XCTestCase {
             vm.selectedLexiconID = entry.id
             try await page.click(entry.pinned ? uiText("取消置顶词条「\(entry.term)」") : uiText("置顶词条「\(entry.term)」以提高优先级"))
             XCTAssertEqual(current()?.pinned, !entry.pinned)
+        }
+    }
+
+    @MainActor
+    func testPredictionsAreOnTheSamePage() async throws {
+        try await withPage(.lexicon) { page in
+            let vm = page.vm
+            let first = vm.associations.max { $0.weight < $1.weight }
+            let rule = try XCTUnwrap(first)
+            let toggle = uiText("启用「\(rule.trigger)」")
+            let folded = try await page.isShown(toggle, expecting: false)
+            XCTAssertFalse(folded)
+            let rules = uiText("联想与短语")
+            try await page.click(uiText("展开\(rules)"))
+            try await page.click(toggle)
+            XCTAssertEqual(vm.associations.first { $0.id == rule.id }?.enabled, !rule.enabled)
+            try await page.click(uiText("收起\(rules)"))
+            // How it learns and predicts is not folded.
+            let before = vm.settings.enableFuzzyPinyin
+            try await page.click(uiText("模糊音匹配"))
+            XCTAssertEqual(vm.settings.enableFuzzyPinyin, !before)
         }
     }
 

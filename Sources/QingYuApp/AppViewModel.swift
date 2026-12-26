@@ -6,8 +6,8 @@ import QingYuCore
 
 enum NavSection: String, CaseIterable, Identifiable {
     case sandbox
+    case shortcuts
     case lexicon
-    case associations
     case modes
     case engines
     case theme
@@ -19,21 +19,21 @@ enum NavSection: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .sandbox: return uiText("试写与浮窗")
-        case .lexicon: return uiText("词库管理")
-        case .associations: return uiText("联想与短语")
+        case .shortcuts: return uiText("快捷键与翻译")
+        case .lexicon: return uiText("行为联想及词库")
         case .modes: return uiText("场景与排版")
         case .engines: return uiText("识别与润色")
         case .theme: return uiText("主题")
         case .history: return uiText("历史记录")
-        case .permissions: return uiText("权限与快捷键")
+        case .permissions: return uiText("权限与隐私")
         }
     }
 
     var symbolName: String {
         switch self {
         case .sandbox: return "character.bubble"
+        case .shortcuts: return "keyboard"
         case .lexicon: return "books.vertical"
-        case .associations: return "sparkles.rectangle.stack"
         case .modes: return "slider.horizontal.3"
         case .engines: return "waveform.badge.magnifyingglass"
         case .theme: return "paintpalette"
@@ -115,6 +115,7 @@ struct CommittedToast: Equatable {
     var polishPending: Bool = false
     var latePolishedText: String? = nil
     var latePolishLabel: String? = nil
+    var mayObserveReplacement = false
     var isPasteRequest: Bool { !insertedIntoSandbox && !isClipboardFallback }
 }
 
@@ -127,6 +128,9 @@ enum HUDMode: Equatable {
     case committed(CommittedToast)
     case notice(LearningNotice)
     case error(HUDErrorInfo)
+
+    var isRecording: Bool { if case .recording = self { return true } else { return false } }
+    var isTranscribing: Bool { if case .transcribing = self { return true } else { return false } }
 }
 
 /// What automatic learning has to say, in one line.
@@ -134,7 +138,6 @@ struct LearningNotice: Equatable {
     enum Kind: Equatable {
         case learned([LearnedCorrection])
         case forgotten(LearnedCorrection)
-        case doubts(Int)
     }
     let kind: Kind
 
@@ -142,14 +145,12 @@ struct LearningNotice: Equatable {
         switch kind {
         case .learned: "text.badge.checkmark"
         case .forgotten: "arrow.uturn.backward"
-        case .doubts: "questionmark.circle"
         }
     }
     var title: String {
         switch kind {
         case .learned: uiText("已记住")
         case .forgotten: uiText("以后不改成")
-        case .doubts(let count): uiText("有 \(count) 个词拿不准")
         }
     }
     var detail: String {
@@ -157,14 +158,12 @@ struct LearningNotice: Equatable {
         case .learned(let items): items.map(\.to).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
             .joined(separator: uiText("、"))
         case .forgotten(let item): item.to
-        case .doubts: ""
         }
     }
     var hint: String {
         switch kind {
         case .learned(let items): items.map { uiText("以后听到「\($0.from)」会写成「\($0.to)」") }.joined(separator: "\n")
         case .forgotten(let item): uiText("「\(item.from)」不再改成「\(item.to)」")
-        case .doubts: uiText("在「词库管理」里选对还是不对")
         }
     }
     var actionTitle: String {
@@ -178,6 +177,8 @@ struct LexiconUndoItem: Identifiable {
     let previousEntries: [LexiconEntry]
     var previousAssociations: [AssociationRule]? = nil
     var learnedFromHistory = false
+    var previousLearning: [LearnedCorrection] = []
+    var after: (entries: [LexiconEntry], learned: [LearnedCorrection], rules: [AssociationRule])?
 }
 
 struct DemoSample: Identifiable {
@@ -213,8 +214,10 @@ extension RewriteToneStyle {
 }
 
 extension DictationAction {
-    var symbolName: String { tone?.symbolName ?? "character.bubble" }
-    var choice: String { language?.title ?? tone?.title ?? "" }
+    var symbolName: String { language == nil ? tone?.symbolName ?? "sparkles" : "character.bubble" }
+    var choice: String { [language?.title, tone?.title].compactMap { $0 }.joined(separator: " · ") }
+    /// What a row of the settings page is about.
+    var kind: String { language == nil ? uiText("风格") : tone == nil ? uiText("翻译") : uiText("翻译＋风格") }
     var progress: String { language == nil ? uiText("AI 润色中…") : uiText("翻译中…") }
     var cancelled: String { language == nil ? uiText("已取消润色") : uiText("已取消翻译") }
     var emptyResult: String { language == nil ? uiText("润色结果为空") : uiText("译文为空") }
@@ -393,8 +396,9 @@ final class AppViewModel: ObservableObject {
     }
     private var finishing: [URL: (task: Task<Void, Never>, clip: PendingRecording)] = [:]
     @Published private(set) var pendingRecordings: [PendingRecording] = []
-    /// Text from a private app that a newer dictation replaced. Kept in memory only, never in history.
-    @Published private(set) var unconfirmedResult: CandidateSession?
+    /// Private or unsaved results displaced by newer dictations, in recovery order.
+    @Published private var unconfirmedResults: [CandidateSession] = []
+    var unconfirmedResult: CandidateSession? { unconfirmedResults.first }
     private var interruptionNotice: String?
     var editingHistory = false
     var hasPendingDictation: Bool { hasActiveDictation || !pendingRecordings.isEmpty || unconfirmedResult != nil }
@@ -402,12 +406,22 @@ final class AppViewModel: ObservableObject {
         recorder.isRecording || startTask != nil || pasteTask != nil || preservedAudioURL != nil || !finishing.isEmpty
     }
     /// Content from private apps is not kept on disk, so a restart would lose it.
-    var hasPrivateLeftovers: Bool { unconfirmedResult != nil || pendingRecordings.contains(where: isPrivate) }
+    var hasPrivateLeftovers: Bool {
+        unconfirmedResults.contains { $0.isPrivateApp || pipeline.isPrivateApp(bundleID: $0.activeBundleID) }
+            || pendingRecordings.contains(where: isPrivate)
+    }
     private var preservedAudioURL: URL?
     private var preservedAudioDurationMs: Int = 0
     private var preservedAudioSandbox: Bool = true
     private var cancellables = Set<AnyCancellable>()
-    let editObserver = EditObserver()
+    let editObserver: EditObserver
+    private var wordJudgments: [UUID: Task<Void, Never>] = [:]
+
+    private func discardEditTracking() {
+        editObserver.forget() // stop() would submit the very changes we need to discard.
+        for task in wordJudgments.values { task.cancel() }
+        wordJudgments.removeAll()
+    }
     @Published var doubts: [LexiconDoubt] = []
     private var doubtsTask: Task<Void, Never>?
     private var waitingNotice: LearningNotice?
@@ -443,8 +457,14 @@ final class AppViewModel: ObservableObject {
         )
     ] }
 
-    init(dataDirectory: URL? = nil, enableSystemHooks: Bool = true, secretStore: SecretStoring? = nil) {
+    init(dataDirectory: URL? = nil, enableSystemHooks: Bool = true, secretStore: SecretStoring? = nil,
+         editObserver: EditObserver? = nil) {
+        self.editObserver = editObserver ?? EditObserver()
         let store = LexiconStore(dataDirectory: dataDirectory)
+        if enableSystemHooks {
+            Self.installCommonWords()
+            if let words = CommonWords.shared { store.recoverRepeatedSpellings(words: words) }
+        }
         let resolvedSecrets: SecretStoring = secretStore ?? (enableSystemHooks ? KeychainSecretStore() : InMemorySecretStore())
         systemHooksEnabled = enableSystemHooks
         self.store = store
@@ -468,7 +488,8 @@ final class AppViewModel: ObservableObject {
         refreshPermissions()
         updateSandboxLiveAssociations()
 
-        recorder.objectWillChange
+        // Not for every step of its meter: that would work out every window again, 24 times a second.
+        recorder.$isRecording.removeDuplicates().dropFirst()
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &cancellables)
         recorder.onInterrupted = { [weak self] in
@@ -476,9 +497,8 @@ final class AppViewModel: ObservableObject {
         }
 
         if let problem = store.lastPersistenceError { showBanner(problem) }
-        editObserver.onChange = { [weak self] in self?.learn(from: $0) }
+        self.editObserver.onChange = { [weak self] in self?.learn(from: $0) }
         if enableSystemHooks {
-            Self.installCommonWords()
             syncLocalAgent()
             restoreCachedRelease()
             if CommandLine.arguments.contains("--update-failed") {
@@ -534,6 +554,7 @@ final class AppViewModel: ObservableObject {
     }
 
     func shutDown(keepsUnfinishedAudio: Bool? = nil) {
+        discardEditTracking()
         editObserver.shutDown()
         let keepsAudio = keepsUnfinishedAudio ?? systemHooksEnabled
         // Speech that has no text yet stays on disk and is offered again at the next launch.
@@ -555,7 +576,7 @@ final class AppViewModel: ObservableObject {
         }
         pendingRecordings.removeAll()
         preserveUnconfirmedResultIfAny()
-        unconfirmedResult = nil
+        unconfirmedResults.removeAll()
         reopenMainWindow = nil
         launcher = .closed
         preservePendingDirectPolishIfAny()
@@ -935,6 +956,34 @@ final class AppViewModel: ObservableObject {
         }
     }
 
+    private func askForRewriteService() {
+        openRewriteSettings()
+        let preset = settings.activeRewritePreset
+        showBanner(preset.isLocal
+            ? uiText("请先在下方选择或填写 \(preset.localizedShortTitle) 模型")
+            : uiText("请先在下方填写 \(preset.localizedShortTitle) API Key 或复用已有 ASR Key"))
+    }
+
+    /// Nil inserts what was said. Without a service it opens the settings and changes nothing.
+    func chooseEverydayTranslation(_ language: TranslationLanguage?) {
+        if language != nil {
+            refreshAllLLMSecretPresence()
+            guard pipeline.isRewriteConfigured() else { return askForRewriteService() }
+        }
+        settings.dictationTranslation = language
+        persistSettings()
+    }
+
+    /// A tone needs AI polish, so choosing one turns that on.
+    func chooseEverydayTone(_ tone: RewriteToneStyle) {
+        if tone != .none, !settings.aiPolishEnabled {
+            toggleAIPolish(true)
+            guard settings.aiPolishEnabled else { return }
+        }
+        settings.rewriteToneStyle = tone
+        persistSettings()
+    }
+
     func toggleAIPolish(_ enabled: Bool) {
         if enabled {
             refreshAllLLMSecretPresence()
@@ -942,11 +991,7 @@ final class AppViewModel: ObservableObject {
                 settings.aiPolishEnabled = false
                 settings.syncLegacyRewriteFields()
                 persistSettings()
-                openRewriteSettings()
-                let preset = settings.activeRewritePreset
-                showBanner(preset.isLocal
-                    ? uiText("请先在下方选择或填写 \(preset.localizedShortTitle) 模型")
-                    : uiText("请先在下方填写 \(preset.localizedShortTitle) API Key 或复用已有 ASR Key"))
+                askForRewriteService()
                 return
             }
             settings.aiPolishEnabled = true
@@ -1107,12 +1152,16 @@ final class AppViewModel: ObservableObject {
     }
 
     func syncFromStore() {
+        // Seal a manual edit before asynchronous learning can change its result.
+        if let i = lexiconUndoStack.indices.last, lexiconUndoStack[i].after == nil {
+            lexiconUndoStack[i].after = (store.entries, store.learned, store.associations)
+        }
         entries = store.entries
         associations = store.associations
         history = store.history
         settings = store.settings
         QingYuTheme.currentPalette = settings.palette
-        QingYuTheme.largeText = settings.prefersLargeText
+        QingYuTheme.pearl = settings.pearl
         applyAppearance()
     }
 
@@ -1148,10 +1197,10 @@ final class AppViewModel: ObservableObject {
             }
         }
         QingYuTheme.currentPalette = settings.palette
-        QingYuTheme.largeText = settings.prefersLargeText
+        QingYuTheme.pearl = settings.pearl
         applyAppearance()
-        if settings.prefersLargeText != store.settings.prefersLargeText {
-            refreshFloatingPanelSizeIfVisible()
+        if !settings.learnFromEdits || settings.privateAppBundleIDs != store.settings.privateAppBundleIDs {
+            discardEditTracking()
         }
         let hotkeyChanged = settings.hotkeyPreset != store.settings.hotkeyPreset
             || settings.activeHotkey != store.settings.activeHotkey
@@ -1266,7 +1315,7 @@ final class AppViewModel: ObservableObject {
         refreshActiveRewriteSecret()
     }
 
-    /// Clears the key of the two shortcuts that are always listed, and removes any other.
+    /// Clears the key of a shortcut that is always listed, and removes any other.
     func removeShortcut(for action: DictationAction) {
         cancelHotkeyCapture()
         settings.removeShortcut(for: action)
@@ -1274,6 +1323,10 @@ final class AppViewModel: ObservableObject {
     }
 
     func changeShortcut(_ action: DictationAction, to other: DictationAction) {
+        if capturingAction == action, !settings.dictationShortcuts.contains(where: { $0.action == action }) {
+            shortcutRole = .action(other) // Being added, so there is nothing to change yet.
+            return
+        }
         cancelHotkeyCapture()
         settings.changeShortcut(action, to: other)
         persistSettings()
@@ -1442,7 +1495,9 @@ final class AppViewModel: ObservableObject {
         case .error, .focusMismatch, .candidates: requiresAction = true
         default: requiresAction = false
         }
-        if openPanel && (settings.showFloatingHUD || requiresAction || launcher != .closed) && systemHooksEnabled {
+        if isQuietlyDone {
+            returnToLauncher()
+        } else if openPanel && (settings.showFloatingHUD || requiresAction || launcher != .closed) && systemHooksEnabled {
             attachHUDController()
             isFloatingPanelVisible = true
             hudController?.show(editable: editable)
@@ -1451,6 +1506,12 @@ final class AppViewModel: ObservableObject {
         } else {
             refreshFloatingPanelSizeIfVisible(editable: editable)
         }
+    }
+
+    /// The text is in place and there is nothing to choose, so nobody needs to be told.
+    var isQuietlyDone: Bool {
+        guard case .committed(let toast) = hudMode else { return false }
+        return !settings.showPasteNotice && toast.isPasteRequest && toast.latePolishedText == nil
     }
 
     func toggleDrawer(_ drawer: HUDDrawer) {
@@ -1515,9 +1576,27 @@ final class AppViewModel: ObservableObject {
         cancelPolishTasks(clearPending: false)
         let text = pending.session.editedText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
-        recordHistory(text: pending.session.editedText, session: pending.session, style: pending.session.primaryStyle)
-        _ = injector.copyToClipboard(pending.session.editedText)
-        showBanner(uiText("已保留上一段规则版到历史与剪贴板"))
+        let session = pending.session
+        if session.isPrivateApp || pipeline.isPrivateApp(bundleID: session.activeBundleID) {
+            keepInMemory(session)
+            return
+        }
+        let lastID = lastHistoryRecordID
+        let saved = recordHistory(text: session.editedText, session: session, style: session.primaryStyle)
+        lastHistoryRecordID = lastID
+        let copied = injector.copyToClipboard(session.editedText)
+        if saved {
+            showBanner(copied ? uiText("已保留上一段规则版到历史与剪贴板") : uiText("上一段听写已保存到历史记录"))
+        } else {
+            keepInMemory(session, error: store.lastPersistenceError)
+        }
+    }
+
+    private func keepInMemory(_ result: CandidateSession, error: String? = nil) {
+        var session = result
+        session.isPolishing = false
+        unconfirmedResults.append(session)
+        showBanner(error ?? uiText("上一段文字尚未上屏，可在历史记录页取回"))
     }
 
     /// Recognition deletes its audio on success, so an unconfirmed result exists only in the HUD.
@@ -1537,20 +1616,22 @@ final class AppViewModel: ObservableObject {
         guard session.audioDurationMs > 0,
               !session.editedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         if session.isPrivateApp || pipeline.isPrivateApp(bundleID: session.activeBundleID) {
-            session.isPolishing = false
-            unconfirmedResult = session
-            showBanner(uiText("上一段文字尚未上屏，可在历史记录页取回"))
+            keepInMemory(session)
         } else {
             let lastID = lastHistoryRecordID
-            recordHistory(text: session.editedText, session: session, style: style)
+            let saved = recordHistory(text: session.editedText, session: session, style: style)
             lastHistoryRecordID = lastID
-            showBanner(uiText("上一段听写已保存到历史记录"))
+            if saved {
+                showBanner(uiText("上一段听写已保存到历史记录"))
+            } else {
+                keepInMemory(session, error: store.lastPersistenceError)
+            }
         }
     }
 
     func restoreUnconfirmedResult() {
         guard let session = unconfirmedResult, canReplaceHUD else { return }
-        unconfirmedResult = nil
+        unconfirmedResults.removeFirst()
         detachPreviousRecording()
         dismissHUD()
         activeRecordingTargetSandbox = session.target == nil
@@ -1558,7 +1639,7 @@ final class AppViewModel: ObservableObject {
         setHUDMode(.candidates(session), openPanel: true)
     }
 
-    func discardUnconfirmedResult() { unconfirmedResult = nil }
+    func discardUnconfirmedResult() { if !unconfirmedResults.isEmpty { unconfirmedResults.removeFirst() } }
 
     private var canReplaceHUD: Bool {
         guard !recorder.isRecording, startTask == nil, pasteTask == nil else { return false }
@@ -1763,6 +1844,11 @@ final class AppViewModel: ObservableObject {
         return pipeline.isRewriteConfigured() ? nil : uiText("请先在「识别与润色」的 AI 润色里选好服务并填写 Key")
     }
 
+    /// For the ordinary key. It keeps working in private apps, where nothing is sent to a model.
+    func everydayAction(for bundleID: String) -> DictationAction? {
+        pipeline.isPrivateApp(bundleID: bundleID) ? nil : settings.everydayAction
+    }
+
     // Pressed during a dictation, a feature shortcut changes what happens to that one. The last key pressed wins.
     private func switchAction(to action: DictationAction) -> Bool {
         guard recorder.isRecording || startTask != nil else { return false }
@@ -1788,7 +1874,6 @@ final class AppViewModel: ObservableObject {
         preserveUnconfirmedResultIfAny()
         detachPreviousRecording()
         dismissHUD()
-        recordingAction = action
         interruptionNotice = nil
 
         let selfBundle = Bundle.main.bundleIdentifier ?? ""
@@ -1808,6 +1893,8 @@ final class AppViewModel: ObservableObject {
 
         let appName = activeRecordingTargetSandbox ? sandboxTargetAppName : (capturedTarget?.appName ?? uiText("当前应用"))
         let bundleID = activeRecordingTargetSandbox ? "local.qingyu.sandbox" : (capturedTarget?.bundleID ?? "")
+        let action = action ?? everydayAction(for: bundleID)
+        recordingAction = action
         let scene: SceneMode = activeRecordingTargetSandbox
             ? sandboxScene
             : (settings.defaultScene == .auto
@@ -3002,14 +3089,17 @@ final class AppViewModel: ObservableObject {
         case .pasteRequested:
             var actualSession = session
             actualSession.activeAppName = target.appName
-            actualSession.isPrivateApp = session.isPrivateApp || pipeline.isPrivateApp(bundleID: target.bundleID)
+            actualSession.isPrivateApp = session.isPrivateApp || pipeline.isPrivateApp(bundleID: session.activeBundleID)
+                || pipeline.isPrivateApp(bundleID: target.bundleID)
             recordHistory(text: text, session: actualSession, style: style)
             // Corrections of a translation say nothing about what was heard.
-            if session.action?.language == nil, watchesEdits(in: target, isPrivate: actualSession.isPrivateApp) {
+            let mayObserve = session.action?.language == nil && !actualSession.isPrivateApp
+            if mayObserve, watchesEdits(in: target, isPrivate: false) {
                 editObserver.pasted(text, raw: session.rawText, into: target)
             }
             presentCommittedToast(
                 target: target,
+                mayObserveReplacement: mayObserve,
                 text: text,
                 rawText: session.rawText,
                 inSandbox: false,
@@ -3084,6 +3174,7 @@ final class AppViewModel: ObservableObject {
 
     private func presentCommittedToast(
         target: FocusTarget? = nil,
+        mayObserveReplacement: Bool = false,
         text: String,
         rawText: String,
         inSandbox: Bool,
@@ -3104,7 +3195,8 @@ final class AppViewModel: ObservableObject {
             target: target,
             committedSandboxText: inSandbox ? sandboxText : nil,
             previousSandboxText: previousSandbox,
-            location: location
+            location: location,
+            mayObserveReplacement: mayObserveReplacement
         )
         setHUDMode(.committed(toast), openPanel: openPanel)
         scheduleToastDismissal()
@@ -3118,8 +3210,16 @@ final class AppViewModel: ObservableObject {
     }
 
     private func updateCommittedToast(_ toast: CommittedToast) {
+        let wasQuiet = isQuietlyDone
         hudMode = .committed(toast)
-        refreshFloatingPanelSizeIfVisible(editable: false)
+        if wasQuiet, !isQuietlyDone, settings.showFloatingHUD, systemHooksEnabled {
+            // The better version came late. Now there is something to choose.
+            attachHUDController()
+            isFloatingPanelVisible = true
+            hudController?.show(editable: false)
+        } else {
+            refreshFloatingPanelSizeIfVisible(editable: false)
+        }
         scheduleToastDismissal()
     }
 
@@ -3289,7 +3389,7 @@ final class AppViewModel: ObservableObject {
                 let outcome = injector.insertIntoActiveApp(replacement, target: target,
                                                            restoreClipboard: settings.restoreClipboard, expectedFocus: focus)
                 if case .pasteRequested = outcome {
-                    if watchesEdits(in: target, isPrivate: false) {
+                    if toast.mayObserveReplacement, watchesEdits(in: target, isPrivate: false) {
                         editObserver.pasted(replacement, raw: toast.rawText, into: target)
                     }
                     recordUpdated()
@@ -3327,12 +3427,30 @@ final class AppViewModel: ObservableObject {
 
     func learn(from results: [EditTracker.Result]) {
         guard settings.learnFromEdits, let words = CommonWords.shared else { return }
-        var news: [LearnedCorrection] = []
+        let asks = pipeline.modelReadsDictations
         for result in results {
             let pairs = EditLearning.pairs(before: result.typed, after: result.kept, raw: result.raw,
-                                           entries: store.entries, words: words)
-            news += store.learn(pairs, hasty: result.hasty)
+                                           entries: store.entries, words: words, withModel: asks)
+            guard !pairs.isEmpty else { continue }
+            guard asks, pairs.contains(where: { !$0.reverts && $0.replacing == nil }) else {
+                apply(pairs, hasty: result.hasty)
+                continue
+            }
+            let id = UUID()
+            wordJudgments[id] = Task { [weak self, pipeline] in
+                defer { self?.wordJudgments[id] = nil }
+                guard !Task.isCancelled else { return }
+                let judged = await pipeline.judge(pairs)
+                guard !Task.isCancelled, let self, self.settings.learnFromEdits else { return }
+                self.apply(judged, hasty: result.hasty, withModel: true)
+            }
         }
+    }
+
+    private func apply(_ pairs: [EditPair], hasty: Bool, withModel: Bool = false) {
+        let failures = store.persistenceFailures
+        let news = store.learn(pairs, hasty: hasty, withModel: withModel)
+        if store.persistenceFailures != failures, let error = store.lastPersistenceError { showBanner(error) }
         guard !news.isEmpty else { return }
         syncFromStore()
         let learned = news.filter { $0.state == .learned }
@@ -3400,26 +3518,16 @@ final class AppViewModel: ObservableObject {
             }.value
             guard !Task.isCancelled, let self else { return }
             if self.doubts != found { self.doubts = found }
-            self.askAboutDoubts()
         }
-    }
-
-    /// Asks once a few have come together, at most once a day.
-    private func askAboutDoubts() {
-        let key = "learningDoubtsAskedAt"
-        guard systemHooksEnabled, settings.learnFromEdits, doubts.count >= 3, selectedSection != .lexicon,
-              Date().timeIntervalSince1970 - UserDefaults.standard.double(forKey: key) > 86_400 else { return }
-        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: key)
-        if waitingNotice == nil { show(LearningNotice(kind: .doubts(doubts.count))) }
     }
 
     // MARK: - Lexicon & Association Mutations (with Undo Stack)
 
     private func pushLexiconUndo(_ label: String, previous: [LexiconEntry]? = nil, includeAssociations: Bool = false,
-                                 learnedFromHistory: Bool = false) {
+                                 learnedFromHistory: Bool = false, previousLearning: [LearnedCorrection]? = nil) {
         lexiconUndoStack.append(LexiconUndoItem(label: label, previousEntries: previous ?? store.entries,
                                                previousAssociations: includeAssociations ? store.associations : nil,
-                                               learnedFromHistory: learnedFromHistory))
+                                               learnedFromHistory: learnedFromHistory, previousLearning: previousLearning ?? store.learned))
         if lexiconUndoStack.count > 20 {
             lexiconUndoStack.removeFirst()
         }
@@ -3439,11 +3547,11 @@ final class AppViewModel: ObservableObject {
     }
 
     func undoLexiconAction() {
-        guard let item = lexiconUndoStack.popLast() else { return }
+        guard let item = lexiconUndoStack.last else { return }
         changeStore(uiText("已撤销：\(item.label)")) {
-            store.replaceEntries(item.previousEntries)
-            if let rules = item.previousAssociations { store.replaceAssociations(rules) }
+            if item.restore(in: store) { lexiconUndoStack.removeLast() }
         }
+        refreshDoubts()
     }
 
     func saveEntry(_ entry: LexiconEntry) {
@@ -3513,12 +3621,12 @@ final class AppViewModel: ObservableObject {
 
     @discardableResult
     func reviseHistory(_ record: HistoryRecord, text: String, selected: Set<HistoryCorrection>) -> Bool {
-        let previous = store.entries
+        let previous = store.entries, learning = store.learned
         guard let count = store.reviseHistory(id: record.id, text: text, selected: selected) else {
             showBanner(store.lastPersistenceError ?? uiText("未能保存修订"))
             return false
         }
-        if count > 0 { pushLexiconUndo(uiText("历史纠错"), previous: previous, learnedFromHistory: true) }
+        if count > 0 { pushLexiconUndo(uiText("历史纠错"), previous: previous, learnedFromHistory: true, previousLearning: learning) }
         syncFromStore()
         updateSandboxLiveAssociations()
         let result = count < selected.count ? uiText("修订已保存，重复或冲突项未学习")
@@ -3648,7 +3756,7 @@ final class AppViewModel: ObservableObject {
                 // The held key was only the start of this combination, such as Right Option in ⌥Space.
                 self.actionKeyManagers.values.forEach { $0.cancelHeldPress() }
                 if self.recorder.isRecording || self.startTask != nil {
-                    self.recordingAction = nil
+                    self.recordingAction = self.everydayAction(for: self.capturedTarget?.bundleID ?? "")
                     self.refreshFloatingPanelSizeIfVisible()
                     return
                 }

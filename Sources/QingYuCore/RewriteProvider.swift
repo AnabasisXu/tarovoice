@@ -218,18 +218,32 @@ public enum RewritePromptBuilder {
         }
     }
 
+    // The same check for the pairs. Only words that are in the outgoing text leave with it.
+    static func visibleHints(in text: String, candidates: [SoundAlike.Hint]) -> [SoundAlike.Hint] {
+        candidates.filter { !$0.heard.isEmpty && text.contains($0.heard) }
+    }
+
+    static func hintLine(_ hints: [SoundAlike.Hint]) -> String? {
+        guard !hints.isEmpty else { return nil }
+        let pairs = hints.prefix(8).map { "「\($0.heard)」→「\($0.meant)」" }.joined(separator: "、")
+return "用户常说的专有名词，听写容易写成别的词：\(pairs)。左边的词在这句话里若是指某个人、产品、项目、公司或工具，就改写成右边；若用的是它本来的意思，就保留左边。"
+    }
+
     public static func buildMessages(
         preparedText: String,
         scene: SceneMode,
         matchedTerms: [String],
+        soundHints: [SoundAlike.Hint] = [],
         intensity: RewriteIntensity = .natural,
         toneStyle: RewriteToneStyle = .none,
         customInstruction: String = "",
-        translation: TranslationLanguage? = nil
+        translation: TranslationLanguage? = nil,
+        translationTone: RewriteToneStyle? = nil
     ) -> [[String: String]] {
         // Polish settings stay out of a translation. The extra instructions may even ask for another language.
         if let translation {
-            return translationMessages(preparedText: preparedText, scene: scene, matchedTerms: matchedTerms, target: translation)
+            return translationMessages(preparedText: preparedText, scene: scene, matchedTerms: matchedTerms, soundHints: soundHints,
+                                       target: translation, tone: translationTone)
         }
         var userLines: [String] = ["场景：\(scene.promptTitle)（\(scene.promptSubtitle)）"]
         let terms = matchedTerms
@@ -239,6 +253,7 @@ public enum RewritePromptBuilder {
         if !terms.isEmpty {
             userLines.append("优先保留以下专有名词拼写：\(terms.joined(separator: "、"))。")
         }
+        if let line = hintLine(soundHints) { userLines.append(line) }
         if let guidance = toneStyle.promptGuidance {
             userLines.append(guidance)
         }
@@ -318,6 +333,8 @@ public final class OpenAICompatibleRewriter: TextRewriting {
     public let toneStyle: RewriteToneStyle
     public let customInstruction: String
     public let translation: TranslationLanguage?
+    /// Only for a translation. `toneStyle` is for text that stays in its language.
+    public let translationTone: RewriteToneStyle?
     public let formattingSettings: AppSettings
     private let session: URLSession
     private let dropCache: ThinkingPatchDropCache
@@ -366,6 +383,7 @@ public final class OpenAICompatibleRewriter: TextRewriting {
         toneStyle: RewriteToneStyle = .none,
         customInstruction: String = "",
         translation: TranslationLanguage? = nil,
+        translationTone: RewriteToneStyle? = nil,
         settings: AppSettings = AppSettings(),
         session: URLSession = OpenAICompatibleRewriter.sharedSession,
         dropCache: ThinkingPatchDropCache = .shared,
@@ -382,6 +400,7 @@ public final class OpenAICompatibleRewriter: TextRewriting {
         self.toneStyle = toneStyle
         self.customInstruction = customInstruction
         self.translation = translation
+        self.translationTone = translationTone
         self.formattingSettings = settings
         self.session = session
         self.dropCache = dropCache
@@ -401,25 +420,29 @@ public final class OpenAICompatibleRewriter: TextRewriting {
         preparedText: String,
         scene: SceneMode,
         matchedTerms: [String],
+        soundHints: [SoundAlike.Hint] = [],
         includeThinkingPatch: Bool,
         includeTemperature: Bool = true
     ) throws -> (body: [String: Any], appliedThinkingPatch: Bool, appliedTemperature: Bool) {
+        try requestBody(RewritePromptBuilder.buildMessages(
+            preparedText: preparedText,
+            scene: scene,
+            matchedTerms: matchedTerms,
+            soundHints: soundHints,
+            intensity: intensity,
+            toneStyle: toneStyle,
+            customInstruction: customInstruction,
+            translation: translation,
+            translationTone: translationTone
+        ), includeThinkingPatch: includeThinkingPatch, includeTemperature: includeTemperature)
+    }
+
+    private func requestBody(_ messages: [[String: String]], includeThinkingPatch: Bool, includeTemperature: Bool) throws -> Body {
         let model = config.model.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !model.isEmpty else {
             throw RewriteError.missingModel
         }
-        var body: [String: Any] = [
-            "model": model,
-            "messages": RewritePromptBuilder.buildMessages(
-                preparedText: preparedText,
-                scene: scene,
-                matchedTerms: matchedTerms,
-                intensity: intensity,
-                toneStyle: toneStyle,
-                customInstruction: customInstruction,
-                translation: translation
-            )
-        ]
+        var body: [String: Any] = ["model": model, "messages": messages]
         if includeTemperature {
             body["temperature"] = 0.1
         }
@@ -462,6 +485,7 @@ public final class OpenAICompatibleRewriter: TextRewriting {
         preparedText: String,
         scene: SceneMode,
         matchedTerms: [String],
+        soundHints: [SoundAlike.Hint] = [],
         activeBundleID: String,
         timeoutOverride: Double? = nil
     ) async throws -> RewriteResult? {
@@ -473,7 +497,28 @@ public final class OpenAICompatibleRewriter: TextRewriting {
                 bypassedForPrivacy: true
             )
         }
+        return try await send(timeout: timeoutOverride) { isLoopback, thinking, temperature in
+            try buildRequestBody(
+                preparedText: preparedText,
+                scene: scene,
+                matchedTerms: isLoopback ? matchedTerms : RewritePromptBuilder.visibleTerms(in: preparedText, candidates: matchedTerms),
+                soundHints: RewritePromptBuilder.visibleHints(in: preparedText, candidates: soundHints),
+                includeThinkingPatch: thinking,
+                includeTemperature: temperature
+            )
+        }
+    }
 
+    /// A question that is not a dictation, answered by the same model under the same rules.
+    public func answer(_ messages: [[String: String]], timeout: Double) async throws -> String {
+        try await send(timeout: timeout) { _, thinking, temperature in
+            try requestBody(messages, includeThinkingPatch: thinking, includeTemperature: temperature)
+        }.text
+    }
+
+    private typealias Body = (body: [String: Any], appliedThinkingPatch: Bool, appliedTemperature: Bool)
+
+    private func send(timeout: Double?, _ build: (_ isLoopback: Bool, _ thinking: Bool, _ temperature: Bool) throws -> Body) async throws -> RewriteResult {
         let endpoint = effectiveEndpoint
         guard let url = URL(string: endpoint), EngineEndpoint.allowed(url) else {
             throw RewriteError.invalidEndpoint(endpoint)
@@ -497,7 +542,7 @@ public final class OpenAICompatibleRewriter: TextRewriting {
             throw RewriteError.missingAPIKey(uiText("请先在「识别与润色」配置 \(preset.localizedShortTitle) API Key"))
         }
 
-        let effectiveTimeout = max(0.2, timeoutOverride ?? timeoutSeconds)
+        let effectiveTimeout = max(0.2, timeout ?? timeoutSeconds)
         let start = Date()
         let deadline = start.addingTimeInterval(effectiveTimeout)
         var includeThinking = !dropCache.shouldDrop(endpoint: endpoint, model: model)
@@ -511,13 +556,7 @@ public final class OpenAICompatibleRewriter: TextRewriting {
             if remaining <= 0.05 {
                 throw RewriteError.timeout
             }
-            let built = try buildRequestBody(
-                preparedText: preparedText,
-                scene: scene,
-                matchedTerms: isLoopback ? matchedTerms : RewritePromptBuilder.visibleTerms(in: preparedText, candidates: matchedTerms),
-                includeThinkingPatch: includeThinking,
-                includeTemperature: includeTemp
-            )
+            let built = try build(isLoopback, includeThinking, includeTemp)
             do {
                 let result = try await performRequest(
                     url: url,
