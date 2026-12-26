@@ -8,19 +8,19 @@
 
 Speak a reply, a note or a line of code. **QingYu** types it at your cursor, remembers the names you teach it and can run entirely on your computer.
 
-**New in v0.10.3** · [Names you have fixed](#whats-new) now come out right more often, with AI polish on too.
+**New in v0.10.4** · [Undo a correction](#whats-new) without losing words you learned later.
 
-<a href="https://github.com/cloveric/tarovoice/releases/download/v0.10.3/QingYu-v0.10.3-arm64.dmg"><img src="docs/assets/badges/download-en.svg" width="244" height="56" alt="Download for Mac · Apple silicon" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.10.3/QingYu-v0.10.3-win-x64-setup.exe"><img src="docs/assets/badges/download-win-en.svg" width="244" height="56" alt="Download for Windows x64" /></a>
+<a href="https://github.com/cloveric/tarovoice/releases/download/v0.10.4/QingYu-v0.10.4-arm64.dmg"><img src="docs/assets/badges/download-en.svg" width="244" height="56" alt="Download for Mac · Apple silicon" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.10.4/QingYu-v0.10.4-win-x64-setup.exe"><img src="docs/assets/badges/download-win-en.svg" width="244" height="56" alt="Download for Windows x64" /></a>
 
-[Windows portable ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.10.3/QingYu-v0.10.3-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.10.3/QingYu-CLI-v0.10.3-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.10.3/SHA256SUMS.txt) &nbsp; · &nbsp; [Release notes](https://github.com/cloveric/tarovoice/releases/tag/v0.10.3)
+[Windows portable ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.10.4/QingYu-v0.10.4-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.10.4/QingYu-CLI-v0.10.4-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.10.4/SHA256SUMS.txt) &nbsp; · &nbsp; [Release notes](https://github.com/cloveric/tarovoice/releases/tag/v0.10.4)
 
 Apple silicon · macOS 14+　/　Windows 10 or 11 · x64 · unsigned
 
 <p>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.10.3"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.10.3" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.10.4"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.10.4" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14+" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/windows.svg" height="22" alt="Windows 10 / 11" /></a>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.10.3"><img src="docs/assets/badges/verified-en.svg" height="22" alt="Apple notarized" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.10.4"><img src="docs/assets/badges/verified-en.svg" height="22" alt="Apple notarized" /></a>
   <a href="LICENSE"><img src="docs/assets/badges/license.svg" height="22" alt="Apache 2.0" /></a>
 </p>
 
@@ -29,6 +29,8 @@ Apple silicon · macOS 14+　/　Windows 10 or 11 · x64 · unsigned
 </div>
 
 ## What’s new
+
+**Your corrections travel with your dictionary.** If you taught QingYu to write “AGY” when it hears “HY”, exporting and importing the JSON dictionary keeps that correction. You can undo an older change without losing a newer alias. Windows also keeps long recordings for retry when recognition returns no text.
 
 **Fix it once, right where you type.** Correct a misheard word in the text field, then send it or start your next sentence. QingYu remembers the word and shows **Remembered**, with **Undo** if you change your mind. Words that sound like one in your dictionary, such as “gutuup” for GitHub, are corrected before they are inserted. If a name was heard as an ordinary word, AI polish sees both and decides from the whole sentence. It also checks which of your corrections are worth remembering. The switches are at the top of **Learning & Words**, above the words, which are folded by category. It works on Mac and Windows.
 

@@ -8,19 +8,19 @@
 
 返信もメモも、ショートカットを押して話すだけ。**清語**がカーソルの位置に文章を入力します。よく使う人名や用語を覚えさせて、音声認識から文章の整形までパソコンの中で完結できます。
 
-**v0.10.3 の新機能** · [一度直した名前](#最近の更新)が、AI 整形がオンのときも正しく入りやすくなりました。
+**v0.10.4 の更新** · あとから覚えた語を残したまま、[訂正を取り消せます](#最近の更新)。
 
-<a href="https://github.com/cloveric/tarovoice/releases/download/v0.10.3/QingYu-v0.10.3-arm64.dmg"><img src="docs/assets/badges/download-ja.svg" width="244" height="56" alt="Mac 版 · Apple シリコン" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.10.3/QingYu-v0.10.3-win-x64-setup.exe"><img src="docs/assets/badges/download-win-ja.svg" width="244" height="56" alt="Windows x64 版" /></a>
+<a href="https://github.com/cloveric/tarovoice/releases/download/v0.10.4/QingYu-v0.10.4-arm64.dmg"><img src="docs/assets/badges/download-ja.svg" width="244" height="56" alt="Mac 版 · Apple シリコン" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.10.4/QingYu-v0.10.4-win-x64-setup.exe"><img src="docs/assets/badges/download-win-ja.svg" width="244" height="56" alt="Windows x64 版" /></a>
 
-[Windows ポータブル版](https://github.com/cloveric/tarovoice/releases/download/v0.10.3/QingYu-v0.10.3-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.10.3/QingYu-CLI-v0.10.3-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.10.3/SHA256SUMS.txt) &nbsp; · &nbsp; [リリースノート](https://github.com/cloveric/tarovoice/releases/tag/v0.10.3)
+[Windows ポータブル版](https://github.com/cloveric/tarovoice/releases/download/v0.10.4/QingYu-v0.10.4-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.10.4/QingYu-CLI-v0.10.4-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.10.4/SHA256SUMS.txt) &nbsp; · &nbsp; [リリースノート](https://github.com/cloveric/tarovoice/releases/tag/v0.10.4)
 
 Mac 版は署名・公証済みです。Windows 版は未署名です。
 
 <p>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.10.3"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.10.3" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.10.4"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.10.4" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14+" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/windows.svg" height="22" alt="Windows 10 / 11" /></a>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.10.3"><img src="docs/assets/badges/verified-ja.svg" height="22" alt="Apple 公証済み" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.10.4"><img src="docs/assets/badges/verified-ja.svg" height="22" alt="Apple 公証済み" /></a>
   <a href="LICENSE"><img src="docs/assets/badges/license.svg" height="22" alt="Apache 2.0" /></a>
 </p>
 
@@ -29,6 +29,8 @@ Mac 版は署名・公証済みです。Windows 版は未署名です。
 </div>
 
 ## 最近の更新
+
+**パソコンを替えても、覚えた訂正を引き継げます。** 「HY」を「AGY」に直すよう覚えさせた場合、辞書を JSON で移行してもその訂正は有効です。以前の操作を取り消しても、あとから覚えた別名は残ります。Windows では、長い録音で認識結果が空だった場合に録音を残して再試行できます。
 
 **一度直せば覚えます。** 聞き間違えた語を入力欄でそのまま直し、送信するか次の音声入力を始めると、清語がその語を覚えて「覚えました」と表示します。「取り消す」を押せば、以後は学習しません。GitHub が gutuup になるような、辞書の語と発音が近い間違いはその場で直します。名前が一般的な語に聞き取られたときは、AI 整形が両方を見比べ、文全体から判断します。どの修正を覚えるかも、先に AI 整形が確かめます。どちらも「学習・予測と辞書」の上部でオフにできます。Mac と Windows の両方で使えます。
 
