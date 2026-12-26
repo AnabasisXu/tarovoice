@@ -1,5 +1,9 @@
 # 更新日志（Changelog）
 
+## 未发布
+
+- Windows 的「终端与远程桌面粘贴快捷键」适用进程名单可在「快捷键与翻译」中增删并恢复默认，默认名单加入 Emacs（`emacs.exe` / `runemacs.exe` / `emacs-unicode.exe`）。带版本号的进程名（如 `emacs-29.4`）也能正确补全 `.exe`。
+
 ## v0.10.5 — 2026-12-26
 
 ### 让清语改掉学错的写法（Mac 与 Windows）

@@ -1,15 +1,15 @@
+#[cfg(any(windows, test))]
+use qingyu_core::is_terminal_process_name;
 use qingyu_core::{FocusTarget, TerminalPaste};
 
 /// Only match the executable. A browser title can contain an arbitrary terminal name.
 #[cfg(any(windows, test))]
-fn paste_plan(executable: &str, preferred: TerminalPaste) -> (TerminalPaste, u64) {
-    let name = executable.to_ascii_lowercase();
-    let terminal = matches!(name.as_str(),
-        "windowsterminal.exe" | "windowsterminalpreview.exe" | "wt.exe" | "conhost.exe" |
-        "openconsole.exe" | "powershell.exe" | "pwsh.exe" | "cmd.exe" | "mintty.exe" |
-        "putty.exe" | "kitty.exe" | "wezterm-gui.exe" | "alacritty.exe" | "tabby.exe" |
-        "securecrt.exe" | "xshell.exe" | "mobaxterm.exe" | "termius.exe" |
-        "finalshell.exe" | "windterm.exe" | "rustdesk.exe" | "mstsc.exe" | "msrdc.exe");
+fn paste_plan(
+    executable: &str,
+    preferred: TerminalPaste,
+    terminal_processes: &[String],
+) -> (TerminalPaste, u64) {
+    let terminal = is_terminal_process_name(executable, terminal_processes);
     if terminal { (preferred, 1500) } else { (TerminalPaste::CtrlV, NORMAL_RESTORE_MS) }
 }
 
@@ -662,6 +662,7 @@ mod imp {
         expected: Option<&FocusSnapshot>,
         restore_clipboard: bool,
         terminal_paste: TerminalPaste,
+        terminal_processes: &[String],
     ) -> InjectionOutcome {
         let current = capture_focus();
         let target_snap = if let Some(exp) = expected {
@@ -714,7 +715,8 @@ mod imp {
             cur
         };
 
-        let (shortcut, delay_ms) = super::paste_plan(&target_snap.target.bundle_id, terminal_paste);
+        let (shortcut, delay_ms) =
+            super::paste_plan(&target_snap.target.bundle_id, terminal_paste, terminal_processes);
         let terminal = delay_ms > super::NORMAL_RESTORE_MS;
         let clip_text = super::clipboard_line_endings(text, terminal);
         let initial_seq = unsafe { GetClipboardSequenceNumber() };
@@ -963,14 +965,15 @@ impl TextInjector {
         expected: Option<&FocusSnapshot>,
         restore_clipboard: bool,
         terminal_paste: TerminalPaste,
+        terminal_processes: &[String],
     ) -> InjectionOutcome {
         #[cfg(windows)]
         {
-            imp::paste_text(text, expected, restore_clipboard, terminal_paste)
+            imp::paste_text(text, expected, restore_clipboard, terminal_paste, terminal_processes)
         }
         #[cfg(not(windows))]
         {
-            let _ = (expected, restore_clipboard, terminal_paste);
+            let _ = (expected, restore_clipboard, terminal_paste, terminal_processes);
             match Self::copy_to_clipboard(text) {
                 Ok(()) => InjectionOutcome::CopiedOnly(qingyu_core::ui_text(
                     "已复制到剪贴板，请手动粘贴。",
@@ -1002,14 +1005,30 @@ mod tests {
 
     #[test]
     fn terminal_shortcuts_do_not_change_regular_app_paste() {
+        let terminals = qingyu_core::default_terminal_processes();
         for key in [TerminalPaste::CtrlV, TerminalPaste::ShiftInsert, TerminalPaste::CtrlShiftV] {
-            for app in ["WindowsTerminal.exe", "mstsc.exe", "PuTTY.EXE", "Xshell.exe", "MobaXterm.exe"] {
-                assert_eq!(paste_plan(app, key), (key, 1500));
+            for app in ["WindowsTerminal.exe", "mstsc.exe", "PuTTY.EXE", "Xshell.exe", "MobaXterm.exe", "runemacs.exe", "Emacs.EXE"] {
+                assert_eq!(paste_plan(app, key, &terminals), (key, 1500));
             }
             for app in ["", "chrome.exe", "PuTTY.exe - editor", "Code.exe", "notepad.exe"] {
-                assert_eq!(paste_plan(app, key), (TerminalPaste::CtrlV, 450));
+                assert_eq!(paste_plan(app, key, &terminals), (TerminalPaste::CtrlV, 450));
             }
         }
+    }
+
+    #[test]
+    fn terminal_process_list_is_editable() {
+        let custom = [
+            "myterm.exe".to_string(),
+            "C:\\Tools\\Extra".to_string(),
+            "emacs-29.4".to_string(),
+        ];
+        assert_eq!(paste_plan("MyTerm.exe", TerminalPaste::ShiftInsert, &custom), (TerminalPaste::ShiftInsert, 1500));
+        assert_eq!(paste_plan("extra.exe", TerminalPaste::ShiftInsert, &custom), (TerminalPaste::ShiftInsert, 1500));
+        assert_eq!(paste_plan("emacs-29.4.exe", TerminalPaste::ShiftInsert, &custom), (TerminalPaste::ShiftInsert, 1500));
+        assert_eq!(paste_plan("https://example.com/myterm.exe", TerminalPaste::ShiftInsert, &custom), (TerminalPaste::CtrlV, 450));
+        assert_eq!(paste_plan("emacs.exe", TerminalPaste::ShiftInsert, &custom), (TerminalPaste::CtrlV, 450));
+        assert_eq!(paste_plan("MyTerm.exe", TerminalPaste::ShiftInsert, &[]), (TerminalPaste::CtrlV, 450));
     }
 
     #[test]

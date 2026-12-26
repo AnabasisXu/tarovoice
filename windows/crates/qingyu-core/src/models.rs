@@ -1944,6 +1944,68 @@ pub fn default_private_apps() -> Vec<String> {
     .collect()
 }
 
+/// Terminal and remote-desktop executables whose paste goes through the terminal shortcut.
+/// Users can edit the list in settings; this is only the initial value.
+pub fn default_terminal_processes() -> Vec<String> {
+    [
+        "windowsterminal.exe",
+        "windowsterminalpreview.exe",
+        "wt.exe",
+        "conhost.exe",
+        "openconsole.exe",
+        "powershell.exe",
+        "pwsh.exe",
+        "cmd.exe",
+        "mintty.exe",
+        "putty.exe",
+        "kitty.exe",
+        "wezterm-gui.exe",
+        "alacritty.exe",
+        "tabby.exe",
+        "securecrt.exe",
+        "xshell.exe",
+        "mobaxterm.exe",
+        "termius.exe",
+        "finalshell.exe",
+        "windterm.exe",
+        "rustdesk.exe",
+        "mstsc.exe",
+        "msrdc.exe",
+        "emacs.exe",
+        "runemacs.exe",
+        "emacs-unicode.exe",
+    ]
+    .into_iter()
+    .map(str::to_string)
+    .collect()
+}
+
+/// Cleans up a user-entered Windows executable name for the terminal paste list:
+/// `C:\Tools\emacs-29.4` and `emacs-29.4` both become `emacs-29.4.exe`.
+pub fn normalize_terminal_process_entry(raw: &str) -> Option<String> {
+    let name = raw.trim().trim_matches(['"', '\'']);
+    let name = name.rsplit(['\\', '/']).next().unwrap_or(name).trim();
+    if name.is_empty() {
+        return None;
+    }
+    Some(if name.to_ascii_lowercase().ends_with(".exe") {
+        name.to_string()
+    } else {
+        format!("{name}.exe")
+    })
+}
+
+/// Whether a runtime executable basename belongs to the user's terminal process list.
+pub fn is_terminal_process_name(executable: &str, processes: &[String]) -> bool {
+    let name = executable.trim();
+    if name.is_empty() || name.contains(['\\', '/']) {
+        return false;
+    }
+    processes
+        .iter()
+        .any(|p| normalize_terminal_process_entry(p).is_some_and(|entry| entry.eq_ignore_ascii_case(name)))
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
@@ -2025,6 +2087,7 @@ pub struct AppSettings {
     #[serde(default)]
     pub show_paste_notice: bool,
     pub terminal_paste: TerminalPaste,
+    pub terminal_process_names: Vec<String>,
     pub guard_focus_change: bool,
 
     pub hotkey_mode: HotkeyTriggerMode,
@@ -2107,6 +2170,7 @@ impl Default for AppSettings {
             restore_clipboard: true,
             show_paste_notice: false,
             terminal_paste: TerminalPaste::default(),
+            terminal_process_names: default_terminal_processes(),
             guard_focus_change: true,
 
             hotkey_mode: HotkeyTriggerMode::Toggle,
@@ -2397,6 +2461,10 @@ impl AppSettings {
                 self.allow_external_audio_upload = false;
             }
         }
+    }
+
+    pub fn is_terminal_process(&self, executable: &str) -> bool {
+        is_terminal_process_name(executable, &self.terminal_process_names)
     }
 
     pub fn is_private_app(&self, bundle_id: &str) -> bool {
@@ -2708,6 +2776,9 @@ impl<'de> Deserialize<'de> for AppSettings {
         }
         if let Some(x) = decode_field(obj, "terminalPaste") {
             s.terminal_paste = x;
+        }
+        if let Some(x) = decode_field(obj, "terminalProcessNames") {
+            s.terminal_process_names = x;
         }
         if let Some(x) = decode_field(obj, "guardFocusChange") {
             s.guard_focus_change = x;

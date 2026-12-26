@@ -50,7 +50,8 @@ pub use local_install::{
     MODEL_DOWNLOAD_URL, PARAFORMER_MODEL_URL, paraformer_setup_prompt, XASR_MODEL_URL, xasr_setup_prompt,
 };
 pub use models::{
-    default_private_apps, has_query_or_userinfo, is_bundle_identifier, normalize_private_app_entry,
+    default_private_apps, default_terminal_processes, has_query_or_userinfo, is_bundle_identifier,
+    is_terminal_process_name, normalize_private_app_entry, normalize_terminal_process_entry,
     private_app_display_order, redact_secrets, ASREngineMode, ASRError,
     ASRProviderKind, ASRResult, AppPalette, PearlColour, RecordingLook, AppSettings, AppearanceMode, AppliedReplacement, AssociationItem,
     AssociationRule, AssociationSource, CandidateItem, CandidateSession, CandidateStyle,

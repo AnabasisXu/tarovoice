@@ -467,6 +467,58 @@ fn right_ctrl_and_terminal_paste_are_independent_settings() {
 }
 
 #[test]
+fn terminal_process_list_is_user_editable() {
+    let mut page = Page::open(AppTab::Shortcuts);
+    assert!(page.stored().terminal_process_names.iter().any(|p| p == "emacs.exe"));
+    // Hand-edited duplicate entries must not trigger duplicate widget ID warnings.
+    page.state.settings.terminal_process_names.push("emacs.exe".into());
+    page.frame(vec![]);
+    page.state.settings.terminal_process_names.pop();
+    page.frame(vec![]);
+
+    let in_terminal_section = |page: &Page, text: &str| {
+        let section_top = page.rect("终端与远程桌面粘贴快捷键").bottom();
+        let autostart_top = page.rect("开机自启（登录 Windows 后自动在系统托盘运行）").top();
+        page.find(text)
+            .into_iter()
+            .find(|r| r.top() > section_top && r.bottom() < autostart_top)
+            .unwrap_or_else(|| panic!("{text} not found in terminal section"))
+    };
+
+    page.state.new_terminal_app_draft = "emacs-29.4".into();
+    page.frame(vec![]);
+    let add_btn = in_terminal_section(&page, "添加").center();
+    page.click_at(add_btn);
+    assert!(page.stored().terminal_process_names.iter().any(|p| p.eq_ignore_ascii_case("emacs-29.4.exe")));
+    let count_after_add = page.stored().terminal_process_names.len();
+
+    // Adding the same entry again in different case is a no-op.
+    page.state.new_terminal_app_draft = "EMACS-29.4.EXE".into();
+    page.frame(vec![]);
+    let add_btn = in_terminal_section(&page, "添加").center();
+    page.click_at(add_btn);
+    assert_eq!(page.stored().terminal_process_names.len(), count_after_add);
+
+    // Clicking the chip's × removes that entry.
+    let chip_close = page.rect("emacs-29.4.exe").right_center() + vec2(12.0, 0.0);
+    page.click_at(chip_close);
+    assert!(!page.stored().terminal_process_names.iter().any(|p| p.eq_ignore_ascii_case("emacs-29.4.exe")));
+
+    // Add another entry and reset to defaults.
+    page.state.new_terminal_app_draft = "MyTerm".into();
+    page.frame(vec![]);
+    let add_btn = in_terminal_section(&page, "添加").center();
+    page.click_at(add_btn);
+    assert!(page.stored().terminal_process_names.iter().any(|p| p.eq_ignore_ascii_case("myterm.exe")));
+    let reset_link = in_terminal_section(&page, "恢复默认");
+    // Inside `horizontal_wrapped`, a link's galley box starts at the row's left edge.
+    page.click_at(pos2(reset_link.right() - 6.0, reset_link.center().y));
+    let reset = page.stored().terminal_process_names;
+    assert!(!reset.iter().any(|p| p.eq_ignore_ascii_case("myterm.exe")));
+    assert!(reset.iter().any(|p| p == "emacs.exe"));
+}
+
+#[test]
 fn local_switch_persists_and_never_enables_uploads() {
     use qingyu_core::LocalQwenASRClient;
     let mut page = Page::open(AppTab::Engines);
