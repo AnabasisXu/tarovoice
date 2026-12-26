@@ -1371,6 +1371,7 @@
 "出现 {0} 次" = "{0} times";
 "是，以后都改" = "Yes, always fix";
 "不用改" = "No";
+"其他纠错建议（可选）" = "Optional corrections";
 "这条规则像是学错了" = "This rule looks wrong";
 "删掉" = "Remove";
 "保留" = "Keep";
