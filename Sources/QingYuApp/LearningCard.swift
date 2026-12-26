@@ -1,9 +1,10 @@
 import SwiftUI
 import QingYuCore
 
-/// How it learns and predicts, one line for each thing. What only the owner can decide comes first.
+/// Keep optional suggestions out of the normal learning flow.
 struct LearningCard: View {
     @ObservedObject var viewModel: AppViewModel
+    @State private var reviewing = false
 
     private var recent: [LearnedCorrection] {
         Array(viewModel.store.learned.filter { $0.state == .learned }.prefix(6))
@@ -12,10 +13,6 @@ struct LearningCard: View {
     var body: some View {
         SectionCard(padding: 0) {
             VStack(alignment: .leading, spacing: 0) {
-                ForEach(viewModel.doubts.prefix(3)) { doubt in
-                    doubtRow(doubt)
-                    SettingRowDivider()
-                }
                 row(uiText("我改过的词自动记住"), "wand.and.stars", uiText("上屏后留意约一分钟。开着 AI 润色时，只把改动的词发给它判断要不要记。密码框和隐私应用不读。"), \.learnFromEdits)
                 if !recent.isEmpty { lately }
                 SettingRowDivider()
@@ -28,6 +25,18 @@ struct LearningCard: View {
                 row(uiText("同音纠错建议"), "text.bubble", uiText("音对字不对时给你选。只在确认浮窗里出现。"), \.enableHomophoneHints)
                 SettingRowDivider()
                 row(uiText("选过的同音建议记进词库"), "text.badge.plus", uiText("下次直接写对。"), \.autoLearnCorrections)
+                if !viewModel.doubts.isEmpty {
+                    SettingRowDivider()
+                    FoldRow(uiText("其他纠错建议（可选）"), icon: "list.bullet", count: viewModel.doubts.count, isOpen: reviewing) {
+                        reviewing.toggle()
+                    }
+                    if reviewing {
+                        ForEach(viewModel.doubts) { doubt in
+                            SettingRowDivider()
+                            doubtRow(doubt)
+                        }
+                    }
+                }
             }
         }
     }
