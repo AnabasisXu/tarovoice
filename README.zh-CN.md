@@ -8,19 +8,19 @@
 
 回消息、记想法、写代码，按下快捷键就能说。**清语**把文字写到光标处，还能记住你教过的人名和术语。识别与整理都可以留在本机。
 
-**v0.10.3 更新** · [改过的名字，更少再写错](#最近更新)，开着 AI 润色也管用。
+**v0.10.4 更新** · [撤销一次纠错](#最近更新)，保留后来学到的词。
 
-<a href="https://github.com/cloveric/tarovoice/releases/download/v0.10.3/QingYu-v0.10.3-arm64.dmg"><img src="docs/assets/badges/download-zh.svg" width="244" height="56" alt="下载 Mac 版 · Apple 芯片" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.10.3/QingYu-v0.10.3-win-x64-setup.exe"><img src="docs/assets/badges/download-win-zh.svg" width="244" height="56" alt="下载 Windows x64 安装包" /></a>
+<a href="https://github.com/cloveric/tarovoice/releases/download/v0.10.4/QingYu-v0.10.4-arm64.dmg"><img src="docs/assets/badges/download-zh.svg" width="244" height="56" alt="下载 Mac 版 · Apple 芯片" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.10.4/QingYu-v0.10.4-win-x64-setup.exe"><img src="docs/assets/badges/download-win-zh.svg" width="244" height="56" alt="下载 Windows x64 安装包" /></a>
 
-[Windows 免安装版](https://github.com/cloveric/tarovoice/releases/download/v0.10.3/QingYu-v0.10.3-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.10.3/QingYu-CLI-v0.10.3-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.10.3/SHA256SUMS.txt) &nbsp; · &nbsp; [版本说明](https://github.com/cloveric/tarovoice/releases/tag/v0.10.3)
+[Windows 免安装版](https://github.com/cloveric/tarovoice/releases/download/v0.10.4/QingYu-v0.10.4-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.10.4/QingYu-CLI-v0.10.4-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.10.4/SHA256SUMS.txt) &nbsp; · &nbsp; [版本说明](https://github.com/cloveric/tarovoice/releases/tag/v0.10.4)
 
 Mac 版已签名并公证，适用于 macOS 14 及以上。Windows 版暂未签名。
 
 <p>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.10.3"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.10.3" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.10.4"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.10.4" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14+" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/windows.svg" height="22" alt="Windows 10 / 11" /></a>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.10.3"><img src="docs/assets/badges/verified-zh.svg" height="22" alt="Apple 已公证" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.10.4"><img src="docs/assets/badges/verified-zh.svg" height="22" alt="Apple 已公证" /></a>
   <a href="LICENSE"><img src="docs/assets/badges/license.svg" height="22" alt="Apache 2.0" /></a>
 </p>
 
@@ -29,6 +29,8 @@ Mac 版已签名并公证，适用于 macOS 14 及以上。Windows 版暂未签�
 </div>
 
 ## 最近更新
+
+**换台电脑，纠错记录也能带过去。** 比如你教过清语把「HY」改成「AGY」，用 JSON 迁移词库后，这条纠错仍然生效。撤销之前的操作，也会保留后来学到的别名。Windows 上较长的录音没识别出文字时，还能重试。
 
 **改一次就记住。** 听错的词直接在输入框里改对，发出去或开始说下一段时，清语就记住了，还会提示「已记住」，点「撤销」就不再学。读音很像词库里的词，例如把 GitHub 听成 gutuup，会直接写对。名字听成了常见词，AI 润色会对照两个词，看整句决定；哪些改动值得记，也先由它判断。开关都在「行为联想及词库」顶部，词条按类折叠，Mac 和 Windows 都有。
 
