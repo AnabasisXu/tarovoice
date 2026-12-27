@@ -1265,6 +1265,7 @@ impl LexiconStore {
     }
 
     pub fn recover_repeated_spellings(&mut self, words: &crate::CommonWords) {
+        self.change_learning(|l| l.respell_kept_capitals(words));
         if self.settings.learn_from_edits && self.learned.iter().any(|i| i.state == LearnedState::Waiting && i.count >= 2) {
             self.change_learning(|l| l.recover_repeated_spellings(words));
         }

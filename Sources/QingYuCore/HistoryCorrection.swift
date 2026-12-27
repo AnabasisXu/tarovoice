@@ -182,7 +182,10 @@ public struct HistoryCorrection: Hashable, Sendable {
     /// It can still acquire the spelling the owner consistently types.
     static func canRefine(_ entry: LexiconEntry) -> Bool {
         guard entry.category == .custom else { return false }
-        if entry.aliases.isEmpty { return !entry.pinned && entry.note.isEmpty && entry.heardAs?.isEmpty != false }
+        if entry.aliases.isEmpty {
+            return !entry.pinned && entry.note.isEmpty
+                && (entry.heardAs ?? []).allSatisfy { EditLearning.keptCapitals($0, entry.term) }
+        }
         return Set(entry.historyAliases ?? []) == Set(entry.aliases)
     }
 

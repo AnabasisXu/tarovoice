@@ -192,6 +192,27 @@ impl Learning {
         taught
     }
 
+    /// Earlier versions learned RUSt, because the owner had only added a letter to RUS. Words that were
+    /// added or changed by hand stay as they are.
+    pub(crate) fn respell_kept_capitals(&mut self, words: &CommonWords) {
+        use crate::edit_learning::{kept_capitals, usual_spelling, was_taught};
+        for i in 0..self.entries.len() {
+            let e = &self.entries[i];
+            if !was_taught(e) || e.category != LexiconCategory::Custom || e.pinned { continue; }
+            let term = e.term.clone();
+            let Some(usual) = e.history_aliases.iter().chain(&e.heard_as).find(|a| kept_capitals(a, &term))
+                .and_then(|heard| usual_spelling(&term, heard, &self.entries, words)) else { continue };
+            self.log.iter_mut().filter(|i| i.to == term).for_each(|i| i.to.clone_from(&usual));
+            self.entries[i].term = usual;
+        }
+        let entries = &self.entries;
+        self.log.retain_mut(|i| {
+            if i.state != LearnedState::Waiting || !kept_capitals(&i.from, &i.to) { return true; }
+            let usual = usual_spelling(&i.to, &i.from, entries, words);
+            usual.map(|usual| i.to = usual).is_some()
+        });
+    }
+
     /// Repair repeated edits blocked by an older spelling. Do not invent a new
     /// observation, use dictation history or ask the model again.
     pub(crate) fn recover_repeated_spellings(&mut self, words: &CommonWords) {

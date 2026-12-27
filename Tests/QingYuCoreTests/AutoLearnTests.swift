@@ -62,6 +62,54 @@ final class AutoLearnTests: XCTestCase {
         XCTAssertFalse(settings.learnChosenHomophones)
     }
 
+    /// The owner said rust, got RUS, and added a t.
+    func testCapitalsThatWereOnlyKeptAreNotLearned() throws {
+        let words = try XCTUnwrap(Self.words)
+        for withModel in [false, true] {
+            let s = store()
+            defer { try? FileManager.default.removeItem(at: s.dataDirectory) }
+            func correct(_ before: String, _ after: String) {
+                s.learn(EditLearning.pairs(before: before, after: after, entries: s.entries, words: words, withModel: withModel), withModel: withModel)
+            }
+            correct("用 RUS 写", "用 RUSt 写")
+            correct("RUS 很快", "RUSt 很快")
+            XCTAssertEqual(s.entries.map(\.term), ["rust"])
+            XCTAssertEqual(s.learned.map(\.to), ["rust"])
+        }
+    }
+
+    func testCapitalsLearnedBeforeAreSetRight() throws {
+        let words = try XCTUnwrap(Self.words)
+        for heard in [false, true] {
+            let s = store()
+            defer { try? FileManager.default.removeItem(at: s.dataDirectory) }
+            // As the last version learned it, with and without a polish model.
+            s.learn([EditPair(from: "RUS", to: "RUSt", certain: true, ordinary: heard)], withModel: heard)
+            s.learn([EditPair(from: "PYTHO", to: "PYTHOn", certain: false)])
+            s.learn([EditPair(from: "ZORBI", to: "ZORBIx", certain: false)])
+            var typed = LexiconEntry(term: "MACos", category: .custom, aliases: ["mac os"])
+            typed.note = "by hand"
+            s.upsertEntry(typed)
+            XCTAssertTrue(s.entries.contains { $0.term == "RUSt" })
+            for _ in 0..<2 {
+                s.recoverRepeatedSpellings(words: words)
+                XCTAssertEqual(Set(s.entries.map(\.term)), ["rust", "MACos"])
+                XCTAssertEqual(Set(s.learned.map(\.to)), ["rust", "python"])
+            }
+        }
+    }
+
+    func testTheOwnerCanStillSetALearnedSpellingRight() throws {
+        let words = try XCTUnwrap(Self.words)
+        for heard in [false, true] {
+            let s = store()
+            defer { try? FileManager.default.removeItem(at: s.dataDirectory) }
+            s.learn([EditPair(from: "RUS", to: "RUSt", certain: true, ordinary: heard)], withModel: heard)
+            s.learn(EditLearning.pairs(before: "用 RUSt 写", after: "用 rust 写", entries: s.entries, words: words))
+            XCTAssertEqual(s.entries.map(\.term), ["rust"])
+        }
+    }
+
     func testHistoryLearnsWholeNamesAcrossUnchangedCharacters() throws {
         for (left, old, right) in [("", "时任者", "。"), ("发给", "时任者", "。"), ("今天是", "时任哲", "负责这个项目。")] {
             let s = store()

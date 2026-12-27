@@ -46,7 +46,16 @@
     {"name": "two changes, not one name", "before": "苏木的清河", "after": "苏沐的青禾", "model": true, "pairs": [["苏木", "苏沐", false, "ordinary"], ["清河", "青禾", false, "ordinary"]]},
     {"name": "a remark is no part of a name", "model": true, "before": "今天打球不错", "after": "今天大球不错", "pairs": [["打球", "大球", false, "ordinary"]]},
     {"name": "an abbreviation means something", "before": "打开 GUI 看看", "after": "打开 Geo 看看", "pairs": [["GUI", "Geo", false, "ordinary"]]},
-    {"name": "abbreviations", "before": "这个 MVP 要重启", "after": "这个 MBP 要重启", "pairs": [["MVP", "MBP", false, "ordinary"]]}
+    {"name": "abbreviations", "before": "这个 MVP 要重启", "after": "这个 MBP 要重启", "pairs": [["MVP", "MBP", false, "ordinary"]]},
+    {"name": "a letter added to capitals that were heard", "before": "用 RUS 写", "after": "用 RUSt 写", "pairs": [["RUS", "rust", false, "ordinary"]]},
+    {"name": "a letter added, the name is in the lexicon", "before": "传到 GITHU 上", "after": "传到 GITHUb 上", "terms": ["GitHub"], "pairs": [["GITHU", "GitHub", false, "ordinary"]]},
+    {"name": "a letter added in front", "before": "用 UST 写", "after": "用 rUST 写", "pairs": [["UST", "rust", false, "ordinary"]]},
+    {"name": "a letter added inside", "before": "用 RST 写", "after": "用 RuST 写", "pairs": [["RST", "rust", false, "ordinary"]]},
+    {"name": "a letter added, nobody knows the word", "before": "打开 ZORBI 看看", "after": "打开 ZORBIx 看看", "pairs": []},
+    {"name": "plural of an abbreviation", "before": "这些 API 都要测", "after": "这些 APIs 都要测", "pairs": []},
+    {"name": "typed anew, so the capital is meant", "before": "用 RUS 写", "after": "用 Rust 写", "pairs": [["RUS", "Rust", false, "ordinary"]]},
+    {"name": "capitals the owner typed", "before": "打开 OPNAI 看看", "after": "打开 OpenAI 看看", "pairs": [["OPNAI", "OpenAI", false, "ordinary"]]},
+    {"name": "a capital added is meant", "before": "用 macO 测", "after": "用 macOS 测", "pairs": [["macO", "macOS", true]]}
   ],
   "sound": [
     {"text": "请林老师过来", "terms": ["林老诗<林老施"], "result": "请林老师过来"},

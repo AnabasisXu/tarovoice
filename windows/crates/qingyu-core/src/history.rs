@@ -227,7 +227,8 @@ impl Correction {
 
     pub(crate) fn can_refine(entry: &LexiconEntry) -> bool {
         entry.category == LexiconCategory::Custom && if entry.aliases.is_empty() {
-            !entry.pinned && entry.note.is_empty() && entry.heard_as.is_empty()
+            !entry.pinned && entry.note.is_empty()
+                && entry.heard_as.iter().all(|a| crate::edit_learning::kept_capitals(a, &entry.term))
         } else {
             entry.aliases.iter().all(|a| entry.history_aliases.contains(a))
                 && entry.history_aliases.iter().all(|a| entry.aliases.contains(a))

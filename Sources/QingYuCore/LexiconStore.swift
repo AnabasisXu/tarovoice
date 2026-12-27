@@ -787,6 +787,7 @@ public final class LexiconStore {
     /// Retry repeated edits stranded by the old case-sensitive teach path. Use the saved
     /// evidence as-is, never increment counts, mine dictation history or call the model.
     public func recoverRepeatedSpellings(words: CommonWords) {
+        respellKeptCapitals(words: words)
         guard settings.learnFromEdits else { return }
         var next = entries, log = learned
         let candidates = learned.indices.filter { i in
@@ -805,6 +806,23 @@ public final class LexiconStore {
         }
         guard !candidates.isEmpty else { return }
         for i in candidates { _ = Self.teach(&log[i], in: &next, contextual: false) }
+        saveLearning(next, log)
+    }
+
+    /// Earlier versions learned RUSt, because the owner had only added a letter to RUS. Words that were
+    /// added or changed by hand stay as they are.
+    private func respellKeptCapitals(words: CommonWords) {
+        var next = entries, log = learned
+        for i in next.indices where next[i].wasTaught && next[i].category == .custom && !next[i].pinned {
+            let term = next[i].term
+            guard let heard = ((next[i].historyAliases ?? []) + (next[i].heardAs ?? [])).first(where: { EditLearning.keptCapitals($0, term) }),
+                  let usual = EditLearning.usualSpelling(of: term, heard: heard, next, words) else { continue }
+            next[i].term = usual
+            for j in log.indices where log[j].to == term { log[j].to = usual }
+        }
+        for j in log.indices.reversed() where log[j].state == .waiting && EditLearning.keptCapitals(log[j].from, log[j].to) {
+            if let usual = EditLearning.usualSpelling(of: log[j].to, heard: log[j].from, next, words) { log[j].to = usual } else { log.remove(at: j) }
+        }
         saveLearning(next, log)
     }
 

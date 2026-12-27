@@ -21,6 +21,11 @@ public struct EditPair: Hashable, Sendable {
     }
 }
 
+extension LexiconEntry {
+    /// The owner has corrected something into this word. It may also have been added by hand before that.
+    var wasTaught: Bool { historyAliases?.isEmpty == false || heardAs?.isEmpty == false }
+}
+
 /// Reads corrections out of “what was typed” and “what the owner left in the field”.
 /// Rewording, numbers, negations and grammar are not misheard words and are ignored.
 public enum EditLearning {
@@ -235,6 +240,8 @@ public enum EditLearning {
             let other = entries.contains { $0.term.caseInsensitiveCompare(new) == .orderedSame }
             return ours && !other ? EditPair(from: entry.term, to: new, certain: true, reverts: true) : nil
         }
+        guard let written = usualSpelling(of: new, heard: old, entries, words) else { return nil }
+        new = written
         // “Taro Bert” to “Taro Bird”: the changed half alone would rewrite every Bert.
         if words.contains(old), new.first?.isUppercase == true, !new.contains(" "), !old.contains(" ") {
             if hunk.left.hasSuffix(" "), let word = hunk.left.split(separator: " ").last.map(String.init),
@@ -273,8 +280,10 @@ public enum EditLearning {
         if spelling {
             // A capital at the start of a sentence is not a name.
             let camel = new.dropFirst().contains(where: \.isUppercase)
-            guard camel || !newParts.allSatisfy({ words.kind(of: $0) == .word }) else { return nil }
-            return EditPair(from: old, to: new, certain: camel)
+            // RUSt was learned once. The owner writes rust now, and that settles it.
+            let ours = entries.contains { $0.term == old && $0.wasTaught } && old.dropFirst().contains(where: \.isUppercase)
+            guard camel || ours || !newParts.allSatisfy({ words.kind(of: $0) == .word }) else { return nil }
+            return EditPair(from: old, to: new, certain: camel || ours)
         }
         guard familiar(oldParts) else {
             if PinyinHelper.containsCJK(old), old.count < 3 { return EditPair(from: old, to: new, certain: false) }
@@ -286,6 +295,36 @@ public enum EditLearning {
            !new.dropFirst().contains(where: \.isUppercase), !crosses { return nil }
         let ordinary = ordinary(old, words)
         return EditPair(from: old, to: new, certain: oldParts.count > 1 && !ordinary && !crosses, ordinary: ordinary)
+    }
+
+    /// RUS became RUSt: letters were added, and the capitals are left from what was heard. Nobody chose them.
+    static func keptCapitals(_ old: String, _ new: String) -> Bool {
+        guard isLatinWord(old), isLatinWord(new), new.count > old.count else { return false }
+        if new.hasPrefix(old), old.count > 1, old.suffix(2).allSatisfy(\.isUppercase) {
+            return new.dropFirst(old.count).allSatisfy(\.isLowercase)
+        }
+        return old.filter(\.isUppercase).count > 1 && new.filter { !$0.isLowercase } == old
+            && (new.hasSuffix(old) || new.count - old.count <= 2)
+    }
+
+    /// How a word is written that has only kept the capitals it was heard with: as in the lexicon, or in small
+    /// letters when it is an ordinary word. Nil when nobody can say, and for the plural of an abbreviation.
+    /// Everything else stays the way the owner typed it.
+    static func usualSpelling(of new: String, heard old: String, _ entries: [LexiconEntry], _ words: CommonWords) -> String? {
+        let heard = old.split(separator: " ").map(String.init), typed = new.split(separator: " ").map(String.init)
+        guard heard.count == typed.count, zip(heard, typed).contains(where: keptCapitals) else { return new }
+        func known(_ text: String) -> String? {
+            entries.first { $0.term.caseInsensitiveCompare(text) == .orderedSame && !($0.term == text && $0.wasTaught) }?.term
+        }
+        if let term = known(new) { return term }
+        var out: [String] = []
+        for (a, b) in zip(heard, typed) {
+            guard keptCapitals(a, b) else { out.append(b); continue }
+            if let term = known(b) { out.append(term); continue }
+            guard words.kind(of: b) == .word, b != a + "s" || !words.contains(a) else { return nil }
+            out.append(b.lowercased())
+        }
+        return out.joined(separator: " ")
     }
 
     /// “skills” and “skill”, “Linux” and “LinuxDo”: longer, not misheard.

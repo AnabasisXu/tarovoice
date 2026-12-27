@@ -346,6 +346,7 @@ fn latin_pair(old: &str, new: &str, hunk: &Hunk, entries: &[LexiconEntry], words
             return (ours && !other).then(|| EditPair::back(&entry.term, new));
         }
     }
+    new = usual_spelling(&new, &old, entries, words)?;
     // "Taro Bert" to "Taro Bird": the changed half alone would rewrite every Bert.
     if words.contains(&old) && starts_upper(&new) && !new.contains(' ') && !old.contains(' ') {
         let name = |w: &&str| is_latin_word(w) && starts_upper(w);
@@ -386,8 +387,9 @@ fn latin_pair(old: &str, new: &str, hunk: &Hunk, entries: &[LexiconEntry], words
         || entries.iter().any(|e| same(&e.term, &new));
     if !crosses && a == b {
         // Only the spelling changed. A capital at the start of a sentence is not a name.
-        let camel = is_camel(&new);
-        return (camel || !all_words(&new_parts)).then(|| EditPair::new(old.as_str(), new.as_str(), camel));
+        // RUSt was learned once. The owner writes rust now, and that settles it.
+        let settled = is_camel(&new) || is_camel(&old) && entries.iter().any(|e| e.term == old && was_taught(e));
+        return (settled || !all_words(&new_parts)).then(|| EditPair::new(old.as_str(), new.as_str(), settled));
     }
     if !plausible(&old, &new, named && !crosses && !familiar) {
         return None;
@@ -407,6 +409,50 @@ fn latin_pair(old: &str, new: &str, hunk: &Hunk, entries: &[LexiconEntry], words
     let ordinary = ordinary(&old, words);
     let certain = old_parts.len() > 1 && !ordinary && !crosses;
     Some(EditPair { ordinary, ..EditPair::new(old.as_str(), new.as_str(), certain) })
+}
+
+/// The owner has corrected something into this word. It may also have been added by hand before that.
+pub(crate) fn was_taught(entry: &LexiconEntry) -> bool {
+    !entry.history_aliases.is_empty() || !entry.heard_as.is_empty()
+}
+
+/// RUS became RUSt: letters were added, and the capitals are left from what was heard. Nobody chose them.
+pub(crate) fn kept_capitals(old: &str, new: &str) -> bool {
+    let upper = |c: &char| c.is_ascii_uppercase();
+    if !is_latin_word(old) || !is_latin_word(new) || new.len() <= old.len() {
+        return false;
+    }
+    if new.starts_with(old) && old.len() > 1 && old.chars().rev().take(2).all(|c| upper(&c)) {
+        return new[old.len()..].chars().all(|c| c.is_ascii_lowercase());
+    }
+    old.chars().filter(upper).count() > 1
+        && new.chars().filter(|c| !c.is_ascii_lowercase()).eq(old.chars())
+        && (new.ends_with(old) || new.len() - old.len() <= 2)
+}
+
+/// How a word is written that has only kept the capitals it was heard with: as in the lexicon, or in small
+/// letters when it is an ordinary word. None when nobody can say, and for the plural of an abbreviation.
+/// Everything else stays the way the owner typed it.
+pub(crate) fn usual_spelling(new: &str, old: &str, entries: &[LexiconEntry], words: &CommonWords) -> Option<String> {
+    let parts = |s: &'_ str| s.split(' ').filter(|p| !p.is_empty()).map(str::to_owned).collect::<Vec<_>>();
+    let (heard, typed) = (parts(old), parts(new));
+    if heard.len() != typed.len() || !heard.iter().zip(&typed).any(|(a, b)| kept_capitals(a, b)) {
+        return Some(new.to_owned());
+    }
+    let known = |text: &str| {
+        entries.iter().find(|e| same(&e.term, text) && !(e.term == text && was_taught(e))).map(|e| e.term.clone())
+    };
+    if let Some(term) = known(new) {
+        return Some(term);
+    }
+    let one = |(a, b): (&String, &String)| {
+        if !kept_capitals(a, b) {
+            return Some(b.clone());
+        }
+        let plural = b.strip_suffix('s') == Some(a) && words.contains(a);
+        known(b).or_else(|| (words.kind(b) == Some(WordKind::Word) && !plural).then(|| b.to_lowercase()))
+    };
+    Some(heard.iter().zip(&typed).map(one).collect::<Option<Vec<_>>>()?.join(" "))
 }
 
 /// V2 to V3 is a new version, not a correction.
