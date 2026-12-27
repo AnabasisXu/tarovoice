@@ -25,7 +25,7 @@ public enum WordJudge {
         ]
     }
 
-    /// Nil when the reply cannot be used. Then the rules decide alone, as they do without a model.
+    /// Nil when the reply cannot be used.
     static func parse(_ reply: String, count: Int) -> [String?]? {
         guard let open = reply.firstIndex(of: "["), let close = reply.lastIndex(of: "]"), open < close,
               let list = try? JSONDecoder().decode([String?].self, from: Data(reply[open...close].utf8)),
@@ -46,13 +46,28 @@ public enum WordJudge {
             return pair.judged(verdict, words: words)
         }
     }
+
+    /// The model was asked and did not answer. terroberg is no word, so a rule for it cannot spoil another sentence,
+    /// and neither can one for a whole name or a word the owner has. Any other Chinese may be half a phrase:
+    /// it waits until they make the same correction again.
+    public static func unanswered(_ pairs: [EditPair], entries: [LexiconEntry]) -> [EditPair] {
+        pairs.map { pair in
+            guard pair.certain, !pair.reverts, pair.replacing == nil, PinyinHelper.containsCJK(pair.from),
+                  !EditLearning.completeNameChange(pair),
+                  !entries.contains(where: { $0.enabled && LexiconStore.same($0.term, pair.to) }) else { return pair }
+            return EditPair(from: pair.from, to: pair.to, certain: false, ordinary: pair.ordinary, grammar: pair.grammar)
+        }
+    }
 }
 
 extension EditPair {
     func judged(_ word: String?, words: CommonWords) -> EditPair {
-        guard let word else { return EditPair(from: from, to: to, certain: false, ordinary: ordinary, declined: true) }
+        guard let word else {
+            return EditPair(from: from, to: to, certain: false, ordinary: ordinary, declined: true, grammar: grammar)
+        }
         guard word.count >= 2, word != to else {
-            return EditPair(from: from, to: to, certain: word == to || certain, ordinary: ordinary)
+            return EditPair(from: from, to: to, certain: word == to || certain, ordinary: ordinary,
+                            grammar: grammar && word.count < 2)
         }
         // Only the name inside the phrase: 实验负责 and 时砚负责 leave 实验 and 时砚.
         guard let part = to.range(of: word) else { return self }
@@ -65,7 +80,9 @@ extension EditPair {
             guard old.count == new.count, let i = new.firstIndex(where: { $0 == word }) else { return self }
             heard = String(old[i])
         }
-        guard heard != word else { return EditPair(from: from, to: to, certain: false, ordinary: ordinary, declined: true) }
+        guard heard != word else {
+            return EditPair(from: from, to: to, certain: false, ordinary: ordinary, declined: true, grammar: grammar)
+        }
         return EditPair(from: heard, to: word, certain: true, ordinary: EditLearning.ordinary(heard, words))
     }
 }

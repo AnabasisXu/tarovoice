@@ -28,11 +28,14 @@ pub struct EditPair {
     pub declined: bool,
     /// The user corrected a previous learned substitution of this very source.
     pub replacing: Option<String>,
+    /// 的, 在 or 看 changed, or a single character. That is this sentence's grammar, and a rule for every other
+    /// sentence would do harm. However often it is repeated, only the model can say that it is a name.
+    pub grammar: bool,
 }
 
 impl EditPair {
     pub fn new(from: impl Into<String>, to: impl Into<String>, certain: bool) -> Self {
-        Self { from: from.into(), to: to.into(), certain, reverts: false, ordinary: false, declined: false, replacing: None }
+        Self { from: from.into(), to: to.into(), certain, reverts: false, ordinary: false, declined: false, replacing: None, grammar: false }
     }
 
     fn back(from: impl Into<String>, to: impl Into<String>) -> Self {
@@ -55,7 +58,8 @@ pub fn edit_pairs(
     if let Some(pair) = repair(before, after, raw, entries) { return vec![pair]; }
     let mut found = extract(before, after, entries, words);
     found.retain(|p| {
-        with_model || !p.ordinary || !PinyinHelper::is_pure_cjk(&p.from) || entries.iter().any(|e| e.term == p.to)
+        with_model || !p.grammar
+            && (!p.ordinary || !PinyinHelper::is_pure_cjk(&p.from) || entries.iter().any(|e| e.term == p.to))
     });
     // The same field may be corrected again after an earlier settle.
     if raw == before && found.len() == 1 && !found[0].reverts && !found[0].ordinary {
@@ -162,9 +166,32 @@ pub(crate) fn ordinary(text: &str, words: &CommonWords) -> bool {
             && parts.iter().any(|p| GLUE.contains(&p.to_lowercase().as_str()))
 }
 
+/// 在深圳 to 来深圳, 哪里看 to 哪里开, 去 to G: true of one sentence, wrong in the next.
+/// 王以安 to 王亦安 and 将寻 to 江寻 are people, so a surname in front makes the difference.
+pub(crate) fn is_grammar(from: &str, to: &str, words: &CommonWords) -> bool {
+    let (a, b): (Vec<char>, Vec<char>) = (from.chars().collect(), to.chars().collect());
+    if a.len() == 1 || b.len() == 1 {
+        return true;
+    }
+    if !PinyinHelper::is_pure_cjk(from) || !PinyinHelper::is_pure_cjk(to) || a.len() != b.len() {
+        return false;
+    }
+    if b.len() <= 3 && crate::formatter::common_surnames().contains(&b[0])
+        && !PARTICLES.contains(b[0]) && !words.contains(from) && !words.contains(to)
+    {
+        return false;
+    }
+    let small = |c: char| PARTICLES.contains(c) || c == '地' || c == '得';
+    // 商会 to 尚绘 changes more than its 会.
+    a.iter().zip(&b).all(|(&a, &b)| a == b || small(a) || small(b))
+}
+
 /// Whether a rule from earlier would not be learned like this today: 际测试之 was cut out of the middle of a sentence,
 /// 大球不错 took a remark along, and GUI means something else to most people.
 pub(crate) fn looks_odd(alias: &str, term: &str, words: &CommonWords) -> bool {
+    if is_grammar(alias, term, words) {
+        return true;
+    }
     let size = alias.chars().count();
     let sounds = || plausible(alias, term, false);
     if !PinyinHelper::is_pure_cjk(alias) || !PinyinHelper::is_pure_cjk(term) || size != term.chars().count() {
@@ -395,7 +422,8 @@ fn latin_pair(old: &str, new: &str, hunk: &Hunk, entries: &[LexiconEntry], words
     if !familiar {
         let short = PinyinHelper::contains_cjk(&old) && old.chars().count() < 3;
         let ordinary = !short && ordinary(&old, words);
-        return Some(EditPair { ordinary, ..EditPair::new(old.as_str(), new.as_str(), named && !short && !ordinary) });
+        let grammar = short && is_grammar(&old, &new, words);
+        return Some(EditPair { ordinary, grammar, ..EditPair::new(old.as_str(), new.as_str(), named && !short && !ordinary) });
     }
     // "skills" and "skill", "Linux" and "LinuxDo": longer, not misheard.
     if !named || a.starts_with(&b) || b.starts_with(&a) {
@@ -406,7 +434,8 @@ fn latin_pair(old: &str, new: &str, hunk: &Hunk, entries: &[LexiconEntry], words
     }
     let ordinary = ordinary(&old, words);
     let certain = old_parts.len() > 1 && !ordinary && !crosses;
-    Some(EditPair { ordinary, ..EditPair::new(old.as_str(), new.as_str(), certain) })
+    let grammar = is_grammar(&old, &new, words);
+    Some(EditPair { ordinary, grammar, ..EditPair::new(old.as_str(), new.as_str(), certain) })
 }
 
 /// V2 to V3 is a new version, not a correction.
@@ -522,7 +551,7 @@ fn chinese_pair(old: &str, new: &str, left: &str, right: &str, entries: &[Lexico
         return None;
     }
     let certain = span.len() >= 3 && !known(&before[span]);
-    Some(EditPair { ordinary: words.contains(&from), ..EditPair::new(from, to, certain) })
+    Some(EditPair { ordinary: words.contains(&from), grammar: is_grammar(&from, &to, words), ..EditPair::new(from, to, certain) })
 }
 
 // MARK: - Following the typed text inside a field

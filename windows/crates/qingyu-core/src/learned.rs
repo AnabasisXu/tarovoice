@@ -85,6 +85,9 @@ impl Learning {
     pub fn learn(&mut self, pairs: &[EditPair], hasty: bool, with_model: bool) -> Vec<LearnedCorrection> {
         let mut news = Vec::new();
         for pair in pairs {
+            if pair.grammar && pair.replacing.is_none() && !pair.reverts {
+                continue;
+            }
             if let Some(wrong) = &pair.replacing {
                 // Stage both changes so a conflict cannot erase the old rule.
                 let mut revised = self.clone();
@@ -220,6 +223,7 @@ impl Learning {
             let fresh = entry.enabled && !entry.heard_as.iter().any(|a| same(a, from));
             if fresh {
                 entry.heard_as.push(from.into());
+                entry.last_used_at = Some(Utc::now());
             }
             return fresh;
         }
@@ -228,6 +232,7 @@ impl Learning {
         }
         let mut entry = LexiconEntry::new(to);
         entry.category = LexiconCategory::Custom;
+        entry.last_used_at = Some(Utc::now());
         entry.heard_as.push(from.into());
         self.entries.insert(0, entry);
         true
@@ -266,6 +271,9 @@ impl Learning {
                 {
                     self.entries.remove(at);
                 }
+            }
+            for item in self.log.iter_mut().filter(|i| i.is(from, to)) {
+                item.state = LearnedState::Undone;
             }
             return;
         }
@@ -309,10 +317,18 @@ impl LexiconDoubt {
         fixes_sound_alikes: bool,
     ) -> Vec<Self> {
         let settled = |from: &str, to: &str| learned.iter().any(|i| i.state != LearnedState::Waiting && i.is(from, to));
+        // Learned from a single correction is not the owner's word on it yet.
+        let insisted = |from: &str, to: &str| {
+            learned.iter().any(|i| i.is(from, to) && match i.state {
+                LearnedState::Waiting => false,
+                LearnedState::Learned => i.count > 1,
+                _ => true,
+            })
+        };
         let mut out: Vec<Self> = Vec::new();
         for entry in entries.iter().filter(|e| e.enabled) {
             for alias in &entry.history_aliases {
-                if !settled(alias, &entry.term) && looks_odd(alias, &entry.term, words) {
+                if !insisted(alias, &entry.term) && looks_odd(alias, &entry.term, words) {
                     out.push(Self { from: alias.clone(), to: entry.term.clone(), odd_rule: true, count: 1 });
                 }
             }

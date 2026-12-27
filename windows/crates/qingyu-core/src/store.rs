@@ -1034,6 +1034,7 @@ impl LexiconStore {
                 existing.note = normalized.note;
             }
         } else {
+            normalized.last_used_at = normalized.last_used_at.or_else(|| Some(Utc::now()));
             self.entries.insert(0, normalized);
         }
         self.save_entries();
@@ -1359,6 +1360,7 @@ impl LexiconStore {
 
     /// Names for a recogniser on this computer that takes a word list. Only what the owner added or taught:
     /// every extra word also pulls ordinary speech towards it a little.
+    /// The latest come first. By total count, a name taught today would never get in among the old ones.
     pub fn recognition_words(&self) -> Vec<String> {
         let mut own: Vec<&LexiconEntry> = self
             .entries
@@ -1370,7 +1372,7 @@ impl LexiconStore {
                     && e.term.chars().all(|c| c.is_alphanumeric() || " -.+".contains(c))
             })
             .collect();
-        own.sort_by_key(|e| std::cmp::Reverse((e.pinned, e.frequency, e.last_used_at)));
+        own.sort_by_key(|e| std::cmp::Reverse((e.pinned, e.last_used_at, e.frequency)));
         own.into_iter().take(24).map(|e| e.term.clone()).collect()
     }
 

@@ -1,5 +1,5 @@
 {
-  "about": "Shared by the macOS and Windows tests. learn: before is what was typed, after what the owner left. A pair is [from, to, certain], with \"ordinary\" when from is a word of its own. model: a polish model reads every sentence. sound: corrections made without being asked. hints: pairs the polish model may use where they fit. judge: what a reply of the model makes of a correction.",
+  "about": "Shared by the macOS and Windows tests. learn: before is what was typed, after what the owner left. A pair is [from, to, certain], with \"ordinary\" when from is a word of its own. model: a polish model reads every sentence. sound: corrections made without being asked. hints: pairs the polish model may use where they fit. judge: what a reply of the model makes of a correction. unanswered: the model was asked and did not answer. \"grammar\" marks a change no repetition turns into a rule.",
   "learn": [
     {"name": "a whole name beginning with a common word", "before": "方舟辰。", "after": "房秋辰。", "pairs": [["方舟辰", "房秋辰", true]]},
     {"name": "misheard name", "before": "我们先把 terroberg 发出去", "after": "我们先把 TaroBird 发出去", "pairs": [["terroberg", "TaroBird", true]]},
@@ -46,7 +46,15 @@
     {"name": "two changes, not one name", "before": "苏木的清河", "after": "苏沐的青禾", "model": true, "pairs": [["苏木", "苏沐", false, "ordinary"], ["清河", "青禾", false, "ordinary"]]},
     {"name": "a remark is no part of a name", "model": true, "before": "今天打球不错", "after": "今天大球不错", "pairs": [["打球", "大球", false, "ordinary"]]},
     {"name": "an abbreviation means something", "before": "打开 GUI 看看", "after": "打开 Geo 看看", "pairs": [["GUI", "Geo", false, "ordinary"]]},
-    {"name": "abbreviations", "before": "这个 MVP 要重启", "after": "这个 MBP 要重启", "pairs": [["MVP", "MBP", false, "ordinary"]]}
+    {"name": "abbreviations", "before": "这个 MVP 要重启", "after": "这个 MBP 要重启", "pairs": [["MVP", "MBP", false, "ordinary"]]},
+    {"name": "another preposition is no name", "before": "我们在深圳见面", "after": "我们来深圳见面", "pairs": []},
+    {"name": "another verb is no name", "before": "这个功能去哪里看？", "after": "这个功能去哪里开？", "pairs": []},
+    {"name": "的 and 地", "before": "他安静的生活着", "after": "他安静地生活着", "pairs": []},
+    {"name": "one character for a letter", "before": "先算去再说", "after": "先算 G 再说", "pairs": []},
+    {"name": "the model may still call it a name", "model": true, "before": "以晴今天请假", "after": "亦晴今天请假", "pairs": [["以晴", "亦晴", false, "grammar"]]},
+    {"name": "a surname in front makes it a person", "before": "发给王以安", "after": "发给王亦安", "pairs": [["王以安", "王亦安", true]]},
+    {"name": "a surname heard as a preposition", "before": "将寻把材料放好了", "after": "江寻把材料放好了", "pairs": [["将寻", "江寻", false]]},
+    {"name": "a word the owner has", "before": "发给陈以安看", "after": "发给陈亦安看", "terms": ["陈亦安"], "pairs": [["陈以安", "陈亦安", true]]}
   ],
   "sound": [
     {"text": "请林老师过来", "terms": ["林老诗<林老施"], "result": "请林老师过来"},
@@ -111,6 +119,13 @@
     {"pairs": [["terroberg", "TaroBird", true]], "reply": "我觉得应该记住 TaroBird", "result": null},
     {"pairs": [["terroberg", "TaroBird", true]], "reply": "[]", "result": null},
     {"pairs": [["terroberg", "TaroBird", true]], "reply": "[\"Obsidian\"]", "result": [["terroberg", "TaroBird", true]]},
-    {"pairs": [["TaroBird", "Telegram", true, "reverts"], ["opas", "Opus", true]], "reply": "[null]", "result": [["TaroBird", "Telegram", true, "reverts"], ["opas", "Opus", false, "declined"]]}
+    {"pairs": [["TaroBird", "Telegram", true, "reverts"], ["opas", "Opus", true]], "reply": "[null]", "result": [["TaroBird", "Telegram", true, "reverts"], ["opas", "Opus", false, "declined"]]},
+    {"pairs": [["在深圳", "来深圳", false, "grammar"], ["以晴", "亦晴", false, "grammar"]], "reply": "[null, \"亦晴\"]", "result": [["在深圳", "来深圳", false, "declined", "grammar"], ["以晴", "亦晴", true]]}
+  ],
+  "unanswered": [
+    {"pairs": [["terroberg", "TaroBird", true], ["实际测", "实机测", true]], "terms": [], "result": [["terroberg", "TaroBird", true], ["实际测", "实机测", false]]},
+    {"pairs": [["实际测", "实机测", true]], "terms": ["实机测"], "result": [["实际测", "实机测", true]]},
+    {"pairs": [["王以安", "王亦安", true]], "terms": [], "result": [["王以安", "王亦安", true]]},
+    {"pairs": [["TaroBird", "Telegram", true, "reverts"], ["GUI", "Geo", false, "ordinary"]], "terms": [], "result": [["TaroBird", "Telegram", true, "reverts"], ["GUI", "Geo", false, "ordinary"]]}
   ]
 }

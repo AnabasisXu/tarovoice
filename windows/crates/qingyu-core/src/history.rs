@@ -272,11 +272,13 @@ impl Correction {
                 e.aliases.push(alias.clone());
             }
             e.history_aliases.push(alias);
+            e.last_used_at = Some(chrono::Utc::now());
         } else {
             let mut e = LexiconEntry::new(&self.to);
             e.category = LexiconCategory::Custom;
             e.aliases.push(self.from.clone());
             e.history_aliases.push(self.from.clone());
+            e.last_used_at = Some(chrono::Utc::now());
             entries.insert(0, e);
         }
         true

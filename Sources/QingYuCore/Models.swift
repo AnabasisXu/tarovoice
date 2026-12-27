@@ -173,6 +173,9 @@ public struct LexiconEntry: Codable, Identifiable, Equatable, Sendable {
     public var enabled: Bool
     public var note: String
 
+    /// Files keep whole seconds. With a fraction, the entry in memory would differ from the saved one.
+    public static var now: Date { Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down)) }
+
     public init(
         id: UUID = UUID(),
         term: String,

@@ -20,6 +20,14 @@ struct Cases {
     sound: Vec<SoundCase>,
     hints: Vec<HintCase>,
     judge: Vec<JudgeCase>,
+    unanswered: Vec<UnansweredCase>,
+}
+
+#[derive(Deserialize)]
+struct UnansweredCase {
+    pairs: Vec<Vec<Value>>,
+    terms: Vec<String>,
+    result: Vec<Vec<Value>>,
 }
 
 #[derive(Deserialize)]
@@ -60,7 +68,7 @@ struct JudgeCase {
 fn pair(row: &[Value]) -> EditPair {
     let marked = |mark: &str| row[3..].iter().any(|v| v == mark);
     EditPair {
-        reverts: marked("reverts"), ordinary: marked("ordinary"), declined: marked("declined"),
+        reverts: marked("reverts"), ordinary: marked("ordinary"), declined: marked("declined"), grammar: marked("grammar"),
         ..EditPair::new(row[0].as_str().unwrap(), row[1].as_str().unwrap(), row[2].as_bool().unwrap())
     }
 }
@@ -147,6 +155,11 @@ fn judge_cases() {
         let want = c.result.map(|rows| rows.iter().map(|p| pair(p)).collect::<Vec<_>>());
         assert_eq!(word_judge::apply(&c.reply, &pairs, words()), want, "{}", c.reply);
     }
+    for c in cases().unanswered {
+        let entries: Vec<_> = c.terms.iter().map(|t| entry(t)).collect();
+        let got = word_judge::unanswered(c.pairs.iter().map(|p| pair(p)).collect(), &entries);
+        assert_eq!(got, c.result.iter().map(|p| pair(p)).collect::<Vec<_>>());
+    }
     let asked = word_judge::messages(&[EditPair::new("a", "b", true)]);
     assert_eq!(asked.as_array().unwrap().last().unwrap()["content"], "1. a → b");
 }
@@ -217,15 +230,65 @@ fn only_own_words_go_to_the_recogniser() {
     assert_eq!(s.recognition_words(), ["时砚"]);
 }
 
+/// By total use, a name taught today would never get in among two dozen old ones.
+#[test]
+fn the_latest_words_go_to_the_recogniser() {
+    let mut s = store();
+    s.replace_entries((0..30u8).map(|i| {
+        let mut e = LexiconEntry::new(format!("Name{}{}", (b'A' + i % 26) as char, i / 26));
+        e.category = LexiconCategory::Custom;
+        e.frequency = 500 + i64::from(i);
+        e.last_used_at = Some(Utc::now() - chrono::Duration::days(i64::from(i) + 1));
+        e
+    }).collect());
+    s.upsert_entry(LexiconEntry { pinned: true, ..s.entries[29].clone() });
+    assert_eq!(s.learn(&[EditPair::new("terroberg", "TaroBird", true)], false, false).len(), 1);
+    s.upsert_entry(entry("时砚"));
+    let words = s.recognition_words();
+    assert_eq!(words.len(), 24);
+    assert_eq!(words[0], "NameD1", "pinned words always come along");
+    assert!(words[1..3].contains(&"TaroBird".to_owned()) && words[1..3].contains(&"时砚".to_owned()));
+    assert_eq!(words[3], "NameA0");
+    s.record_usage("NameC1 写好了");
+    assert_eq!(s.recognition_words()[1], "NameC1");
+}
+
+#[test]
+fn grammar_is_never_learned_by_repetition() {
+    let mut s = store();
+    for _ in 0..3 {
+        assert!(s.learn(&[EditPair { grammar: true, ..EditPair::new("去", "G", false) }], false, false).is_empty());
+    }
+    assert!(s.entries.is_empty() && s.learned.is_empty());
+}
+
+/// 哪里看 to 哪里开 was learned from one correction. Ask, then keep or forget for good.
+#[test]
+fn rules_learned_once_are_asked_about() {
+    let doubts = |s: &LexiconStore| LexiconDoubt::find(&s.entries, &[], &s.learned, words(), true);
+    let bad = EditPair::new("哪里看", "哪里开", true);
+    for keep in [true, false] {
+        let mut s = store();
+        assert_eq!(s.learn(&[bad.clone(), EditPair::new("terroberg", "TaroBird", true)], false, false).len(), 2);
+        let found = doubts(&s);
+        assert!(found.len() == 1 && found[0].odd_rule && found[0].from == "哪里看");
+        s.resolve_doubt(&found[0], !keep);
+        assert!(doubts(&s).is_empty());
+        assert_eq!(s.entries.iter().any(|e| e.term == "哪里开"), keep);
+        assert!(s.learn(&[bad.clone()], false, false).is_empty());
+    }
+}
+
 #[test]
 fn rules_learned_badly_before() {
     let odd = |alias: &str, term: &str| crate::edit_learning::looks_odd(alias, term, words());
-    for (alias, term) in [("际测试之", "机测试之"), ("打球不错", "大球不错"), ("GUI", "Geo"), ("Telegram", "TaroBird")] {
+    for (alias, term) in [("际测试之", "机测试之"), ("打球不错", "大球不错"), ("GUI", "Geo"), ("Telegram", "TaroBird"),
+        ("哪里看", "哪里开"), ("在深圳", "来深圳"), ("去", "G")] {
         assert!(odd(alias, term), "{alias}");
     }
     for (alias, term) in [
         ("商会大师", "尚绘大师"), ("云栖录", "云栖木"), ("terroberg", "TaroBird"), ("tro bird", "Taro Bird"),
-        ("苏木", "苏沐"), ("yunsim", "云栖木"),
+        ("苏木", "苏沐"), ("yunsim", "云栖木"), ("王以安", "王亦安"),
     ] {
         assert!(!odd(alias, term), "{alias}");
     }

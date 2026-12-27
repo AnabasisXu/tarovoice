@@ -209,8 +209,9 @@ public struct HistoryCorrection: Hashable, Sendable {
             if entries[i].historyAliases?.contains(alias) == true || alias == to { return renamed }
             if !entries[i].aliases.contains(alias) { entries[i].aliases.append(alias) }
             entries[i].historyAliases = (entries[i].historyAliases ?? []) + [alias]
+            entries[i].lastUsedAt = LexiconEntry.now
         } else {
-            var entry = LexiconEntry(term: to, category: .custom, aliases: [from])
+            var entry = LexiconEntry(term: to, category: .custom, aliases: [from], lastUsedAt: LexiconEntry.now)
             entry.historyAliases = [from]
             entries.insert(entry, at: 0)
         }

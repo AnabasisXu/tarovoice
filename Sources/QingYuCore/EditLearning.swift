@@ -14,10 +14,14 @@ public struct EditPair: Hashable, Sendable {
     public let declined: Bool
     /// The user corrected a previous learned substitution of this very source.
     public internal(set) var replacing: String?
+    /// 的, 在 or 看 changed, or a single character. That is this sentence's grammar, and a rule for every other
+    /// sentence would do harm. However often it is repeated, only the model can say that it is a name.
+    public let grammar: Bool
 
-    public init(from: String, to: String, certain: Bool, reverts: Bool = false, ordinary: Bool = false, declined: Bool = false) {
+    public init(from: String, to: String, certain: Bool, reverts: Bool = false, ordinary: Bool = false,
+                declined: Bool = false, grammar: Bool = false) {
         (self.from, self.to, self.certain, self.reverts) = (from, to, certain, reverts)
-        (self.ordinary, self.declined) = (ordinary, declined)
+        (self.ordinary, self.declined, self.grammar) = (ordinary, declined, grammar)
     }
 }
 
@@ -37,7 +41,8 @@ public enum EditLearning {
         if let raw, let repair = repair(before: before, after: after, raw: raw, entries: entries) { return [repair] }
         var found = extract(before, after, entries, words)
             .filter { pair in
-                withModel || !pair.ordinary || !PinyinHelper.isPureCJK(pair.from) || entries.contains { $0.term == pair.to }
+                withModel || !pair.grammar
+                    && (!pair.ordinary || !PinyinHelper.isPureCJK(pair.from) || entries.contains { $0.term == pair.to })
             }
         // An earlier settle can have learned A → B while the user is still
         // editing A in the very same field. Their last edit of A wins.
@@ -277,7 +282,9 @@ public enum EditLearning {
             return EditPair(from: old, to: new, certain: camel)
         }
         guard familiar(oldParts) else {
-            if PinyinHelper.containsCJK(old), old.count < 3 { return EditPair(from: old, to: new, certain: false) }
+            if PinyinHelper.containsCJK(old), old.count < 3 {
+                return EditPair(from: old, to: new, certain: false, grammar: isGrammar(old, new, words))
+            }
             let ordinary = ordinary(old, words)
             return EditPair(from: old, to: new, certain: named && !ordinary, ordinary: ordinary)
         }
@@ -285,7 +292,8 @@ public enum EditLearning {
         if oldParts.count == 1, newParts.allSatisfy({ words.kind(of: $0) == .word }),
            !new.dropFirst().contains(where: \.isUppercase), !crosses { return nil }
         let ordinary = ordinary(old, words)
-        return EditPair(from: old, to: new, certain: oldParts.count > 1 && !ordinary && !crosses, ordinary: ordinary)
+        return EditPair(from: old, to: new, certain: oldParts.count > 1 && !ordinary && !crosses, ordinary: ordinary,
+                        grammar: isGrammar(old, new, words))
     }
 
     /// “skills” and “skill”, “Linux” and “LinuxDo”: longer, not misheard.
@@ -309,9 +317,23 @@ public enum EditLearning {
         "今天", "明天", "昨天", "后天", "上午", "下午", "晚上", "早上", "刚才", "刚刚"
     ]
 
+    /// 在深圳 to 来深圳, 哪里看 to 哪里开, 去 to G: true of one sentence, wrong in the next.
+    /// 王以安 to 王亦安 and 将寻 to 江寻 are people, so a surname in front makes the difference.
+    static func isGrammar(_ from: String, _ to: String, _ words: CommonWords) -> Bool {
+        if from.count == 1 || to.count == 1 { return true }
+        guard PinyinHelper.isPureCJK(from), PinyinHelper.isPureCJK(to), from.count == to.count else { return false }
+        if to.count <= 3, let first = to.first, ChineseFormatter.commonSurnames.contains(first),
+           !particles.contains(first), !words.contains(from), !words.contains(to) { return false }
+        // 商会 to 尚绘 changes more than its 会.
+        return zip(from, to).allSatisfy { a, b in
+            a == b || [a, b].contains { particles.contains($0) || $0 == "地" || $0 == "得" }
+        }
+    }
+
     /// Whether a rule from earlier would not be learned like this today: 际测试之 was cut out of the middle of a sentence,
     /// 大球不错 took a remark along, and GUI means something else to most people.
     static func looksOdd(_ alias: String, _ term: String, _ words: CommonWords) -> Bool {
+        if isGrammar(alias, term, words) { return true }
         guard PinyinHelper.isPureCJK(alias), PinyinHelper.isPureCJK(term), alias.count == term.count else {
             return isAbbreviation(alias) || words.contains(alias) && !SoundAlike.plausible(alias, term)
         }
@@ -422,7 +444,7 @@ public enum EditLearning {
         guard from.count >= 2, !toParts.allSatisfy({ $0.count > 1 }),
               SoundAlike.plausible(from, to), !risky(from, to) else { return nil }
         return EditPair(from: from, to: to, certain: from.count >= 3 && !fromParts.allSatisfy { $0.count > 1 },
-                        ordinary: words.contains(from))
+                        ordinary: words.contains(from), grammar: isGrammar(from, to, words))
     }
 
     private static func risky(_ a: String, _ b: String) -> Bool {

@@ -735,7 +735,11 @@ impl DictationPipeline {
         };
         let timeout = Duration::from_secs(10);
         let reply = self.make_openai_rewriter(None, None, timeout).answer(word_judge::messages(&open), timeout).await;
-        reply.ok().and_then(|r| word_judge::apply(&r, &pairs, words)).unwrap_or(pairs)
+        if let Some(judged) = reply.ok().and_then(|r| word_judge::apply(&r, &pairs, words)) {
+            return judged;
+        }
+        let entries = self.store.lock().map(|s| s.entries.clone()).unwrap_or_default();
+        word_judge::unanswered(pairs, &entries)
     }
 
     pub async fn build_rule_session(

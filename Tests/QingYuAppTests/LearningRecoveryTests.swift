@@ -46,8 +46,8 @@ import XCTest
     }
     func testEditorMerge() async throws {
         let vm = viewModel()
-        let a = LexiconEntry(term: "CloudTreeA", category: .custom, aliases: ["aliasA"])
-        let b = LexiconEntry(term: "CloudTreeB", category: .custom, aliases: ["aliasB"])
+        let a = LexiconEntry(term: "CloudTreeA", category: .custom, aliases: ["aliasA"], lastUsedAt: LexiconEntry.now)
+        let b = LexiconEntry(term: "CloudTreeB", category: .custom, aliases: ["aliasB"], lastUsedAt: LexiconEntry.now)
         vm.saveEntry(a)
         vm.saveEntry(b)
         let draft = LexiconEntry(id: a.id, term: b.term, category: .custom, aliases: a.aliases)

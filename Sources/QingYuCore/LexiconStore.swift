@@ -507,6 +507,7 @@ public final class LexiconStore {
             if !normalized.note.isEmpty { existing.note = normalized.note }
             entries[idx] = existing
         } else {
+            normalized.lastUsedAt = normalized.lastUsedAt ?? LexiconEntry.now
             entries.insert(normalized, at: 0)
         }
         saveEntries()
@@ -680,7 +681,7 @@ public final class LexiconStore {
 
     // MARK: - Automatic learning
 
-    private static func same(_ a: String, _ b: String) -> Bool { a.caseInsensitiveCompare(b) == .orderedSame }
+    static func same(_ a: String, _ b: String) -> Bool { a.caseInsensitiveCompare(b) == .orderedSame }
 
     /// Applies what the owner just corrected. Returns only what changed the lexicon.
     /// A word that is ordinary, or was cut off by sending, needs the same correction twice.
@@ -691,6 +692,7 @@ public final class LexiconStore {
         var log = learned
         var news: [LearnedCorrection] = []
         for pair in pairs {
+            if pair.grammar, pair.replacing == nil, !pair.reverts { continue }
             if let wrong = pair.replacing {
                 // Stage both changes. Never drop the old alias if the new target conflicts.
                 var revised = next, revisedLog = log
@@ -813,9 +815,10 @@ public final class LexiconStore {
         if let i = entries.firstIndex(where: { same($0.term, pair.to) }) {
             guard entries[i].enabled, entries[i].heardAs?.contains(where: { same($0, pair.from) }) != true else { return false }
             entries[i].heardAs = (entries[i].heardAs ?? []) + [pair.from]
+            entries[i].lastUsedAt = LexiconEntry.now
         } else {
             guard !entries.contains(where: { $0.aliases.contains { same($0, pair.to) } }) else { return false }
-            var entry = LexiconEntry(term: pair.to, category: .custom)
+            var entry = LexiconEntry(term: pair.to, category: .custom, lastUsedAt: LexiconEntry.now)
             entry.heardAs = [pair.from]
             entries.insert(entry, at: 0)
         }
@@ -885,6 +888,7 @@ public final class LexiconStore {
                 // 大球不错 was no word to begin with. A name like TaroBird stays without the bad rule.
                 if next[j].category == .custom, next[j].aliases.isEmpty, next[j].heardAs?.isEmpty != false,
                    PinyinHelper.isPureCJK(to) { next.remove(at: j) }
+                for i in log.indices where Self.same(log[i].from, from) && Self.same(log[i].to, to) { log[i].state = .undone }
                 return saveLearning(next, log)
             }
             return false
@@ -930,6 +934,7 @@ public final class LexiconStore {
 
     /// Names for a recogniser on this computer that takes a word list. Only what the owner added or taught:
     /// every extra word also pulls ordinary speech towards it a little.
+    /// The latest come first. By total count, a name taught today would never get in among the old ones.
     public func recognitionWords(limit: Int = 24) -> [String] {
         Array(entries.filter { entry in
             entry.enabled && SoundAlike.owned(entry) && entry.category != .phrase
@@ -937,7 +942,7 @@ public final class LexiconStore {
                 && entry.term.allSatisfy { $0.isLetter || $0.isNumber || " -.+".contains($0) }
         }
         .sorted { a, b in
-            func rank(_ e: LexiconEntry) -> (Int, Int, Date) { (e.pinned ? 1 : 0, e.frequency, e.lastUsedAt ?? .distantPast) }
+            func rank(_ e: LexiconEntry) -> (Int, Date, Int) { (e.pinned ? 1 : 0, e.lastUsedAt ?? .distantPast, e.frequency) }
             return rank(a) > rank(b)
         }
         .prefix(limit).map(\.term))
