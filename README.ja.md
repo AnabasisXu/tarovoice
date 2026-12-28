@@ -8,19 +8,19 @@
 
 キーを押して話し、放すだけ。返信もメモもコードも、整った文章がカーソルの位置に入ります。**清語**は直した人名や用語を覚えます。音声認識から文章の整形まで、パソコンの中で完結できます。
 
-**v0.12.0 の更新** · [よく使われる名前 342 語を最初から収録](#最近の更新)。
+**v0.12.1 の更新** · [Deepgram の中国語が簡体字で出るように](https://github.com/cloveric/tarovoice/releases/tag/v0.12.1)。
 
-<a href="https://github.com/cloveric/tarovoice/releases/download/v0.12.0/QingYu-v0.12.0-arm64.dmg"><img src="docs/assets/badges/download-ja.svg" width="244" height="56" alt="Mac 版 · Apple シリコン" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.12.0/QingYu-v0.12.0-win-x64-setup.exe"><img src="docs/assets/badges/download-win-ja.svg" width="244" height="56" alt="Windows x64 版" /></a>
+<a href="https://github.com/cloveric/tarovoice/releases/download/v0.12.1/QingYu-v0.12.1-arm64.dmg"><img src="docs/assets/badges/download-ja.svg" width="244" height="56" alt="Mac 版 · Apple シリコン" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.12.1/QingYu-v0.12.1-win-x64-setup.exe"><img src="docs/assets/badges/download-win-ja.svg" width="244" height="56" alt="Windows x64 版" /></a>
 
-[Windows ポータブル版](https://github.com/cloveric/tarovoice/releases/download/v0.12.0/QingYu-v0.12.0-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.12.0/QingYu-CLI-v0.12.0-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.12.0/SHA256SUMS.txt) &nbsp; · &nbsp; [リリースノート](https://github.com/cloveric/tarovoice/releases/tag/v0.12.0)
+[Windows ポータブル版](https://github.com/cloveric/tarovoice/releases/download/v0.12.1/QingYu-v0.12.1-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.12.1/QingYu-CLI-v0.12.1-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.12.1/SHA256SUMS.txt) &nbsp; · &nbsp; [リリースノート](https://github.com/cloveric/tarovoice/releases/tag/v0.12.1)
 
 Mac 版は署名・公証済みです。Windows 版は未署名です。
 
 <p>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.12.0"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.12.0" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.12.1"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.12.1" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14+" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/windows.svg" height="22" alt="Windows 10 / 11" /></a>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.12.0"><img src="docs/assets/badges/verified-ja.svg" height="22" alt="Apple 公証済み" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.12.1"><img src="docs/assets/badges/verified-ja.svg" height="22" alt="Apple 公証済み" /></a>
   <a href="LICENSE"><img src="docs/assets/badges/license.svg" height="22" alt="Apache 2.0" /></a>
 </p>
 
