@@ -459,7 +459,7 @@ struct LexiconView: View {
         }
     }
 
-    private func packLine(_ title: String, isOn: Bool, set: @escaping (Bool) -> Void, @ViewBuilder about: () -> some View) -> some View {
+    private func packLine(_ title: String, isOn: Bool, set: @escaping @MainActor @Sendable (Bool) -> Void, @ViewBuilder about: () -> some View) -> some View {
         HStack(spacing: 12) {
             HStack(spacing: 12) {
                 Text(title).font(.qingYu(.body, weight: .medium)).foregroundStyle(QingYuTheme.ink).lineLimit(1)
