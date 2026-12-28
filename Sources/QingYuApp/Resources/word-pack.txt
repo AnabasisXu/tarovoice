@@ -52,7 +52,7 @@ Typeless = typeless | Tless | tpeless
 Wispr Flow = whisper flow
 Hermes Agent
 WorkBuddy
-Agentic = agentic ! agenda
+Agentic = agentic ! agent | agenda
 Hugging Face Spaces
 Kaggle = kaggle | 开狗 ! google | eagle | giggle
 Colab = colab

@@ -489,7 +489,9 @@ pub(crate) fn hints(text: &str, entries: &[LexiconEntry], words: &CommonWords, b
     let mut found: Vec<(f64, usize, SoundHint)> = Vec::new();
     let mut add = |entry: &LexiconEntry, score: f64, range: Span| {
         let heard = &text[range.0..range.1];
-        if heard != entry.term && !known.contains(&heard.to_lowercase()) && !rejects(entry, heard)
+        // Someone who switches Llama off in the word pack does not mean Ollama.
+        let named = || crate::word_pack::WordPack::shared().is_some_and(|p| p.entry(heard).is_some());
+        if heard != entry.term && !known.contains(&heard.to_lowercase()) && !named() && !rejects(entry, heard)
             && !blocked.iter().any(|b| b.0 < range.1 && range.0 < b.1)
         {
             // Only a few fit. What the owner taught comes before what shipped with the app.

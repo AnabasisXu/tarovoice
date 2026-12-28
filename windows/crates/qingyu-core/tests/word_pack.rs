@@ -3,7 +3,8 @@
 use std::collections::HashSet;
 
 use qingyu_core::{
-    edit_pairs, with_word_pack, AppSettings, ChineseFormatter, CommonWords, LexiconEntry, LexiconStore, SceneMode, SoundHint, WordKind, WordPack,
+    edit_pairs, with_word_pack, AppSettings, ChineseFormatter, CommonWords, LexiconCategory, LexiconEntry, LexiconStore, SceneMode, SoundHint, WordKind,
+    WordPack,
 };
 
 #[derive(serde::Deserialize)]
@@ -70,6 +71,42 @@ fn misheard_names_are_fixed_and_ordinary_sentences_stay_as_they_are() {
         assert!(ChineseFormatter::sound_hints(text, &entries, &AppSettings::default()).is_empty(), "{text}");
     }
     assert_eq!(write("pip install django", &entries, SceneMode::Coding), "pip install django");
+}
+
+/// Without Redis in the list, redis is still no Reddit.
+#[test]
+fn a_word_that_is_off_does_not_become_another() {
+    let (_, _, pack) = set_up();
+    for word in pack.groups.iter().flat_map(|g| &g.entries) {
+        let mut settings = AppSettings::default();
+        settings.word_pack_groups = pack.groups.iter().map(|g| (g.id.clone(), true)).collect();
+        settings.word_pack_off = vec![word.term.clone()];
+        let entries = with_word_pack(&[], &settings);
+        let lower = word.term.to_lowercase();
+        for said in [format!("我们在用 {} 呢", word.term), format!("我们在用 {lower} 呢")] {
+            let same = |entries: &[LexiconEntry]| write(&said, entries, SceneMode::General).to_lowercase();
+            assert_eq!(same(&entries), same(&[]));
+            let hints = ChineseFormatter::sound_hints(&said, &entries, &settings);
+            assert!(!hints.iter().any(|h| lower.contains(&h.heard.to_lowercase())), "{said}: {hints:?}");
+        }
+    }
+}
+
+/// A model on this computer is also told the entries that roughly sound like the sentence, but only the owner's.
+#[test]
+fn the_rough_match_is_for_the_owners_words() {
+    let (_, _, pack) = set_up();
+    let (entries, settings) = (everything(pack), AppSettings::default());
+    for (said, term) in [("这台质谱仪需要定期校准", "智谱"), ("我说的无非就是这些", "得物")] {
+        let told = |entries: &[LexiconEntry]| ChineseFormatter::prepare_for_llm(said, entries, &settings, 10).1;
+        assert_eq!(told(&entries), [""; 0], "{said}");
+        let mut own = entries.clone();
+        own.retain(|e| e.term != term);
+        let mut mine = LexiconEntry::new(term);
+        mine.category = LexiconCategory::Custom;
+        own.insert(0, mine);
+        assert_eq!(told(&own), [term], "{said}");
+    }
 }
 
 #[test]

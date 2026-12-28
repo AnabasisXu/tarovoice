@@ -121,6 +121,32 @@ final class WordPackTests: XCTestCase {
         XCTAssertEqual(write("我用 redis", s.words), "我用 redis")
     }
 
+    /// Without Redis in the list, redis is still no Reddit.
+    func testAWordThatIsOffDoesNotBecomeAnother() {
+        for word in Self.pack.groups.flatMap(\.entries) {
+            var settings = everything
+            settings.wordPackOff = [word.term]
+            let entries = Self.pack.adding(to: [], settings: settings)
+            for said in ["我们在用 \(word.term) 呢", "我们在用 \(word.term.lowercased()) 呢"] {
+                XCTAssertEqual(write(said, entries).lowercased(), write(said, []).lowercased())
+                XCTAssertEqual(ChineseFormatter.soundHints(in: said, entries: entries, settings: settings)
+                    .filter { word.term.lowercased().contains($0.heard.lowercased()) }.map(\.meant), [], said)
+            }
+        }
+    }
+
+    /// A model on this computer is also told the entries that roughly sound like the sentence, but only the owner's.
+    func testTheRoughMatchIsForTheOwnersWords() {
+        let entries = Self.pack.adding(to: [], settings: everything)
+        for (said, term) in [("这台质谱仪需要定期校准", "智谱"), ("我说的无非就是这些", "得物")] {
+            func told(_ entries: [LexiconEntry]) -> [String] {
+                ChineseFormatter.prepareForLLM(rawText: said, entries: entries, settings: everything, includeRelatedTerms: true).matchedTerms
+            }
+            XCTAssertEqual(told(entries), [], said)
+            XCTAssertEqual(told([LexiconEntry(term: term, category: .custom)] + entries.filter { $0.term != term }), [term], said)
+        }
+    }
+
     func testChangingAWordBackIsRemembered() throws {
         for (ours, said) in [("先装一下 Ollama 再说", "先装一下 olamma 再说"), ("最近在玩绝区零", "最近在玩绝躯灵"), ("后端用 Redis 写", "后端用 redis 写")] {
             let s = store()

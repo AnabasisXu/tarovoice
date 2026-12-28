@@ -396,7 +396,8 @@ public enum SoundAlike {
         let known = Set(entries.map { $0.term.lowercased() })
         var found: [(score: Double, at: Int, hint: Hint)] = []
         func add(_ heard: String, _ entry: LexiconEntry, _ score: Double, _ range: NSRange) {
-            guard heard != entry.term, !known.contains(heard.lowercased()), !rejects(entry, heard),
+            // Someone who switches Llama off in the word pack does not mean Ollama.
+            guard heard != entry.term, !known.contains(heard.lowercased()), WordPack.shared?.entry(heard) == nil, !rejects(entry, heard),
                   !blocked.contains(where: { NSIntersectionRange($0, range).length > 0 }) else { return }
             // Only a few fit. What the owner taught comes before what shipped with the app.
             found.append((owned(entry) ? score : score + 1, range.location, Hint(heard: heard, meant: entry.term)))

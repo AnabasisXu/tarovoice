@@ -10,6 +10,7 @@ use crate::store::LexiconStore;
 pub struct WordPack {
     pub groups: Vec<WordPackGroup>,
     heard: HashSet<(String, String)>,
+    by_name: HashMap<String, LexiconEntry>,
 }
 
 pub struct WordPackGroup {
@@ -63,7 +64,8 @@ impl WordPack {
         let heard = groups.iter().flat_map(|g| &g.entries)
             .flat_map(|w| w.aliases.iter().map(|a| (a.to_lowercase(), w.term.clone())))
             .collect();
-        (!groups.is_empty()).then_some(Self { groups, heard })
+        let by_name = groups.iter().flat_map(|g| &g.entries).map(|e| (e.term.to_lowercase(), e.clone())).collect();
+        (!groups.is_empty()).then_some(Self { groups, heard, by_name })
     }
 
     /// Every way of hearing a word that the pack lists was tried on recordings and on ordinary sentences first.
@@ -84,8 +86,7 @@ impl WordPack {
     }
 
     pub fn entry(&self, term: &str) -> Option<&LexiconEntry> {
-        let key = term.to_lowercase();
-        self.groups.iter().flat_map(|g| &g.entries).find(|e| e.term.to_lowercase() == key)
+        self.by_name.get(&term.to_lowercase())
     }
 
     /// The owner's entries, then every word of the pack the owner has no entry for.

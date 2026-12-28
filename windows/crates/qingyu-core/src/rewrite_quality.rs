@@ -228,6 +228,12 @@ impl ChineseFormatter {
             if term.chars().count() < 2 || !term.chars().any(|c| ('\u{4E00}'..='\u{9FFF}').contains(&c)) {
                 continue;
             }
+            // “的无” is not 得物. The word pack has hints of its own, which know the ordinary words.
+            if !crate::sound_alike::owned(entry)
+                && crate::word_pack::WordPack::shared().is_some_and(|pack| pack.entry(term).is_some())
+            {
+                continue;
+            }
             let fallback;
             let pinyin = if entry.pinyin.is_empty() {
                 fallback = PinyinHelper::analyze(term).joined;

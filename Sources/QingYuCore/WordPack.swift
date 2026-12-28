@@ -23,6 +23,7 @@ public struct WordPack: Sendable {
 
     public let groups: [Group]
     private let heard: Set<String>
+    private let byName: [String: LexiconEntry]
 
     /// `# ai` starts a group and `# med off` one that is off until the owner turns it on. Below it is one word a line:
     /// `Term = what it is heard as | another ! an ordinary word that must stay | another`
@@ -55,6 +56,7 @@ public struct WordPack: Sendable {
         close()
         guard !groups.isEmpty else { return nil }
         self.groups = groups
+        byName = Dictionary(groups.flatMap(\.entries).map { ($0.term.lowercased(), $0) }, uniquingKeysWith: { a, _ in a })
         heard = Set(groups.flatMap(\.entries).flatMap { word in word.aliases.map { Self.key($0, word.term) } })
     }
 
@@ -63,9 +65,7 @@ public struct WordPack: Sendable {
     /// Every way of hearing a word that the pack lists was tried on recordings and on ordinary sentences first.
     func hears(_ alias: String, as term: String) -> Bool { heard.contains(Self.key(alias, term)) }
 
-    public func entry(_ term: String) -> LexiconEntry? {
-        groups.lazy.flatMap(\.entries).first { LexiconStore.same($0.term, term) }
-    }
+    public func entry(_ term: String) -> LexiconEntry? { byName[term.lowercased()] }
 
     /// The owner's entries, then every word of the pack the owner has no entry for.
     func adding(to own: [LexiconEntry], settings: AppSettings) -> [LexiconEntry] {

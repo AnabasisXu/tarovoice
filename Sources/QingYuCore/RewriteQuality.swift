@@ -151,6 +151,8 @@ extension ChineseFormatter {
             let term = entry.term.trimmingCharacters(in: .whitespacesAndNewlines)
             guard term.count >= 2 else { continue }
             guard term.unicodeScalars.contains(where: { (0x4E00...0x9FFF).contains($0.value) }) else { continue }
+            // “的无” is not 得物. The word pack has hints of its own, which know the ordinary words.
+            if !SoundAlike.owned(entry), WordPack.shared?.entry(term) != nil { continue }
             let sylls = entry.pinyin.isEmpty ? PinyinHelper.analyze(term).syllables : entry.pinyin.split(separator: " ").map(String.init)
             guard sylls.count >= 2 else { continue }
             let needle = " " + sylls.joined(separator: " ") + " "
