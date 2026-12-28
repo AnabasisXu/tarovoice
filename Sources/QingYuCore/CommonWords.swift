@@ -29,25 +29,37 @@ public struct CommonWords: Sendable {
     public func kind(of word: String) -> Kind? {
         let key = Array(word.lowercased().utf8)
         guard let first = key.first else { return nil }
-        if first >= 0x80 { return find(key, in: chinese) ? .word : nil }
+        if first >= 0x80 { return find(key, in: chinese) != nil ? .word : nil }
         if key.count == 1 { return .word }
-        return find(key, in: english) ? .word : find(key, in: names) ? .name : nil
+        return find(key, in: english) != nil ? .word : find(key, in: names) != nil ? .name : nil
+    }
+
+    /// The way an English word or a name is usually written: rust, London, GitHub. Nil when it is not listed.
+    public func spelling(of word: String) -> String? {
+        let key = Array(word.lowercased().utf8)
+        guard key.count > 1 else { return nil }
+        return (find(key, in: english) ?? find(key, in: names)).map { String(decoding: bytes[$0], as: UTF8.self) }
     }
 
     public func contains(_ word: String) -> Bool { kind(of: word) != nil }
 
-    private func find(_ key: [UInt8], in block: Range<Int>) -> Bool {
+    private func find(_ key: [UInt8], in block: Range<Int>) -> Range<Int>? {
         var low = block.lowerBound, high = block.upperBound
         while low < high {
             var start = (low + high) / 2
             while start > low, bytes[start - 1] != 10 { start -= 1 }
-            var end = start
-            while end < high, bytes[end] != 10 { end += 1 }
-            let line = bytes[start..<end]
-            if line.elementsEqual(key) { return true }
-            if line.lexicographicallyPrecedes(key) { low = end + 1 } else { high = start }
+            var i = start, k = 0, order = 0
+            while i < high, bytes[i] != 10, order == 0 {
+                let byte = (65...90).contains(bytes[i]) ? bytes[i] | 32 : bytes[i]
+                order = k == key.count || byte > key[k] ? 1 : byte < key[k] ? -1 : 0
+                (i, k) = (i + 1, k + 1)
+            }
+            if order == 0, k == key.count { return start..<i }
+            if order > 0 { high = start; continue }
+            while i < high, bytes[i] != 10 { i += 1 }
+            low = i + 1
         }
-        return false
+        return nil
     }
 
     /// Longest dictionary words first. Characters that belong to no word stay single.

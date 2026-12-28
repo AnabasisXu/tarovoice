@@ -111,8 +111,48 @@ final class AutoLearnTests: XCTestCase {
             for _ in 0..<2 {
                 s.recoverRepeatedSpellings(words: words)
                 XCTAssertEqual(Set(s.entries.map(\.term)), ["rust", "MACos"])
-                XCTAssertEqual(Set(s.learned.map(\.to)), ["rust", "python"])
+                XCTAssertEqual(Set(s.learned.map(\.to)), ["rust", "python", "Zorbix"])
             }
+        }
+    }
+
+    /// Learning RUSt had also renamed the owner's own Rust. SQLx is theirs, whatever was heard.
+    func testASpellingThatWasLostComesBack() throws {
+        let s = store(), words = try XCTUnwrap(Self.words)
+        defer { try? FileManager.default.removeItem(at: s.dataDirectory) }
+        for term in ["Rust", "SQLx", "ZORBIx"] { s.upsertEntry(LexiconEntry(term: term, category: .custom)) }
+        s.learn([EditPair(from: "RUS", to: "RUSt", certain: true), EditPair(from: "GITHU", to: "GITHUb", certain: true),
+                 EditPair(from: "SQL", to: "SQLx", certain: true), EditPair(from: "ZORBI", to: "ZORBIx", certain: true)])
+        XCTAssertTrue(s.entries.contains { $0.term == "RUSt" })
+        s.recoverRepeatedSpellings(words: words)
+        XCTAssertEqual(Set(s.entries.map(\.term)), ["Rust", "GitHub", "SQLx", "ZORBIx"])
+    }
+
+    func testHistoryDoesNotKeepCapitalsEither() {
+        let heard = "用 RUS 写，传到 GITHU 上，这些 API 都要测"
+        let record = HistoryRecord(activeAppName: "Test", scene: .general, rawText: heard,
+                                   finalText: heard, selectedStyle: .raw, asrEngineLabel: "stub", engineLocation: .local, asrLatencyMs: 1)
+        let pairs = HistoryCorrection.review(record, draft: "用 RUSt 写，传到 GITHUb 上，这些 APIs 都要测", entries: [])
+        XCTAssertEqual(pairs.map(\.to), ["rust", "GitHub"])
+    }
+
+    func testUsualSpellings() throws {
+        let words = try XCTUnwrap(Self.words)
+        for word in ["rust", "London", "GitHub", "iPhone", "macOS", "npm", "AWS", "a", "aardvark", "zsh"] where word.count > 1 {
+            XCTAssertEqual(words.spelling(of: word.uppercased()), word)
+        }
+        XCTAssertNil(words.spelling(of: "zorbix"))
+        XCTAssertNil(words.spelling(of: "实验"))
+    }
+
+    func testASpellingWrittenByHandWins() {
+        for model in [false, true] {
+            let s = store()
+            defer { try? FileManager.default.removeItem(at: s.dataDirectory) }
+            s.learn([EditPair(from: "RUS", to: "Rust", certain: true, ordinary: model)], withModel: model)
+            s.upsertEntry(LexiconEntry(term: "rust", category: .custom))
+            XCTAssertEqual(s.entries.map(\.term), ["rust"])
+            XCTAssertEqual(LexiconStore(dataDirectory: s.dataDirectory, seedIfEmpty: false).learned.map(\.to), ["rust"])
         }
     }
 

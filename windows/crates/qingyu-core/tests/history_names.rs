@@ -166,3 +166,28 @@ fn resaving_a_split_name_only_consolidates_the_original_fragments() {
         let _ = std::fs::remove_dir_all(dir);
     }
 }
+
+#[test]
+fn history_does_not_keep_capitals_that_were_only_heard() {
+    CommonWords::install(include_bytes!(
+        "../../../../Sources/QingYuApp/Resources/common-words.txt"
+    ));
+    let heard = "用 RUS 写，传到 GITHU 上，这些 API 都要测";
+    let record = HistoryRecord {
+        id: Uuid::new_v4(),
+        revised_text: None,
+        timestamp: Utc::now(),
+        active_app_name: "Test".into(),
+        scene: SceneMode::General,
+        raw_text: heard.into(),
+        final_text: heard.into(),
+        selected_style: CandidateStyle::Raw,
+        asr_engine_label: "stub".into(),
+        engine_location: EngineLocation::Local,
+        asr_latency_ms: 1,
+        applied_replacements: vec![],
+        applied_edits: vec![],
+    };
+    let pairs = Correction::review(&record, "用 RUSt 写，传到 GITHUb 上，这些 APIs 都要测", &[]);
+    assert_eq!(pairs.iter().map(|p| p.to.as_str()).collect::<Vec<_>>(), ["rust", "GitHub"]);
+}

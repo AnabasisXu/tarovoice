@@ -47,6 +47,12 @@ impl Correction {
                 }
             }
         }
+        if let Some(words) = crate::CommonWords::shared() {
+            pairs = pairs.into_iter().filter_map(|p| {
+                let to = crate::edit_learning::usual_spelling(&p.to, &p.from, false, entries, words)?;
+                Some(Self { from: p.from, to })
+            }).collect();
+        }
         if replay {
             // An existing full alias can still be shadowed by a longer fragment.
             pairs.retain(|p| !entries.iter().any(|e| e.term == p.to

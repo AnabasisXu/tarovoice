@@ -41,6 +41,11 @@ public struct HistoryCorrection: Hashable, Sendable {
                 if !pairs.contains(where: { $0.from.lowercased() == pair.from.lowercased() }) { pairs.append(pair) }
             }
         }
+        if let words = CommonWords.shared {
+            pairs = pairs.compactMap { pair in
+                EditLearning.usualSpelling(of: pair.to, heard: pair.from, entries, words).map { Self(from: pair.from, to: $0) }
+            }
+        }
         if replay {
             // A complete alias can coexist with a longer, obsolete fragment that wins at
             // insertion time. Keep the correction available until the fragments are gone.

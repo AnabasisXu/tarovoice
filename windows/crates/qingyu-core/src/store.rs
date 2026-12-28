@@ -994,6 +994,7 @@ impl LexiconStore {
         if normalized.term.is_empty() {
             return;
         }
+        let mut renamed = false;
         if let Some(idx) = self.entries.iter().position(|e| e.id == normalized.id) {
             if let Some(target) = self.entries.iter().position(|e| e.id != normalized.id && eq_ignore_case(&e.term, &normalized.term)) {
                 let old = self.entries[idx].clone();
@@ -1017,6 +1018,15 @@ impl LexiconStore {
             .position(|e| eq_ignore_case(&e.term, &normalized.term))
         {
             let existing = &mut self.entries[idx];
+            // We had learned the word, and the owner writes it by hand now.
+            if existing.term != normalized.term && crate::edit_learning::was_taught(existing) && !existing.pinned && existing.note.is_empty()
+                && existing.aliases.iter().all(|a| existing.history_aliases.contains(a)) {
+                for item in self.learned.iter_mut().filter(|i| i.entry_id == Some(existing.id) && i.to == existing.term) {
+                    item.to.clone_from(&normalized.term);
+                }
+                existing.term.clone_from(&normalized.term);
+                renamed = true;
+            }
             existing.category = normalized.category;
             let mut combined: Vec<String> = existing
                 .aliases
@@ -1035,6 +1045,9 @@ impl LexiconStore {
             }
         } else {
             self.entries.insert(0, normalized);
+        }
+        if renamed {
+            self.write_json(&self.learned.clone(), LEARNED_FILE);
         }
         self.save_entries();
     }

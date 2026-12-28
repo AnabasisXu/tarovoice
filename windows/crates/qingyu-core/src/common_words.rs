@@ -63,31 +63,42 @@ impl CommonWords {
         let key = word.to_lowercase();
         let key = key.as_bytes();
         if *key.first()? >= 0x80 {
-            return self.find(key, &self.chinese).then_some(WordKind::Word);
+            return self.find(key, &self.chinese).map(|_| WordKind::Word);
         }
-        if key.len() == 1 || self.find(key, &self.english) {
+        if key.len() == 1 || self.find(key, &self.english).is_some() {
             return Some(WordKind::Word);
         }
-        self.find(key, &self.names).then_some(WordKind::Name)
+        self.find(key, &self.names).map(|_| WordKind::Name)
+    }
+
+    /// The way an English word or a name is usually written: rust, London, GitHub. None when it is not listed.
+    pub fn spelling(&self, word: &str) -> Option<&str> {
+        let key = word.to_lowercase();
+        if key.len() < 2 {
+            return None;
+        }
+        let line = self.find(key.as_bytes(), &self.english).or_else(|| self.find(key.as_bytes(), &self.names))?;
+        std::str::from_utf8(line).ok()
     }
 
     pub fn contains(&self, word: &str) -> bool {
         self.kind(word).is_some()
     }
 
-    fn find(&self, key: &[u8], block: &Range<usize>) -> bool {
+    fn find(&self, key: &[u8], block: &Range<usize>) -> Option<&[u8]> {
         let (mut low, mut high) = (block.start, block.end);
         while low < high {
             let mid = (low + high) / 2;
             let start = self.bytes[low..mid].iter().rposition(|&b| b == b'\n').map_or(low, |i| low + i + 1);
             let end = self.bytes[start..high].iter().position(|&b| b == b'\n').map_or(high, |i| start + i);
-            match self.bytes[start..end].cmp(key) {
-                std::cmp::Ordering::Equal => return true,
+            let line = &self.bytes[start..end];
+            match line.iter().map(u8::to_ascii_lowercase).cmp(key.iter().copied()) {
+                std::cmp::Ordering::Equal => return Some(line),
                 std::cmp::Ordering::Less => low = end + 1,
                 std::cmp::Ordering::Greater => high = start,
             }
         }
-        false
+        None
     }
 
     /// Longest dictionary words first. Characters that belong to no word stay single.

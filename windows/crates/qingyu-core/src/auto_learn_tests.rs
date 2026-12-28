@@ -853,8 +853,44 @@ fn capitals_learned_before_are_set_right() {
         for _ in 0..2 {
             s.recover_repeated_spellings(words());
             assert_eq!(s.entries.iter().map(|e| e.term.as_str()).collect::<HashSet<_>>(), HashSet::from(["rust", "MACos"]));
-            assert_eq!(s.learned.iter().map(|i| i.to.as_str()).collect::<HashSet<_>>(), HashSet::from(["rust", "python"]));
+            assert_eq!(s.learned.iter().map(|i| i.to.as_str()).collect::<HashSet<_>>(), HashSet::from(["rust", "python", "Zorbix"]));
         }
+    }
+}
+
+/// Learning RUSt had also renamed the owner's own Rust. SQLx is theirs, whatever was heard.
+#[test]
+fn a_spelling_that_was_lost_comes_back() {
+    let mut s = store();
+    for term in ["Rust", "SQLx", "ZORBIx"] {
+        let mut entry = LexiconEntry::new(term);
+        entry.category = LexiconCategory::Custom;
+        s.upsert_entry(entry);
+    }
+    let pairs = [("RUS", "RUSt"), ("GITHU", "GITHUb"), ("SQL", "SQLx"), ("ZORBI", "ZORBIx")].map(|(a, b)| EditPair::new(a, b, true));
+    s.learn(&pairs, false, false);
+    assert!(s.entries.iter().any(|e| e.term == "RUSt"));
+    s.recover_repeated_spellings(words());
+    assert_eq!(s.entries.iter().map(|e| e.term.as_str()).collect::<HashSet<_>>(), HashSet::from(["Rust", "GitHub", "SQLx", "ZORBIx"]));
+}
+
+#[test]
+fn usual_spellings() {
+    for word in ["rust", "London", "GitHub", "iPhone", "macOS", "npm", "AWS", "aardvark", "zsh"] {
+        assert_eq!(words().spelling(&word.to_uppercase()), Some(word));
+    }
+    assert_eq!(words().spelling("zorbix"), None);
+    assert_eq!(words().spelling("实验"), None);
+}
+
+#[test]
+fn a_spelling_written_by_hand_wins() {
+    for model in [false, true] {
+        let mut s = store();
+        s.learn(&[EditPair { ordinary: model, ..EditPair::new("RUS", "Rust", true) }], false, model);
+        s.upsert_entry(LexiconEntry::new("rust"));
+        assert_eq!(s.entries.iter().map(|e| e.term.as_str()).collect::<Vec<_>>(), ["rust"]);
+        assert_eq!(s.learned.iter().map(|i| i.to.as_str()).collect::<Vec<_>>(), ["rust"]);
     }
 }
 

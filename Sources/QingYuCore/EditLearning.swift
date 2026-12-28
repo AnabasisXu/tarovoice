@@ -285,7 +285,8 @@ public enum EditLearning {
             // A capital at the start of a sentence is not a name.
             let camel = new.dropFirst().contains(where: \.isUppercase)
             // We had learned rust or RUSt, and the owner writes it another way now. That settles it.
-            let ours = (camel || !startsSentence(oldText, hunk)) && entries.contains { $0.term == old && $0.wasTaught }
+            let ours = (camel || !startsSentence(oldText, hunk) || new.first?.isLowercase == true)
+                && entries.contains { $0.term == old && $0.wasTaught }
             guard camel || ours || !newParts.allSatisfy({ words.kind(of: $0) == .word }) else { return nil }
             return EditPair(from: old, to: new, certain: camel || ours)
         }
@@ -315,13 +316,28 @@ public enum EditLearning {
         return (kept, b.filter(\.isLowercase).count)
     }
 
-    /// Only capitals the owner typed say how a word is written. Those left from what was heard, and the one at the
-    /// start of a sentence, do not: then it is written as in the lexicon, or small when it is an ordinary word.
-    /// Nil when nobody can say, and for the plural of an abbreviation.
+    private enum Capitals: Equatable { case none, first, all, mixed(String) }
+    private static func capitals(_ s: String) -> Capitals {
+        let upper = s.filter(\.isUppercase)
+        if upper.isEmpty { return .none }
+        if upper.count == 1, s.first?.isUppercase == true { return .first }
+        return s.contains(where: \.isLowercase) ? .mixed(upper) : .all
+    }
+
+    /// Only capitals the owner typed say how a word is written. Those left from what was heard (RUS and RUSt,
+    /// Githu and Github), and the one at the start of a sentence, do not: then it is written as in the lexicon,
+    /// or else as it usually is: rust, London, GitHub.
+    /// Nil for a word that was heard correctly: API and APIs, LLM and vLLM.
     static func usualSpelling(of new: String, heard old: String, starts: Bool = false,
                               _ entries: [LexiconEntry], _ words: CommonWords) -> String? {
-        var parts = new.split(separator: " ").map(String.init)
-        let heard = old.split(separator: " ").map(String.init)
+        let heard = old.split(separator: " ").map(String.init), typed = new.split(separator: " ").map(String.init)
+        let parts = typed.indices.map { (heard.count == typed.count ? heard[$0] : heard.joined(), typed[$0]) }
+        let opening = starts && parts.count == 1
+        func chosen(_ a: String, _ b: String) -> Bool {
+            if !isLatinWord(b) || a.lowercased() == b.lowercased() { return true }
+            if keptCapitals(a, b) != nil || capitals(a) == capitals(b) { return false }
+            return !(opening && capitals(b) == .first && words.kind(of: b) == .word)
+        }
         // A spelling with small letters and leftover capitals that we learned ourselves proves nothing.
         func known(_ text: String) -> String? {
             entries.first {
@@ -329,21 +345,36 @@ public enum EditLearning {
                     && !($0.term == text && $0.wasTaught && text.dropFirst().contains(where: \.isUppercase) && text.contains(where: \.isLowercase))
             }?.term
         }
-        if starts, parts.count == 1, SoundAlike.letters(old) != SoundAlike.letters(new), new.first?.isUppercase == true,
-           new.dropFirst().allSatisfy(\.isLowercase), words.kind(of: new) == .word { return known(new) ?? new.lowercased() }
-        guard heard.count == parts.count, zip(heard, parts).contains(where: { keptCapitals($0, $1) != nil }) else { return new }
-        if let term = known(new) { return term }
-        for (i, part) in parts.enumerated() {
-            guard let (kept, small) = keptCapitals(heard[i], part) else { continue }
-            if let term = known(part) {
-                parts[i] = term
-            } else if words.kind(of: part) == .word, part != heard[i] + "s" || !words.contains(heard[i]) {
-                parts[i] = part.lowercased()
-            } else if small > 0, small < kept {
-                return nil
+        func usual(_ a: String, _ b: String) -> String? {
+            if let term = known(b) { return term }
+            let listed = words.spelling(of: b)
+            if let (kept, small) = keptCapitals(a, b), small > 0 {
+                // LLM was heard correctly, and vLLM is something else.
+                if b.hasSuffix(a), words.contains(a) { return nil }
+                if let listed { return listed }
+                if small >= kept || b.hasSuffix(a) { return b }
+                if words.contains(a) || b.hasPrefix(a) && ["s", "es", "ed", "er", "ing"].contains(b.dropFirst(a.count)) { return nil }
+                return b.prefix(1) + b.dropFirst().lowercased()
+            }
+            guard let listed else { return b }
+            // RAG and SAM are abbreviations, whatever else they are. A name may stand anywhere,
+            // but an ordinary word has its capital from the start of the sentence.
+            switch (capitals(b), capitals(listed)) {
+            case (.all, .none), (.all, .first): return b.count <= 3 ? b : listed
+            case (.first, .none): return opening ? listed : b
+            default: return listed
             }
         }
-        return parts.joined(separator: " ")
+        if parts.count == 1, parts[0].1 == parts[0].0 + "s", capitals(parts[0].0) == .all, words.contains(parts[0].0) { return nil }
+        let open = parts.filter { $0 != $1 && !chosen($0, $1) }
+        if open.isEmpty { return new }
+        if open.count == parts.filter({ $0 != $1 }).count, let term = known(new) { return term }
+        var out: [String] = []
+        for (a, b) in parts {
+            guard let word = a == b || chosen(a, b) ? b : usual(a, b) else { return nil }
+            out.append(word)
+        }
+        return out.joined(separator: " ")
     }
 
     private static func startsSentence(_ old: String, _ hunk: Hunk) -> Bool {
