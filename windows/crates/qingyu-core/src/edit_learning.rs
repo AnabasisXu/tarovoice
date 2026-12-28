@@ -424,7 +424,7 @@ fn latin_pair(old: &str, new: &str, hunk: &Hunk, entries: &[LexiconEntry], words
         // Only the spelling changed. A capital at the start of a sentence is not a name.
         // We had learned rust or RUSt, and the owner writes it another way now. That settles it.
         let camel = is_camel(&new);
-        let settled = camel || (!starts || new.starts_with(char::is_lowercase)) && entries.iter().any(|e| e.term == old && was_taught(e));
+        let settled = camel || (!starts || new.starts_with(char::is_lowercase)) && entries.iter().any(|e| e.term == old && (was_taught(e) || e.aliases.contains(&new)));
         return (settled || !all_words(&new_parts)).then(|| EditPair::new(old.as_str(), new.as_str(), settled));
     }
     if !plausible(&old, &new, named && !crosses && !familiar) {

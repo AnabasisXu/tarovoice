@@ -14,7 +14,7 @@ private extension LexiconEntry {
 /// How it learns and predicts, all in the open, and under it the words: one folded line for each kind.
 /// A search goes through all of them.
 struct LexiconView: View {
-    private enum Fold: Hashable { case words(LexiconCategory), rules }
+    private enum Fold: Hashable { case words(LexiconCategory), pack, rules }
 
     @ObservedObject var viewModel: AppViewModel
     @State private var open: Set<Fold> = []
@@ -44,6 +44,15 @@ struct LexiconView: View {
     private var foundRules: [AssociationRule] {
         guard !showConflictsOnly else { return [] }
         return rules.filter { $0.trigger.localizedCaseInsensitiveContains(query) || $0.suggestion.localizedCaseInsensitiveContains(query) }
+    }
+    private var packGroups: [WordPack.Group] { WordPack.shared?.groups ?? [] }
+    /// Words of the pack the owner has no entry for, so none is listed twice.
+    private var foundPackWords: [(group: WordPack.Group, term: String)] {
+        guard !showConflictsOnly, !query.isEmpty else { return [] }
+        let own = Set(viewModel.entries.map { $0.term.lowercased() })
+        return packGroups.filter(viewModel.settings.usesWordPack).flatMap { group in
+            group.entries.filter { $0.term.localizedCaseInsensitiveContains(query) && !own.contains($0.term.lowercased()) }.map { (group, $0.term) }
+        }
     }
     /// What the arrow keys walk through.
     private var visibleEntries: [LexiconEntry] {
@@ -232,6 +241,15 @@ struct LexiconView: View {
                     }
                 }
                 if firstKind != nil { SettingRowDivider() }
+                if !packGroups.isEmpty {
+                    let count = packGroups.filter(viewModel.settings.usesWordPack).reduce(0) { $0 + $1.entries.count }
+                    FoldRow(uiText("官方词包"), icon: "shippingbox", count: count, note: uiText("跟清语一起更新，你自己的词优先"), isOpen: open.contains(.pack)) { toggle(.pack) }
+                    if open.contains(.pack) {
+                        ForEach(packGroups) { packRow($0) }
+                        Color.clear.frame(height: 8)
+                    }
+                    SettingRowDivider()
+                }
                 FoldRow(uiText("联想与短语"), icon: "sparkles.rectangle.stack", count: rules.count, isOpen: open.contains(.rules)) { toggle(.rules) }
                 if open.contains(.rules) {
                     PredictionTrial(viewModel: viewModel).padding(.leading, FoldRow.inset).padding(.trailing, 16).padding(.bottom, 8)
@@ -248,8 +266,8 @@ struct LexiconView: View {
     private func results(_ conflicts: Set<UUID>) -> some View {
         SectionCard(padding: 0) {
             LazyVStack(spacing: 0) {
-                let (entries, rules) = (foundEntries, foundRules)
-                if entries.isEmpty, rules.isEmpty {
+                let (entries, rules, pack) = (foundEntries, foundRules, foundPackWords)
+                if entries.isEmpty, rules.isEmpty, pack.isEmpty {
                     VStack(spacing: 8) {
                         Text(showConflictsOnly ? uiText("当前没有冲突词条") : uiText("没有匹配的词条"))
                             .font(.qingYu(.section, weight: .medium))
@@ -264,6 +282,8 @@ struct LexiconView: View {
                 ForEach(entries) { lexiconRow($0, hasConflict: conflicts.contains($0.id), kind: $0.category.title).id($0.id) }
                 if !entries.isEmpty, !rules.isEmpty { SettingRowDivider().padding(.vertical, 4) }
                 ForEach(rules) { ruleRow($0) }
+                if !pack.isEmpty, !entries.isEmpty || !rules.isEmpty { SettingRowDivider().padding(.vertical, 4) }
+                ForEach(pack, id: \.term) { packWordRow($0.term, in: $0.group) }
             }
             .padding(.vertical, 6)
         }
@@ -416,6 +436,45 @@ struct LexiconView: View {
         .buttonStyle(.plain)
         .help(title)
         .accessibilityLabel(accessibility)
+    }
+
+    // MARK: Word pack
+
+    /// A group, what is in it, and whether it is used.
+    private func packRow(_ group: WordPack.Group) -> some View {
+        packLine(group.title, isOn: viewModel.settings.usesWordPack(group),
+                 set: { viewModel.settings.wordPackGroups[group.id] = $0; viewModel.persistSettings() }) {
+            Text(group.entries.prefix(12).map(\.term).joined(separator: uiText("、")))
+                .font(.qingYu(.action)).foregroundStyle(QingYuTheme.inkSecondary).lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Text(uiText("\(group.entries.count) 个")).font(.qingYu(.caption)).foregroundStyle(QingYuTheme.inkTertiary).fixedSize()
+        }
+    }
+
+    private func packWordRow(_ term: String, in group: WordPack.Group) -> some View {
+        packLine(term, isOn: !viewModel.settings.wordPackOff.contains(term),
+                 set: { viewModel.store.setWordPack(term, on: $0); viewModel.syncFromStore() }) {
+            Spacer(minLength: 0)
+            Text(uiText("官方词包") + " · " + group.title).font(.qingYu(.caption)).foregroundStyle(QingYuTheme.inkTertiary).fixedSize()
+        }
+    }
+
+    private func packLine(_ title: String, isOn: Bool, set: @escaping (Bool) -> Void, @ViewBuilder about: () -> some View) -> some View {
+        HStack(spacing: 12) {
+            HStack(spacing: 12) {
+                Text(title).font(.qingYu(.body, weight: .medium)).foregroundStyle(QingYuTheme.ink).lineLimit(1)
+                    .frame(width: 160, alignment: .leading)
+                about()
+            }
+            .opacity(isOn ? 1 : 0.6)
+            Toggle("", isOn: Binding(get: { isOn }, set: set))
+                .labelsHidden()
+                .toggleStyle(QingYuSwitch())
+                .controlSize(.mini)
+                .accessibilityLabel(uiText("启用「\(title)」"))
+        }
+        .padding(.leading, FoldRow.inset).padding(.trailing, 16)
+        .frame(minHeight: 38)
     }
 
     // MARK: Predictions

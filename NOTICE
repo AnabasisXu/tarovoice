@@ -33,6 +33,11 @@ The list of ordinary words (Sources/QingYuApp/Resources/common-words.txt) is bui
   ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
   DEALINGS IN THE SOFTWARE.
 
+- Rime Wanxiang dictionary (dicts/jichu.dict.yaml), https://github.com/amzxyz/rime_wanxiang
+  Copyright amzxyz, Creative Commons Attribution 4.0 International, https://creativecommons.org/licenses/by/4.0/
+  Changed: about 3,300 common words the jieba list lacks were picked from it (shared/new-words.txt),
+  without their readings and weights.
+
 The Windows app is built with a changed copy of wgpu-hal (windows/vendor/wgpu-hal):
 
 - wgpu-hal, https://github.com/gfx-rs/wgpu

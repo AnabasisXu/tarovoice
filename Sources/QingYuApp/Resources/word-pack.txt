@@ -1,0 +1,347 @@
+# ai
+Claude = claude
+Claude Code
+Anthropic = anthropic
+Codex
+Opus
+Haiku = 嗨酷 | 嗨ku
+Fable = febo
+Mythos = mythos ! method | methods
+Astra = astra
+Sora = sora
+DeepSeek
+Qwen = qwen | 酷en
+Gemini = gemini
+Gemma = gemma
+Nano Banana
+Lyria = lyria
+Grok = grok ! crook | group
+Mistral = mistral
+Llama
+Nemotron = nemotron
+Midjourney = midjourney | m journey | meade journey
+Suno = suno
+ElevenLabs
+HeyGen
+LoRA ! lore | lorry
+Ollama = ollama | 欧拉玛 | 欧莱玛 | olamma
+LM Studio = lmtio ! studio
+llama.cpp = llama cpp | lama cpp | llama点cpp | lama点cpp | 拉玛cpp
+Unsloth = unsloth
+PyTorch = pie torch
+LangChain
+LangGraph
+LlamaIndex
+Dify = dify
+n8n = N八N | n 8 n
+Coze = coze
+OpenClaw
+Windsurf
+Copilot
+GitHub Copilot = github cop pilot
+Cline = cline ! client | line | clean
+Aider = aider ! either | other | order | harder
+Trae = trae ! true | trade | tray | try
+Devin = devin ! devil | define | defying
+Manus = manus ! manual | minus | mines
+Replit = replit ! replies | replica
+Browser Use
+SenseVoice
+Paraformer = paraformer
+Typeless = typeless | Tless | tpeless
+Wispr Flow = whisper flow
+Hermes Agent
+WorkBuddy
+Agentic = agentic ! agenda
+Hugging Face Spaces
+Kaggle = kaggle | 开狗 ! eagle | giggle
+Colab = colab
+Jupyter = jupyter
+CUDA
+Karpathy = karpathy
+Sam Altman = sam奥man | sam al曼
+Dario Amodei
+梁文锋
+李飞飞
+杨立昆
+寒武纪
+通义千问 = 通一千问
+通义万相 = 通意万象 | 通义万象
+智谱 ! 质朴
+智谱清言
+月之暗面
+阶跃星辰 = 接月星辰
+零一万物 = 01万物
+硅基流动
+魔搭社区
+混元 ! 浑圆
+秘塔
+剪映 ! 坚硬 | 减员
+旷视 ! 款式 | 矿石
+摩尔线程
+壁仞科技
+燧原科技
+昇腾 ! 升腾 | 生疼
+具身智能
+文生图 = 纹身图
+文生视频
+图生视频
+# dev
+Redis = redis ! rides | reds
+Kafka = kafka
+PostgreSQL
+MySQL
+SQLite
+MongoDB = 盲钩堤背 | 盲沟低背
+Elasticsearch = elasticsearch
+Supabase = supabase
+Cloudflare = cloudflare
+Vercel = vercel
+Netlify = netlify
+Ansible = ansible
+Jenkins = jenkins
+Grafana = grafana
+Prometheus = prometheus ! promotions | promoted
+Nginx = nginx
+Apache = apache ! apathy
+Tomcat
+Ubuntu = ubuntu | 乌bon图 | 乌本土
+Debian = debian
+CentOS ! cents | center | centers
+Homebrew = homebrew
+Deno = deno
+Node.js = node js | nodejs | note js
+Next.js = next js | nextjs | nex js
+Three.js = three js | threejs
+Nuxt = nuxt ! next
+Svelte
+Angular
+Tailwind
+Golang = golang
+Kotlin = kotlin
+SwiftUI = swift ui
+Flutter
+Tauri = tauri ! there | story | tarry
+Vite = vite
+Webpack = webpack
+ESLint
+Prettier
+Vitest = vitest ! latest | votes
+Playwright
+Puppeteer
+Selenium
+Django = django
+MyBatis
+Maven = me文
+Gradle = gradle ! cradle
+Laravel = laravel
+GraphQL
+gRPC
+WebSocket
+Webhook = webhook
+OAuth ! out | eat | oath
+JSON
+YAML
+Nacos = nacos
+Dubbo = dubbo
+ZooKeeper
+Hadoop = hadoop
+Pandas
+NumPy = numb派
+Matplotlib = matplotlib
+Blender
+Unreal
+Godot = godot
+Figma = figma
+Framer
+IntelliJ
+PyCharm
+JetBrains
+Neovim = neovim
+Ghostty = ghostty
+iTerm ! term | item
+Raycast = raycast
+Alfred = alfred
+Hammerspoon = hammerspoon
+Karabiner = karabiner
+OrbStack
+CocoaPods
+Prisma = prisma
+Drizzle
+Zustand = zustand ! stand
+Redux = redux
+Jira = jira
+Lottie = lottie
+Turborepo = turborepo
+Tampermonkey = tampermonkey
+ffmpeg
+Hyprland = hyprland
+Tailscale = tailscale
+WireGuard
+Wireshark = wireshark
+Notion
+Slack
+Trello = trello
+Discord
+Zotero = zotero
+LaTeX
+Overleaf = overleaf ! overlay | overlays
+Typora = typora
+Logseq = logseq
+Excalidraw = excalidraw
+Stack Overflow
+Reddit = reddit
+Bugly = bugly
+ONNX
+Core ML
+WebAssembly
+WebRTC
+LeetCode
+力扣 ! 利口
+全栈
+鉴权
+正则表达式
+线程池
+内存泄漏 = 内存泄露
+幂等
+中间件
+依赖注入
+联调
+# brand
+得物 ! 地物
+盒马 ! 荷马
+霸王茶姬
+茶百道
+古茗 ! 股民 | 顾命
+奈雪
+沪上阿姨
+萨莉亚
+泡泡玛特
+斐乐
+波司登
+花西子
+薇诺娜
+蕉下 ! 脚下 | 狡黠
+蕉内
+极氪 ! 即刻 | 几颗 | 即可 | 极客 | 几棵 | 饥渴
+腾势 ! 疼死
+方程豹
+尊界
+大疆 ! 搭建 | 大奖 | 大将 | 大件 | 打尖
+宇树 ! 语速 | 玉树 | 榆树
+智元机器人
+追觅
+云鲸 ! 运进 | 云锦
+徕卡
+唯卓仕
+红果短剧
+货拉拉 ! 火辣辣
+猿辅导
+百词斩
+同花顺
+花呗
+借呗 ! 戒备 | 界碑
+米哈游
+莉莉丝 ! 李力世
+中芯国际
+阿斯麦
+英伟达
+奈飞
+Mac Studio
+Vision Pro
+HomePod
+AirPods
+iCloud ! cloud
+PlayStation
+Oculus = oculus
+Insta360 = insta 360 | inst360 | inst三六零 | insta三六零
+Spotify = spotify
+TikTok
+Threads
+Pinterest = pinterest ! interest | pointers
+Uber = uber
+Airbnb = airbnb
+Cybertruck = cybertruck
+Robotaxi = robotaxi
+Waymo = waymo
+Costco = costco
+IKEA
+Adidas = adidas
+Temu = temu | te姆 ! theme | team | time
+Shein = shein ! sun | shin | shun
+Stripe
+Premiere
+DaVinci Resolve = d vinci resolve
+Procreate
+Gmail = gmail ! mail
+Safari
+Duolingo = duolingo
+Anki = anki
+Bambu Lab
+东方甄选
+# fun
+原神 ! 原生 | 元神
+崩坏星穹铁道
+绝区零 = 绝取灵 | 绝躯灵
+鸣潮
+终末地
+恋与深空
+无畏契约
+金铲铲 ! 金灿灿
+逆水寒
+永劫无间 = 永杰吴建
+塞尔达
+丝之歌
+影之刃零 = 影知认灵 | 影之认林
+燕云十六声 = 烟云十6声 | 烟云十六声
+三体 ! 散体
+咒术回战
+葬送的芙莉莲 = 赠送的福利莲
+剧本杀
+匹克球
+citywalk
+多巴胺
+新质生产力
+# med off
+对乙酰氨基酚
+头孢克肟 = 头孢客屋
+头孢曲松
+奥司他韦
+玛巴洛沙韦
+蒙脱石散 = 蒙脱十散
+雷贝拉唑
+司美格鲁肽
+替尔泊肽
+达格列净
+恩格列净
+瑞舒伐他汀
+氨氯地平
+缬沙坦
+氯吡格雷
+利伐沙班
+甲氨蝶呤
+氯雷他定
+西替利嗪
+孟鲁司特
+布地奈德
+沙丁胺醇
+氨溴索
+舍曲林
+艾司西酞普兰
+度洛西汀
+喹硫平
+帕博利珠单抗
+奥希替尼
+紫杉醇
+顺铂
+地塞米松 = 第三米松
+泼尼松
+米诺地尔 = 米诺蒂尔
+非那雄胺
+异维A酸 = E维A酸 | 一维A酸
+他克莫司
+心梗
+腔隙性脑梗
+肌酐 ! 纪纲
+胃镜
+规培

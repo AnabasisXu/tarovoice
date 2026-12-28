@@ -59,7 +59,7 @@ cd tarovoice
 
 macOS 可从[发布页](https://github.com/cloveric/tarovoice/releases/latest)下载独立的 Mac CLI ZIP。解压后在 `QingYu-CLI` 目录运行 `./qingyu-cli --help`。Windows 安装版和便携版内含 `qingyu-cli.exe`。下方示例使用源码编译后的 Mac 路径。
 
-桌面应用会加载内置常用词表（common-words.txt），两端 CLI 默认省略这份词表。复核同音纠错时，请在桌面应用中验证，并在评测记录里注明是否加载了词表。
+桌面应用会加载内置常用词表（common-words.txt）和官方词包（word-pack.txt），两端 CLI 默认省略这两份。复核同音纠错时，请在桌面应用中验证，并在评测记录里注明是否加载了词表和词包。
 
 桌面端的「参考当前窗口」只在实时听写时启动。新装或配置缺少 useWindowContext 时默认为开，已保存的布尔值原样保留。「读音很像的词直接改对」关闭时不读取窗口。两个 CLI 不读取前台窗口，也不会隐式读取管道或终端历史。在项目根目录运行 `swift test --filter WindowContext`，或在 `windows/` 运行 `cargo test --workspace --locked window_context`，可用同一组 [合成用例](../eval/window_context_cases.json) 复核匹配、干扰和撤销。原生输入框的可读性与按键延迟需要另外实测。
 
@@ -89,6 +89,24 @@ xcrun swiftc -parse-as-library -O -I "$bin" eval/benchmark_window_context.swift 
 ---
 
 本机预设参数 `--local-engine qwen|sensevoice|paraformer|xasr` 只在本次 health 或 transcribe 命令中生效。[X-ASR 安装和流式回归测试](LOCAL_ASR.md#x-asr)使用单独的本机服务。
+
+## 词库更新（每次发版前）
+
+清语自带两份词表，都跟着版本更新，不联网下载：
+
+- `Sources/QingYuApp/Resources/word-pack.txt` 是官方词包，收听写容易写错的名字，按组开关。每行一个词，`=` 后面是常见的听错写法，会直接改对；`!` 后面是同音的平常词，永远不改也不提示。它不写进用户的词库，用户自己的词、关掉的词和改回去的词都优先。
+- `Sources/QingYuApp/Resources/common-words.txt` 是平常词表，同音纠错不会改动里面的词。它由脚本生成，不要手改。
+
+步骤：
+
+1. 找新词。`python3 scripts/find-new-words.py names` 列出公开榜单里词包还没有的名字，`python3 scripts/find-new-words.py words jichu.dict.yaml` 列出万象词库里常用、平常词表却没有的词。两者只给候选，要逐个看过。
+2. 平常词收进 `shared/new-words.txt` 的第一块，不收的放第二块，下次不再列出。
+3. 名字先实测再收。用几种声音各念三句，前两句用来挑，第三句只用来检验。现有规则已经总能写对的不收，词包帮不上的也不收。试过没收的写进 `shared/names-left-out.txt`。
+4. 查误伤。准备几千句正确的句子，每行一句，运行 `QINGYU_PACK_TEXTS=句子.txt swift test --filter WordPackTests`。改坏任何一句，就去掉那个词，或者把原来的词加到 `!` 后面。和常用词同音的两个字名字（如「智己」和「自己」）不收。
+5. 新发现的坑写进 `eval/word_pack_cases.json`，两端测试共用这份用例。
+6. 重建平常词表：`python3 scripts/build-common-words.py --scowl … --jieba …`，再跑两端全部测试。
+
+---
 
 ## 评测基线与验证状态
 

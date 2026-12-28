@@ -25,6 +25,7 @@ pub use spelling_context::SpellingContext;
 pub mod store;
 pub mod update_check;
 mod word_judge;
+pub mod word_pack;
 
 pub use asr::{ASRClient, ASRClientFactory, ASRProvider, BoxFuture, LocalQwenASRClient};
 pub use cloud_asr::{
@@ -33,6 +34,7 @@ pub use cloud_asr::{
     MAX_AUDIO_BYTES,
 };
 pub use common_words::{CommonWords, WordKind};
+pub use word_pack::{with_word_pack, WordPack, WordPackGroup};
 pub use diff::{merging_toggle, DiffSegment, DiffSegmentKind, TextDiff};
 pub use edit_learning::{edit_pairs, field_units, EditPair, EditResult, EditTracker};
 pub use focus_guard::{FocusGuard, FocusTarget, InsertionDecision};

@@ -82,6 +82,7 @@ pub enum Icon {
     Star,
     Terminal,
     Blocks,
+    Package,
     Person,
     Quote,
     Contrast,
@@ -605,6 +606,11 @@ pub fn paint_icon(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
             painter.rect_stroke(r(0.12, 0.18, 0.34, 0.64), cr(0.08), stroke, StrokeKind::Inside);
             painter.rect_stroke(r(0.56, 0.18, 0.32, 0.26), cr(0.07), stroke, StrokeKind::Inside);
             painter.rect_stroke(r(0.56, 0.56, 0.32, 0.26), cr(0.07), stroke, StrokeKind::Inside);
+        }
+        Icon::Package => {
+            painter.rect_stroke(r(0.10, 0.18, 0.80, 0.22), cr(0.06), stroke, StrokeKind::Inside);
+            painter.rect_stroke(r(0.16, 0.34, 0.68, 0.50), cr(0.08), stroke, StrokeKind::Inside);
+            line((0.42, 0.54), (0.58, 0.54), stroke);
         }
         Icon::Person => {
             painter.circle_stroke(p(0.50, 0.34), s * 0.16, stroke);

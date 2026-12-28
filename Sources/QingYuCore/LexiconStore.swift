@@ -521,6 +521,8 @@ public final class LexiconStore {
     }
 
     public func deleteEntry(id: UUID) {
+        // The same word in the pack must not take its place.
+        if let term = entries.first(where: { $0.id == id })?.term, WordPack.shared?.entry(term) != nil { setWordPack(term, on: false) }
         entries.removeAll { $0.id == id }
         saveEntries()
     }
@@ -716,6 +718,8 @@ public final class LexiconStore {
                 continue
             }
             if pair.reverts {
+                // A word of the pack becomes an entry of the owner, so that the refusal has a place.
+                if !next.contains(where: { Self.same($0.term, pair.from) }), let word = WordPack.shared?.entry(pair.from) { next.append(word) }
                 guard let i = next.firstIndex(where: { Self.same($0.term, pair.from) }),
                       next[i].rejectedAliases?.contains(where: { Self.same($0, pair.to) }) != true else { continue }
                 let term = next[i].term
@@ -741,7 +745,7 @@ public final class LexiconStore {
             if i != nil { item.count += 1 }
             item.lastSeen = now
             item.declined = pair.declined ? true : nil
-            if item.count > 1 || (pair.certain && (!hasty || target?.term == pair.to || EditLearning.completeNameChange(pair))) {
+            if item.count > 1 || (pair.certain && (!hasty || (target ?? WordPack.shared?.entry(pair.to))?.term == pair.to || EditLearning.completeNameChange(pair))) {
                 if Self.teach(&item, in: &next, contextual: pair.ordinary && withModel) { news.append(item) }
             }
             if let i { log.remove(at: i) }
@@ -761,7 +765,7 @@ public final class LexiconStore {
         for j in log.indices where same(log[j].from, alias) && same(log[j].to, term) { log[j].state = .undone }
         reject(alias, for: &entries[i])
         if owned && entry.category == .custom && !entry.pinned && entry.note.isEmpty
-            && entries[i].aliases.isEmpty && entry.heardAs?.isEmpty != false { entries.remove(at: i) }
+            && entries[i].aliases.isEmpty && entry.heardAs?.isEmpty != false && WordPack.shared?.entry(term) == nil { entries.remove(at: i) }
         return true
     }
 
@@ -917,7 +921,9 @@ public final class LexiconStore {
             if let old = item.previousTerm, next[j].term == item.to, Self.same(old, item.to) {
                 next[j].term = old
             }
-            if item.addedEntry && item.entryID != nil && next[j].aliases.isEmpty && next[j].heardAs?.isEmpty != false { next.remove(at: j) }
+            if item.addedEntry && item.entryID != nil && next[j].aliases.isEmpty && next[j].heardAs?.isEmpty != false,
+               // The pack knows the word too, and would not know what was refused here.
+               WordPack.shared?.entry(item.to) == nil { next.remove(at: j) }
         }
         log[i].state = .undone
         saveLearning(next, log)

@@ -66,8 +66,9 @@ public enum SoundAlike {
         let sound: [UInt8]
     }
 
+    // The halves of “doesn't” and “we've” are no words.
     private static let word = try! NSRegularExpression(
-        pattern: #"(?<![A-Za-z0-9_.@/-])[A-Za-z]+(?![A-Za-z0-9_@/-]|\.[A-Za-z0-9])"#)
+        pattern: #"(?<![A-Za-z0-9_.@/-])(?<![A-Za-z]['’])[A-Za-z]+(?![A-Za-z0-9_@/-]|['’]t(?![A-Za-z])|\.[A-Za-z0-9])"#)
 
     /// Words close to a lexicon term, unless they are words of their own.
     static func edits(in text: String, entries: [LexiconEntry], words: CommonWords,
@@ -346,6 +347,7 @@ public enum SoundAlike {
                 let heard = spoken.text(span)
                 let range = spoken.range(span)
                 guard heard != entry.term, !words.contains(heard), !known.contains(heard), !rejects(entry, heard),
+                      owned(entry) || !startsOrEndsLoosely(heard, entry.term),
                       ChineseFormatter.numberOrNegationRisk(from: heard, to: entry.term) == nil else { continue }
                 if want.count == 3, !context.isEmpty {
                     let rank = context.rank(entry.term)
@@ -372,6 +374,11 @@ public enum SoundAlike {
         return skipped.isEmpty ? results : results.enumerated().compactMap { skipped.contains($0.offset) ? nil : $0.element }
     }
 
+    /// “为服务” is a small word before another one, and not 微服务. The owner's own names may be anything.
+    private static func startsOrEndsLoosely(_ heard: String, _ term: String) -> Bool {
+        [(heard.first, term.first), (heard.last, term.last)].contains { a, b in a != b && a.map(EditLearning.particles.contains) == true }
+    }
+
     // MARK: - Left for the polish model to decide
 
     /// A word in the text that the owner may have meant differently. “实验” is a word, but so is their colleague 时砚,
@@ -386,12 +393,13 @@ public enum SoundAlike {
                       excluding blocked: [NSRange], limit: Int = 8) -> [Hint] {
         // Ordinary words that ship with the app need no help, unless the owner added them.
         let terms = entries.filter { $0.enabled && (owned($0) || words.kind(of: $0.term) != .word) }
-        let known = Set(entries.map(\.term))
+        let known = Set(entries.map { $0.term.lowercased() })
         var found: [(score: Double, at: Int, hint: Hint)] = []
         func add(_ heard: String, _ entry: LexiconEntry, _ score: Double, _ range: NSRange) {
-            guard heard != entry.term, !known.contains(heard), !rejects(entry, heard),
+            guard heard != entry.term, !known.contains(heard.lowercased()), !rejects(entry, heard),
                   !blocked.contains(where: { NSIntersectionRange($0, range).length > 0 }) else { return }
-            found.append((score, range.location, Hint(heard: heard, meant: entry.term)))
+            // Only a few fit. What the owner taught comes before what shipped with the app.
+            found.append((owned(entry) ? score : score + 1, range.location, Hint(heard: heard, meant: entry.term)))
         }
 
         // The owner has made this very change before.
@@ -440,6 +448,8 @@ public enum SoundAlike {
         if !latin.isEmpty {
             let ns = text as NSString
             let tokens = word.matches(in: text, range: NSRange(location: 0, length: ns.length)).map(\.range)
+            // Between Chinese words “cloud” may well be Claude. In an English sentence it is a cloud.
+            let mixed = PinyinHelper.containsCJK(text)
             for i in tokens.indices {
                 for size in 1...min(3, tokens.count - i) {
                     let span = NSUnionRange(tokens[i], tokens[i + size - 1])
@@ -449,11 +459,15 @@ public enum SoundAlike {
                     guard key.count >= 3, key.count == heard.count - size + 1,
                           heard.filter({ $0 == " " }).count == size - 1 else { continue }
                     let ordinary = (0..<size).allSatisfy { words.contains(ns.substring(with: tokens[i + $0])) }
+                    // Google is a name already. Only the owner may have meant another one.
+                    let asHeard = ordinary && (!mixed || size == 1 && words.kind(of: heard) == .name)
                     let sound = fold(key)
-                    for term in latin where term.key != key && abs(term.key.count - key.count) <= 4 {
+                    for term in latin where term.key != key && (!asHeard || owned(term.entry)) && abs(term.key.count - key.count) <= 4 {
                         let score = distance(key, term.key, sounds: (sound, term.sound))
                         let most = term.key.count == 4 ? 0.2 : 0.3
-                        if score <= (ordinary ? most : most + 0.1) { add(heard, term.entry, score, span) }
+                        if score <= (ordinary ? most : most + 0.1), !written(term.entry.term, over: span, in: ns) {
+                            add(heard, term.entry, score, span)
+                        }
                     }
                 }
             }
@@ -467,6 +481,17 @@ public enum SoundAlike {
             return true
         }
         return best.prefix(limit).sorted { $0.at < $1.at }.map(\.hint)
+    }
+
+    /// The name is already there: “Studio” in “LM Studio” needs no advice.
+    private static func written(_ term: String, over span: NSRange, in text: NSString) -> Bool {
+        var from = 0
+        while true {
+            let hit = text.range(of: term, range: NSRange(location: from, length: text.length - from))
+            guard hit.length > 0, hit.location < NSMaxRange(span) else { return false }
+            if NSIntersectionRange(hit, span).length > 0 { return true }
+            from = NSMaxRange(hit)
+        }
     }
 
     /// Typed in or taught by the owner, not shipped with the app.

@@ -103,6 +103,7 @@ public enum ChineseFormatter {
     }
 
     public static func classifyAliasRisk(alias: String, entry: LexiconEntry) -> (EditRisk, String?) {
+        if WordPack.shared?.hears(alias, as: entry.term) == true { return (.low, nil) }
         if let reason = numberOrNegationRisk(from: alias, to: entry.term) {
             return (.high, reason)
         }

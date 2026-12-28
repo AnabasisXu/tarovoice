@@ -289,9 +289,9 @@ public enum EditLearning {
         if spelling {
             // A capital at the start of a sentence is not a name.
             let camel = new.dropFirst().contains(where: \.isUppercase)
-            // We had learned rust or RUSt, and the owner writes it another way now. That settles it.
+            // We had learned rust or RUSt, or made Redis out of redis, and the owner writes it another way now. That settles it.
             let ours = (camel || !startsSentence(oldText, hunk) || new.first?.isLowercase == true)
-                && entries.contains { $0.term == old && $0.wasTaught }
+                && entries.contains { $0.term == old && ($0.wasTaught || $0.aliases.contains(new)) }
             guard camel || ours || !newParts.allSatisfy({ words.kind(of: $0) == .word }) else { return nil }
             return EditPair(from: old, to: new, certain: camel || ours)
         }

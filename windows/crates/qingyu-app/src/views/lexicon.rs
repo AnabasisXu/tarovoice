@@ -7,7 +7,7 @@ use egui::{
 };
 use qingyu_core::{
     ui_text, ui_text_fmt, AssociationRule, AssociationSource, ChineseFormatter, ConflictSeverity, EditRisk, ImportRowStatus,
-    LexiconCategory, LexiconConflict, LexiconEntry,
+    LexiconCategory, LexiconConflict, LexiconEntry, WordPack, WordPackGroup,
 };
 use uuid::Uuid;
 
@@ -133,6 +133,17 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
         let hits = |r: &AssociationRule| r.trigger.to_lowercase().contains(&query) || r.suggestion.to_lowercase().contains(&query);
         rules.retain(|r| !state.lexicon_conflicts_only && hits(r));
     }
+    let groups: &'static [WordPackGroup] = WordPack::shared().map_or(&[], |p| &p.groups);
+    // Words of the pack the owner has no entry for, so none is listed twice.
+    let pack: Vec<(&WordPackGroup, &str)> = if query.is_empty() || state.lexicon_conflicts_only {
+        Vec::new()
+    } else {
+        let own: HashSet<String> = state.entries.iter().map(|e| e.term.to_lowercase()).collect();
+        groups.iter().filter(|g| state.settings.uses_word_pack(g))
+            .flat_map(|g| g.entries.iter().map(move |e| (g, e.term.as_str())))
+            .filter(|(_, term)| { let term = term.to_lowercase(); term.contains(&query) && !own.contains(&term) })
+            .collect()
+    };
     // What the arrow keys walk through.
     let shown: Vec<&LexiconEntry> = if searching {
         found.iter().collect()
@@ -193,7 +204,7 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                 section_card(ui, theme, 0, |ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
                     ui.add_space(6.0);
-                    if shown.is_empty() && rules.is_empty() {
+                    if shown.is_empty() && rules.is_empty() && pack.is_empty() {
                         nothing_found(ui, theme, state.lexicon_conflicts_only);
                     }
                     for entry in &shown {
@@ -211,6 +222,18 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                     }
                     for rule in &rules {
                         action = rule_row(ui, theme, rule).or(action.take());
+                    }
+                    if !pack.is_empty() && !(shown.is_empty() && rules.is_empty()) {
+                        ui.add_space(4.0);
+                        row_divider(ui, theme);
+                        ui.add_space(4.0);
+                    }
+                    for (group, term) in &pack {
+                        let on = !state.settings.word_pack_off.iter().any(|t| t == term);
+                        let place = format!("{} · {}", ui_text("官方词包"), group.title());
+                        if let Some(on) = pack_row(ui, theme, term, "", &place, on) {
+                            state.set_word_pack(term, on);
+                        }
                     }
                     ui.add_space(6.0);
                 });
@@ -235,6 +258,26 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                                     resp.scroll_to_me(None);
                                 }
                                 action = done.or(action.take());
+                            }
+                            ui.add_space(8.0);
+                        }
+                        row_divider(ui, theme);
+                    }
+                    if !groups.is_empty() {
+                        let open = state.lexicon_open.contains(&LexiconFold::Pack);
+                        let count = groups.iter().filter(|g| state.settings.uses_word_pack(g)).map(|g| g.entries.len()).sum();
+                        if fold_row(ui, theme, Icon::Package, &ui_text("官方词包"), Some(count), &ui_text("跟清语一起更新，你自己的词优先"), open) {
+                            state.toggle_lexicon_fold(LexiconFold::Pack);
+                        }
+                        if open {
+                            for group in groups {
+                                let words: Vec<&str> = group.entries.iter().take(12).map(|e| e.term.as_str()).collect();
+                                let count = ui_text_fmt("{0} 个", &[&group.entries.len().to_string()]);
+                                let on = state.settings.uses_word_pack(group);
+                                if let Some(on) = pack_row(ui, theme, &group.title(), &words.join(&ui_text("、")), &count, on) {
+                                    state.settings.word_pack_groups.insert(group.id.clone(), on);
+                                    state.persist_settings();
+                                }
                             }
                             ui.add_space(8.0);
                         }
@@ -567,6 +610,31 @@ fn rule_row(ui: &mut Ui, theme: &Theme, rule: &AssociationRule) -> Option<RowAct
         }
     }
     action
+}
+
+/// A group of the word pack, or one word of it, and whether it is used. Returns what the switch was set to.
+fn pack_row(ui: &mut Ui, theme: &Theme, name: &str, words: &str, note: &str, on: bool) -> Option<bool> {
+    const NAME_W: f32 = 160.0;
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::hover());
+    if !ui.is_rect_visible(rect) {
+        return None;
+    }
+    let mid = rect.center().y;
+    let p = ui.painter().clone();
+    let put = |x: f32, text: Arc<Galley>, ink: Color32| {
+        p.galley_with_override_text_color(pos2(x, mid - text.size().y * 0.5), text, if on { ink } else { with_alpha(ink, 0.75) });
+    };
+    let x = rect.left() + ROW_INSET;
+    put(x, elided_galley(&p, name, theme.font_bold(TypeScale::Body), theme.ink, NAME_W), theme.ink);
+    let switch = Rect::from_center_size(pos2(rect.right() - ROW_PAD_X - MINI_SWITCH.x * 0.5, mid), MINI_SWITCH);
+    let note = elided_galley(&p, note, theme.font(TypeScale::Caption), theme.ink_tertiary, 240.0);
+    let note_x = switch.left() - COLUMN_GAP - note.size().x;
+    let x = x + NAME_W + COLUMN_GAP;
+    put(x, elided_galley(&p, words, theme.font(TypeScale::Action), theme.ink_secondary, note_x - COLUMN_GAP - x), theme.ink_secondary);
+    put(note_x, note, theme.ink_tertiary);
+    let mut value = on;
+    let mut child = ui.new_child(egui::UiBuilder::new().id_salt(("pack_switch", name)).max_rect(switch));
+    mini_switch(&mut child, theme, ("pack_enabled", name), &mut value).changed().then_some(value)
 }
 
 /// A line to try the predictions on, and how many of them it offers.
