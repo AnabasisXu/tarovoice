@@ -195,6 +195,38 @@ impl Learning {
         taught
     }
 
+    /// Earlier versions learned RUSt, because the owner had only added a letter to RUS. Words that were
+    /// added or changed by hand stay as they are.
+    pub(crate) fn respell_kept_capitals(&mut self, words: &CommonWords) {
+        use crate::edit_learning::{kept_capitals, usual_spelling, was_taught};
+        // RUSt, and not RUST, which may well be meant.
+        let leftover = |heard: &str, term: &str| term.chars().any(char::is_lowercase) && kept_capitals(heard, term).is_some();
+        for i in 0..self.entries.len() {
+            let e = &self.entries[i];
+            if !was_taught(e) || e.category != LexiconCategory::Custom || e.pinned { continue; }
+            let (id, term) = (Some(e.id), e.term.clone());
+            let Some(heard) = e.history_aliases.iter().chain(&e.heard_as).find(|a| leftover(a, &term)) else { continue };
+            if !words.contains(&term) && !self.log.iter().any(|l| l.entry_id == id && (l.added_entry || l.previous_term.is_some())) { continue; }
+            // The word may have been in the lexicon before, and only lost its spelling.
+            let before = self.log.iter().filter(|l| l.entry_id == id && l.to == term)
+                .find_map(|l| l.previous_term.clone().filter(|t| !leftover(heard, t)));
+            let Some(usual) = before.or_else(|| usual_spelling(&term, heard, false, &self.entries, words)) else { continue };
+            for l in self.log.iter_mut().filter(|l| l.to == term) {
+                l.to.clone_from(&usual);
+                l.previous_term = l.previous_term.take().filter(|t| *t != usual);
+            }
+            self.entries[i].term = usual;
+        }
+        for j in (0..self.log.len()).rev() {
+            let l = &self.log[j];
+            if l.state != LearnedState::Waiting || !leftover(&l.from, &l.to) { continue; }
+            match usual_spelling(&l.to, &l.from, false, &self.entries, words) {
+                Some(usual) if usual == l.to || !self.log.iter().any(|o| o.from == l.from && o.to == usual) => self.log[j].to = usual,
+                _ => { self.log.remove(j); }
+            }
+        }
+    }
+
     /// Repair repeated edits blocked by an older spelling. Do not invent a new
     /// observation, use dictation history or ask the model again.
     pub(crate) fn recover_repeated_spellings(&mut self, words: &CommonWords) {

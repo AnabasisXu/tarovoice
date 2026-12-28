@@ -47,6 +47,12 @@ impl Correction {
                 }
             }
         }
+        if let Some(words) = crate::CommonWords::shared() {
+            pairs = pairs.into_iter().filter_map(|p| {
+                let to = crate::edit_learning::usual_spelling(&p.to, &p.from, false, entries, words)?;
+                Some(Self { from: p.from, to })
+            }).collect();
+        }
         if replay {
             // An existing full alias can still be shadowed by a longer fragment.
             pairs.retain(|p| !entries.iter().any(|e| e.term == p.to
@@ -227,7 +233,8 @@ impl Correction {
 
     pub(crate) fn can_refine(entry: &LexiconEntry) -> bool {
         entry.category == LexiconCategory::Custom && if entry.aliases.is_empty() {
-            !entry.pinned && entry.note.is_empty() && entry.heard_as.is_empty()
+            !entry.pinned && entry.note.is_empty()
+                && entry.heard_as.iter().all(|a| crate::edit_learning::kept_capitals(a, &entry.term).is_some())
         } else {
             entry.aliases.iter().all(|a| entry.history_aliases.contains(a))
                 && entry.history_aliases.iter().all(|a| entry.aliases.contains(a))

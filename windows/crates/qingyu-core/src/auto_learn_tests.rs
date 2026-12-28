@@ -1,4 +1,4 @@
-use std::sync::OnceLock;
+use std::{collections::HashSet, sync::OnceLock};
 
 use chrono::Utc;
 use serde::Deserialize;
@@ -885,4 +885,85 @@ async fn window_context_is_per_recording_and_never_serialized() {
     assert!(hidden.is_private_app && hidden.spelling_context.is_empty());
     pipeline.store().lock().unwrap().settings.use_window_context = false;
     assert!(pipeline.rebuild_session(&first, SceneMode::General).await.spelling_context.is_empty());
+}
+
+/// The owner said rust, got RUS, and added a t.
+#[test]
+fn capitals_that_were_only_kept_are_not_learned() {
+    for model in [false, true] {
+        let mut s = store();
+        for (before, after) in [("用 RUS 写", "用 RUSt 写"), ("RUS 很快", "RUSt 很快")] {
+            let pairs = edit_pairs(before, after, "", &s.entries, words(), model);
+            s.learn(&pairs, false, model);
+        }
+        assert_eq!(s.entries.iter().map(|e| e.term.as_str()).collect::<Vec<_>>(), ["rust"]);
+        assert_eq!(s.learned.iter().map(|i| i.to.as_str()).collect::<Vec<_>>(), ["rust"]);
+        assert_eq!(ChineseFormatter::apply_aliases("RUS 和 RUSt", &s.entries).0, if model { "RUS 和 RUSt" } else { "rust 和 rust" });
+    }
+}
+
+#[test]
+fn capitals_learned_before_are_set_right() {
+    for heard in [false, true] {
+        let mut s = store();
+        // As the last version learned it, with and without a polish model.
+        s.learn(&[EditPair { ordinary: heard, ..EditPair::new("RUS", "RUSt", true) }], false, heard);
+        s.learn(&[EditPair::new("PYTHO", "PYTHOn", false), EditPair::new("ZORBI", "ZORBIx", false)], false, false);
+        let mut typed = LexiconEntry::new("MACos");
+        typed.aliases.push("mac os".into());
+        s.upsert_entry(typed);
+        assert!(s.entries.iter().any(|e| e.term == "RUSt"));
+        for _ in 0..2 {
+            s.recover_repeated_spellings(words());
+            assert_eq!(s.entries.iter().map(|e| e.term.as_str()).collect::<HashSet<_>>(), HashSet::from(["rust", "MACos"]));
+            assert_eq!(s.learned.iter().map(|i| i.to.as_str()).collect::<HashSet<_>>(), HashSet::from(["rust", "python", "Zorbix"]));
+        }
+    }
+}
+
+/// Learning RUSt had also renamed the owner's own Rust. SQLx is theirs, whatever was heard.
+#[test]
+fn a_spelling_that_was_lost_comes_back() {
+    let mut s = store();
+    for term in ["Rust", "SQLx", "ZORBIx"] {
+        let mut entry = LexiconEntry::new(term);
+        entry.category = LexiconCategory::Custom;
+        s.upsert_entry(entry);
+    }
+    let pairs = [("RUS", "RUSt"), ("GITHU", "GITHUb"), ("SQL", "SQLx"), ("ZORBI", "ZORBIx")].map(|(a, b)| EditPair::new(a, b, true));
+    s.learn(&pairs, false, false);
+    assert!(s.entries.iter().any(|e| e.term == "RUSt"));
+    s.recover_repeated_spellings(words());
+    assert_eq!(s.entries.iter().map(|e| e.term.as_str()).collect::<HashSet<_>>(), HashSet::from(["Rust", "GitHub", "SQLx", "ZORBIx"]));
+}
+
+#[test]
+fn usual_spellings() {
+    for word in ["rust", "London", "GitHub", "iPhone", "macOS", "npm", "AWS", "aardvark", "zsh"] {
+        assert_eq!(words().spelling(&word.to_uppercase()), Some(word));
+    }
+    assert_eq!(words().spelling("zorbix"), None);
+    assert_eq!(words().spelling("实验"), None);
+}
+
+#[test]
+fn a_spelling_written_by_hand_wins() {
+    for model in [false, true] {
+        let mut s = store();
+        s.learn(&[EditPair { ordinary: model, ..EditPair::new("RUS", "Rust", true) }], false, model);
+        s.upsert_entry(LexiconEntry::new("rust"));
+        assert_eq!(s.entries.iter().map(|e| e.term.as_str()).collect::<Vec<_>>(), ["rust"]);
+        assert_eq!(s.learned.iter().map(|i| i.to.as_str()).collect::<Vec<_>>(), ["rust"]);
+    }
+}
+
+#[test]
+fn the_owner_can_still_set_a_learned_spelling_right() {
+    for heard in [false, true] {
+        let mut s = store();
+        s.learn(&[EditPair { ordinary: heard, ..EditPair::new("RUS", "RUSt", true) }], false, heard);
+        let pairs = edit_pairs("用 RUSt 写", "用 rust 写", "", &s.entries, words(), false);
+        s.learn(&pairs, false, false);
+        assert_eq!(s.entries.iter().map(|e| e.term.as_str()).collect::<Vec<_>>(), ["rust"]);
+    }
 }

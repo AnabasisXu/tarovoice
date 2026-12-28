@@ -500,6 +500,13 @@ public final class LexiconStore {
             entries[idx] = normalized
         } else if let idx = entries.firstIndex(where: { $0.term.caseInsensitiveCompare(normalized.term) == .orderedSame }) {
             var existing = entries[idx]
+            // We had learned the word, and the owner writes it by hand now.
+            if existing.term != normalized.term, existing.wasTaught, !existing.pinned, existing.note.isEmpty,
+               Set(existing.aliases).isSubset(of: existing.historyAliases ?? []) {
+                for j in learned.indices where learned[j].entryID == existing.id && learned[j].to == existing.term { learned[j].to = normalized.term }
+                writeJSON(learned, to: learnedURL)
+                existing.term = normalized.term
+            }
             existing.category = normalized.category
             existing.aliases = Array(Set(existing.aliases + normalized.aliases)).sorted()
             existing.pinned = existing.pinned || normalized.pinned
@@ -789,6 +796,7 @@ public final class LexiconStore {
     /// Retry repeated edits stranded by the old case-sensitive teach path. Use the saved
     /// evidence as-is, never increment counts, mine dictation history or call the model.
     public func recoverRepeatedSpellings(words: CommonWords) {
+        respellKeptCapitals(words: words)
         guard settings.learnFromEdits else { return }
         var next = entries, log = learned
         let candidates = learned.indices.filter { i in
@@ -807,6 +815,43 @@ public final class LexiconStore {
         }
         guard !candidates.isEmpty else { return }
         for i in candidates { _ = Self.teach(&log[i], in: &next, contextual: false) }
+        saveLearning(next, log)
+    }
+
+    /// RUSt, and not RUST, which may well be meant.
+    private static func leftover(_ heard: String, _ term: String) -> Bool {
+        term.contains(where: \.isLowercase) && EditLearning.keptCapitals(heard, term) != nil
+    }
+
+    /// Whether `recoverRepeatedSpellings` has anything to look at. Cheap, and needs no word list.
+    public var needsRecovery: Bool {
+        learned.contains { $0.state == .waiting && ($0.count > 1 || Self.leftover($0.from, $0.to)) }
+            || entries.contains { entry in ((entry.historyAliases ?? []) + (entry.heardAs ?? [])).contains { Self.leftover($0, entry.term) } }
+    }
+
+    /// Earlier versions learned RUSt, because the owner had only added a letter to RUS. Words that were
+    /// added or changed by hand stay as they are.
+    private func respellKeptCapitals(words: CommonWords) {
+        var next = entries, log = learned
+        for i in next.indices where next[i].wasTaught && next[i].category == .custom && !next[i].pinned {
+            let (id, term) = (next[i].id, next[i].term)
+            guard let heard = ((next[i].historyAliases ?? []) + (next[i].heardAs ?? [])).first(where: { Self.leftover($0, term) }),
+                  words.contains(term) || log.contains(where: { $0.entryID == id && ($0.addedEntry || $0.previousTerm != nil) })
+            else { continue }
+            // The word may have been in the lexicon before, and only lost its spelling.
+            let before = log.first { $0.entryID == id && $0.to == term && $0.previousTerm.map { !Self.leftover(heard, $0) } == true }
+            guard let usual = before?.previousTerm ?? EditLearning.usualSpelling(of: term, heard: heard, next, words) else { continue }
+            next[i].term = usual
+            for j in log.indices where log[j].to == term {
+                log[j].to = usual
+                if log[j].previousTerm == usual { log[j].previousTerm = nil }
+            }
+        }
+        for j in log.indices.reversed() where log[j].state == .waiting && Self.leftover(log[j].from, log[j].to) {
+            guard let usual = EditLearning.usualSpelling(of: log[j].to, heard: log[j].from, next, words),
+                  usual == log[j].to || !log.contains(where: { $0.from == log[j].from && $0.to == usual }) else { log.remove(at: j); continue }
+            log[j].to = usual
+        }
         saveLearning(next, log)
     }
 

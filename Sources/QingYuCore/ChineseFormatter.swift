@@ -910,6 +910,9 @@ public enum ChineseFormatter {
             let matches = availableRanges(regex, in: text, excluding: taught ? blocked : blocked + names).filter { match in
                 guard let r = Range(match, in: text) else { return false }
                 if !taught && isPlainEnglish(alias, after: text[..<r.lowerBound]) { return false }
+                // “Rust is fast.” is how a sentence starts, also when the lexicon has “rust”.
+                if alias == entry.term, text[r].first?.isUppercase == true, text[r].dropFirst().allSatisfy(\.isLowercase),
+                   SentenceStart.follows(text[..<r.lowerBound]), CommonWords.shared?.kind(of: alias) == .word { return false }
                 if entry.historyAliases?.isEmpty == false || restoring {
                     if contexts.contains(where: { context in
                         let overlap = NSIntersectionRange(context, match).length

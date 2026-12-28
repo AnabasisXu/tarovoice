@@ -49,6 +49,8 @@ struct Hunk {
     new: String,
     left: String,
     right: String,
+    /// Nothing stands before it, or the end of a sentence.
+    opens: bool,
 }
 
 /// `with_model`: a polish model reads every sentence, so ordinary words that were meant as a name are worth knowing.
@@ -243,7 +245,7 @@ fn starts_upper(s: &str) -> bool {
 fn split(before: &str, after: &str, words: &CommonWords) -> Vec<Hunk> {
     let parts = TextDiff::diff(before, after);
     let mut hunks = Vec::new();
-    let (mut old, mut new, mut left) = (String::new(), String::new(), "");
+    let (mut old, mut new, mut left, mut seen) = (String::new(), String::new(), "", String::new());
     for (i, part) in parts.iter().enumerate() {
         match part.kind {
             DiffSegmentKind::Deleted => old += &part.text,
@@ -262,12 +264,15 @@ fn split(before: &str, after: &str, words: &CommonWords) -> Vec<Hunk> {
                     new += &part.text;
                     continue;
                 }
+                let opens = starts_sentence(&seen);
+                seen = format!("{seen}{new}{}", part.text);
                 if changed {
                     hunks.push(Hunk {
                         old: std::mem::take(&mut old),
                         new: std::mem::take(&mut new),
                         left: left.into(),
                         right: part.text.clone(),
+                        opens,
                     });
                 }
                 left = &part.text;
@@ -275,7 +280,7 @@ fn split(before: &str, after: &str, words: &CommonWords) -> Vec<Hunk> {
         }
     }
     if !old.is_empty() || !new.is_empty() {
-        hunks.push(Hunk { old, new, left: left.into(), right: String::new() });
+        hunks.push(Hunk { old, new, left: left.into(), right: String::new(), opens: starts_sentence(&seen) });
     }
     hunks
 }
@@ -373,6 +378,10 @@ fn latin_pair(old: &str, new: &str, hunk: &Hunk, entries: &[LexiconEntry], words
             return (ours && !other).then(|| EditPair::back(&entry.term, new));
         }
     }
+    // "Taro Bird" is a name wherever it stands.
+    let before_name = hunk.right.strip_prefix(' ').is_some_and(starts_upper);
+    let starts = hunk.opens && hunk.old.starts_with(&old) && !before_name;
+    new = usual_spelling(&new, &old, starts, entries, words)?;
     // "Taro Bert" to "Taro Bird": the changed half alone would rewrite every Bert.
     if words.contains(&old) && starts_upper(&new) && !new.contains(' ') && !old.contains(' ') {
         let name = |w: &&str| is_latin_word(w) && starts_upper(w);
@@ -413,8 +422,10 @@ fn latin_pair(old: &str, new: &str, hunk: &Hunk, entries: &[LexiconEntry], words
         || entries.iter().any(|e| same(&e.term, &new));
     if !crosses && a == b {
         // Only the spelling changed. A capital at the start of a sentence is not a name.
+        // We had learned rust or RUSt, and the owner writes it another way now. That settles it.
         let camel = is_camel(&new);
-        return (camel || !all_words(&new_parts)).then(|| EditPair::new(old.as_str(), new.as_str(), camel));
+        let settled = camel || (!starts || new.starts_with(char::is_lowercase)) && entries.iter().any(|e| e.term == old && was_taught(e));
+        return (settled || !all_words(&new_parts)).then(|| EditPair::new(old.as_str(), new.as_str(), settled));
     }
     if !plausible(&old, &new, named && !crosses && !familiar) {
         return None;
@@ -436,6 +447,135 @@ fn latin_pair(old: &str, new: &str, hunk: &Hunk, entries: &[LexiconEntry], words
     let certain = old_parts.len() > 1 && !ordinary && !crosses;
     let grammar = is_grammar(&old, &new, words);
     Some(EditPair { ordinary, grammar, ..EditPair::new(old.as_str(), new.as_str(), certain) })
+}
+
+/// The owner has corrected something into this word. It may also have been added by hand before that.
+pub(crate) fn was_taught(entry: &LexiconEntry) -> bool {
+    !entry.history_aliases.is_empty() || !entry.heard_as.is_empty()
+}
+
+/// RUS became RUSt, RUSK became RUSt: the owner typed small letters, or only took some away, and the capitals
+/// are left from what was heard. None when the owner typed a capital, or when only the first letter has one.
+/// Otherwise how many capitals are left, and how many small letters there are.
+pub(crate) fn kept_capitals(old: &str, new: &str) -> Option<(usize, usize)> {
+    if !is_latin_word(old) || !is_latin_word(new) || old.eq_ignore_ascii_case(new) {
+        return None;
+    }
+    let (a, b) = (old.as_bytes(), new.as_bytes());
+    let head = a.iter().zip(b).take_while(|(a, b)| a == b).count();
+    let tail = a[head..].iter().rev().zip(b[head..].iter().rev()).take_while(|(a, b)| a == b).count();
+    let kept = b.iter().filter(|c| c.is_ascii_uppercase()).count();
+    let shouted = !a.iter().any(u8::is_ascii_lowercase) || head == a.len() && a[head.saturating_sub(2)..].iter().all(u8::is_ascii_uppercase);
+    let typed_capital = b[head..b.len() - tail].iter().any(u8::is_ascii_uppercase);
+    (kept > 1 && shouted && !typed_capital).then(|| (kept, b.iter().filter(|c| c.is_ascii_lowercase()).count()))
+}
+
+#[derive(PartialEq)]
+enum Capitals {
+    None,
+    First,
+    All,
+    Mixed(String),
+}
+
+fn capitals(s: &str) -> Capitals {
+    let upper: String = s.chars().filter(|c| c.is_uppercase()).collect();
+    if upper.is_empty() {
+        Capitals::None
+    } else if upper.chars().count() == 1 && starts_upper(s) {
+        Capitals::First
+    } else if s.chars().any(char::is_lowercase) {
+        Capitals::Mixed(upper)
+    } else {
+        Capitals::All
+    }
+}
+
+/// Only capitals the owner typed say how a word is written. Those left from what was heard (RUS and RUSt,
+/// Githu and Github), and the one at the start of a sentence, do not: then it is written as in the lexicon,
+/// or else as it usually is: rust, London, GitHub.
+/// None for a word that was heard correctly: API and APIs, LLM and vLLM.
+pub(crate) fn usual_spelling(new: &str, old: &str, starts: bool, entries: &[LexiconEntry], words: &CommonWords) -> Option<String> {
+    let split = |s: &'_ str| s.split(' ').filter(|p| !p.is_empty()).map(str::to_owned).collect::<Vec<_>>();
+    let (heard, typed) = (split(old), split(new));
+    let whole = heard.concat();
+    let parts: Vec<(&str, &str)> = typed.iter().enumerate()
+        .map(|(i, b)| (if heard.len() == typed.len() { heard[i].as_str() } else { whole.as_str() }, b.as_str()))
+        .collect();
+    let opening = starts && parts.len() == 1;
+    let chosen = |a: &str, b: &str| {
+        if !is_latin_word(b) || a.eq_ignore_ascii_case(b) {
+            return true;
+        }
+        if kept_capitals(a, b).is_some() || capitals(a) == capitals(b) {
+            return false;
+        }
+        !(opening && capitals(b) == Capitals::First && words.kind(b) == Some(WordKind::Word))
+    };
+    // A spelling with small letters and leftover capitals that we learned ourselves proves nothing.
+    let doubtful = |e: &LexiconEntry, text: &str| {
+        e.term == text && was_taught(e) && is_camel(text) && text.chars().any(char::is_lowercase)
+    };
+    let known = |text: &str| entries.iter().find(|e| same(&e.term, text) && !doubtful(e, text)).map(|e| e.term.clone());
+    let usual = |a: &str, b: &str| {
+        if let Some(term) = known(b) {
+            return Some(term);
+        }
+        let listed = words.spelling(b);
+        if let Some((kept, small)) = kept_capitals(a, b).filter(|&(_, small)| small > 0) {
+            // LLM was heard correctly, and vLLM is something else.
+            if b.ends_with(a) && words.contains(a) {
+                return None;
+            }
+            if let Some(listed) = listed {
+                return Some(listed.to_owned());
+            }
+            if small >= kept || b.ends_with(a) {
+                return Some(b.to_owned());
+            }
+            if words.contains(a) || b.strip_prefix(a).is_some_and(|end| ["s", "es", "ed", "er", "ing"].contains(&end)) {
+                return None;
+            }
+            return Some(b[..1].to_owned() + &b[1..].to_lowercase());
+        }
+        let Some(listed) = listed else { return Some(b.to_owned()) };
+        // RAG and SAM are abbreviations, whatever else they are. A name may stand anywhere,
+        // but an ordinary word has its capital from the start of the sentence.
+        let typed = match (capitals(b), capitals(listed)) {
+            (Capitals::All, Capitals::None | Capitals::First) => b.len() <= 3,
+            (Capitals::First, Capitals::None) => !opening,
+            _ => false,
+        };
+        Some(if typed { b } else { listed }.to_owned())
+    };
+    if let [(a, b)] = parts[..] {
+        if b.strip_suffix('s') == Some(a) && capitals(a) == Capitals::All && words.contains(a) {
+            return None;
+        }
+    }
+    let changed = || parts.iter().filter(|(a, b)| a != b);
+    let open = changed().filter(|(a, b)| !chosen(a, b)).count();
+    if open == 0 {
+        return Some(new.to_owned());
+    }
+    if open == changed().count() {
+        if let Some(term) = known(new) {
+            return Some(term);
+        }
+    }
+    let one = |&(a, b): &(&str, &str)| if a == b || chosen(a, b) { Some(b.to_owned()) } else { usual(a, b) };
+    Some(parts.iter().map(one).collect::<Option<Vec<_>>>()?.join(" "))
+}
+
+/// "Rust", not "rust", "RUST" or "GitHub".
+pub(crate) fn capitalized(text: &str) -> bool {
+    let mut chars = text.chars();
+    chars.next().is_some_and(char::is_uppercase) && chars.all(char::is_lowercase)
+}
+
+/// Whether what comes after this text begins a sentence, and has its capital for that alone.
+pub(crate) fn starts_sentence(before: &str) -> bool {
+    before.trim_end_matches([' ', '"', '“', '‘']).chars().next_back().is_none_or(|c| ".!?。！？\n".contains(c))
 }
 
 /// V2 to V3 is a new version, not a correction.
