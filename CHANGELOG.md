@@ -1,5 +1,9 @@
 # 更新日志（Changelog）
 
+## 未发布
+
+- **新建词条直接打字。** 在词库里点「新建词条」，或按 ⌘N（Windows 是 Ctrl+N），光标已经在「标准词条」输入框里。编辑已有词条时不变。感谢 [AnabasisXu](https://github.com/AnabasisXu) 的贡献。
+
 ## v0.12.0 — 2026-12-28
 
 清语自带「官方词包」，Mac 和 Windows 一样。
