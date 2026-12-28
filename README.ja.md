@@ -8,19 +8,19 @@
 
 キーを押して話し、放すだけ。返信もメモもコードも、整った文章がカーソルの位置に入ります。**清語**は直した人名や用語を覚えます。音声認識から文章の整形まで、パソコンの中で完結できます。
 
-**v0.11.4 の更新** · [言葉の覚え方がより正確に、大文字と小文字も標準どおりに](#最近の更新)。
+**v0.12.0 の更新** · [よく使われる名前 342 語を最初から収録](#最近の更新)。
 
-<a href="https://github.com/cloveric/tarovoice/releases/download/v0.11.4/QingYu-v0.11.4-arm64.dmg"><img src="docs/assets/badges/download-ja.svg" width="244" height="56" alt="Mac 版 · Apple シリコン" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.11.4/QingYu-v0.11.4-win-x64-setup.exe"><img src="docs/assets/badges/download-win-ja.svg" width="244" height="56" alt="Windows x64 版" /></a>
+<a href="https://github.com/cloveric/tarovoice/releases/download/v0.12.0/QingYu-v0.12.0-arm64.dmg"><img src="docs/assets/badges/download-ja.svg" width="244" height="56" alt="Mac 版 · Apple シリコン" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.12.0/QingYu-v0.12.0-win-x64-setup.exe"><img src="docs/assets/badges/download-win-ja.svg" width="244" height="56" alt="Windows x64 版" /></a>
 
-[Windows ポータブル版](https://github.com/cloveric/tarovoice/releases/download/v0.11.4/QingYu-v0.11.4-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.11.4/QingYu-CLI-v0.11.4-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.11.4/SHA256SUMS.txt) &nbsp; · &nbsp; [リリースノート](https://github.com/cloveric/tarovoice/releases/tag/v0.11.4)
+[Windows ポータブル版](https://github.com/cloveric/tarovoice/releases/download/v0.12.0/QingYu-v0.12.0-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.12.0/QingYu-CLI-v0.12.0-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.12.0/SHA256SUMS.txt) &nbsp; · &nbsp; [リリースノート](https://github.com/cloveric/tarovoice/releases/tag/v0.12.0)
 
 Mac 版は署名・公証済みです。Windows 版は未署名です。
 
 <p>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.11.4"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.11.4" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.12.0"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.12.0" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14+" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/windows.svg" height="22" alt="Windows 10 / 11" /></a>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.11.4"><img src="docs/assets/badges/verified-ja.svg" height="22" alt="Apple 公証済み" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.12.0"><img src="docs/assets/badges/verified-ja.svg" height="22" alt="Apple 公証済み" /></a>
   <a href="LICENSE"><img src="docs/assets/badges/license.svg" height="22" alt="Apache 2.0" /></a>
 </p>
 
@@ -41,7 +41,7 @@ Mac 版は署名・公証済みです。Windows 版は未署名です。
 
 ## 最近の更新
 
-0.9 から 0.11 にかけて、清語は中も外も新しくなりました。Mac 版も Windows 版も同じです。
+0.9 から 0.12 にかけて、清語は中も外も新しくなりました。Mac 版も Windows 版も同じです。
 
 | | これまで | いま |
 | --- | --- | --- |
@@ -49,6 +49,7 @@ Mac 版は署名・公証済みです。Windows 版は未署名です。
 | **話している間** | 細いバー | 大きな珠がデスクトップに浮かび、声に合わせて動く。クリックで終了、ドラッグで移動 |
 | **ショートカット** | 音声入力キー | 音声入力、口調、翻訳、翻訳＋口調に、それぞれ専用のキー。ホームで設定でき、追加もできる |
 | **表記の学習** | 履歴で修正 | 入力欄で直すだけ。大文字と小文字は標準の表記で覚える |
+| **製品などの名前** | 自分で辞書に登録 | Ollama、Redis、Next.js など 342 語を最初から収録し、リリースごとに更新 |
 | **同じ読みの名前** | 音だけで判断 | 現在のウインドウの文も端末内で参照する（オフにもできる） |
 | **ローカルモデル** | 3 つ | 省メモリの Paraformer を追加。古いパソコンでも使える |
 | **設定** | 説明の多いページ | 一行に一つ。左に名前、右にスイッチ |
@@ -154,7 +155,7 @@ Mac 版は署名・公証済みです。Windows 版は未署名です。
 
 **話した内容を失いません。** 前の音声を処理している間も次の録音を始められます。マイクの切断、スリープ、異常終了のあとも、録音を最長 7 日間再試行できます。保護対象アプリの録音は保存しません。
 
-- **辞書** · 人名やプロジェクト名を登録し、語句やピンインで検索できます。JSON で読み込みと書き出しができます。
+- **辞書** · 人名やプロジェクト名を登録し、語句やピンインで検索できます。JSON で読み込みと書き出しができます。標準の辞書は自分の単語とは別に保管し、グループごと、または 1 語ずつオフにできます。
 - **シーン** · チャット、コード、メール、メモごとに整え方が変わります。使用中のアプリに合わせて自動で選ぶこともできます。
 - **句読点** · 標準、スペース区切り、句読点なしの 3 種類から選べます。
 - **予測入力** · 候補を押すだけで、よく使う文を続けられます。自分のルールも追加できます。
