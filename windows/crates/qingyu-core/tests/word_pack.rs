@@ -66,7 +66,7 @@ fn misheard_names_are_fixed_and_ordinary_sentences_stay_as_they_are() {
         assert!(ChineseFormatter::sound_hints(text, &entries, &AppSettings::default()).contains(&hint), "{text}");
         assert_eq!(write(text, &entries, SceneMode::General), write(text, &[], SceneMode::General));
     }
-    for text in ["这台质谱仪需要定期校准", "帮我用 google 搜一下", "我装了 LM Studio", "The queen has a cloud code."] {
+    for text in ["这台质谱仪需要定期校准", "帮我用 google 搜一下", "把文件发给 Laurie 了", "我装了 LM Studio", "The queen has a cloud code."] {
         assert!(ChineseFormatter::sound_hints(text, &entries, &AppSettings::default()).is_empty(), "{text}");
     }
     assert_eq!(write("pip install django", &entries, SceneMode::Coding), "pip install django");

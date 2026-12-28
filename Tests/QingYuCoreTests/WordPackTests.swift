@@ -68,7 +68,7 @@ final class WordPackTests: XCTestCase {
                 .contains(.init(heard: row[1], meant: row[2])), row[0])
             XCTAssertEqual(write(row[0], entries), write(row[0], []))
         }
-        for text in ["这台质谱仪需要定期校准", "帮我用 google 搜一下", "我装了 LM Studio", "The queen has a cloud code."] {
+        for text in ["这台质谱仪需要定期校准", "帮我用 google 搜一下", "把文件发给 Laurie 了", "我装了 LM Studio", "The queen has a cloud code."] {
             XCTAssertEqual(ChineseFormatter.soundHints(in: text, entries: entries, settings: AppSettings()), [], text)
         }
     }

@@ -459,7 +459,7 @@ public enum SoundAlike {
                     guard key.count >= 3, key.count == heard.count - size + 1,
                           heard.filter({ $0 == " " }).count == size - 1 else { continue }
                     let ordinary = (0..<size).allSatisfy { words.contains(ns.substring(with: tokens[i + $0])) }
-                    // Google is a name already. Only the owner may have meant another one.
+                    // Laurie is a name already. Only the owner may have meant another one.
                     let asHeard = ordinary && (!mixed || size == 1 && words.kind(of: heard) == .name)
                     let sound = fold(key)
                     for term in latin where term.key != key && (!asHeard || owned(term.entry)) && abs(term.key.count - key.count) <= 4 {

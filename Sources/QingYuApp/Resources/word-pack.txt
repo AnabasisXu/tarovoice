@@ -54,7 +54,7 @@ Hermes Agent
 WorkBuddy
 Agentic = agentic ! agenda
 Hugging Face Spaces
-Kaggle = kaggle | 开狗 ! eagle | giggle
+Kaggle = kaggle | 开狗 ! google | eagle | giggle
 Colab = colab
 Jupyter = jupyter
 CUDA

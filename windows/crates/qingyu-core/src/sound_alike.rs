@@ -555,7 +555,7 @@ pub(crate) fn hints(text: &str, entries: &[LexiconEntry], words: &CommonWords, b
                 continue;
             }
             let ordinary = parts.iter().all(|&(s, e)| words.contains(&text[s..e]));
-            // Google is a name already. Only the owner may have meant another one.
+            // Laurie is a name already. Only the owner may have meant another one.
             let as_heard = ordinary && (!mixed || size == 1 && words.kind(&text[span.0..span.1]) == Some(WordKind::Name));
             let sound = fold(&key);
             for term in latin.iter().filter(|t| t.key != key && (!as_heard || owned(t.entry)) && t.key.len().abs_diff(key.len()) <= 4) {
