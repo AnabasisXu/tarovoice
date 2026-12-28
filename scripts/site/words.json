@@ -43,7 +43,7 @@
   "key.space": ["空格", "Space", "Space"],
 
   "written.learn.title": ["改过一次，它就记住。", "Correct it once. It remembers.", "一度直せば、覚えます。"],
-  "learn.body": ["人名听错了，在输入框里直接改对就行，和平时改错字一样。清语记下是哪个词，下次就写对。记了什么都列在「行为联想及词库」里，随时能删。", "When a name comes out wrong, fix it right in the text box, the way you would fix any typo. TaroVoice notes which word it was and writes it correctly from then on. Everything it learned is listed under Learning & Words, and you can remove any of it.", "名前を聞き違えたら、入力欄でそのまま直すだけ。ふだんの打ち間違いと同じです。どの言葉だったかを覚え、次からは正しく書きます。覚えた内容は「学習・予測と辞書」に並び、いつでも消せます。"],
+  "learn.body": ["人名听错了，在输入框里直接改对就行，和平时改错字一样。清语记下是哪个词，下次就写对。记了什么都列在「行为联想及词库」里，随时能删。Ollama、硅基流动这类常见名字自带，不用教。", "When a name comes out wrong, fix it right in the text box, the way you would fix any typo. TaroVoice notes which word it was and writes it correctly from then on. Everything it learned is listed under Learning & Words, and you can remove any of it. Common product names such as Ollama and Next.js are built in.", "名前を聞き違えたら、入力欄でそのまま直すだけ。ふだんの打ち間違いと同じです。どの言葉だったかを覚え、次からは正しく書きます。覚えた内容は「学習・予測と辞書」に並び、いつでも消せます。Ollama や Next.js のようなよく使われる名前は、最初から入っています。"],
   "learn.first": ["第一次", "The first time", "最初の一回"],
   "learn.next": ["下一次", "From then on", "次からは"],
   "written.learn.before": ["", "", ""],

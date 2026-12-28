@@ -8,19 +8,19 @@
 
 按住一个键说话，松开，整理好的文字就落在光标处。回消息、记想法、写代码都一样。**清语**会记住你改过的人名和术语，识别与整理都可以留在本机。
 
-**v0.11.4 更新** · [学词更准，大小写按标准写法](#最近更新)。
+**v0.12.0 更新** · [自带 342 个常见名字，不用自己教](#最近更新)。
 
-<a href="https://github.com/cloveric/tarovoice/releases/download/v0.11.4/QingYu-v0.11.4-arm64.dmg"><img src="docs/assets/badges/download-zh.svg" width="244" height="56" alt="下载 Mac 版 · Apple 芯片" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.11.4/QingYu-v0.11.4-win-x64-setup.exe"><img src="docs/assets/badges/download-win-zh.svg" width="244" height="56" alt="下载 Windows x64 安装包" /></a>
+<a href="https://github.com/cloveric/tarovoice/releases/download/v0.12.0/QingYu-v0.12.0-arm64.dmg"><img src="docs/assets/badges/download-zh.svg" width="244" height="56" alt="下载 Mac 版 · Apple 芯片" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.12.0/QingYu-v0.12.0-win-x64-setup.exe"><img src="docs/assets/badges/download-win-zh.svg" width="244" height="56" alt="下载 Windows x64 安装包" /></a>
 
-[Windows 免安装版](https://github.com/cloveric/tarovoice/releases/download/v0.11.4/QingYu-v0.11.4-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.11.4/QingYu-CLI-v0.11.4-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.11.4/SHA256SUMS.txt) &nbsp; · &nbsp; [版本说明](https://github.com/cloveric/tarovoice/releases/tag/v0.11.4)
+[Windows 免安装版](https://github.com/cloveric/tarovoice/releases/download/v0.12.0/QingYu-v0.12.0-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.12.0/QingYu-CLI-v0.12.0-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.12.0/SHA256SUMS.txt) &nbsp; · &nbsp; [版本说明](https://github.com/cloveric/tarovoice/releases/tag/v0.12.0)
 
 Mac 版已签名并公证，适用于 macOS 14 及以上。Windows 版暂未签名。
 
 <p>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.11.4"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.11.4" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.12.0"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.12.0" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14+" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/windows.svg" height="22" alt="Windows 10 / 11" /></a>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.11.4"><img src="docs/assets/badges/verified-zh.svg" height="22" alt="Apple 已公证" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.12.0"><img src="docs/assets/badges/verified-zh.svg" height="22" alt="Apple 已公证" /></a>
   <a href="LICENSE"><img src="docs/assets/badges/license.svg" height="22" alt="Apache 2.0" /></a>
 </p>
 
@@ -41,7 +41,7 @@ Mac 版已签名并公证，适用于 macOS 14 及以上。Windows 版暂未签�
 
 ## 最近更新
 
-从 0.9 到 0.11，清语里里外外换了一遍。Mac 和 Windows 一起换的。
+从 0.9 到 0.12，清语里里外外换了一遍。Mac 和 Windows 一起换的。
 
 | | 以前 | 现在 |
 | --- | --- | --- |
@@ -49,6 +49,7 @@ Mac 版已签名并公证，适用于 macOS 14 及以上。Windows 版暂未签�
 | **说话时** | 一根细条 | 桌面上浮着一颗大珠，跟着声音动。点一下结束，也可以拖走 |
 | **快捷键** | 听写键 | 说话、风格、翻译、翻译＋风格，各配一个键，在首页就能设，不够还能再加 |
 | **记住写法** | 去历史记录里修订 | 在输入框里直接改，改过的词会记住，大小写按标准写法 |
+| **常见名字** | 要自己加进词库 | 自带官方词包，Ollama、硅基流动这类名字直接写对，跟着新版更新 |
 | **同音人名** | 只听读音 | 还会参考当前窗口里的前文，只在本机对照，可以关掉 |
 | **本机模型** | 三个 | 加了省内存的 Paraformer，旧电脑也能用 |
 | **设置** | 一页堆着许多说明 | 一行一件事：左边是名字，右边是开关 |
@@ -154,7 +155,7 @@ Mac 版已签名并公证，适用于 macOS 14 及以上。Windows 版暂未签�
 
 **说过的话不丢。** 上一段还在识别时可以直接说下一段。麦克风断开、电脑睡眠或程序意外退出后，录音可以重试，最多保留 7 天。隐私应用里的录音不保留。
 
-- **词库** · 加入人名和项目名，可按词条、拼音、首字母或别名搜索，支持 JSON 导入导出。
+- **词库** · 加入人名和项目名，可按词条、拼音、首字母或别名搜索，支持 JSON 导入导出。官方词包和你的词分开放，可以按组或按词关掉。
 - **场景** · 聊天、代码、邮件、笔记各有排版方式，也可以按当前应用自动选。
 - **标点** · 标准标点、空格断句、极简留空三种风格，可以只在聊天里生效。
 - **联想短语** · 说完点一下就能接上常用句，也可以添加自己的规则。
