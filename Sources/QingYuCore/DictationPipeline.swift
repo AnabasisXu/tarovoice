@@ -433,7 +433,7 @@ public final class DictationPipeline {
         let timeoutSeconds = action == nil ? timeoutSeconds : max(timeoutSeconds, DictationAction.timeoutSeconds(for: rawText))
         guard !isPrivateApp(bundleID: activeBundleID) else { return nil }
         let settings = store.settings
-        let entries = store.entries
+        let entries = store.words
         let endpoint = settings.effectiveRewriteEndpoint(for: settings.rewritePresetID)
         let local = URL(string: endpoint).map(EngineEndpoint.loopback) == true
         let prepTask = Task.detached(priority: .userInitiated) {
@@ -506,7 +506,7 @@ public final class DictationPipeline {
         let effectiveExternal = (cleanExternal?.isEmpty == false) ? cleanExternal : nil
 
         let start = Date()
-        let entries = store.entries
+        let entries = store.words, own = store.entries
         let rules = store.associations
         let history = privateApp ? [] : store.history
         let (formatted, associations) = await Task.detached(priority: .userInitiated) { [effectiveExternal] in
@@ -523,7 +523,7 @@ public final class DictationPipeline {
                 ? ChineseFormatter.predictAssociations(
                     for: formatted.primaryText,
                     rules: rules,
-                    entries: entries,
+                    entries: own,
                     history: history,
                     limit: settings.maxAssociations
                 )

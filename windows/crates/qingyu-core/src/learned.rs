@@ -71,6 +71,10 @@ impl LearnedCorrection {
     }
 }
 
+fn in_pack(term: &str) -> Option<&'static LexiconEntry> {
+    crate::word_pack::WordPack::shared().and_then(|p| p.entry(term))
+}
+
 /// What automatic learning works on: the lexicon and the record of what it has seen, newest first.
 #[derive(Clone, Default)]
 pub struct Learning {
@@ -109,6 +113,10 @@ impl Learning {
                     news.push(LearnedCorrection::new(&pair.to, &pair.from, LearnedState::Undone));
                     continue;
                 }
+                // A word of the pack becomes an entry of the owner, so that the refusal has a place.
+                if !self.entries.iter().any(|e| same(&e.term, &pair.from)) {
+                    self.entries.extend(in_pack(&pair.from).cloned());
+                }
                 let Some(entry) = self.entries.iter_mut().find(|e| same(&e.term, &pair.from)) else { continue };
                 if entry.rejected_aliases.iter().any(|a| same(a, &pair.to)) {
                     continue;
@@ -143,7 +151,7 @@ impl Learning {
             item.count += 1;
             item.last_seen = Utc::now();
             item.declined = pair.declined;
-            let known = self.entries.iter().any(|e| e.term == pair.to);
+            let known = self.entries.iter().find(|e| same(&e.term, &pair.to)).or_else(|| in_pack(&pair.to)).is_some_and(|e| e.term == pair.to);
             if (item.count > 1 || pair.certain && (!hasty || known || crate::edit_learning::complete_name_change(pair))) && self.teach(&mut item, pair.ordinary && with_model) {
                 news.push(item.clone());
             }
@@ -165,7 +173,7 @@ impl Learning {
         for item in self.log.iter_mut().filter(|i| i.is(alias, term)) { item.state = LearnedState::Undone; }
         reject(entry, alias);
         if owned && entry.category == LexiconCategory::Custom && !entry.pinned && entry.note.is_empty()
-            && entry.aliases.is_empty() && entry.heard_as.is_empty() { self.entries.remove(at); }
+            && entry.aliases.is_empty() && entry.heard_as.is_empty() && in_pack(term).is_none() { self.entries.remove(at); }
         true
     }
 
@@ -282,7 +290,10 @@ impl Learning {
                 if let Some(old) = item.previous_term.as_ref().filter(|s| same(s, &item.to) && self.entries[at].term == item.to) {
                     self.entries[at].term.clone_from(old);
                 }
-                if item.added_entry && item.entry_id.is_some() && self.entries[at].aliases.is_empty() && self.entries[at].heard_as.is_empty() {
+                // The pack knows the word too, and would not know what was refused here.
+                if item.added_entry && item.entry_id.is_some() && self.entries[at].aliases.is_empty() && self.entries[at].heard_as.is_empty()
+                    && in_pack(&item.to).is_none()
+                {
                     self.entries.remove(at);
                 }
             }

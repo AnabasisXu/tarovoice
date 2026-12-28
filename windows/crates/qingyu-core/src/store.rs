@@ -23,6 +23,7 @@ use crate::models::{
 };
 use crate::pinyin::PinyinHelper;
 use crate::sound_alike::owned;
+use crate::word_pack::WordPack;
 
 pub const HISTORY_CAP: usize = 300;
 const ENTRIES_FILE: &str = "lexicon.json";
@@ -1054,6 +1055,11 @@ impl LexiconStore {
     }
 
     pub fn delete_entry(&mut self, id: Uuid) {
+        // The same word in the pack must not take its place.
+        let term = self.entries.iter().find(|e| e.id == id).map(|e| e.term.clone());
+        if let Some(term) = term.filter(|t| WordPack::shared().is_some_and(|p| p.entry(t).is_some())) {
+            self.set_word_pack(&term, false);
+        }
         self.entries.retain(|e| e.id != id);
         self.save_entries();
     }

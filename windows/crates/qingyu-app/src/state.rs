@@ -101,6 +101,7 @@ impl AppTab {
 pub enum LexiconFold {
     Suggestions,
     Words(LexiconCategory),
+    Pack,
     Rules,
 }
 
@@ -1615,7 +1616,7 @@ impl AppState {
             "lexicon_open" => {
                 self.selected_tab = AppTab::Lexicon;
                 self.selected_lexicon_id = self.entries.iter().find(|e| e.term == "GitHub").map(|e| e.id);
-                self.lexicon_open.extend([LexiconFold::Words(LexiconCategory::Tech), LexiconFold::Rules]);
+                self.lexicon_open.extend([LexiconFold::Words(LexiconCategory::Tech), LexiconFold::Pack, LexiconFold::Rules]);
             }
             "history" => {
                 self.selected_tab = AppTab::History;
@@ -2033,7 +2034,7 @@ impl AppState {
                                 &cur_raw,
                                 next.scene,
                                 &self.settings,
-                                &self.entries,
+                                &qingyu_core::with_word_pack(&self.entries, &self.settings),
                                 ext,
                                 next.action,
                                 &next.context_for(&self.settings),
@@ -2108,7 +2109,7 @@ impl AppState {
                                     &session.raw_text,
                                     session.scene,
                                     &self.settings,
-                                    &self.entries,
+                                    &qingyu_core::with_word_pack(&self.entries, &self.settings),
                                     Some(&res.text),
                                     session.action,
                                     &session.context_for(&self.settings),
@@ -2163,7 +2164,7 @@ impl AppState {
                                     &session.raw_text,
                                     session.scene,
                                     &self.settings,
-                                    &self.entries,
+                                    &qingyu_core::with_word_pack(&self.entries, &self.settings),
                                     Some(&res.text),
                                     session.action,
                                     &session.context_for(&self.settings),
@@ -2238,7 +2239,7 @@ impl AppState {
                                     &raw,
                                     scene,
                                     &self.settings,
-                                    &self.entries,
+                                    &qingyu_core::with_word_pack(&self.entries, &self.settings),
                                     Some(&res.text),
                                     action,
                                     &context,
@@ -4431,6 +4432,13 @@ impl AppState {
         self.push_undo_entries(ui_text("切换启用状态"));
         if let Ok(mut guard) = self.store.lock() {
             guard.toggle_entry_enabled(id);
+        }
+        self.sync_from_store();
+    }
+
+    pub fn set_word_pack(&mut self, term: &str, on: bool) {
+        if let Ok(mut guard) = self.store.lock() {
+            guard.set_word_pack(term, on);
         }
         self.sync_from_store();
     }

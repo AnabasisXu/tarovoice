@@ -4,7 +4,7 @@
 use std::time::{Duration, Instant};
 
 use qingyu_core::{
-    edit_pairs, ui_text, ui_text_fmt, CommonWords, EditPair, EditResult, LearnedCorrection, LearnedState, LexiconDoubt,
+    edit_pairs, ui_text, ui_text_fmt, CommonWords, EditPair, EditResult, LearnedCorrection, LearnedState, LexiconDoubt, WordPack,
 };
 use qingyu_platform::{wake_window_paint, EditObserver, FocusSnapshot};
 
@@ -13,6 +13,7 @@ use crate::state::{AppMsg, AppState, AppTab, HUDMode};
 
 /// Shared with the Mac app.
 static COMMON_WORDS: &[u8] = include_bytes!("../../../../Sources/QingYuApp/Resources/common-words.txt");
+static WORD_PACK: &str = include_str!("../../../../Sources/QingYuApp/Resources/word-pack.txt");
 const NOTICE_TIME: Duration = Duration::from_secs(6);
 
 #[derive(Clone, Debug, PartialEq)]
@@ -71,6 +72,7 @@ impl LearningNotice {
 impl AppState {
     pub(crate) fn start_edit_observer(&mut self) {
         CommonWords::install(COMMON_WORDS);
+        WordPack::install(WORD_PACK);
         if let (Some(words), Ok(mut store)) = (CommonWords::shared(), self.store.lock()) {
             store.recover_repeated_spellings(words);
             self.entries.clone_from(&store.entries);
@@ -131,7 +133,7 @@ impl AppState {
         for result in results {
             let pairs = {
                 let Ok(store) = self.store.lock() else { return };
-                edit_pairs(&result.typed, &result.kept, &result.raw, &store.entries, words, asks)
+                edit_pairs(&result.typed, &result.kept, &result.raw, &store.words(), words, asks)
             };
             if !asks || pairs.iter().all(|p| p.reverts || p.replacing.is_some()) {
                 self.learn_pairs(&pairs, result.hasty, false);
@@ -256,6 +258,7 @@ impl AppState {
 impl AppState {
     pub(crate) fn seed_learning_preview(&mut self) {
         CommonWords::install(COMMON_WORDS);
+        WordPack::install(WORD_PACK);
         if let Ok(mut store) = self.store.lock() {
             if !store.learned.is_empty() {
                 return;

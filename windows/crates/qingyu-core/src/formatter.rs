@@ -15,6 +15,7 @@ use crate::models::{
     HistoryRecord, LexiconCategory, LexiconEntry, PunctuationStyle, SceneMode, TextEditItem,
 };
 use crate::sound_alike::SoundHint;
+use crate::word_pack::WordPack;
 use crate::pinyin::{MatchQuality, PinyinHelper};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -319,6 +320,9 @@ impl ChineseFormatter {
     }
 
     pub fn classify_alias_risk(alias: &str, entry: &LexiconEntry) -> (EditRisk, Option<String>) {
+        if WordPack::shared().is_some_and(|p| p.hears(alias, &entry.term)) {
+            return (EditRisk::Low, None);
+        }
         if let Some(reason) = Self::number_or_negation_risk(alias, &entry.term) {
             return (EditRisk::High, Some(reason));
         }

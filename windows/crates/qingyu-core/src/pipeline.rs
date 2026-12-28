@@ -689,7 +689,7 @@ impl DictationPipeline {
         }
         let (settings, entries) = {
             let guard = self.store.lock().expect("store lock");
-            (guard.settings.clone(), guard.entries.clone())
+            (guard.settings.clone(), guard.words())
         };
         let raw_owned = raw_text.to_string();
         let (prepared, matched_terms, sound_hints) = tokio::task::spawn_blocking(move || {
@@ -752,11 +752,12 @@ impl DictationPipeline {
             .as_ref()
             .map(|t| t.bundle_id.clone())
             .unwrap_or(req.active_bundle_id);
-        let (settings, entries, rules, history) = {
+        let (settings, entries, own, rules, history) = {
             let guard = self.store.lock().expect("store lock");
             let private = guard.settings.is_private_app(&active_bundle_id);
             (
                 guard.settings.clone(),
+                guard.words(),
                 guard.entries.clone(),
                 guard.associations.clone(),
                 if private {
@@ -800,7 +801,7 @@ impl DictationPipeline {
                 ChineseFormatter::predict_associations(
                     &formatted.primary_text,
                     &rules,
-                    &entries,
+                    &own,
                     &history,
                     settings_clone.max_associations,
                 )

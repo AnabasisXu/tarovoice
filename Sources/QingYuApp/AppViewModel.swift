@@ -2384,7 +2384,7 @@ final class AppViewModel: ObservableObject {
                         rawText: ruleSession.rawText,
                         scene: ruleSession.scene,
                         settings: self.settings,
-                        entries: self.store.entries,
+                        entries: self.store.words,
                         externalPolishedText: res.text,
                         context: self.pipeline.isPrivateApp(bundleID: ruleSession.activeBundleID) ? .init() : ruleSession.spellingContext
                     )
@@ -2514,7 +2514,7 @@ final class AppViewModel: ObservableObject {
                         rawText: target.rawText,
                         scene: target.scene,
                         settings: self.settings,
-                        entries: self.store.entries,
+                        entries: self.store.words,
                         externalPolishedText: res.text,
                         action: target.action,
                         context: self.pipeline.isPrivateApp(bundleID: target.activeBundleID) ? .init() : target.spellingContext
@@ -3319,6 +3319,9 @@ final class AppViewModel: ObservableObject {
               let url = Bundle.module.url(forResource: "common-words", withExtension: "txt"),
               let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return }
         CommonWords.install(CommonWords(data))
+        if let url = Bundle.module.url(forResource: "word-pack", withExtension: "txt"), let pack = try? Data(contentsOf: url) {
+            WordPack.install(WordPack(pack))
+        }
     }
 
     private func watchesEdits(in target: FocusTarget, isPrivate: Bool) -> Bool {
@@ -3330,7 +3333,7 @@ final class AppViewModel: ObservableObject {
         let asks = pipeline.modelReadsDictations
         for result in results {
             let pairs = EditLearning.pairs(before: result.typed, after: result.kept, raw: result.raw,
-                                           entries: store.entries, words: words, withModel: asks)
+                                           entries: store.words, words: words, withModel: asks)
             guard !pairs.isEmpty else { continue }
             guard asks, pairs.contains(where: { !$0.reverts && $0.replacing == nil }) else {
                 apply(pairs, hasty: result.hasty)

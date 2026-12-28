@@ -2029,6 +2029,12 @@ pub struct AppSettings {
     /// Correct words that sound almost like a lexicon term, unless they are ordinary words.
     pub fix_sound_alikes: bool,
     pub use_window_context: bool,
+    /// Groups of the word pack the owner switched on or off. The others keep their default.
+    #[serde(default)]
+    pub word_pack_groups: std::collections::BTreeMap<String, bool>,
+    /// Single words of the pack the owner does not want.
+    #[serde(default)]
+    pub word_pack_off: Vec<String>,
     pub restore_clipboard: bool,
     /// A line on the desktop after every insertion. The text itself is there to see, so it is off.
     #[serde(default)]
@@ -2113,6 +2119,8 @@ impl Default for AppSettings {
             learn_from_edits: true,
             fix_sound_alikes: true,
             use_window_context: true,
+            word_pack_groups: Default::default(),
+            word_pack_off: Vec::new(),
             restore_clipboard: true,
             show_paste_notice: false,
             terminal_paste: TerminalPaste::default(),
@@ -2708,6 +2716,12 @@ impl<'de> Deserialize<'de> for AppSettings {
         }
         if let Some(x) = decode_field(obj, "useWindowContext") {
             s.use_window_context = x;
+        }
+        if let Some(x) = decode_field(obj, "wordPackGroups") {
+            s.word_pack_groups = x;
+        }
+        if let Some(x) = decode_field(obj, "wordPackOff") {
+            s.word_pack_off = x;
         }
         if let Some(x) = decode_field(obj, "restoreClipboard") {
             s.restore_clipboard = x;

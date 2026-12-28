@@ -1382,6 +1382,10 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var fixSoundAlikes: Bool = true
     /// Match existing terms against the current window while recording. Never serialized with a transcript.
     public var useWindowContext: Bool = true
+    /// Groups of the word pack the owner switched on or off. The others keep their default.
+    public var wordPackGroups: [String: Bool] = [:]
+    /// Single words of the pack the owner does not want.
+    public var wordPackOff: [String] = []
     public var restoreClipboard: Bool = true
     /// A line on the desktop after every insertion. The text itself is there to see, so it is off.
     public var showPasteNotice: Bool = false
@@ -1654,6 +1658,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
         learnFromEdits = (try? c.decodeIfPresent(Bool.self, forKey: .learnFromEdits)) ?? d.learnFromEdits
         fixSoundAlikes = (try? c.decodeIfPresent(Bool.self, forKey: .fixSoundAlikes)) ?? d.fixSoundAlikes
         useWindowContext = (try? c.decodeIfPresent(Bool.self, forKey: .useWindowContext)) ?? d.useWindowContext
+        wordPackGroups = (try? c.decodeIfPresent([String: Bool].self, forKey: .wordPackGroups)) ?? d.wordPackGroups
+        wordPackOff = (try? c.decodeIfPresent([String].self, forKey: .wordPackOff)) ?? d.wordPackOff
         restoreClipboard = (try? c.decodeIfPresent(Bool.self, forKey: .restoreClipboard)) ?? d.restoreClipboard
         showPasteNotice = (try? c.decodeIfPresent(Bool.self, forKey: .showPasteNotice)) ?? d.showPasteNotice
         guardFocusChange = (try? c.decodeIfPresent(Bool.self, forKey: .guardFocusChange)) ?? d.guardFocusChange
