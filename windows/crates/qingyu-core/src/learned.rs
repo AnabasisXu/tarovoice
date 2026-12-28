@@ -196,19 +196,21 @@ impl Learning {
     /// added or changed by hand stay as they are.
     pub(crate) fn respell_kept_capitals(&mut self, words: &CommonWords) {
         use crate::edit_learning::{kept_capitals, usual_spelling, was_taught};
+        // RUSt, and not RUST, which may well be meant.
+        let leftover = |heard: &str, term: &str| term.chars().any(char::is_lowercase) && kept_capitals(heard, term).is_some();
         for i in 0..self.entries.len() {
             let e = &self.entries[i];
             if !was_taught(e) || e.category != LexiconCategory::Custom || e.pinned { continue; }
             let term = e.term.clone();
-            let Some(usual) = e.history_aliases.iter().chain(&e.heard_as).find(|a| kept_capitals(a, &term))
-                .and_then(|heard| usual_spelling(&term, heard, &self.entries, words)) else { continue };
+            let Some(usual) = e.history_aliases.iter().chain(&e.heard_as).find(|a| leftover(a, &term))
+                .and_then(|heard| usual_spelling(&term, heard, false, &self.entries, words)) else { continue };
             self.log.iter_mut().filter(|i| i.to == term).for_each(|i| i.to.clone_from(&usual));
             self.entries[i].term = usual;
         }
         let entries = &self.entries;
         self.log.retain_mut(|i| {
-            if i.state != LearnedState::Waiting || !kept_capitals(&i.from, &i.to) { return true; }
-            let usual = usual_spelling(&i.to, &i.from, entries, words);
+            if i.state != LearnedState::Waiting || !leftover(&i.from, &i.to) { return true; }
+            let usual = usual_spelling(&i.to, &i.from, false, entries, words);
             usual.map(|usual| i.to = usual).is_some()
         });
     }

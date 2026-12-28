@@ -184,7 +184,7 @@ public struct HistoryCorrection: Hashable, Sendable {
         guard entry.category == .custom else { return false }
         if entry.aliases.isEmpty {
             return !entry.pinned && entry.note.isEmpty
-                && (entry.heardAs ?? []).allSatisfy { EditLearning.keptCapitals($0, entry.term) }
+                && (entry.heardAs ?? []).allSatisfy { EditLearning.keptCapitals($0, entry.term) != nil }
         }
         return Set(entry.historyAliases ?? []) == Set(entry.aliases)
     }

@@ -34,6 +34,8 @@ public enum EditLearning {
         var new: String
         var left: String
         var right: String
+        /// Nothing stands before it, or the end of a sentence.
+        var opens: Bool
     }
 
     /// `withModel`: a polish model reads every sentence, so ordinary words that were meant as a name are worth knowing.
@@ -139,7 +141,8 @@ public enum EditLearning {
     private static func split(_ before: String, _ after: String, _ words: CommonWords) -> [Hunk] {
         let parts = TextDiff.diff(from: before, to: after)
         var hunks: [Hunk] = []
-        var old = "", new = "", left = ""
+        var old = "", new = "", left = "", seen = ""
+        func hunk(_ right: String) -> Hunk { Hunk(old: old, new: new, left: left, right: right, opens: SentenceStart.follows(seen[...])) }
         for (i, part) in parts.enumerated() {
             switch part.kind {
             case .deleted: old += part.text
@@ -157,12 +160,13 @@ public enum EditLearning {
                     continue
                 }
                 if !old.isEmpty || !new.isEmpty {
-                    hunks.append(Hunk(old: old, new: new, left: left, right: part.text))
+                    hunks.append(hunk(part.text))
                 }
+                seen += new + part.text
                 (old, new, left) = ("", "", part.text)
             }
         }
-        if !old.isEmpty || !new.isEmpty { hunks.append(Hunk(old: old, new: new, left: left, right: "")) }
+        if !old.isEmpty || !new.isEmpty { hunks.append(hunk("")) }
         return hunks
     }
 
@@ -240,7 +244,7 @@ public enum EditLearning {
             let other = entries.contains { $0.term.caseInsensitiveCompare(new) == .orderedSame }
             return ours && !other ? EditPair(from: entry.term, to: new, certain: true, reverts: true) : nil
         }
-        guard let written = usualSpelling(of: new, heard: old, entries, words) else { return nil }
+        guard let written = usualSpelling(of: new, heard: old, starts: startsSentence(oldText, hunk), entries, words) else { return nil }
         new = written
         // “Taro Bert” to “Taro Bird”: the changed half alone would rewrite every Bert.
         if words.contains(old), new.first?.isUppercase == true, !new.contains(" "), !old.contains(" ") {
@@ -280,8 +284,8 @@ public enum EditLearning {
         if spelling {
             // A capital at the start of a sentence is not a name.
             let camel = new.dropFirst().contains(where: \.isUppercase)
-            // RUSt was learned once. The owner writes rust now, and that settles it.
-            let ours = entries.contains { $0.term == old && $0.wasTaught } && old.dropFirst().contains(where: \.isUppercase)
+            // We had learned rust or RUSt, and the owner writes it another way now. That settles it.
+            let ours = (camel || !startsSentence(oldText, hunk)) && entries.contains { $0.term == old && $0.wasTaught }
             guard camel || ours || !newParts.allSatisfy({ words.kind(of: $0) == .word }) else { return nil }
             return EditPair(from: old, to: new, certain: camel || ours)
         }
@@ -297,34 +301,55 @@ public enum EditLearning {
         return EditPair(from: old, to: new, certain: oldParts.count > 1 && !ordinary && !crosses, ordinary: ordinary)
     }
 
-    /// RUS became RUSt: letters were added, and the capitals are left from what was heard. Nobody chose them.
-    static func keptCapitals(_ old: String, _ new: String) -> Bool {
-        guard isLatinWord(old), isLatinWord(new), new.count > old.count else { return false }
-        if new.hasPrefix(old), old.count > 1, old.suffix(2).allSatisfy(\.isUppercase) {
-            return new.dropFirst(old.count).allSatisfy(\.isLowercase)
-        }
-        return old.filter(\.isUppercase).count > 1 && new.filter { !$0.isLowercase } == old
-            && (new.hasSuffix(old) || new.count - old.count <= 2)
+    /// RUS became RUSt, RUSK became RUSt: the owner typed small letters, or only took some away, and the capitals
+    /// are left from what was heard. Nil when the owner typed a capital, or when only the first letter has one.
+    static func keptCapitals(_ old: String, _ new: String) -> (kept: Int, small: Int)? {
+        guard isLatinWord(old), isLatinWord(new), old.lowercased() != new.lowercased() else { return nil }
+        let a = Array(old), b = Array(new), n = min(a.count, b.count)
+        var head = 0, tail = 0
+        while head < n, a[head] == b[head] { head += 1 }
+        while tail < n - head, a[a.count - 1 - tail] == b[b.count - 1 - tail] { tail += 1 }
+        let kept = b.filter(\.isUppercase).count
+        guard kept > 1, !b[head..<b.count - tail].contains(where: \.isUppercase),
+              !a.contains(where: \.isLowercase) || head == a.count && a.suffix(2).allSatisfy(\.isUppercase) else { return nil }
+        return (kept, b.filter(\.isLowercase).count)
     }
 
-    /// How a word is written that has only kept the capitals it was heard with: as in the lexicon, or in small
-    /// letters when it is an ordinary word. Nil when nobody can say, and for the plural of an abbreviation.
-    /// Everything else stays the way the owner typed it.
-    static func usualSpelling(of new: String, heard old: String, _ entries: [LexiconEntry], _ words: CommonWords) -> String? {
-        let heard = old.split(separator: " ").map(String.init), typed = new.split(separator: " ").map(String.init)
-        guard heard.count == typed.count, zip(heard, typed).contains(where: keptCapitals) else { return new }
+    /// Only capitals the owner typed say how a word is written. Those left from what was heard, and the one at the
+    /// start of a sentence, do not: then it is written as in the lexicon, or small when it is an ordinary word.
+    /// Nil when nobody can say, and for the plural of an abbreviation.
+    static func usualSpelling(of new: String, heard old: String, starts: Bool = false,
+                              _ entries: [LexiconEntry], _ words: CommonWords) -> String? {
+        var parts = new.split(separator: " ").map(String.init)
+        let heard = old.split(separator: " ").map(String.init)
+        // A spelling with small letters and leftover capitals that we learned ourselves proves nothing.
         func known(_ text: String) -> String? {
-            entries.first { $0.term.caseInsensitiveCompare(text) == .orderedSame && !($0.term == text && $0.wasTaught) }?.term
+            entries.first {
+                $0.term.caseInsensitiveCompare(text) == .orderedSame
+                    && !($0.term == text && $0.wasTaught && text.dropFirst().contains(where: \.isUppercase) && text.contains(where: \.isLowercase))
+            }?.term
         }
+        if starts, parts.count == 1, SoundAlike.letters(old) != SoundAlike.letters(new), new.first?.isUppercase == true,
+           new.dropFirst().allSatisfy(\.isLowercase), words.kind(of: new) == .word { return known(new) ?? new.lowercased() }
+        guard heard.count == parts.count, zip(heard, parts).contains(where: { keptCapitals($0, $1) != nil }) else { return new }
         if let term = known(new) { return term }
-        var out: [String] = []
-        for (a, b) in zip(heard, typed) {
-            guard keptCapitals(a, b) else { out.append(b); continue }
-            if let term = known(b) { out.append(term); continue }
-            guard words.kind(of: b) == .word, b != a + "s" || !words.contains(a) else { return nil }
-            out.append(b.lowercased())
+        for (i, part) in parts.enumerated() {
+            guard let (kept, small) = keptCapitals(heard[i], part) else { continue }
+            if let term = known(part) {
+                parts[i] = term
+            } else if words.kind(of: part) == .word, part != heard[i] + "s" || !words.contains(heard[i]) {
+                parts[i] = part.lowercased()
+            } else if small > 0, small < kept {
+                return nil
+            }
         }
-        return out.joined(separator: " ")
+        return parts.joined(separator: " ")
+    }
+
+    private static func startsSentence(_ old: String, _ hunk: Hunk) -> Bool {
+        // “Taro Bird” is a name wherever it stands.
+        if hunk.right.hasPrefix(" "), hunk.right.dropFirst().first?.isUppercase == true { return false }
+        return hunk.opens && hunk.old.hasPrefix(old)
     }
 
     /// “skills” and “skill”, “Linux” and “LinuxDo”: longer, not misheard.
@@ -609,5 +634,12 @@ public struct EditTracker: Sendable {
             regions[i].settled = Array(value[regions[i].range])
         }
         return out
+    }
+}
+
+enum SentenceStart {
+    /// Whether what comes after this text begins a sentence, and has its capital for that alone.
+    static func follows(_ text: Substring) -> Bool {
+        text.last { !" \"“‘".contains($0) }.map { ".!?。！？\n".contains($0) } ?? true
     }
 }

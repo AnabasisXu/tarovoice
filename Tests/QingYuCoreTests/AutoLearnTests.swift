@@ -78,6 +78,22 @@ final class AutoLearnTests: XCTestCase {
         }
     }
 
+    func testASentenceStillStartsWithACapital() throws {
+        let before = CommonWords.shared
+        defer { CommonWords.install(before) }
+        CommonWords.install(try XCTUnwrap(Self.words))
+        let entries = ["rust", "npm"].map { term -> LexiconEntry in
+            var entry = LexiconEntry(term: term, category: .custom, aliases: [term + "x"])
+            entry.historyAliases = entry.aliases
+            return entry
+        }
+        for (said, written) in [("Rust is fast. Rust is safe.", "Rust is fast. Rust is safe."), ("我用 Rust 写", "我用 rust 写"),
+                                ("RUST 很快", "rust 很快"), ("Rustx 很快", "rust 很快"), ("Npm 很慢", "npm 很慢")] {
+            let edits = ChineseFormatter.collectAliasEdits(in: said, entries: entries)
+            XCTAssertEqual(ChineseFormatter.applyingAliases(edits, to: said), written)
+        }
+    }
+
     func testCapitalsLearnedBeforeAreSetRight() throws {
         let words = try XCTUnwrap(Self.words)
         for heard in [false, true] {
@@ -91,6 +107,7 @@ final class AutoLearnTests: XCTestCase {
             typed.note = "by hand"
             s.upsertEntry(typed)
             XCTAssertTrue(s.entries.contains { $0.term == "RUSt" })
+            XCTAssertTrue(s.needsRecovery)
             for _ in 0..<2 {
                 s.recoverRepeatedSpellings(words: words)
                 XCTAssertEqual(Set(s.entries.map(\.term)), ["rust", "MACos"])

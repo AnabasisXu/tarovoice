@@ -55,7 +55,20 @@
     {"name": "plural of an abbreviation", "before": "这些 API 都要测", "after": "这些 APIs 都要测", "pairs": []},
     {"name": "typed anew, so the capital is meant", "before": "用 RUS 写", "after": "用 Rust 写", "pairs": [["RUS", "Rust", false, "ordinary"]]},
     {"name": "capitals the owner typed", "before": "打开 OPNAI 看看", "after": "打开 OpenAI 看看", "pairs": [["OPNAI", "OpenAI", false, "ordinary"]]},
-    {"name": "a capital added is meant", "before": "用 macO 测", "after": "用 macOS 测", "pairs": [["macO", "macOS", true]]}
+    {"name": "a capital added is meant", "before": "用 macO 测", "after": "用 macOS 测", "pairs": [["macO", "macOS", true]]},
+    {"name": "the last letter typed over", "before": "用 PYTHOM 写", "after": "用 PYTHOn 写", "pairs": [["PYTHOM", "python", false]]},
+    {"name": "one ordinary word for another", "before": "用 RUSK 写", "after": "用 RUSt 写", "pairs": []},
+    {"name": "a letter typed over inside", "before": "写到 NOTEON 里", "after": "写到 NOTiON 里", "pairs": [["NOTEON", "notion", false]]},
+    {"name": "a letter typed over in a known name", "before": "传到 GITHOB 上", "after": "传到 GITHuB 上", "terms": ["GitHub"], "pairs": [["GITHOB", "GitHub", true]]},
+    {"name": "a letter typed over in a name nobody knows", "before": "传到 GITHOB 上", "after": "传到 GITHuB 上", "pairs": []},
+    {"name": "a letter taken away", "before": "用 RUSTT 写", "after": "用 RUST 写", "pairs": [["RUSTT", "rust", false, "ordinary"]]},
+    {"name": "a letter taken away from an abbreviation", "before": "这台 MBPP 要重启", "after": "这台 MBP 要重启", "pairs": [["MBPP", "MBP", false, "ordinary"]]},
+    {"name": "the capital at the start of a sentence", "before": "Meating 几点开始", "after": "Meeting 几点开始", "pairs": [["Meating", "meeting", false]]},
+    {"name": "a capital inside a sentence is meant", "before": "用 Swiff 写", "after": "用 Swift 写", "pairs": [["Swiff", "Swift", true]]},
+    {"name": "at the start, but the lexicon knows it", "before": "Swiff 很快", "after": "Swift 很快", "terms": ["Swift"], "pairs": [["Swiff", "Swift", true]]},
+    {"name": "a name at the start keeps its capital", "before": "Tero Bird 发版了", "after": "Taro Bird 发版了", "pairs": [["Tero", "Taro", true]]},
+    {"name": "learned small, meant with a capital", "before": "用 swift 写", "after": "用 Swift 写", "terms": ["swift<swiff"], "pairs": [["swift", "Swift", true]]},
+    {"name": "learned small, only the start of a sentence", "before": "swift 很快", "after": "Swift 很快", "terms": ["swift<swiff"], "pairs": []}
   ],
   "sound": [
     {"text": "请林老师过来", "terms": ["林老诗<林老施"], "result": "请林老师过来"},

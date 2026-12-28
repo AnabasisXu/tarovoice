@@ -809,18 +809,29 @@ public final class LexiconStore {
         saveLearning(next, log)
     }
 
+    /// RUSt, and not RUST, which may well be meant.
+    private static func leftover(_ heard: String, _ term: String) -> Bool {
+        term.contains(where: \.isLowercase) && EditLearning.keptCapitals(heard, term) != nil
+    }
+
+    /// Whether `recoverRepeatedSpellings` has anything to look at. Cheap, and needs no word list.
+    public var needsRecovery: Bool {
+        learned.contains { $0.state == .waiting && ($0.count > 1 || Self.leftover($0.from, $0.to)) }
+            || entries.contains { entry in ((entry.historyAliases ?? []) + (entry.heardAs ?? [])).contains { Self.leftover($0, entry.term) } }
+    }
+
     /// Earlier versions learned RUSt, because the owner had only added a letter to RUS. Words that were
     /// added or changed by hand stay as they are.
     private func respellKeptCapitals(words: CommonWords) {
         var next = entries, log = learned
         for i in next.indices where next[i].wasTaught && next[i].category == .custom && !next[i].pinned {
             let term = next[i].term
-            guard let heard = ((next[i].historyAliases ?? []) + (next[i].heardAs ?? [])).first(where: { EditLearning.keptCapitals($0, term) }),
+            guard let heard = ((next[i].historyAliases ?? []) + (next[i].heardAs ?? [])).first(where: { Self.leftover($0, term) }),
                   let usual = EditLearning.usualSpelling(of: term, heard: heard, next, words) else { continue }
             next[i].term = usual
             for j in log.indices where log[j].to == term { log[j].to = usual }
         }
-        for j in log.indices.reversed() where log[j].state == .waiting && EditLearning.keptCapitals(log[j].from, log[j].to) {
+        for j in log.indices.reversed() where log[j].state == .waiting && Self.leftover(log[j].from, log[j].to) {
             if let usual = EditLearning.usualSpelling(of: log[j].to, heard: log[j].from, next, words) { log[j].to = usual } else { log.remove(at: j) }
         }
         saveLearning(next, log)

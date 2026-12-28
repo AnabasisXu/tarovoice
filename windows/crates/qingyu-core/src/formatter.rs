@@ -2128,6 +2128,11 @@ fn alias_edits(text: &str, entries: &[LexiconEntry], restoring: bool) -> Vec<Tex
         let matches: Vec<(usize, usize)> = find_alias_matches(text, alias, &blocked)
             .into_iter()
             .filter(|&(s, e)| {
+                // "Rust is fast." is how a sentence starts, also when the lexicon has "rust".
+                if alias == entry.term && crate::edit_learning::capitalized(&text[s..e]) && crate::edit_learning::starts_sentence(&text[..s])
+                    && crate::CommonWords::shared().is_some_and(|w| w.kind(alias) == Some(crate::WordKind::Word)) {
+                    return false;
+                }
                 if (restoring || !entry.history_aliases.is_empty())
                     && contexts.iter().any(|&(a,b)| a < e && s < b && (s > a || e < b)) {
                     return false;
