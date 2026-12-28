@@ -1,4 +1,5 @@
 import XCTest
+import os
 @testable import QingYuCore
 
 private final class StubURLProtocol: URLProtocol, @unchecked Sendable {
@@ -333,15 +334,69 @@ final class CloudASRProviderTests: XCTestCase {
         XCTAssertEqual(rs.text, "谷歌语音")
     }
 
+    func testDeepgramHintsSimplifiedChineseOnlyForMixedNova3() throws {
+        func hints(_ model: String, _ language: String, simplified: Bool = true) throws -> [String] {
+            let client = DeepgramASRClient(endpoint: ASREngineMode.deepgram.defaultConfig.endpoint, model: model, language: language,
+                                           prefersSimplified: simplified, credentials: ResolvedCloudCredentials(primary: "k"),
+                                           allowExternalUpload: true, session: session)
+            let items = URLComponents(url: try client.resolvedURL(language: nil), resolvingAgainstBaseURL: false)?.queryItems ?? []
+            return items.filter { $0.name == "language_hint" }.compactMap(\.value)
+        }
+        XCTAssertEqual(try hints("nova-3", "multi"), ["zh-CN", "en"])
+        XCTAssertEqual(try hints("", ""), ["zh-CN", "en"], "the defaults")
+        XCTAssertEqual(try hints("nova-3", "multi", simplified: false), [])
+        // The service ignores or refuses hints here, and a language the user picked stands as it is.
+        for (model, language) in [("nova-3", "zh-TW"), ("nova-3", "ja"), ("nova-2", "multi"), ("nova-3-medical", "multi")] {
+            XCTAssertEqual(try hints(model, language), [], "\(model) \(language)")
+        }
+    }
+
+    func testSimplifiedChineseFollowsTheInterfaceAndTheSystem() {
+        XCTAssertTrue(InterfaceLocalization.prefersSimplifiedChinese(systemLanguages: ["zh-Hans-CN", "en-US"]))
+        XCTAssertTrue(InterfaceLocalization.prefersSimplifiedChinese(systemLanguages: ["en-US"]))
+        XCTAssertTrue(InterfaceLocalization.prefersSimplifiedChinese(systemLanguages: ["en-US", "zh-Hans-HK", "zh-Hant-TW"]))
+        XCTAssertFalse(InterfaceLocalization.prefersSimplifiedChinese(systemLanguages: ["zh-Hant-TW", "en-US"]))
+        XCTAssertFalse(InterfaceLocalization.prefersSimplifiedChinese(systemLanguages: ["en-US", "zh-HK"]))
+    }
+
+    func testDeepgramRetriesWithoutARefusedHint() async throws {
+        let seen = OSAllocatedUnfairLock(initialState: [String]())
+        func client(refusing status: Int) -> DeepgramASRClient {
+            seen.withLock { $0 = [] }
+            StubURLProtocol.reset { req, _ in
+                let url = try XCTUnwrap(req.url)
+                seen.withLock { $0.append(url.query ?? "") }
+                let refused = url.query?.contains("language_hint") == true
+                let resp = HTTPURLResponse(url: url, statusCode: refused ? status : 200, httpVersion: nil, headerFields: nil)!
+                return (resp, Data((refused ? #"{"err_code":"INVALID_QUERY_PARAMETER"}"#
+                                    : #"{"results":{"channels":[{"alternatives":[{"transcript":"照常识别"}]}]}}"#).utf8))
+            }
+            return DeepgramASRClient(endpoint: ASREngineMode.deepgram.defaultConfig.endpoint, prefersSimplified: true,
+                                     credentials: ResolvedCloudCredentials(primary: "k"), allowExternalUpload: true, session: session)
+        }
+        let result = try await client(refusing: 400).transcribe(audioFileURL: wavURL, contextHints: [], language: nil)
+        XCTAssertEqual(result.text, "照常识别")
+        XCTAssertEqual(seen.withLock { $0.map { $0.contains("language_hint") } }, [true, false])
+
+        do {
+            _ = try await client(refusing: 401).transcribe(audioFileURL: wavURL, contextHints: [], language: nil)
+            XCTFail("a wrong key must be reported")
+        } catch let error as ASRError {
+            guard case .serverError(401, _) = error else { return XCTFail("\(error)") }
+        }
+        XCTAssertEqual(seen.withLock { $0.count }, 1)
+    }
+
     func testDeepgramAndOpenAICompatibleContracts() async throws {
         let dgToken = "demo-dg-key-004"
         StubURLProtocol.reset { req, body in
             let url = try XCTUnwrap(req.url)
             let comps = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false))
             XCTAssertEqual(comps.host, "api.deepgram.com")
-            let items = Dictionary(uniqueKeysWithValues: (comps.queryItems ?? []).map { ($0.name, $0.value ?? "") })
+            let items = Dictionary((comps.queryItems ?? []).map { ($0.name, $0.value ?? "") }) { $0 + "," + $1 }
             XCTAssertEqual(items["model"], "nova-3")
             XCTAssertEqual(items["language"], "multi")
+            XCTAssertEqual(items["language_hint"], "zh-CN,en")
             XCTAssertEqual(items["smart_format"], "true")
             XCTAssertEqual(req.value(forHTTPHeaderField: "Authorization"), "Token \(dgToken)")
             XCTAssertEqual(req.value(forHTTPHeaderField: "Content-Type"), "audio/wav")
@@ -351,6 +406,7 @@ final class CloudASRProviderTests: XCTestCase {
         }
         let dg = DeepgramASRClient(
             endpoint: ASREngineMode.deepgram.defaultConfig.endpoint,
+            prefersSimplified: true,
             credentials: ResolvedCloudCredentials(primary: dgToken),
             allowExternalUpload: true,
             session: session

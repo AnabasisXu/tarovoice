@@ -286,7 +286,7 @@ fn recorded_key(ui: &mut Ui, theme: &Theme, state: &mut AppState, key: Option<Cu
 }
 
 fn typing_key_warning(key: CustomHotkey) -> Option<String> {
-    (key.modifiers == 0 && !key.is_modifier() && !(112..=131).contains(&key.key)).then(|| ui_text("单独用这个键会影响正常打字，建议加修饰键。"))
+    (key.modifiers == 0 && !key.is_modifier() && !(112..=135).contains(&key.key)).then(|| ui_text("单独用这个键会影响正常打字，建议加修饰键。"))
 }
 
 /// A translation or a style, not both.

@@ -59,6 +59,13 @@ public final class InterfaceLocalization: Observable, Sendable {
     func localized(_ message: InterfaceMessage) -> String {
         message.render(using: translations)
     }
+
+    /// The interface is in Simplified Chinese, and the system does not ask for Traditional.
+    public static func prefersSimplifiedChinese(systemLanguages: [String] = Locale.preferredLanguages) -> Bool {
+        guard shared.storage.withLock({ $0.isEmpty }) else { return false }
+        let chinese = systemLanguages.lazy.map { Locale(identifier: $0).language }.first { $0.languageCode?.identifier == "zh" }
+        return chinese?.script?.identifier != "Hant"
+    }
 }
 
 public func uiText(_ message: InterfaceMessage) -> String {

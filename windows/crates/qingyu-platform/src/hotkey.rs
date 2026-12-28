@@ -1222,6 +1222,19 @@ mod tests {
     }
 
     #[test]
+    fn f21_to_f24_record_and_trigger_like_the_other_function_keys() {
+        for code in 131..=135 {
+            let mut sm = HotkeyStateMachine::new(HotkeyPreset::OptionSpace, false);
+            let k = CustomHotkey { key: code, modifiers: 0, hold: false };
+            sm.configure(sm.preset, None, vec![], false, 1);
+            assert_eq!(sm.handle(key(code.into(), true, 1)).event, Some(HotkeyEvent::Captured(k)));
+            assert!(k.is_valid() && sm.handle(key(code.into(), false, 2)).suppress);
+            sm.configure(sm.preset, Some(k), vec![], true, 0);
+            assert_eq!(sm.handle(key(code.into(), true, 3)).event, Some(HotkeyEvent::TogglePressed));
+        }
+    }
+
+    #[test]
     fn custom_control_hold_is_independent_of_double_tap() {
         let mut sm = HotkeyStateMachine::new(HotkeyPreset::RightControlDoubleTap, false);
         let k = CustomHotkey { key: 163, modifiers: 0, hold: true };

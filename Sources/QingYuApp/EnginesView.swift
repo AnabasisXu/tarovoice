@@ -350,9 +350,11 @@ struct EnginesView: View {
                                 set: { val in viewModel.updateCloudConfig(for: mode) { $0.model = val } }
                             ))
                         }
-                        let languageLabel = mode == .googleCloudSTT || mode == .deepgram
-                            ? uiText("识别语言（如 zh / cmn-Hans-CN / multi）")
-                            : uiText("识别语言（留空自动）")
+                        let languageLabel = switch mode {
+                        case .googleCloudSTT: uiText("识别语言（如 cmn-Hans-CN）")
+                        case .deepgram: uiText("识别语言（multi / zh-CN / zh-TW）")
+                        default: uiText("识别语言（留空自动）")
+                        }
                         labeledField(languageLabel, text: Binding(
                             get: { cfg.language },
                             set: { val in viewModel.updateCloudConfig(for: mode) { $0.language = val } }
