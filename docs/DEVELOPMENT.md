@@ -13,10 +13,22 @@
 ```sh
 dist/QingYu.app/Contents/MacOS/QingYuApp --render-previews .build/preview-ja --language ja
 (cd windows && cargo build -p qingyu-app)
-PYTHON=/path/to/python ./scripts/render-readme.sh --home-only
+PYTHON=/path/to/python ./scripts/render-readme.sh
 ```
 
-最后一条命令刷新三个 README 用的图片（`docs/assets/home/*.webp`，含深色版）。去掉 `--home-only` 会同时刷新网站和正文链接用的 PNG 截图。其中的 Windows 界面由 Windows 版程序在 macOS 上自行渲染，`PYTHON` 要指向装有 Pillow 的 Python。英文文件名带 `-en`，日文带 `-ja`，中文没有语言后缀。发布时请同时核对三个 README 和网站的安装包版本、语言说明及截图。
+最后一条命令刷新三个 README 和网站用的全部图片：`docs/assets/home` 里是横幅、功能卡和长图，`docs/assets/pages` 里是每一页的截图，都有深色版。横幅 `live*.webp` 会动，`hero-banner*.webp` 是给「减少动态效果」用的静态版，`docs/assets/hero-banner*.png` 用作分享链接的配图。三种语言依次用低优先级渲染。其中的 Windows 界面由 Windows 版程序在 macOS 上自行渲染，`PYTHON` 要指向装有 Pillow 的 Python。英文文件名带 `-en`，日文带 `-ja`，中文没有语言后缀。发布时请同时核对三个 README 和网站的安装包版本、语言说明及截图。
+
+## 网站
+
+`docs/` 就是网站，由 GitHub Pages 直接发布。三种语言的页面都由 `scripts/site/page.html`（版式）和 `scripts/site/words.json`（文字，每条依次是中、英、日）生成，不要直接改 `docs/**/index.html`：
+
+```bash
+python3 scripts/build-site.py            # 改完文字、版式或 README 的下载版本后运行
+python3 scripts/build-site.py --check    # 只检查有没有漏跑
+python3 -m http.server -d docs           # 本机预览
+```
+
+标题和例句用的字体只带页面上出现的字。改了 `written.*` 或 `spoken.*` 的文字，要加 `--fonts 目录` 重新裁一次，目录里放 [Google Fonts](https://github.com/google/fonts) 的 `NotoSansSC`、`NotoSerifSC`、`NotoSansJP`、`NotoSerifJP`、`SourceSans3`、`SourceSerif4`（`.ttf`）。那颗珠用的是 App 的着色器，改 `pearl.wgsl` 时也要改 `docs/assets/site/pearl.js`。
 
 ## 从源码编译与打包（需 macOS 14+ 与 Xcode 命令行工具）
 
@@ -30,13 +42,13 @@ cd tarovoice
 # 2. 启动应用（数据独立存于 ./data，不污染其他目录）
 ./scripts/run.sh
 
-# 3.（可选）打包成可直接拖拽安装的 DMG（dist/QingYu-v0.10.5-arm64.dmg）
-./scripts/build-dmg.sh 0.10.5
+# 3.（可选）打包成可直接拖拽安装的 DMG（dist/QingYu-v0.12.0-arm64.dmg）
+./scripts/build-dmg.sh 0.12.0
 
 # 4.（可选，维护者发布）使用本机 Apple Developer ID 签名并公证
 # SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" \
 # NOTARY_PROFILE="your-notarytool-profile" \
-#   ./scripts/build-dmg.sh 0.10.5
+#   ./scripts/build-dmg.sh 0.12.0
 ```
 
 ---
@@ -47,7 +59,18 @@ cd tarovoice
 
 macOS 可从[发布页](https://github.com/cloveric/tarovoice/releases/latest)下载独立的 Mac CLI ZIP。解压后在 `QingYu-CLI` 目录运行 `./qingyu-cli --help`。Windows 安装版和便携版内含 `qingyu-cli.exe`。下方示例使用源码编译后的 Mac 路径。
 
-桌面应用会加载内置常用词表（common-words.txt），两端 CLI 默认省略这份词表。复核同音纠错时，请在桌面应用中验证，并在评测记录里注明是否加载了词表。
+桌面应用会加载内置常用词表（common-words.txt）和官方词包（word-pack.txt），两端 CLI 默认省略这两份。复核同音纠错时，请在桌面应用中验证，并在评测记录里注明是否加载了词表和词包。
+
+桌面端的「参考当前窗口」只在实时听写时启动。新装或配置缺少 useWindowContext 时默认为开，已保存的布尔值原样保留。「读音很像的词直接改对」关闭时不读取窗口。两个 CLI 不读取前台窗口，也不会隐式读取管道或终端历史。在项目根目录运行 `swift test --filter WindowContext`，或在 `windows/` 运行 `cargo test --workspace --locked window_context`，可用同一组 [合成用例](../eval/window_context_cases.json) 复核匹配、干扰和撤销。原生输入框的可读性与按键延迟需要另外实测。
+
+在 macOS 完成 release 构建后，可用以下命令对比「参考当前窗口」开关前后的本机处理耗时。每个样本交替运行两种模式，先预热，再统计墙钟时间和本线程 CPU 时间。第二组复用固定的模型回复。两组都不调用服务，也不包含读取窗口、录音、推理或上屏的耗时。
+
+```bash
+bin="$(swift build -c release --show-bin-path)"
+xcrun swiftc -parse-as-library -O -I "$bin" eval/benchmark_window_context.swift \
+  "$bin/QingYuCore.o" -o .build/benchmark-window-context
+.build/benchmark-window-context 60
+```
 
 `--data-dir` 用于切换设置和词库目录。Windows CLI 仍可调用系统凭据。手写配置时请注意，`rewritePresetID` 大小写敏感。启用 AI 润色但拼错字段名时，程序可能回退到默认的在线服务。离线试用可以指定一个全新空目录，保留默认关闭的 AI 润色和音频上传设置。
 
@@ -67,6 +90,24 @@ macOS 可从[发布页](https://github.com/cloveric/tarovoice/releases/latest)�
 
 本机预设参数 `--local-engine qwen|sensevoice|paraformer|xasr` 只在本次 health 或 transcribe 命令中生效。[X-ASR 安装和流式回归测试](LOCAL_ASR.md#x-asr)使用单独的本机服务。
 
+## 词库更新（每次发版前）
+
+清语自带两份词表，都跟着版本更新，不联网下载：
+
+- `Sources/QingYuApp/Resources/word-pack.txt` 是官方词包，收听写容易写错的名字，按组开关。每行一个词，`=` 后面是常见的听错写法，会直接改对；`!` 后面是同音的平常词，永远不改也不提示。它不写进用户的词库，用户自己的词、关掉的词和改回去的词都优先。
+- `Sources/QingYuApp/Resources/common-words.txt` 是平常词表，同音纠错不会改动里面的词。它由脚本生成，不要手改。
+
+步骤：
+
+1. 找新词。`python3 scripts/find-new-words.py names` 列出公开榜单里词包还没有的名字，`python3 scripts/find-new-words.py words jichu.dict.yaml` 列出万象词库里常用、平常词表却没有的词。两者只给候选，要逐个看过。
+2. 平常词收进 `shared/new-words.txt` 的第一块，不收的放第二块，下次不再列出。
+3. 名字先实测再收。用几种声音各念三句，前两句用来挑，第三句只用来检验。现有规则已经总能写对的不收，词包帮不上的也不收。试过没收的写进 `shared/names-left-out.txt`。
+4. 查误伤。准备几千句正确的句子，每行一句，运行 `QINGYU_PACK_TEXTS=句子.txt swift test --filter WordPackTests`。改坏任何一句，就去掉那个词，或者把原来的词加到 `!` 后面。和常用词同音的两个字名字（如「智己」和「自己」）不收。
+5. 新发现的坑写进 `eval/word_pack_cases.json`，两端测试共用这份用例。
+6. 重建平常词表：`python3 scripts/build-common-words.py --scowl … --jieba …`，再跑两端全部测试。
+
+---
+
 ## 评测基线与验证状态
 
 以下数据来自本机与持续集成测试。
@@ -75,12 +116,12 @@ macOS 可从[发布页](https://github.com/cloveric/tarovoice/releases/latest)�
 
 | 检查项 | 命令 | 结果 |
 | :--- | :--- | :--- |
-| 核心库单元测试（含云端协议 Mock 与 173 条 AI 润色质量基线） | `swift test` (`QingYuCoreTests`) | **89 / 89 通过** |
-| 应用状态、直接上屏与密钥不落盘测试 | `swift test` (`QingYuAppTests`) | **92 / 92 通过** |
+| 核心库单元测试（含云端协议 Mock 与 173 条 AI 润色质量基线） | `swift test` (`QingYuCoreTests`) | **139 / 139 通过** |
+| 应用状态、直接上屏与密钥不落盘测试 | `swift test` (`QingYuAppTests`) | **148 / 148 通过** |
 | Swift 6 严格并发模式编译 | `swift build -Xswiftc -swift-version -Xswiftc 6` | **通过** |
-| Windows 版 Rust 工作区单元测试（在 Mac 上运行，含 173 条共用 AI 润色质量基线） | `cargo test --workspace --locked` | **164 / 164 通过** |
+| Windows 版 Rust 工作区单元测试（在 Mac 上运行，含 173 条共用 AI 润色质量基线） | `cargo test --workspace --locked` | **279 / 279 通过** |
 | Windows x64 持续集成测试（Rust 工作区） | `cargo test --workspace --locked` | [测试与正式包冒烟验证通过](https://github.com/cloveric/tarovoice/actions/runs/50697151089) |
-| Python 评测脚本、常驻服务与手机桥接单元测试 | `python3 -B -m unittest discover -s eval -p 'test*.py'` | **25 / 25 通过** |
+| Python 评测脚本、常驻服务与手机桥接单元测试 | `python3 -B -m unittest discover -s eval -p 'test*.py'` | **30 / 30 通过** |
 | Release 打包、签名与 DMG 校验 | `build-app.sh release` + `codesign` + `build-dmg.sh` | **通过（本地构建与磁盘镜像校验，正式包见 GitHub Releases）** |
 
 ### 2. 本机 Qwen3-ASR 0.6B 合成语音基线（⚠️ 非真实人声）

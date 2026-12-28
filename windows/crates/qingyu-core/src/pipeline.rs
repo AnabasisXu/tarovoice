@@ -41,6 +41,7 @@ pub const MIN_CHARS_FOR_DURATION_TRIGGER: usize = 12;
 
 #[derive(Clone, Debug, Default)]
 pub struct RuleSessionOptions {
+    pub spelling_context: crate::SpellingContext,
     pub external_polished_text: Option<String>,
     pub rewrite_engine_label: Option<String>,
     pub llm_latency_ms: Option<i64>,
@@ -73,7 +74,7 @@ impl ProcessTextRequest {
             asr_latency_ms: 0,
             asr_engine_label: ui_text("本地模拟"),
             engine_location: EngineLocation::Simulated,
-            active_app_name: ui_text("沙盒试写区"),
+            active_app_name: ui_text("清语首页"),
             active_bundle_id: "local.qingyu.sandbox".to_string(),
             target: None,
             scene_override: None,
@@ -97,7 +98,7 @@ impl<'a> TranscribeRequest<'a> {
         Self {
             audio_file,
             audio_duration_ms: 0,
-            active_app_name: ui_text("沙盒试写区"),
+            active_app_name: ui_text("清语首页"),
             active_bundle_id: "local.qingyu.sandbox".to_string(),
             target: None,
             scene_override: None,
@@ -688,7 +689,7 @@ impl DictationPipeline {
         }
         let (settings, entries) = {
             let guard = self.store.lock().expect("store lock");
-            (guard.settings.clone(), guard.entries.clone())
+            (guard.settings.clone(), guard.words())
         };
         let raw_owned = raw_text.to_string();
         let (prepared, matched_terms, sound_hints) = tokio::task::spawn_blocking(move || {
@@ -734,7 +735,11 @@ impl DictationPipeline {
         };
         let timeout = Duration::from_secs(10);
         let reply = self.make_openai_rewriter(None, None, timeout).answer(word_judge::messages(&open), timeout).await;
-        reply.ok().and_then(|r| word_judge::apply(&r, &pairs, words)).unwrap_or(pairs)
+        if let Some(judged) = reply.ok().and_then(|r| word_judge::apply(&r, &pairs, words)) {
+            return judged;
+        }
+        let entries = self.store.lock().map(|s| s.entries.clone()).unwrap_or_default();
+        word_judge::unanswered(pairs, &entries)
     }
 
     pub async fn build_rule_session(
@@ -747,11 +752,12 @@ impl DictationPipeline {
             .as_ref()
             .map(|t| t.bundle_id.clone())
             .unwrap_or(req.active_bundle_id);
-        let (settings, entries, rules, history) = {
+        let (settings, entries, own, rules, history) = {
             let guard = self.store.lock().expect("store lock");
             let private = guard.settings.is_private_app(&active_bundle_id);
             (
                 guard.settings.clone(),
+                guard.words(),
                 guard.entries.clone(),
                 guard.associations.clone(),
                 if private {
@@ -776,20 +782,26 @@ impl DictationPipeline {
         let raw_clone = req.raw_text.clone();
         let settings_clone = settings.clone();
         let ext_clone = effective_external.clone();
+        let spelling_context = if !private_app && settings.use_window_context && settings.fix_sound_alikes
+            && opts.action.and_then(DictationAction::language).is_none() {
+            opts.spelling_context
+        } else { Default::default() };
+        let context = spelling_context.clone();
         let (formatted, associations) = tokio::task::spawn_blocking(move || {
-            let formatted = ChineseFormatter::format_for_action(
+            let formatted = ChineseFormatter::format_with_context(
                 &raw_clone,
                 effective_scene,
                 &settings_clone,
                 &entries,
                 ext_clone.as_deref(),
                 opts.action,
+                &context,
             );
             let associations = if settings_clone.enable_associations {
                 ChineseFormatter::predict_associations(
                     &formatted.primary_text,
                     &rules,
-                    &entries,
+                    &own,
                     &history,
                     settings_clone.max_associations,
                 )
@@ -823,6 +835,7 @@ impl DictationPipeline {
         });
 
         CandidateSession {
+            spelling_context,
             id: opts.session_id.unwrap_or_else(Uuid::new_v4),
             raw_text: req.raw_text,
             edited_text: formatted.primary_text,
@@ -924,6 +937,7 @@ impl DictationPipeline {
                 local_rules_only: true,
             },
             RuleSessionOptions {
+                spelling_context: session.spelling_context.clone(),
                 external_polished_text: if session.polish_rejected {
                     None
                 } else {

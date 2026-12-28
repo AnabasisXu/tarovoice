@@ -173,6 +173,9 @@ public struct LexiconEntry: Codable, Identifiable, Equatable, Sendable {
     public var enabled: Bool
     public var note: String
 
+    /// Files keep whole seconds. With a fraction, the entry in memory would differ from the saved one.
+    public static var now: Date { Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down)) }
+
     public init(
         id: UUID = UUID(),
         term: String,
@@ -607,6 +610,7 @@ public struct CandidateItem: Identifiable, Equatable, Sendable {
 }
 
 public struct CandidateSession: Identifiable, Equatable, Sendable {
+    public var spellingContext = SpellingContext()
     public var id: UUID
     public var rawText: String
     public var editedText: String
@@ -649,7 +653,7 @@ public struct CandidateSession: Identifiable, Equatable, Sendable {
         asrLatencyMs: Int = 0,
         polishLatencyMs: Int = 0,
         scene: SceneMode = .general,
-        activeAppName: String = uiText("沙盒试写区"),
+        activeAppName: String = uiText("清语首页"),
         activeBundleID: String = "local.qingyu.sandbox",
         target: FocusTarget? = nil,
         isPrivateApp: Bool = false,
@@ -1245,7 +1249,7 @@ public enum RecordingLook: String, CaseIterable, Codable, Identifiable, Sendable
     case ball, bar
 
     public var id: String { rawValue }
-    public var title: String { self == .bar ? uiText("一条里有颗珠") : uiText("只有一颗珠") }
+    public var title: String { self == .bar ? uiText("长条小球") : uiText("大球") }
 }
 
 public enum PunctuationStyle: String, CaseIterable, Codable, Identifiable, Sendable {
@@ -1274,8 +1278,8 @@ public enum PunctuationStyle: String, CaseIterable, Codable, Identifiable, Senda
     public var summary: String {
         switch self {
         case .standard: return uiText("正常中文全角标点；聊天场景单句仍省略末尾句号。")
-        case .spaced: return uiText("逗号与句号改为空格，保留问号和感叹号（保护小数点、版本号与网址）。")
-        case .minimal: return uiText("逗号、句号、问号、感叹号统一留空（仍保护小数点、版本号与网址）。")
+        case .spaced: return uiText("逗号句号换成空格，问号感叹号照旧")
+        case .minimal: return uiText("逗号、句号、问号、感叹号都换成空格")
         }
     }
 }
@@ -1335,9 +1339,6 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var rewriteMinDurationSeconds: Int = 10
     /// Direct-insert wait budget in seconds before falling back to local rules (default 2.5 s).
     public var rewriteDirectTimeoutSeconds: Double = 2.5
-    /// When enabled, rejects AI rewrites whose numbers, times, negations, or length diverge too far from raw speech.
-    /// Off by default so expressive tone styles (romantic, poetic, humorous, warm) and creative rewrites pass through freely.
-    public var rewriteStrictGuard: Bool = false
 
     public var privateAppBundleIDs: [String] = [
         "com.apple.keychainaccess",
@@ -1373,11 +1374,18 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var enableFuzzyPinyin: Bool = true
     public var enableAssociations: Bool = true
     public var maxAssociations: Int = 5
-    public var autoLearnCorrections: Bool = false
+    /// On since 0.11. It has a new name because every settings file had saved it as off, chosen or not.
+    public var learnChosenHomophones: Bool = true
     /// Watch the text we just typed for a short while and remember the words the owner replaces.
     public var learnFromEdits: Bool = true
     /// Correct words that sound almost like a lexicon term, unless they are ordinary words.
     public var fixSoundAlikes: Bool = true
+    /// Match existing terms against the current window while recording. Never serialized with a transcript.
+    public var useWindowContext: Bool = true
+    /// Groups of the word pack the owner switched on or off. The others keep their default.
+    public var wordPackGroups: [String: Bool] = [:]
+    /// Single words of the pack the owner does not want.
+    public var wordPackOff: [String] = []
     public var restoreClipboard: Bool = true
     /// A line on the desktop after every insertion. The text itself is there to see, so it is off.
     public var showPasteNotice: Bool = false
@@ -1625,7 +1633,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         rewriteMinDurationSeconds = max(1, min(180, decodedMinDur))
         let decodedTimeout = (try? c.decodeIfPresent(Double.self, forKey: .rewriteDirectTimeoutSeconds)) ?? d.rewriteDirectTimeoutSeconds
         rewriteDirectTimeoutSeconds = max(0.5, min(10.0, decodedTimeout))
-        rewriteStrictGuard = (try? c.decodeIfPresent(Bool.self, forKey: .rewriteStrictGuard)) ?? d.rewriteStrictGuard
+
         privateAppBundleIDs = (try? c.decodeIfPresent([String].self, forKey: .privateAppBundleIDs)) ?? d.privateAppBundleIDs
         if ((try? c.decodeIfPresent(Int.self, forKey: .privateAppDefaultsVersion)) ?? 0) < 1 {
             // Password managers only. Existing users may rely on online polish in their terminal.
@@ -1646,9 +1654,12 @@ public struct AppSettings: Codable, Equatable, Sendable {
         enableFuzzyPinyin = (try? c.decodeIfPresent(Bool.self, forKey: .enableFuzzyPinyin)) ?? d.enableFuzzyPinyin
         enableAssociations = (try? c.decodeIfPresent(Bool.self, forKey: .enableAssociations)) ?? d.enableAssociations
         maxAssociations = (try? c.decodeIfPresent(Int.self, forKey: .maxAssociations)) ?? d.maxAssociations
-        autoLearnCorrections = (try? c.decodeIfPresent(Bool.self, forKey: .autoLearnCorrections)) ?? d.autoLearnCorrections
+        learnChosenHomophones = (try? c.decodeIfPresent(Bool.self, forKey: .learnChosenHomophones)) ?? d.learnChosenHomophones
         learnFromEdits = (try? c.decodeIfPresent(Bool.self, forKey: .learnFromEdits)) ?? d.learnFromEdits
         fixSoundAlikes = (try? c.decodeIfPresent(Bool.self, forKey: .fixSoundAlikes)) ?? d.fixSoundAlikes
+        useWindowContext = (try? c.decodeIfPresent(Bool.self, forKey: .useWindowContext)) ?? d.useWindowContext
+        wordPackGroups = (try? c.decodeIfPresent([String: Bool].self, forKey: .wordPackGroups)) ?? d.wordPackGroups
+        wordPackOff = (try? c.decodeIfPresent([String].self, forKey: .wordPackOff)) ?? d.wordPackOff
         restoreClipboard = (try? c.decodeIfPresent(Bool.self, forKey: .restoreClipboard)) ?? d.restoreClipboard
         showPasteNotice = (try? c.decodeIfPresent(Bool.self, forKey: .showPasteNotice)) ?? d.showPasteNotice
         guardFocusChange = (try? c.decodeIfPresent(Bool.self, forKey: .guardFocusChange)) ?? d.guardFocusChange

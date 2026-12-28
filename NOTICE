@@ -33,8 +33,21 @@ The list of ordinary words (Sources/QingYuApp/Resources/common-words.txt) is bui
   ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
   DEALINGS IN THE SOFTWARE.
 
+- Rime Wanxiang dictionary (dicts/jichu.dict.yaml), https://github.com/amzxyz/rime_wanxiang
+  Copyright amzxyz, Creative Commons Attribution 4.0 International, https://creativecommons.org/licenses/by/4.0/
+  Changed: about 3,300 common words the jieba list lacks were picked from it (shared/new-words.txt),
+  without their readings and weights.
+
 The Windows app is built with a changed copy of wgpu-hal (windows/vendor/wgpu-hal):
 
 - wgpu-hal, https://github.com/gfx-rs/wgpu
   Copyright (c) 2021 The gfx-rs developers, MIT License or Apache License 2.0
   Both licences are in that folder, and windows/vendor/README.md says what was changed.
+
+The website (docs/assets/site) uses letters cut out of these fonts, under the SIL Open Font License 1.1
+(docs/assets/site/OFL.txt):
+
+- Noto Sans SC, Noto Serif SC, Noto Sans JP, Noto Serif JP, Source Sans 3, https://github.com/adobe-fonts
+  Copyright 2010-2021 Adobe (http://www.adobe.com/), with Reserved Font Name "Source"
+- Source Serif 4, https://github.com/adobe-fonts/source-serif
+  Copyright 2014 The Source Serif 4 Project Authors

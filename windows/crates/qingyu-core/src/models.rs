@@ -902,6 +902,8 @@ impl CandidateItem {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CandidateSession {
+    #[serde(skip)]
+    pub spelling_context: crate::SpellingContext,
     pub id: Uuid,
     pub raw_text: String,
     pub edited_text: String,
@@ -944,6 +946,13 @@ pub struct CandidateSession {
 }
 
 impl CandidateSession {
+    pub fn context_for(&self, settings: &AppSettings) -> crate::SpellingContext {
+        if settings.use_window_context && settings.fix_sound_alikes && !self.is_private_app
+            && !settings.is_private_app(&self.active_bundle_id) {
+            self.spelling_context.clone()
+        } else { Default::default() }
+    }
+
     pub fn applied_edits(&self) -> Vec<&TextEditItem> {
         self.edits.iter().filter(|e| e.applied).collect()
     }
@@ -1836,8 +1845,8 @@ impl RecordingLook {
 
     pub fn title(self) -> String {
         ui_text(match self {
-            Self::Bar => "一条里有颗珠",
-            Self::Ball => "只有一颗珠",
+            Self::Bar => "长条小球",
+            Self::Ball => "大球",
         })
     }
 }
@@ -1873,8 +1882,8 @@ impl PunctuationStyle {
     pub fn summary(self) -> String {
         match self {
             Self::Standard => ui_text("正常中文全角标点；聊天场景单句仍省略末尾句号。"),
-            Self::Spaced => ui_text("逗号与句号改为空格，保留问号和感叹号（保护小数点、版本号与网址）。"),
-            Self::Minimal => ui_text("逗号、句号、问号、感叹号统一留空（仍保护小数点、版本号与网址）。"),
+            Self::Spaced => ui_text("逗号句号换成空格，问号感叹号照旧"),
+            Self::Minimal => ui_text("逗号、句号、问号、感叹号都换成空格"),
         }
     }
 }
@@ -1990,8 +1999,6 @@ pub struct AppSettings {
     pub rewrite_min_chars: usize,
     pub rewrite_min_duration_seconds: u32,
     pub rewrite_direct_timeout_seconds: f64,
-    #[serde(default)]
-    pub rewrite_strict_guard: bool,
 
     #[serde(rename = "privateAppBundleIDs")]
     pub private_app_bundle_ids: Vec<String>,
@@ -2015,11 +2022,19 @@ pub struct AppSettings {
     pub enable_fuzzy_pinyin: bool,
     pub enable_associations: bool,
     pub max_associations: usize,
-    pub auto_learn_corrections: bool,
+    /// On since 0.11. It has a new name because every settings file had saved it as off, chosen or not.
+    pub learn_chosen_homophones: bool,
     /// Watch the text we just typed for a short while and remember the words the owner replaces.
     pub learn_from_edits: bool,
     /// Correct words that sound almost like a lexicon term, unless they are ordinary words.
     pub fix_sound_alikes: bool,
+    pub use_window_context: bool,
+    /// Groups of the word pack the owner switched on or off. The others keep their default.
+    #[serde(default)]
+    pub word_pack_groups: std::collections::BTreeMap<String, bool>,
+    /// Single words of the pack the owner does not want.
+    #[serde(default)]
+    pub word_pack_off: Vec<String>,
     pub restore_clipboard: bool,
     /// A line on the desktop after every insertion. The text itself is there to see, so it is off.
     #[serde(default)]
@@ -2080,7 +2095,6 @@ impl Default for AppSettings {
             rewrite_min_chars: 60,
             rewrite_min_duration_seconds: 10,
             rewrite_direct_timeout_seconds: 2.5,
-            rewrite_strict_guard: false,
 
             private_app_bundle_ids: default_private_apps(),
             private_app_defaults_version: 1,
@@ -2101,9 +2115,12 @@ impl Default for AppSettings {
             enable_fuzzy_pinyin: true,
             enable_associations: true,
             max_associations: 5,
-            auto_learn_corrections: false,
+            learn_chosen_homophones: true,
             learn_from_edits: true,
             fix_sound_alikes: true,
+            use_window_context: true,
+            word_pack_groups: Default::default(),
+            word_pack_off: Vec::new(),
             restore_clipboard: true,
             show_paste_notice: false,
             terminal_paste: TerminalPaste::default(),
@@ -2634,9 +2651,6 @@ impl<'de> Deserialize<'de> for AppSettings {
                 s.rewrite_direct_timeout_seconds = timeout.clamp(0.5, 10.0);
             }
         }
-        if let Some(strict) = decode_field::<bool>(obj, "rewriteStrictGuard") {
-            s.rewrite_strict_guard = strict;
-        }
         if let Some(x) = decode_field(obj, "privateAppBundleIDs") {
             s.private_app_bundle_ids = x;
             s.private_app_defaults_version = decode_field(obj, "privateAppDefaultsVersion").unwrap_or(0);
@@ -2691,14 +2705,23 @@ impl<'de> Deserialize<'de> for AppSettings {
         if let Some(x) = decode_field::<usize>(obj, "maxAssociations") {
             s.max_associations = x.min(20);
         }
-        if let Some(x) = decode_field(obj, "autoLearnCorrections") {
-            s.auto_learn_corrections = x;
+        if let Some(x) = decode_field(obj, "learnChosenHomophones") {
+            s.learn_chosen_homophones = x;
         }
         if let Some(x) = decode_field(obj, "learnFromEdits") {
             s.learn_from_edits = x;
         }
         if let Some(x) = decode_field(obj, "fixSoundAlikes") {
             s.fix_sound_alikes = x;
+        }
+        if let Some(x) = decode_field(obj, "useWindowContext") {
+            s.use_window_context = x;
+        }
+        if let Some(x) = decode_field(obj, "wordPackGroups") {
+            s.word_pack_groups = x;
+        }
+        if let Some(x) = decode_field(obj, "wordPackOff") {
+            s.word_pack_off = x;
         }
         if let Some(x) = decode_field(obj, "restoreClipboard") {
             s.restore_clipboard = x;

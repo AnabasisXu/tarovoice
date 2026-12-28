@@ -1,6 +1,6 @@
 //! Finds words that were heard almost right: "terroberg" for TaroBird, "gutuup" for GitHub.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::common_words::{CommonWords, WordKind};
 use crate::diff::TextDiff;
@@ -93,13 +93,13 @@ struct Term<'a> {
 }
 
 /// Words close to a lexicon term, unless they are words of their own.
-pub(crate) fn edits(text: &str, entries: &[LexiconEntry], words: &CommonWords, blocked: &[Span]) -> Vec<TextEditItem> {
-    let mut out = latin_edits(text, entries, words, blocked);
-    out.extend(chinese_edits(text, entries, words, blocked));
+pub(crate) fn edits(text: &str, entries: &[LexiconEntry], words: &CommonWords, blocked: &[Span], context: &crate::SpellingContext) -> Vec<TextEditItem> {
+    let mut out = latin_edits(text, entries, words, blocked, context);
+    out.extend(chinese_edits(text, entries, words, blocked, context));
     out
 }
 
-fn edit(original: &str, entry: &LexiconEntry, range: Span) -> TextEditItem {
+pub(crate) fn edit(original: &str, entry: &LexiconEntry, range: Span) -> TextEditItem {
     let reason = ui_text_fmt("读音和词库里的「{0}」很像", &[&entry.term]);
     let mut item = TextEditItem::new(
         "", EditKind::AliasCorrection, EditRisk::Medium, original, entry.term.as_str(), reason, true, None, false,
@@ -130,23 +130,57 @@ fn latin_words(text: &str) -> Vec<Span> {
         let before = start.checked_sub(1).map(|p| bytes[p]);
         let after = bytes.get(i).copied();
         let dotted = after == Some(b'.') && bytes.get(i + 1).is_some_and(u8::is_ascii_alphanumeric);
-        if !before.is_some_and(|b| joined(b) || b == b'.') && !after.is_some_and(joined) && !dotted {
+        // The halves of "doesn't" and "we've" are no words.
+        let head = text[..start].strip_suffix(['\'', '’']);
+        let tail = text[i..].strip_prefix(['\'', '’']).and_then(|s| s.strip_prefix('t'));
+        let half = head.is_some_and(|s| s.ends_with(|c: char| c.is_ascii_alphabetic()))
+            || tail.is_some_and(|s| !s.starts_with(|c: char| c.is_ascii_alphabetic()));
+        if !before.is_some_and(|b| joined(b) || b == b'.') && !after.is_some_and(joined) && !dotted && !half {
             out.push((start, i));
         }
     }
     out
 }
 
+pub(crate) fn one_homophone(a: &str, b: &str) -> bool {
+    a.chars().count() == 3 && b.chars().count() == 3
+        && PinyinHelper::is_pure_cjk(a) && PinyinHelper::is_pure_cjk(b)
+        && a.chars().zip(b.chars()).filter(|(x, y)| x != y).count() == 1
+        && PinyinHelper::compare_chinese_pinyin(a, b, false) == crate::pinyin::MatchQuality::Exact
+}
+
+/// One new homophone of a taught three-character name or its learned pronunciation.
+pub(crate) fn name_variant<'a>(heard: &str, entries: &'a [LexiconEntry], words: &CommonWords) -> Option<&'a LexiconEntry> {
+    let name = |s: &str| s.chars().count() == 3 && PinyinHelper::is_pure_cjk(s)
+        && s.chars().next().is_some_and(|c| crate::formatter::common_surnames().contains(&c));
+    if !name(heard) || words.contains(heard) { return None; }
+    if crate::formatter::PERSON_TITLES.contains(&heard.chars().skip(1).collect::<String>().as_str())
+        || heard.strip_suffix('者').is_some_and(|stem| words.contains(stem)) { return None; }
+    let mut candidate = None;
+    for entry in entries.iter().filter(|e| e.enabled) {
+        if entry.term == heard || entry.aliases.iter().chain(&entry.heard_as).any(|a| a == heard) { return None; }
+        if !name(&entry.term) { continue; }
+        let mut taught = entry.history_aliases.iter().filter(|a| entry.aliases.contains(a)).peekable();
+        let learned = taught.peek().is_some();
+        if !one_homophone(heard, &entry.term) && !taught.any(|s| one_homophone(heard, s)) { continue; }
+        if candidate.is_some() || !learned || rejects(entry, heard)
+            || ChineseFormatter::number_or_negation_risk(heard, &entry.term).is_some() { return None; }
+        candidate = Some(entry);
+    }
+    candidate
+}
+
 /// With no surrounding language, only correct a unique name the owner has taught.
 /// A learned pronunciation can corroborate a slightly more distant spelling.
 pub(crate) fn isolated_name(text: &str, entries: &[LexiconEntry], words: &CommonWords, blocked: &[Span]) -> Option<TextEditItem> {
     let heard = text.trim_matches(|c: char| c.is_whitespace() || ".,!?。，！？".contains(c));
-    if !(6..=32).contains(&heard.len()) || !heard.bytes().all(|b| b.is_ascii_alphabetic()) || words.contains(heard) {
-        return None;
-    }
     let start = text.find(heard)?;
     let span = (start, start + heard.len());
     if blocked.iter().any(|b| b.0 < span.1 && span.0 < b.1) { return None; }
+    if let Some(name) = name_variant(heard, entries, words) { return Some(edit(heard, name, span)); }
+    if !(6..=32).contains(&heard.len()) || !heard.bytes().all(|b| b.is_ascii_alphabetic()) || words.contains(heard) {
+        return None;
+    }
     let key = letters(heard);
     let mut found = None;
     for entry in entries.iter().filter(|e| e.enabled) {
@@ -170,7 +204,7 @@ pub(crate) fn isolated_name(text: &str, entries: &[LexiconEntry], words: &Common
     found.map(|e| edit(heard, e, span))
 }
 
-fn latin_edits(text: &str, entries: &[LexiconEntry], words: &CommonWords, blocked: &[Span]) -> Vec<TextEditItem> {
+fn latin_edits(text: &str, entries: &[LexiconEntry], words: &CommonWords, blocked: &[Span], context: &crate::SpellingContext) -> Vec<TextEditItem> {
     let tokens = latin_words(text);
     if tokens.is_empty() {
         return Vec::new();
@@ -204,8 +238,9 @@ fn latin_edits(text: &str, entries: &[LexiconEntry], words: &CommonWords, blocke
                 continue;
             }
             let heard = &text[span.0..span.1];
-            let Some(term) = best_match(heard, &spelled[i..i + size], &terms, &keys, words) else { continue };
-            if heard != term.entry.term {
+            let Some(term) = best_match(heard, &spelled[i..i + size], &terms, &keys, words, context) else { continue };
+            let repeated = context.rank(&term.entry.term) > 0 && spelled.contains(&term.entry.term.as_str());
+            if heard != term.entry.term && !repeated {
                 results.push(edit(heard, term.entry, span));
             }
             i += size;
@@ -227,6 +262,7 @@ pub(crate) fn is_camel(text: &str) -> bool {
 
 fn best_match<'t, 'a>(
     heard: &str, parts: &[&str], terms: &'t [Term<'a>], keys: &HashSet<&[u8]>, words: &CommonWords,
+    context: &crate::SpellingContext,
 ) -> Option<&'t Term<'a>> {
     let key = letters(heard);
     // Only the spacing or the capitals differ.
@@ -260,6 +296,7 @@ fn best_match<'t, 'a>(
     }
     let sound = fold(&key);
     let mut best: Option<(f64, &Term)> = None;
+    let mut tied = false;
     for term in terms {
         let gap = term.key.len().abs_diff(key.len());
         if term.sound.first() != sound.first()
@@ -272,11 +309,20 @@ fn best_match<'t, 'a>(
             continue;
         }
         let score = folded_distance(&key, &sound, &term.key, &term.sound);
-        if score <= limit(term.key.len()) && score < best.map_or(1.0, |b| b.0) {
-            best = Some((score, term));
+        if score > limit(term.key.len()) { continue; }
+        if let Some((prev, other)) = best {
+            if score > prev { continue; }
+            if score == prev {
+                let rank = context.rank(&term.entry.term);
+                let previous = context.rank(&other.entry.term);
+                if rank > 0 && rank == previous && term.entry.term != other.entry.term { tied = true; }
+                if rank <= previous { continue; }
+            }
         }
+        best = Some((score, term));
+        tied = false;
     }
-    best.map(|b| b.1)
+    if tied { None } else { best.map(|b| b.1) }
 }
 
 /// SwiftPM is not a misheard SwiftUI.
@@ -363,7 +409,7 @@ fn chinese_terms<'a>(entries: impl Iterator<Item = &'a LexiconEntry>) -> Vec<(&'
 
 /// Chinese names that sound the same. Two characters are easily another word,
 /// so they must also be left over when the sentence is split into words.
-fn chinese_edits(text: &str, entries: &[LexiconEntry], words: &CommonWords, blocked: &[Span]) -> Vec<TextEditItem> {
+fn chinese_edits(text: &str, entries: &[LexiconEntry], words: &CommonWords, blocked: &[Span], context: &crate::SpellingContext) -> Vec<TextEditItem> {
     let terms = chinese_terms(entries.iter());
     if terms.is_empty() || !PinyinHelper::contains_cjk(text) {
         return Vec::new();
@@ -371,7 +417,11 @@ fn chinese_edits(text: &str, entries: &[LexiconEntry], words: &CommonWords, bloc
     let spoken = Spoken::new(text, words);
     let known: HashSet<&str> = entries.iter().map(|e| e.term.as_str()).collect();
     let mut taken = blocked.to_vec();
-    let mut results = Vec::new();
+    // Same span only, keeping the longest-match order. An exact reading
+    // outranks a fuzzy reading even when the latter was visible in the window.
+    let mut results: Vec<TextEditItem> = Vec::new();
+    let mut choices: HashMap<Span, (usize, u8)> = HashMap::new();
+    let mut skipped = HashSet::new();
     for (entry, size) in terms {
         let want = readings(entry.term.chars());
         for (start, sounds) in spoken.sounds.windows(size).enumerate() {
@@ -385,16 +435,39 @@ fn chinese_edits(text: &str, entries: &[LexiconEntry], words: &CommonWords, bloc
             }
             let (heard, range) = (spoken.heard(start, size), spoken.range(start, size));
             if heard == entry.term || words.contains(heard) || known.contains(heard) || rejects(entry, heard)
+                || !owned(entry) && starts_or_ends_loosely(heard, &entry.term)
                 || ChineseFormatter::number_or_negation_risk(heard, &entry.term).is_some()
-                || taken.iter().any(|t| t.0 < range.1 && range.0 < t.1)
             {
                 continue;
             }
-            taken.push(range);
+            if size == 3 && !context.is_empty() {
+                let rank = context.rank(&entry.term);
+                let score = if fuzzy == 0 { 4 + rank } else { rank };
+                if let Some(&(i, old)) = choices.get(&range) {
+                    if score == old && rank > 0 && results[i].replacement != entry.term { skipped.insert(i); }
+                    if score <= old { continue; }
+                    skipped.insert(i);
+                } else {
+                    if taken.iter().any(|t| t.0 < range.1 && range.0 < t.1) { continue; }
+                    taken.push(range);
+                }
+                choices.insert(range, (results.len(), score));
+                if rank > 0 && text.contains(&entry.term) { skipped.insert(results.len()); }
+            } else {
+                if taken.iter().any(|t| t.0 < range.1 && range.0 < t.1) { continue; }
+                taken.push(range);
+            }
             results.push(edit(heard, entry, range));
         }
     }
-    results
+    if skipped.is_empty() { return results; }
+    results.into_iter().enumerate().filter_map(|(i, edit)| (!skipped.contains(&i)).then_some(edit)).collect()
+}
+
+/// 为服务 is a small word before another one, and not 微服务. The owner's own names may be anything.
+fn starts_or_ends_loosely(heard: &str, term: &str) -> bool {
+    let loose = |a: Option<char>, b: Option<char>| a != b && a.is_some_and(|c| PARTICLES.contains(c));
+    loose(heard.chars().next(), term.chars().next()) || loose(heard.chars().next_back(), term.chars().next_back())
 }
 
 // MARK: - Left for the polish model to decide
@@ -412,13 +485,17 @@ const MOST_HINTS: usize = 8;
 pub(crate) fn hints(text: &str, entries: &[LexiconEntry], words: &CommonWords, blocked: &[Span]) -> Vec<SoundHint> {
     // Ordinary words that ship with the app need no help, unless the owner added them.
     let terms = || entries.iter().filter(|e| e.enabled && (owned(e) || words.kind(&e.term) != Some(WordKind::Word)));
-    let known: HashSet<&str> = entries.iter().map(|e| e.term.as_str()).collect();
+    let known: HashSet<String> = entries.iter().map(|e| e.term.to_lowercase()).collect();
     let mut found: Vec<(f64, usize, SoundHint)> = Vec::new();
     let mut add = |entry: &LexiconEntry, score: f64, range: Span| {
         let heard = &text[range.0..range.1];
-        if heard != entry.term && !known.contains(heard) && !rejects(entry, heard)
+        // Someone who switches Llama off in the word pack does not mean Ollama.
+        let named = || crate::word_pack::WordPack::shared().is_some_and(|p| p.entry(heard).is_some());
+        if heard != entry.term && !known.contains(&heard.to_lowercase()) && !named() && !rejects(entry, heard)
             && !blocked.iter().any(|b| b.0 < range.1 && range.0 < b.1)
         {
+            // Only a few fit. What the owner taught comes before what shipped with the app.
+            let score = if owned(entry) { score } else { score + 1.0 };
             found.push((score, range.0, SoundHint { heard: heard.into(), meant: entry.term.clone() }));
         }
     };
@@ -469,6 +546,8 @@ pub(crate) fn hints(text: &str, entries: &[LexiconEntry], words: &CommonWords, b
         .filter(|t| (4..=32).contains(&t.key.len()))
         .collect();
     let tokens = if latin.is_empty() { Vec::new() } else { latin_words(text) };
+    // Between Chinese words "cloud" may well be Claude. In an English sentence it is a cloud.
+    let mixed = PinyinHelper::contains_cjk(text);
     for i in 0..tokens.len() {
         for size in 1..=3.min(tokens.len() - i) {
             let parts = &tokens[i..i + size];
@@ -478,11 +557,15 @@ pub(crate) fn hints(text: &str, entries: &[LexiconEntry], words: &CommonWords, b
                 continue;
             }
             let ordinary = parts.iter().all(|&(s, e)| words.contains(&text[s..e]));
+            // Laurie is a name already. Only the owner may have meant another one.
+            let as_heard = ordinary && (!mixed || size == 1 && words.kind(&text[span.0..span.1]) == Some(WordKind::Name));
             let sound = fold(&key);
-            for term in latin.iter().filter(|t| t.key != key && t.key.len().abs_diff(key.len()) <= 4) {
+            for term in latin.iter().filter(|t| t.key != key && (!as_heard || owned(t.entry)) && t.key.len().abs_diff(key.len()) <= 4) {
                 let score = folded_distance(&key, &sound, &term.key, &term.sound);
                 let most = if term.key.len() == 4 { 0.2 } else { 0.3 };
-                if score <= if ordinary { most } else { most + 0.1 } {
+                // The name is already there: "Studio" in "LM Studio" needs no advice.
+                let written = || text.match_indices(&term.entry.term).any(|(at, name)| at < span.1 && span.0 < at + name.len());
+                if score <= (if ordinary { most } else { most + 0.1 }) && !written() {
                     add(term.entry, score, span);
                 }
             }

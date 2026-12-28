@@ -5,6 +5,8 @@ import QingYuCore
 /// Pictures have no display link: they show one moment.
 @MainActor enum PearlPose {
     static var still = false
+    /// The moment to show, for the moving picture on the homepage.
+    static var moment: PearlMotion?
 }
 
 /// The ball with its shadow, and the ground around it that carries the voice outward.
@@ -42,7 +44,7 @@ struct PearlView: View {
 
     private func picture(_ look: PearlLiveView.Look, _ size: CGSize) -> CGImage? {
         guard size.width > 4, size.height > 4 else { return nil }
-        let motion = PearlMotion.posed(voice)
+        let motion = still ? .posed(voice) : PearlPose.moment ?? .posed(voice)
         return PearlRenderer.shared?.still(motion, PearlLiveView.uniforms(motion, look, size, max(2, scale)), scale: max(2, scale))
     }
 }
@@ -61,7 +63,7 @@ extension AppViewModel {
     }
 }
 
-/// Nothing but the ball. It is the button: on the first page for the practice area, in the panel for every app.
+/// Nothing but the ball. It is the button: on the first page for that page, in the panel for every app.
 struct PearlStage: View {
     @ObservedObject var viewModel: AppViewModel
     var compact = false
@@ -73,30 +75,27 @@ struct PearlStage: View {
             if compact, viewModel.hudMode.isTranscribing { viewModel.cancelTranscription() } else { viewModel.toggleRecording(inSandbox: !compact) }
         } label: {
             ZStack(alignment: .bottom) {
-                PearlView(radius: compact ? 40 : 58, y: (compact ? 50 : 84) + air, voice: viewModel.pearlVoice, reach: compact ? 1.15 : 2.1, loudness: viewModel.pearlLoudness)
+                PearlView(radius: compact ? 40 : 74, y: (compact ? 50 : 100) + air, voice: viewModel.pearlVoice, reach: compact ? 1.15 : 2.1, loudness: viewModel.pearlLoudness)
                     .padding(.top, -air)
                 VStack(spacing: compact ? 5 : 8) {
                     Text(caption)
                         .font(.qingYu(compact ? .action : .body)).tracking(InterfaceLanguage.active.resolved() == .chinese ? (compact ? 2 : 4) : 0)
                         .foregroundStyle(QingYuTheme.inkSecondary)
-                    HStack(spacing: 7) {
+                    if compact {
                         PearlKeycap(viewModel.settings.hotkeyTitle)
-                        if viewModel.hotkeyRegistrationFailed {
-                            if !compact { Text(uiText("快捷键不可用")).font(.qingYu(.caption)).foregroundStyle(QingYuTheme.warning) }
-                        } else if !compact {
-                            Text(uiText("在别的应用里按这个键")).font(.qingYu(.caption)).foregroundStyle(QingYuTheme.inkTertiary)
-                        }
+                    } else {
+                        Text(uiText("说完留在这一页")).font(.qingYu(.caption)).foregroundStyle(QingYuTheme.inkTertiary)
                     }
                 }
                 .padding(.bottom, compact ? 6 : 10)
             }
-            .frame(height: compact ? 156 : 236)
+            .frame(height: compact ? 156 : 270)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(viewModel.recorder.isRecording ? uiText("结束听写") : uiText("开始听写"))
         .accessibilityValue(caption)
-        .help(compact ? "" : uiText("在试写区录音，使用当前选择的识别引擎"))
+        .help(compact ? "" : uiText("说完的文字会出现在下面，不会打进别的应用"))
     }
 
     private var caption: String {
@@ -246,7 +245,7 @@ struct PearlRecording: View {
 
     private var place: some View {
         Image(systemName: location.symbolName).font(.qingYu(.caption))
-            .foregroundStyle(location == .cloud ? QingYuTheme.warning : QingYuTheme.inkTertiary)
+            .foregroundStyle(location == .cloud ? QingYuTheme.accent : QingYuTheme.inkTertiary)
             .accessibilityLabel(location.label)
             .help(hint.isEmpty ? location.detailLabel : hint)
     }
@@ -301,13 +300,9 @@ struct PearlGallery: View {
     @ObservedObject var viewModel: AppViewModel
 
     var body: some View {
-        SectionCard {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text(uiText("珠")).font(.qingYu(.section, weight: .semibold)).foregroundStyle(QingYuTheme.ink)
-                    Spacer()
-                    Text(uiText("和手机版同一颗珠，八种颜色")).font(.qingYu(.note)).foregroundStyle(QingYuTheme.inkTertiary)
-                }
+        VStack(alignment: .leading, spacing: 14) {
+            PartTitle(uiText("颜色"))
+            SectionCard(padding: 14) {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 8), spacing: 4) {
                     ForEach(PearlColour.allCases) { colour in
                         let on = viewModel.settings.palette == .pearl && viewModel.settings.pearl == colour
@@ -319,9 +314,10 @@ struct PearlGallery: View {
                         }
                     }
                 }
-                if viewModel.settings.palette == .pearl {
-                    Divider().overlay(QingYuTheme.border).padding(.vertical, 8)
-                    Text(uiText("说话时桌面上显示")).font(.qingYu(.action, weight: .medium)).foregroundStyle(QingYuTheme.inkSecondary)
+            }
+            if viewModel.settings.palette == .pearl {
+                PartTitle(uiText("说话时桌面上显示")).padding(.top, 6)
+                SectionCard(padding: 14) {
                     HStack(spacing: 8) {
                         ForEach(RecordingLook.allCases) { look in
                             tile(look.title, on: viewModel.settings.recordingLook == look) {
@@ -369,15 +365,18 @@ struct PearlButtons: ViewModifier {
 }
 
 struct PearlKeyButton: ButtonStyle {
+    /// The one key of a row to press next, in the pearl's own light.
+    var lit = false
     @Environment(\.controlSize) private var size
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 8.5, style: .continuous)
         configuration.label
-            .font(.qingYu(.action, weight: .medium)).lineLimit(1)
-            .foregroundStyle(QingYuTheme.ink)
+            .font(.qingYu(.action, weight: lit ? .semibold : .medium)).lineLimit(1)
+            .foregroundStyle(lit ? QingYuTheme.primaryInk : QingYuTheme.ink)
             .padding(.horizontal, 12).frame(minHeight: size == .large || size == .extraLarge ? 30 : 25)
-            .background(PorcelainGround(shape: RoundedRectangle(cornerRadius: 8.5, style: .continuous)))
+            .background { if lit { shape.fill(QingYuTheme.primaryFill) } else { PorcelainGround(shape: shape) } }
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .opacity(enabled ? 1 : 0.45)
             .contentShape(Rectangle())

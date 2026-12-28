@@ -11,10 +11,10 @@ private extension LexiconEntry {
     }
 }
 
-/// How it learns and predicts, all in the open, and under it the words: one folded line for each kind, with a few of its
-/// words to recognize it by. A search goes through all of them.
+/// How it learns and predicts, all in the open, and under it the words: one folded line for each kind.
+/// A search goes through all of them.
 struct LexiconView: View {
-    private enum Fold: Hashable { case words(LexiconCategory), rules }
+    private enum Fold: Hashable { case words(LexiconCategory), pack, rules }
 
     @ObservedObject var viewModel: AppViewModel
     @State private var open: Set<Fold> = []
@@ -27,6 +27,7 @@ struct LexiconView: View {
     @FocusState private var searchFocused: Bool
     @FocusState private var listFocused: Bool
 
+    private static let wordsID = "words"
     /// The owner's own words first.
     private static let kinds: [LexiconCategory] = [.custom] + LexiconCategory.allCases.filter { $0 != .custom }
 
@@ -44,6 +45,15 @@ struct LexiconView: View {
         guard !showConflictsOnly else { return [] }
         return rules.filter { $0.trigger.localizedCaseInsensitiveContains(query) || $0.suggestion.localizedCaseInsensitiveContains(query) }
     }
+    private var packGroups: [WordPack.Group] { WordPack.shared?.groups ?? [] }
+    /// Words of the pack the owner has no entry for, so none is listed twice.
+    private var foundPackWords: [(group: WordPack.Group, term: String)] {
+        guard !showConflictsOnly, !query.isEmpty else { return [] }
+        let own = Set(viewModel.entries.map { $0.term.lowercased() })
+        return packGroups.filter(viewModel.settings.usesWordPack).flatMap { group in
+            group.entries.filter { $0.term.localizedCaseInsensitiveContains(query) && !own.contains($0.term.lowercased()) }.map { (group, $0.term) }
+        }
+    }
     /// What the arrow keys walk through.
     private var visibleEntries: [LexiconEntry] {
         isSearching ? foundEntries : Self.kinds.filter { open.contains(.words($0)) }.flatMap { viewModel.store.searchEntries(query: "", category: $0) }
@@ -53,20 +63,14 @@ struct LexiconView: View {
         let conflicts = viewModel.store.conflictEntryIDs()
         VStack(spacing: 0) {
             titleBar
-            searchField.padding(.horizontal, 24).padding(.top, 8).padding(.bottom, 10)
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
-                        if isSearching {
-                            if showConflictsOnly { conflictBanner }
-                            results(conflicts)
-                        } else {
-                            part(uiText("行为联想"))
-                            LearningCard(viewModel: viewModel)
-                            part(uiText("词库")).padding(.top, 6)
-                            conflictBanner
-                            words(conflicts)
-                        }
+                        PartTitle(uiText("行为联想"))
+                        LearningCard(viewModel: viewModel)
+                        PartTitle(uiText("词库")) { searchField }.padding(.top, 6).id(Self.wordsID)
+                        conflictBanner
+                        if isSearching { results(conflicts) } else { words(conflicts) }
                         if !visibleEntries.isEmpty {
                             Text(uiText("指向或选中一行，可置顶、编辑、删除 · ↑↓ 选择 · 回车编辑 · ⌘N 新建 · ⌘Z 撤销"))
                                 .font(.qingYu(.caption))
@@ -74,8 +78,9 @@ struct LexiconView: View {
                                 .padding(.horizontal, 16)
                         }
                     }
-                    .pageMargins(top: 6)
+                    .pageMargins(top: 12)
                 }
+                .onChange(of: isSearching) { _, now in if now { proxy.scrollTo(Self.wordsID, anchor: .top) } }
                 .focusable()
                 .focused($listFocused)
                 // The selected row shows where the keys go. The system ring would frame the whole list.
@@ -171,34 +176,11 @@ struct LexiconView: View {
     }
 
     private var searchField: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .foregroundStyle(QingYuTheme.inkTertiary)
-            TextField(uiText("搜索词条、拼音、首字母或别名  ⌘F"), text: $searchText)
-                .textFieldStyle(.plain)
-                .font(.qingYu(.body))
-                .focused($searchFocused)
-                .onSubmit {
-                    viewModel.selectedLexiconID = visibleEntries.first?.id
-                    listFocused = true
-                }
-                .accessibilityLabel(uiText("搜索词库词条"))
-            if !searchText.isEmpty {
-                Button {
-                    searchText = ""
-                } label: {
-                    Label(uiText("清除"), systemImage: "xmark.circle.fill")
-                        .labelStyle(.iconOnly)
-                        .foregroundStyle(QingYuTheme.inkTertiary)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(uiText("清除搜索词"))
-            }
+        SearchField(prompt: uiText("搜索词条、拼音、首字母或别名  ⌘F"), name: uiText("搜索词库词条"), text: $searchText, focus: $searchFocused) {
+            viewModel.selectedLexiconID = visibleEntries.first?.id
+            listFocused = true
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(QingYuTheme.surface))
-        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(searchFocused ? QingYuTheme.accent : QingYuTheme.border, lineWidth: 1))
+        .frame(width: 330)
         .background {
             // Hidden shortcut helper for ⌘F
             Button("") { searchFocused = true }
@@ -252,15 +234,23 @@ struct LexiconView: View {
                     let entries = viewModel.store.searchEntries(query: "", category: kind)
                     let isOpen = open.contains(.words(kind))
                     if kind != firstKind { SettingRowDivider() }
-                    FoldRow(kind.title, icon: kind.symbolName, count: entries.count, sample: entries.prefix(8).map(\.term), isOpen: isOpen) { toggle(.words(kind)) }
+                    FoldRow(kind.title, icon: kind.symbolName, count: entries.count, isOpen: isOpen) { toggle(.words(kind)) }
                     if isOpen {
                         ForEach(entries) { lexiconRow($0, hasConflict: conflicts.contains($0.id)).id($0.id) }
                         Color.clear.frame(height: 8)
                     }
                 }
                 if firstKind != nil { SettingRowDivider() }
-                FoldRow(uiText("联想与短语"), icon: "sparkles.rectangle.stack", count: rules.count,
-                        sample: Array(rules.map(\.trigger).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }.prefix(6)), isOpen: open.contains(.rules)) { toggle(.rules) }
+                if !packGroups.isEmpty {
+                    let count = packGroups.filter(viewModel.settings.usesWordPack).reduce(0) { $0 + $1.entries.count }
+                    FoldRow(uiText("官方词包"), icon: "shippingbox", count: count, note: uiText("跟清语一起更新，你自己的词优先"), isOpen: open.contains(.pack)) { toggle(.pack) }
+                    if open.contains(.pack) {
+                        ForEach(packGroups) { packRow($0) }
+                        Color.clear.frame(height: 8)
+                    }
+                    SettingRowDivider()
+                }
+                FoldRow(uiText("联想与短语"), icon: "sparkles.rectangle.stack", count: rules.count, isOpen: open.contains(.rules)) { toggle(.rules) }
                 if open.contains(.rules) {
                     PredictionTrial(viewModel: viewModel).padding(.leading, FoldRow.inset).padding(.trailing, 16).padding(.bottom, 8)
                     NewRuleRow { viewModel.saveAssociation($0) }
@@ -271,19 +261,13 @@ struct LexiconView: View {
         }
     }
 
-    private func part(_ title: String) -> some View {
-        Text(title).font(.qingYu(.section, weight: .semibold)).foregroundStyle(QingYuTheme.ink)
-            .padding(.leading, 2).padding(.bottom, -4)
-            .accessibilityAddTraits(.isHeader)
-    }
-
     private var firstKind: LexiconCategory? { Self.kinds.first { kind in viewModel.entries.contains { $0.category == kind } } }
 
     private func results(_ conflicts: Set<UUID>) -> some View {
         SectionCard(padding: 0) {
             LazyVStack(spacing: 0) {
-                let (entries, rules) = (foundEntries, foundRules)
-                if entries.isEmpty, rules.isEmpty {
+                let (entries, rules, pack) = (foundEntries, foundRules, foundPackWords)
+                if entries.isEmpty, rules.isEmpty, pack.isEmpty {
                     VStack(spacing: 8) {
                         Text(showConflictsOnly ? uiText("当前没有冲突词条") : uiText("没有匹配的词条"))
                             .font(.qingYu(.section, weight: .medium))
@@ -298,6 +282,8 @@ struct LexiconView: View {
                 ForEach(entries) { lexiconRow($0, hasConflict: conflicts.contains($0.id), kind: $0.category.title).id($0.id) }
                 if !entries.isEmpty, !rules.isEmpty { SettingRowDivider().padding(.vertical, 4) }
                 ForEach(rules) { ruleRow($0) }
+                if !pack.isEmpty, !entries.isEmpty || !rules.isEmpty { SettingRowDivider().padding(.vertical, 4) }
+                ForEach(pack, id: \.term) { packWordRow($0.term, in: $0.group) }
             }
             .padding(.vertical, 6)
         }
@@ -450,6 +436,45 @@ struct LexiconView: View {
         .buttonStyle(.plain)
         .help(title)
         .accessibilityLabel(accessibility)
+    }
+
+    // MARK: Word pack
+
+    /// A group, what is in it, and whether it is used.
+    private func packRow(_ group: WordPack.Group) -> some View {
+        packLine(group.title, isOn: viewModel.settings.usesWordPack(group),
+                 set: { viewModel.settings.wordPackGroups[group.id] = $0; viewModel.persistSettings() }) {
+            Text(group.entries.prefix(12).map(\.term).joined(separator: uiText("、")))
+                .font(.qingYu(.action)).foregroundStyle(QingYuTheme.inkSecondary).lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Text(uiText("\(group.entries.count) 个")).font(.qingYu(.caption)).foregroundStyle(QingYuTheme.inkTertiary).fixedSize()
+        }
+    }
+
+    private func packWordRow(_ term: String, in group: WordPack.Group) -> some View {
+        packLine(term, isOn: !viewModel.settings.wordPackOff.contains(term),
+                 set: { viewModel.store.setWordPack(term, on: $0); viewModel.syncFromStore() }) {
+            Spacer(minLength: 0)
+            Text(uiText("官方词包") + " · " + group.title).font(.qingYu(.caption)).foregroundStyle(QingYuTheme.inkTertiary).fixedSize()
+        }
+    }
+
+    private func packLine(_ title: String, isOn: Bool, set: @escaping @MainActor @Sendable (Bool) -> Void, @ViewBuilder about: () -> some View) -> some View {
+        HStack(spacing: 12) {
+            HStack(spacing: 12) {
+                Text(title).font(.qingYu(.body, weight: .medium)).foregroundStyle(QingYuTheme.ink).lineLimit(1)
+                    .frame(width: 160, alignment: .leading)
+                about()
+            }
+            .opacity(isOn ? 1 : 0.6)
+            Toggle("", isOn: Binding(get: { isOn }, set: set))
+                .labelsHidden()
+                .toggleStyle(QingYuSwitch())
+                .controlSize(.mini)
+                .accessibilityLabel(uiText("启用「\(title)」"))
+        }
+        .padding(.leading, FoldRow.inset).padding(.trailing, 16)
+        .frame(minHeight: 38)
     }
 
     // MARK: Predictions

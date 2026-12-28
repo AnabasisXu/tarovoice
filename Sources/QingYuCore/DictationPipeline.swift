@@ -401,7 +401,7 @@ public final class DictationPipeline {
     public func processAudioFile(
         url: URL,
         audioDurationMs: Int = 0,
-        activeAppName: String = uiText("沙盒试写区"),
+        activeAppName: String = uiText("清语首页"),
         activeBundleID: String = "local.qingyu.sandbox",
         target: FocusTarget? = nil,
         sceneOverride: SceneMode? = nil
@@ -433,7 +433,7 @@ public final class DictationPipeline {
         let timeoutSeconds = action == nil ? timeoutSeconds : max(timeoutSeconds, DictationAction.timeoutSeconds(for: rawText))
         guard !isPrivateApp(bundleID: activeBundleID) else { return nil }
         let settings = store.settings
-        let entries = store.entries
+        let entries = store.words
         let endpoint = settings.effectiveRewriteEndpoint(for: settings.rewritePresetID)
         let local = URL(string: endpoint).map(EngineEndpoint.loopback) == true
         let prepTask = Task.detached(priority: .userInitiated) {
@@ -466,12 +466,13 @@ public final class DictationPipeline {
             && store.settings.rewriteTriggerMode == .always && isRewriteConfigured()
     }
 
-    /// Sends the corrected words and nothing around them. Unchanged when the model does not answer.
+    /// Sends the corrected words and nothing around them.
     public func judge(_ pairs: [EditPair]) async -> [EditPair] {
         let open = pairs.filter { !$0.reverts }
         guard modelReadsDictations, !open.isEmpty, let words = CommonWords.shared else { return pairs }
-        guard let reply = try? await makeOpenAIRewriter().answer(WordJudge.messages(for: open), timeout: 10) else { return pairs }
-        return WordJudge.apply(reply, to: pairs, words: words) ?? pairs
+        let reply = try? await makeOpenAIRewriter().answer(WordJudge.messages(for: open), timeout: 10)
+        return reply.flatMap { WordJudge.apply($0, to: pairs, words: words) }
+            ?? WordJudge.unanswered(pairs, entries: store.entries)
     }
 
     /// Builds a formatted session using only local rules (plus an optional precomputed LLM text).
@@ -481,7 +482,7 @@ public final class DictationPipeline {
         asrLatencyMs: Int = 0,
         asrEngineLabel: String = uiText("本地模拟"),
         engineLocation: EngineLocation = .simulated,
-        activeAppName: String = uiText("沙盒试写区"),
+        activeAppName: String = uiText("清语首页"),
         activeBundleID: String = "local.qingyu.sandbox",
         target: FocusTarget? = nil,
         sceneOverride: SceneMode? = nil,
@@ -492,17 +493,20 @@ public final class DictationPipeline {
         polishRejected: Bool = false,
         llmStatusNote: String? = nil,
         action: DictationAction? = nil,
+        spellingContext: SpellingContext = .init(),
         sessionID: UUID = UUID()
     ) async -> CandidateSession {
         let activeBundleID = target?.bundleID ?? activeBundleID
         let settings = store.settings
         let effectiveScene = self.effectiveScene(requested: sceneOverride, activeAppName: activeAppName, activeBundleID: activeBundleID)
         let privateApp = isPrivateApp(bundleID: activeBundleID)
+        let context = !privateApp && settings.useWindowContext && settings.fixSoundAlikes && action?.language == nil
+            ? spellingContext : SpellingContext()
         let cleanExternal = privateApp ? nil : externalPolishedText?.trimmingCharacters(in: .whitespacesAndNewlines)
         let effectiveExternal = (cleanExternal?.isEmpty == false) ? cleanExternal : nil
 
         let start = Date()
-        let entries = store.entries
+        let entries = store.words, own = store.entries
         let rules = store.associations
         let history = privateApp ? [] : store.history
         let (formatted, associations) = await Task.detached(priority: .userInitiated) { [effectiveExternal] in
@@ -512,13 +516,14 @@ public final class DictationPipeline {
                 settings: settings,
                 entries: entries,
                 externalPolishedText: effectiveExternal,
-                action: action
+                action: action,
+                context: context
             )
             let associations = settings.enableAssociations
                 ? ChineseFormatter.predictAssociations(
                     for: formatted.primaryText,
                     rules: rules,
-                    entries: entries,
+                    entries: own,
                     history: history,
                     limit: settings.maxAssociations
                 )
@@ -527,7 +532,7 @@ public final class DictationPipeline {
         }.value
         let ruleMs = max(1, Int(Date().timeIntervalSince(start) * 1000))
 
-        return CandidateSession(
+        var session = CandidateSession(
             id: sessionID,
             rawText: rawText,
             editedText: formatted.primaryText,
@@ -558,6 +563,8 @@ public final class DictationPipeline {
             llmStatusNote: llmStatusNote,
             action: action
         )
+        session.spellingContext = context
+        return session
     }
 
     public func buildSession(
@@ -566,7 +573,7 @@ public final class DictationPipeline {
         asrLatencyMs: Int = 0,
         asrEngineLabel: String = uiText("本地模拟"),
         engineLocation: EngineLocation = .simulated,
-        activeAppName: String = uiText("沙盒试写区"),
+        activeAppName: String = uiText("清语首页"),
         activeBundleID: String = "local.qingyu.sandbox",
         target: FocusTarget? = nil,
         sceneOverride: SceneMode? = nil,
@@ -635,6 +642,7 @@ public final class DictationPipeline {
             polishRejected: session.polishRejected,
             llmStatusNote: session.llmStatusNote,
             action: session.action,
+            spellingContext: session.spellingContext,
             sessionID: session.id
         )
     }

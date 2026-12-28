@@ -28,11 +28,14 @@ pub struct EditPair {
     pub declined: bool,
     /// The user corrected a previous learned substitution of this very source.
     pub replacing: Option<String>,
+    /// 的, 在 or 看 changed, or a single character. That is this sentence's grammar, and a rule for every other
+    /// sentence would do harm. However often it is repeated, only the model can say that it is a name.
+    pub grammar: bool,
 }
 
 impl EditPair {
     pub fn new(from: impl Into<String>, to: impl Into<String>, certain: bool) -> Self {
-        Self { from: from.into(), to: to.into(), certain, reverts: false, ordinary: false, declined: false, replacing: None }
+        Self { from: from.into(), to: to.into(), certain, reverts: false, ordinary: false, declined: false, replacing: None, grammar: false }
     }
 
     fn back(from: impl Into<String>, to: impl Into<String>) -> Self {
@@ -46,6 +49,8 @@ struct Hunk {
     new: String,
     left: String,
     right: String,
+    /// Nothing stands before it, or the end of a sentence.
+    opens: bool,
 }
 
 /// `with_model`: a polish model reads every sentence, so ordinary words that were meant as a name are worth knowing.
@@ -55,7 +60,8 @@ pub fn edit_pairs(
     if let Some(pair) = repair(before, after, raw, entries) { return vec![pair]; }
     let mut found = extract(before, after, entries, words);
     found.retain(|p| {
-        with_model || !p.ordinary || !PinyinHelper::is_pure_cjk(&p.from) || entries.iter().any(|e| e.term == p.to)
+        with_model || !p.grammar
+            && (!p.ordinary || !PinyinHelper::is_pure_cjk(&p.from) || entries.iter().any(|e| e.term == p.to))
     });
     // The same field may be corrected again after an earlier settle.
     if raw == before && found.len() == 1 && !found[0].reverts && !found[0].ordinary {
@@ -162,9 +168,32 @@ pub(crate) fn ordinary(text: &str, words: &CommonWords) -> bool {
             && parts.iter().any(|p| GLUE.contains(&p.to_lowercase().as_str()))
 }
 
+/// 在深圳 to 来深圳, 哪里看 to 哪里开, 去 to G: true of one sentence, wrong in the next.
+/// 王以安 to 王亦安 and 将寻 to 江寻 are people, so a surname in front makes the difference.
+pub(crate) fn is_grammar(from: &str, to: &str, words: &CommonWords) -> bool {
+    let (a, b): (Vec<char>, Vec<char>) = (from.chars().collect(), to.chars().collect());
+    if a.len() == 1 || b.len() == 1 {
+        return true;
+    }
+    if !PinyinHelper::is_pure_cjk(from) || !PinyinHelper::is_pure_cjk(to) || a.len() != b.len() {
+        return false;
+    }
+    if b.len() <= 3 && crate::formatter::common_surnames().contains(&b[0])
+        && !PARTICLES.contains(b[0]) && !words.contains(from) && !words.contains(to)
+    {
+        return false;
+    }
+    let small = |c: char| PARTICLES.contains(c) || c == '地' || c == '得';
+    // 商会 to 尚绘 changes more than its 会.
+    a.iter().zip(&b).all(|(&a, &b)| a == b || small(a) || small(b))
+}
+
 /// Whether a rule from earlier would not be learned like this today: 际测试之 was cut out of the middle of a sentence,
 /// 大球不错 took a remark along, and GUI means something else to most people.
 pub(crate) fn looks_odd(alias: &str, term: &str, words: &CommonWords) -> bool {
+    if is_grammar(alias, term, words) {
+        return true;
+    }
     let size = alias.chars().count();
     let sounds = || plausible(alias, term, false);
     if !PinyinHelper::is_pure_cjk(alias) || !PinyinHelper::is_pure_cjk(term) || size != term.chars().count() {
@@ -178,7 +207,21 @@ pub(crate) fn looks_odd(alias: &str, term: &str, words: &CommonWords) -> bool {
 
 /// The whole words around a change that the owner made in the history. None when it is no misheard word.
 pub(crate) fn whole_words(old: &str, new: &str, left: &str, right: &str) -> Option<(String, String)> {
-    let pair = chinese_pair(old, new, left, right, &[], CommonWords::shared()?).filter(|p| !p.ordinary)?;
+    let words = CommonWords::shared()?;
+    // A following word such as 负责 does not belong to the corrected name.
+    if old.chars().count() == 1 && new.chars().count() == 1
+        && new.starts_with(|c| crate::formatter::common_surnames().contains(&c))
+        && (left.chars().next_back().is_none_or(|c| c.is_whitespace() || "。，！？、,.!?给请让找由是叫问和跟".contains(c))
+            || left.ends_with("联系") || left.ends_with("通知")) {
+        let suffix: String = right.chars().take(2).collect();
+        let following: String = right.chars().skip(2).take(2).collect();
+        let from = format!("{old}{suffix}");
+        let to = format!("{new}{suffix}");
+        if suffix.chars().count() == 2 && PinyinHelper::is_pure_cjk(&suffix) && !words.contains(&suffix)
+            && !crate::formatter::PERSON_TITLES.contains(&suffix.as_str()) && !words.contains(&from)
+            && !words.contains(&to) && words.contains(&following) && !risky(&from, &to) { return Some((from, to)); }
+    }
+    let pair = chinese_pair(old, new, left, right, &[], words).filter(|p| !p.ordinary)?;
     Some((pair.from, pair.to))
 }
 
@@ -202,7 +245,7 @@ fn starts_upper(s: &str) -> bool {
 fn split(before: &str, after: &str, words: &CommonWords) -> Vec<Hunk> {
     let parts = TextDiff::diff(before, after);
     let mut hunks = Vec::new();
-    let (mut old, mut new, mut left) = (String::new(), String::new(), "");
+    let (mut old, mut new, mut left, mut seen) = (String::new(), String::new(), "", String::new());
     for (i, part) in parts.iter().enumerate() {
         match part.kind {
             DiffSegmentKind::Deleted => old += &part.text,
@@ -216,17 +259,20 @@ fn split(before: &str, after: &str, words: &CommonWords) -> Vec<Hunk> {
                     continue;
                 }
                 // 时光级 became 拾光集: one name, though its middle was heard right.
-                if changed && single_name(&old, &new, &part.text, &parts[i + 1..]) {
+                if changed && single_name(&old, &new, &part.text, &parts[i + 1..], false) {
                     old += &part.text;
                     new += &part.text;
                     continue;
                 }
+                let opens = starts_sentence(&seen);
+                seen = format!("{seen}{new}{}", part.text);
                 if changed {
                     hunks.push(Hunk {
                         old: std::mem::take(&mut old),
                         new: std::mem::take(&mut new),
                         left: left.into(),
                         right: part.text.clone(),
+                        opens,
                     });
                 }
                 left = &part.text;
@@ -234,7 +280,7 @@ fn split(before: &str, after: &str, words: &CommonWords) -> Vec<Hunk> {
         }
     }
     if !old.is_empty() || !new.is_empty() {
-        hunks.push(Hunk { old, new, left: left.into(), right: String::new() });
+        hunks.push(Hunk { old, new, left: left.into(), right: String::new(), opens: starts_sentence(&seen) });
     }
     hunks
 }
@@ -251,12 +297,19 @@ fn next_change(rest: &[DiffSegment]) -> (String, String) {
     (next(DiffSegmentKind::Deleted), next(DiffSegmentKind::Inserted))
 }
 
-fn single_name(old: &str, new: &str, middle: &str, rest: &[DiffSegment]) -> bool {
+pub(crate) fn single_name(old: &str, new: &str, middle: &str, rest: &[DiffSegment], history: bool) -> bool {
     let size = |s: &str| s.chars().count();
     let even = |a: &str, b: &str| size(a) == size(b) && PinyinHelper::is_pure_cjk(a) && PinyinHelper::is_pure_cjk(b);
+    if size(middle) != 1 || !PinyinHelper::is_pure_cjk(middle) || PARTICLES.contains(middle)
+        || !even(old, new) { return false; }
     let (next_old, next_new) = next_change(rest);
-    size(middle) == 1 && PinyinHelper::is_pure_cjk(middle) && !PARTICLES.contains(middle)
-        && even(old, new) && even(&next_old, &next_new) && size(old) + size(&next_old) < 6
+    if !even(&next_old, &next_new) || size(old) + size(&next_old) >= 6 { return false; }
+    if !history { return true; }
+    // Keep independent phrase edits separate in the history editor.
+    if size(old) != 1 || size(&next_old) != 1 { return false; }
+    let from = format!("{old}{middle}{next_old}");
+    let to = format!("{new}{middle}{next_new}");
+    !risky(&from, &to) && plausible(&from, &to, false)
 }
 
 fn joins(old: &str, new: &str, rest: &[DiffSegment], words: &CommonWords) -> bool {
@@ -325,6 +378,10 @@ fn latin_pair(old: &str, new: &str, hunk: &Hunk, entries: &[LexiconEntry], words
             return (ours && !other).then(|| EditPair::back(&entry.term, new));
         }
     }
+    // "Taro Bird" is a name wherever it stands.
+    let before_name = hunk.right.strip_prefix(' ').is_some_and(starts_upper);
+    let starts = hunk.opens && hunk.old.starts_with(&old) && !before_name;
+    new = usual_spelling(&new, &old, starts, entries, words)?;
     // "Taro Bert" to "Taro Bird": the changed half alone would rewrite every Bert.
     if words.contains(&old) && starts_upper(&new) && !new.contains(' ') && !old.contains(' ') {
         let name = |w: &&str| is_latin_word(w) && starts_upper(w);
@@ -365,8 +422,10 @@ fn latin_pair(old: &str, new: &str, hunk: &Hunk, entries: &[LexiconEntry], words
         || entries.iter().any(|e| same(&e.term, &new));
     if !crosses && a == b {
         // Only the spelling changed. A capital at the start of a sentence is not a name.
+        // We had learned rust or RUSt, and the owner writes it another way now. That settles it.
         let camel = is_camel(&new);
-        return (camel || !all_words(&new_parts)).then(|| EditPair::new(old.as_str(), new.as_str(), camel));
+        let settled = camel || (!starts || new.starts_with(char::is_lowercase)) && entries.iter().any(|e| e.term == old && (was_taught(e) || e.aliases.contains(&new)));
+        return (settled || !all_words(&new_parts)).then(|| EditPair::new(old.as_str(), new.as_str(), settled));
     }
     if !plausible(&old, &new, named && !crosses && !familiar) {
         return None;
@@ -374,7 +433,8 @@ fn latin_pair(old: &str, new: &str, hunk: &Hunk, entries: &[LexiconEntry], words
     if !familiar {
         let short = PinyinHelper::contains_cjk(&old) && old.chars().count() < 3;
         let ordinary = !short && ordinary(&old, words);
-        return Some(EditPair { ordinary, ..EditPair::new(old.as_str(), new.as_str(), named && !short && !ordinary) });
+        let grammar = short && is_grammar(&old, &new, words);
+        return Some(EditPair { ordinary, grammar, ..EditPair::new(old.as_str(), new.as_str(), named && !short && !ordinary) });
     }
     // "skills" and "skill", "Linux" and "LinuxDo": longer, not misheard.
     if !named || a.starts_with(&b) || b.starts_with(&a) {
@@ -385,7 +445,137 @@ fn latin_pair(old: &str, new: &str, hunk: &Hunk, entries: &[LexiconEntry], words
     }
     let ordinary = ordinary(&old, words);
     let certain = old_parts.len() > 1 && !ordinary && !crosses;
-    Some(EditPair { ordinary, ..EditPair::new(old.as_str(), new.as_str(), certain) })
+    let grammar = is_grammar(&old, &new, words);
+    Some(EditPair { ordinary, grammar, ..EditPair::new(old.as_str(), new.as_str(), certain) })
+}
+
+/// The owner has corrected something into this word. It may also have been added by hand before that.
+pub(crate) fn was_taught(entry: &LexiconEntry) -> bool {
+    !entry.history_aliases.is_empty() || !entry.heard_as.is_empty()
+}
+
+/// RUS became RUSt, RUSK became RUSt: the owner typed small letters, or only took some away, and the capitals
+/// are left from what was heard. None when the owner typed a capital, or when only the first letter has one.
+/// Otherwise how many capitals are left, and how many small letters there are.
+pub(crate) fn kept_capitals(old: &str, new: &str) -> Option<(usize, usize)> {
+    if !is_latin_word(old) || !is_latin_word(new) || old.eq_ignore_ascii_case(new) {
+        return None;
+    }
+    let (a, b) = (old.as_bytes(), new.as_bytes());
+    let head = a.iter().zip(b).take_while(|(a, b)| a == b).count();
+    let tail = a[head..].iter().rev().zip(b[head..].iter().rev()).take_while(|(a, b)| a == b).count();
+    let kept = b.iter().filter(|c| c.is_ascii_uppercase()).count();
+    let shouted = !a.iter().any(u8::is_ascii_lowercase) || head == a.len() && a[head.saturating_sub(2)..].iter().all(u8::is_ascii_uppercase);
+    let typed_capital = b[head..b.len() - tail].iter().any(u8::is_ascii_uppercase);
+    (kept > 1 && shouted && !typed_capital).then(|| (kept, b.iter().filter(|c| c.is_ascii_lowercase()).count()))
+}
+
+#[derive(PartialEq)]
+enum Capitals {
+    None,
+    First,
+    All,
+    Mixed(String),
+}
+
+fn capitals(s: &str) -> Capitals {
+    let upper: String = s.chars().filter(|c| c.is_uppercase()).collect();
+    if upper.is_empty() {
+        Capitals::None
+    } else if upper.chars().count() == 1 && starts_upper(s) {
+        Capitals::First
+    } else if s.chars().any(char::is_lowercase) {
+        Capitals::Mixed(upper)
+    } else {
+        Capitals::All
+    }
+}
+
+/// Only capitals the owner typed say how a word is written. Those left from what was heard (RUS and RUSt,
+/// Githu and Github), and the one at the start of a sentence, do not: then it is written as in the lexicon,
+/// or else as it usually is: rust, London, GitHub.
+/// None for a word that was heard correctly: API and APIs, LLM and vLLM.
+pub(crate) fn usual_spelling(new: &str, old: &str, starts: bool, entries: &[LexiconEntry], words: &CommonWords) -> Option<String> {
+    let split = |s: &'_ str| s.split(' ').filter(|p| !p.is_empty()).map(str::to_owned).collect::<Vec<_>>();
+    let (heard, typed) = (split(old), split(new));
+    let whole = heard.concat();
+    let parts: Vec<(&str, &str)> = typed.iter().enumerate()
+        .map(|(i, b)| (if heard.len() == typed.len() { heard[i].as_str() } else { whole.as_str() }, b.as_str()))
+        .collect();
+    let opening = starts && parts.len() == 1;
+    let chosen = |a: &str, b: &str| {
+        if !is_latin_word(b) || a.eq_ignore_ascii_case(b) {
+            return true;
+        }
+        if kept_capitals(a, b).is_some() || capitals(a) == capitals(b) {
+            return false;
+        }
+        !(opening && capitals(b) == Capitals::First && words.kind(b) == Some(WordKind::Word))
+    };
+    // A spelling with small letters and leftover capitals that we learned ourselves proves nothing.
+    let doubtful = |e: &LexiconEntry, text: &str| {
+        e.term == text && was_taught(e) && is_camel(text) && text.chars().any(char::is_lowercase)
+    };
+    let known = |text: &str| entries.iter().find(|e| same(&e.term, text) && !doubtful(e, text)).map(|e| e.term.clone());
+    let usual = |a: &str, b: &str| {
+        if let Some(term) = known(b) {
+            return Some(term);
+        }
+        let listed = words.spelling(b);
+        if let Some((kept, small)) = kept_capitals(a, b).filter(|&(_, small)| small > 0) {
+            // LLM was heard correctly, and vLLM is something else.
+            if b.ends_with(a) && words.contains(a) {
+                return None;
+            }
+            if let Some(listed) = listed {
+                return Some(listed.to_owned());
+            }
+            if small >= kept || b.ends_with(a) {
+                return Some(b.to_owned());
+            }
+            if words.contains(a) || b.strip_prefix(a).is_some_and(|end| ["s", "es", "ed", "er", "ing"].contains(&end)) {
+                return None;
+            }
+            return Some(b[..1].to_owned() + &b[1..].to_lowercase());
+        }
+        let Some(listed) = listed else { return Some(b.to_owned()) };
+        // RAG and SAM are abbreviations, whatever else they are. A name may stand anywhere,
+        // but an ordinary word has its capital from the start of the sentence.
+        let typed = match (capitals(b), capitals(listed)) {
+            (Capitals::All, Capitals::None | Capitals::First) => b.len() <= 3,
+            (Capitals::First, Capitals::None) => !opening,
+            _ => false,
+        };
+        Some(if typed { b } else { listed }.to_owned())
+    };
+    if let [(a, b)] = parts[..] {
+        if b.strip_suffix('s') == Some(a) && capitals(a) == Capitals::All && words.contains(a) {
+            return None;
+        }
+    }
+    let changed = || parts.iter().filter(|(a, b)| a != b);
+    let open = changed().filter(|(a, b)| !chosen(a, b)).count();
+    if open == 0 {
+        return Some(new.to_owned());
+    }
+    if open == changed().count() {
+        if let Some(term) = known(new) {
+            return Some(term);
+        }
+    }
+    let one = |&(a, b): &(&str, &str)| if a == b || chosen(a, b) { Some(b.to_owned()) } else { usual(a, b) };
+    Some(parts.iter().map(one).collect::<Option<Vec<_>>>()?.join(" "))
+}
+
+/// "Rust", not "rust", "RUST" or "GitHub".
+pub(crate) fn capitalized(text: &str) -> bool {
+    let mut chars = text.chars();
+    chars.next().is_some_and(char::is_uppercase) && chars.all(char::is_lowercase)
+}
+
+/// Whether what comes after this text begins a sentence, and has its capital for that alone.
+pub(crate) fn starts_sentence(before: &str) -> bool {
+    before.trim_end_matches([' ', '"', '“', '‘']).chars().next_back().is_none_or(|c| ".!?。！？\n".contains(c))
 }
 
 /// V2 to V3 is a new version, not a correction.
@@ -407,6 +597,12 @@ const CONNECTORS: [&str; 58] = [
     "不错", "不好", "不行", "不能", "不要", "一样", "一点", "有点", "还好", "挺好", "很好", "需要", "应该", "可能", "觉得", "知道", "开始",
     "今天", "明天", "昨天", "后天", "上午", "下午", "晚上", "早上", "刚才", "刚刚",
 ];
+
+pub(crate) fn complete_name_change(pair: &EditPair) -> bool {
+    !pair.ordinary && pair.from.chars().next() == pair.to.chars().next()
+        && pair.to.chars().next().is_some_and(|c| crate::formatter::common_surnames().contains(&c))
+        && crate::sound_alike::one_homophone(&pair.from, &pair.to)
+}
 
 fn chinese_pair(old: &str, new: &str, left: &str, right: &str, entries: &[LexiconEntry], words: &CommonWords) -> Option<EditPair> {
     let (old, new): (Vec<char>, Vec<char>) = (old.chars().collect(), new.chars().collect());
@@ -452,6 +648,16 @@ fn chinese_pair(old: &str, new: &str, left: &str, right: &str, entries: &[Lexico
         (None, None) => {}
     }
 
+    // A common two-character word can hide the unchanged final character of a name.
+    if before.len() == 3 && hunk == (0..2) && words.contains(&text(&old)) && !PARTICLES.contains(before[2])
+        && crate::formatter::common_surnames().contains(&before[0])
+        && crate::formatter::common_surnames().contains(&after[0]) && !words.contains(&text(&new)) {
+        let (from, to) = (text(&before), text(&after));
+        if !words.contains(&from) && !words.contains(&to) && plausible(&from, &to, false) && !risky(&from, &to) {
+            return Some(EditPair::new(from, to, true));
+        }
+    }
+
     let segments = words.segments(&before);
     let mut span = hunk.clone();
     for s in segments.iter().filter(|s| s.start < hunk.end && hunk.start < s.end) {
@@ -485,7 +691,7 @@ fn chinese_pair(old: &str, new: &str, left: &str, right: &str, entries: &[Lexico
         return None;
     }
     let certain = span.len() >= 3 && !known(&before[span]);
-    Some(EditPair { ordinary: words.contains(&from), ..EditPair::new(from, to, certain) })
+    Some(EditPair { ordinary: words.contains(&from), grammar: is_grammar(&from, &to, words), ..EditPair::new(from, to, certain) })
 }
 
 // MARK: - Following the typed text inside a field
@@ -589,8 +795,10 @@ impl EditTracker {
             if b <= s {
                 region.range = s + c - b..e + c - b;
             } else if a == e && b == e && c > a && continuing
-                && next[a..c].iter().all(|u| matches!(u, 65..=90 | 97..=122)) {
-                // Retyping a deleted suffix inserts each letter just outside the old range.
+                && (next[a..c].iter().all(|u| matches!(u, 65..=90 | 97..=122))
+                    || c - s <= region.typed.len() && PinyinHelper::is_pure_cjk(&String::from_utf16_lossy(&next[a..c]))
+                        && PinyinHelper::is_pure_cjk(&String::from_utf16_lossy(&region.typed[e-s..c-s]))) {
+                // Follow IME commits up to the original Han span, not the next sentence.
                 region.range = s..c;
                 region.replacing_tail = true;
             } else if a < e {

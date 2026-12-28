@@ -47,7 +47,7 @@ const MAX_UNDO_STEPS: usize = 20;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum AppTab {
     #[default]
-    Sandbox,
+    Home,
     Shortcuts,
     Lexicon,
     Modes,
@@ -59,7 +59,7 @@ pub enum AppTab {
 
 impl AppTab {
     pub const ALL: [Self; 8] = [
-        Self::Sandbox,
+        Self::Home,
         Self::Shortcuts,
         Self::Lexicon,
         Self::Modes,
@@ -71,7 +71,7 @@ impl AppTab {
 
     pub fn title(self) -> String {
         match self {
-            Self::Sandbox => ui_text("试写与浮窗"),
+            Self::Home => ui_text("首页"),
             Self::Shortcuts => ui_text("快捷键与翻译"),
             Self::Lexicon => ui_text("行为联想及词库"),
             Self::Modes => ui_text("场景与排版"),
@@ -84,7 +84,7 @@ impl AppTab {
 
     pub fn icon(self) -> Icon {
         match self {
-            Self::Sandbox => Icon::Sandbox,
+            Self::Home => Icon::Home,
             Self::Shortcuts => Icon::Keyboard,
             Self::Lexicon => Icon::Lexicon,
             Self::Modes => Icon::Modes,
@@ -101,6 +101,7 @@ impl AppTab {
 pub enum LexiconFold {
     Suggestions,
     Words(LexiconCategory),
+    Pack,
     Rules,
 }
 
@@ -183,7 +184,7 @@ impl CommittedToast {
     }
 }
 
-fn append_sandbox_text(previous: &str, text: &str) -> String {
+fn append_home_text(previous: &str, text: &str) -> String {
     let separate = !previous.is_empty() && !previous.ends_with('\n') && text.contains('\n');
     if separate {
         format!("{previous}\n{text}")
@@ -304,9 +305,18 @@ fn action_failure(action: DictationAction, err: &RewriteError) -> String {
     ui_text_fmt(if action.language().is_some() { "翻译失败（{0}）" } else { "润色失败（{0}）" }, &[&err.short_label()])
 }
 
-fn rejected_note(action: Option<DictationAction>) -> String {
-    ui_text(if action.and_then(DictationAction::language).is_some() { "译文语种不对，已放在「其他候选」供核对" }
-            else { "AI 润色改动较大，已保留在「其他候选」供核对" })
+fn polish_issue(formatted: &FormatOutput, action: Option<DictationAction>) -> String {
+    formatted.edits.iter()
+        .find(|e| e.kind == EditKind::LlmRewrite && !e.applied)
+        .and_then(|e| e.protection_note.clone())
+        .unwrap_or_else(|| ui_text(if action.and_then(DictationAction::language).is_some() { "译文为空" }
+                                  else { "润色结果为空" }))
+}
+
+fn alternate_polish(formatted: &FormatOutput) -> Option<&str> {
+    formatted.candidates.iter()
+        .find(|c| c.style == CandidateStyle::AiPolished && ChineseFormatter::effective_char_count(&c.text) > 0)
+        .map(|c| c.text.as_str())
 }
 
 fn showing_original(reason: &str) -> String {
@@ -316,8 +326,8 @@ fn showing_original(reason: &str) -> String {
 #[derive(Clone, Debug)]
 pub struct LastInjection {
     pub inserted_into_sandbox: bool,
-    pub previous_sandbox_text: Option<String>,
-    pub committed_sandbox_text: Option<String>,
+    pub previous_home_text: Option<String>,
+    pub committed_home_text: Option<String>,
     pub raw_text: String,
     #[allow(dead_code)]
     pub final_text: String,
@@ -329,15 +339,6 @@ pub struct LastInjection {
     pub history_record_id: Option<Uuid>,
 }
 
-#[derive(Clone, Debug)]
-pub struct DemoSample {
-    #[allow(dead_code)]
-    pub id: &'static str,
-    pub title: String,
-    pub tag: String,
-    pub scene: SceneMode,
-    pub raw_text: &'static str,
-}
 
 /// Undo label of a dictionary change learned from a history revision. Kept as the key, so that the
 /// history page still recognizes it after the interface language changed.
@@ -498,11 +499,6 @@ pub enum AppMsg {
         delete_on_success: bool,
         action: Option<DictationAction>,
     },
-    TextProcessed {
-        request_id: Uuid,
-        session: CandidateSession,
-        preview_only: bool,
-    },
     SceneRebuilt {
         request_id: Uuid,
         session_id: Uuid,
@@ -619,7 +615,7 @@ pub struct PreviewRunner {
 impl PreviewRunner {
     pub fn new(output_dir: PathBuf) -> Self {
         let screens = vec![
-            "sandbox",
+            "home",
             "engines",
             "engines_sensevoice",
             "engines_paraformer",
@@ -645,9 +641,9 @@ impl PreviewRunner {
             "hud_shortcuts",
             "shortcuts",
             "shortcuts_added",
-            "sandbox_translation",
+            "home_translation",
             "learning_notice",
-            "sandbox_listening",
+            "home_listening",
             "recording_looks",
         ];
         Self {
@@ -658,7 +654,7 @@ impl PreviewRunner {
             settle_frames: 0,
             screenshot_sent: false,
             saved_count: 0,
-            active_screen: "sandbox",
+            active_screen: "home",
             showcase_session: None,
             showcase_enum_session: None,
         }
@@ -673,7 +669,7 @@ impl PreviewRunner {
             "recording_looks" => egui::vec2(1190.0, 640.0),
             "shortcuts_added" => egui::vec2(1180.0, 1080.0),
             "onboarding" => egui::vec2(980.0, 740.0),
-            "sandbox" | "sandbox_translation" | "sandbox_listening" => crate::MAIN_WINDOW_SIZE,
+            "home" | "home_translation" | "home_listening" => crate::MAIN_WINDOW_SIZE,
             _ => egui::vec2(1180.0, 780.0),
         }
     }
@@ -681,7 +677,7 @@ impl PreviewRunner {
     pub fn size_of(&self, screen: &str) -> egui::Vec2 {
         let size = Self::desired_size(screen);
         match (screen, self.page_height) {
-            ("sandbox" | "onboarding" | "hud_showcase" | "hud_shortcuts" | "learning_notice" | "recording_looks" | "panels_showcase" | "panels_translating", _) | (_, None) => size,
+            ("home" | "onboarding" | "hud_showcase" | "hud_shortcuts" | "learning_notice" | "recording_looks" | "panels_showcase" | "panels_translating", _) | (_, None) => size,
             (_, Some(height)) => egui::vec2(size.x, height),
         }
     }
@@ -752,6 +748,7 @@ pub struct AppState {
     xasr_preview: Option<crate::xasr_preview::XasrPreview>,
     draft_interrupted: bool,
     pub locked_focus: Option<FocusSnapshot>,
+    window_context: qingyu_platform::WindowContextCapture,
     pub recording_destination: Option<AudioDestination>,
     pub recording_in_sandbox: bool,
     pub recording_commit_style: Option<CommitStyle>,
@@ -774,18 +771,16 @@ pub struct AppState {
     pub unconfirmed_private_text: std::collections::VecDeque<(String, String)>,
     interruption_notice: Option<String>,
     seen_persistence_failures: u64,
-    theme_preview_cache: Option<(InterfaceLanguage, CandidateSession)>,
     pub active_transcription_audio: Option<(PathBuf, i64, bool, AudioDestination)>,
     pub last_saved_draft: Option<PendingDraft>,
     pub last_draft_save_failed_at: Option<Instant>,
     pub last_injection: Option<LastInjection>,
 
     // Sandbox
-    pub sandbox_raw_input: String,
-    pub sandbox_text: String,
-    pub sandbox_scene: SceneMode,
-    pub sandbox_live_associations: Vec<AssociationItem>,
-    pub sandbox_initialized: bool,
+    /// What was said on the first page. It goes nowhere else.
+    pub home_text: String,
+    /// What the engine has understood so far of the words being said there.
+    pub home_draft: String,
 
     // Lexicon
     pub lexicon_search: String,
@@ -820,6 +815,10 @@ pub struct AppState {
 
     // Engines & Credentials (drafts stay strictly in RAM)
     pub engines_ui: EnginesUiState,
+    pub modes_example_open: bool,
+    pub private_apps_open: bool,
+    /// The record whose original text is shown.
+    pub history_open: Option<Uuid>,
     pub engine_primary_draft: String,
     pub engine_secondary_draft: String,
     pub engine_show_advanced: bool,
@@ -846,7 +845,6 @@ pub struct AppState {
     // History
     pub history_draft: Option<(Uuid, String, Vec<qingyu_core::history::Correction>)>,
     pub history_query: String,
-    pub history_diff_ids: std::collections::HashSet<Uuid>,
     pub history_confirm_clear: bool,
     pub copied_history_id: Option<(Uuid, Instant)>,
 
@@ -958,8 +956,6 @@ impl AppState {
             None
         };
 
-        let default_raw = ui_text("嗯，产品评审会定在明天上午。不对，是明天下午三点半。我会提前把 A P I 文档发到群里。");
-
         let mut state = Self {
             runtime,
             tx,
@@ -994,7 +990,7 @@ impl AppState {
             system_dark,
             last_theme_poll: Instant::now(),
             system_hooks_enabled: !is_preview,
-            selected_tab: AppTab::Sandbox,
+            selected_tab: AppTab::Home,
             show_onboarding,
             onboarding_step: 0,
             main_window_visible: true,
@@ -1015,6 +1011,7 @@ impl AppState {
             xasr_preview: None,
             draft_interrupted: false,
             locked_focus: None,
+            window_context: Default::default(),
             recording_destination: None,
             recording_in_sandbox: true,
             recording_commit_style: None,
@@ -1036,16 +1033,12 @@ impl AppState {
             unconfirmed_private_text: Default::default(),
             interruption_notice: None,
             seen_persistence_failures: 0,
-            theme_preview_cache: None,
             active_transcription_audio: None,
             last_saved_draft: None,
             last_draft_save_failed_at: None,
             last_injection: None,
-            sandbox_raw_input: default_raw,
-            sandbox_text: String::new(),
-            sandbox_scene: SceneMode::General,
-            sandbox_live_associations: Vec::new(),
-            sandbox_initialized: false,
+            home_text: String::new(),
+            home_draft: String::new(),
             lexicon_search: String::new(),
             lexicon_focus_search: false,
             lexicon_open: HashSet::new(),
@@ -1069,6 +1062,9 @@ impl AppState {
             assoc_editing_id: None,
             new_private_app_draft: String::new(),
             engines_ui: EnginesUiState::default(),
+            modes_example_open: false,
+            private_apps_open: false,
+            history_open: None,
             engine_primary_draft: String::new(),
             engine_secondary_draft: String::new(),
             engine_show_advanced: false,
@@ -1092,7 +1088,6 @@ impl AppState {
             open_main_tab: None,
             history_draft: None,
             history_query: String::new(),
-            history_diff_ids: std::collections::HashSet::new(),
             history_confirm_clear: false,
             copied_history_id: None,
             mic_permission: MicPermissionStatus::Unknown,
@@ -1228,20 +1223,6 @@ impl AppState {
         })
     }
 
-    pub fn theme_preview_session(&mut self) -> &CandidateSession {
-        let lang = self.ui_preferences.interface_language.resolved();
-        let needs_build = self
-            .theme_preview_cache
-            .as_ref()
-            .is_none_or(|(cached, _)| *cached != lang);
-        if needs_build {
-            let raw = ui_text("嗯，产品评审会定在明天上午。不对，是明天下午三点半。我会提前把 A P I 文档发到群里。");
-            let session = self.build_showcase_session(&raw, SceneMode::General, &ui_text("微信"), 637);
-            self.theme_preview_cache = Some((lang, session));
-        }
-        &self.theme_preview_cache.as_ref().expect("theme preview cache").1
-    }
-
     pub fn theme(&self) -> Theme {
         Theme {
             recording_look: self.settings.recording_look,
@@ -1342,40 +1323,7 @@ impl AppState {
     /// The text is in place and there is nothing to choose, so nobody needs to be told.
     pub fn is_quietly_done(&self) -> bool {
         matches!(&self.hud_mode, HUDMode::Committed(toast)
-            if !self.settings.show_paste_notice && toast.is_paste_request() && toast.late_polished_text.is_none())
-    }
-
-    pub fn demo_samples() -> Vec<DemoSample> {
-        vec![
-            DemoSample {
-                id: "mixed",
-                title: ui_text("中英混输 + 改口"),
-                tag: ui_text("高风险不静默"),
-                scene: SceneMode::General,
-                raw_text: "嗯，那个，我们今天把电脑上的 Typeless 替代原型跑通。不对，是先用 Quin三 A S R 测一下延迟，然后再接 A P I 做口语润色，顺便支持一下 Git Hub。",
-            },
-            DemoSample {
-                id: "homophone",
-                title: ui_text("分点 + 同音词"),
-                tag: ui_text("逐项撤销"),
-                scene: SceneMode::Notes,
-                raw_text: "第一，按住快捷键就能开始说话。第二，日常沟通里经常会夹杂很多“嗯啊”之类的口水话，还需要一层清亮的上下文润色。第三，涉及私人备忘录时，完全在本地完成识别更安心。",
-            },
-            DemoSample {
-                id: "protected",
-                title: ui_text("人名/数字/否定保护"),
-                tag: ui_text("安全边界"),
-                scene: SceneMode::General,
-                raw_text: "明天不要发给李明，等张总确认 3.14 版本和 ¥1200 预算后，再把 https://example.com:8412 贴过去。明天两点开会，不对，是三点。",
-            },
-            DemoSample {
-                id: "meeting",
-                title: ui_text("会议短句 + 联想"),
-                tag: ui_text("聊天模式"),
-                scene: SceneMode::Chat,
-                raw_text: "明天下午三点半开产品评审会。",
-            },
-        ]
+            if !self.settings.show_paste_notice && !toast.is_clipboard_fallback && toast.late_polished_text.is_none())
     }
 
     pub fn build_showcase_session(&self, raw: &str, scene: SceneMode, app_name: &str, latency_ms: i64) -> CandidateSession {
@@ -1389,6 +1337,7 @@ impl AppState {
         );
         let recommended = out.recommended_index.min(out.candidates.len().saturating_sub(1));
         CandidateSession {
+            spelling_context: Default::default(),
             id: Uuid::new_v4(),
             raw_text: raw.to_string(),
             edited_text: out.primary_text,
@@ -1428,10 +1377,6 @@ impl AppState {
         let raw_enum = ui_text("第一，按住快捷键就能开始说话。第二，日常沟通还需要一层清亮的上下文润色。第三，本地完成识别更安心。");
         let enum_session = self.build_showcase_session(&raw_enum, SceneMode::Notes, &ui_text("记事本"), 1120);
 
-        self.sandbox_raw_input = raw;
-        self.sandbox_text = session.edited_text.clone();
-        self.update_sandbox_live_associations();
-        self.sandbox_initialized = true;
         self.hud_mode = HUDMode::Candidates {
             session: session.clone(),
             active_drawer: None,
@@ -1448,29 +1393,7 @@ impl AppState {
         self.mic_permission = MicPermissionStatus::Granted;
         self.has_input_device = true;
 
-        self.history = [
-            ui_text("明天下午三点半开产品评审会。"),
-            ui_text("记得带上相机和备用电池。"),
-            ui_text("周末一起去海边看日出吧。"),
-        ]
-        .into_iter()
-        .map(|text| HistoryRecord {
-            revised_text: None,
-            id: Uuid::new_v4(),
-            timestamp: Utc::now(),
-            active_app_name: ui_text("记事本"),
-            scene: SceneMode::Notes,
-            raw_text: text.clone(),
-            final_text: text,
-            selected_style: session.primary_style,
-            asr_engine_label: ui_text("本机千问"),
-            engine_location: EngineLocation::Local,
-            asr_latency_ms: 637,
-            applied_replacements: Vec::new(),
-            applied_edits: Vec::new(),
-        })
-        .collect();
-
+        self.history = Self::preview_history();
         self.lexicon_undo_stack.push(StoreSnapshot::Entries {
             label: ui_text("示例撤销"),
             learned: self.learned.clone(),
@@ -1484,6 +1407,36 @@ impl AppState {
         }
     }
 
+    fn preview_history() -> Vec<HistoryRecord> {
+        [
+            (0, "明天下午三点半开产品评审会。", ui_text("记事本")),
+            (2, "我们先把 Windows 上的原型跑通，先测一下延迟。第一，响应够快。第二，支持中文排版。", ui_text("微信")),
+            (7, "记得带上相机和备用电池。", ui_text("记事本")),
+            (26, "周末一起去海边看日出吧。", ui_text("微信")),
+            (27, "把 API 文档发到群里，顺便问一下大家周四有没有空。", "Slack".into()),
+        ]
+        .into_iter()
+        .map(|(hours, text, app)| {
+            let text = text.to_string();
+            HistoryRecord {
+                revised_text: None,
+                id: Uuid::new_v4(),
+                timestamp: Utc::now() - chrono::Duration::hours(hours),
+                active_app_name: app,
+                scene: SceneMode::Notes,
+                raw_text: text.clone(),
+                final_text: text,
+                selected_style: CandidateStyle::AiPolished,
+                asr_engine_label: ui_text("本机千问"),
+                engine_location: EngineLocation::Local,
+                asr_latency_ms: 637,
+                applied_replacements: Vec::new(),
+                applied_edits: Vec::new(),
+            }
+        })
+        .collect()
+    }
+
     pub fn prepare_preview_screen(&mut self, screen: &str) {
         self.show_onboarding = false;
         self.lexicon_editor = None;
@@ -1493,17 +1446,25 @@ impl AppState {
         self.engine_show_local_advanced = false;
         self.settings.local_qwen_url = LocalQwenASRClient::SHARED_ADDRESS.to_owned();
         match screen {
-            "sandbox" | "sandbox_translation" | "sandbox_listening" => {
-                self.selected_tab = AppTab::Sandbox;
-                if screen == "sandbox_translation" {
+            "home" | "home_translation" | "home_listening" => {
+                self.selected_tab = AppTab::Home;
+                if screen == "home_translation" {
                     self.settings.dictation_shortcuts = AppSettings::default().dictation_shortcuts;
                     let action = DictationAction::Translate(qingyu_core::TranslationLanguage::English);
                     self.settings.set_hotkey_for(action, Some(CustomHotkey { key: 163, modifiers: 0, hold: true }));
                 }
                 self.settings.asr_mode = ASREngineMode::LocalQwenHTTP;
                 self.settings.commit_style = CommitStyle::CandidateBar;
-                if screen == "sandbox_listening" {
-                    self.hud_mode = HUDMode::Recording { app_name: ui_text("试写与浮窗"), scene: SceneMode::General, location: EngineLocation::Local };
+                let said = ui_text("嗯，产品评审会定在明天上午。不对，是明天下午三点半。我会提前把 A P I 文档发到群里。");
+                if screen == "home_translation" {
+                    self.settings.commit_style = CommitStyle::DirectWithUndo;
+                    self.hud_mode = HUDMode::Hidden;
+                    self.home_text = self.build_showcase_session(&said, SceneMode::General, "", 0).edited_text;
+                }
+                if screen == "home_listening" {
+                    self.home_text.clear();
+                    self.home_draft = said;
+                    self.hud_mode = HUDMode::Recording { app_name: ui_text("首页"), scene: SceneMode::General, location: EngineLocation::Local };
                 }
                 self.engine_health = EngineHealth::new(
                     true,
@@ -1599,7 +1560,7 @@ impl AppState {
                 );
             }
             "onboarding" => {
-                self.selected_tab = AppTab::Sandbox;
+                self.selected_tab = AppTab::Home;
                 self.settings.asr_mode = ASREngineMode::LocalQwenHTTP;
                 self.onboarding_step = 0;
                 self.show_onboarding = true;
@@ -1659,11 +1620,19 @@ impl AppState {
             "lexicon_open" => {
                 self.selected_tab = AppTab::Lexicon;
                 self.selected_lexicon_id = self.entries.iter().find(|e| e.term == "GitHub").map(|e| e.id);
-                self.lexicon_open.extend([LexiconFold::Words(LexiconCategory::Tech), LexiconFold::Rules]);
+                self.lexicon_open.extend([LexiconFold::Words(LexiconCategory::Tech), LexiconFold::Pack, LexiconFold::Rules]);
             }
-            "history" => self.selected_tab = AppTab::History,
+            "history" => {
+                self.selected_tab = AppTab::History;
+                self.history = Self::preview_history();
+                if let Some(item) = self.history.get_mut(1) {
+                    item.raw_text = "嗯，那个，我们先把Windows上的原型跑通,不对,是先测一下延迟!第一，响应够快。第二，支持中文排版。".into();
+                    self.history_open = Some(item.id);
+                }
+            }
             "history_revision" => {
                 self.selected_tab = AppTab::History;
+                self.history = Self::preview_history();
                 if let Some(item) = self.history.first_mut() {
                     item.raw_text = "请用 AGY 做时机测试。".into();
                     item.final_text = "请用 HY 做时机测试。".into();
@@ -1694,6 +1663,9 @@ impl AppState {
         let reset_learning = self.store.lock().is_ok_and(|s|
             s.settings.learn_from_edits != self.settings.learn_from_edits
                 || s.settings.private_app_bundle_ids != self.settings.private_app_bundle_ids);
+        if reset_learning || !self.settings.use_window_context || !self.settings.fix_sound_alikes {
+            self.window_context.cancel();
+        }
         if reset_learning {
             self.discard_edit_tracking();
             if self.system_hooks_enabled && self.settings.learn_from_edits { self.start_edit_observer(); }
@@ -1778,7 +1750,7 @@ impl AppState {
             match self.hud_mode {
                 HUDMode::Recording { .. } => {
                     if let Some(live) = &mut self.xasr_preview {
-                        live.refresh(&mut self.sandbox_raw_input);
+                        live.refresh(&mut self.home_draft);
                     }
                 }
                 HUDMode::Transcribing { .. } => {}
@@ -1970,7 +1942,7 @@ impl AppState {
                             self.preserved_audio_path = None;
                             self.preserved_audio_delete_on_success = false;
                             self.preserved_audio_destination = None;
-                            self.handle_transcription_session(session, in_sandbox, false, !asr_changed);
+                            self.handle_transcription_session(session, in_sandbox, !asr_changed);
                         }
                         Err(err) => {
                             let loc = match self.hud_mode {
@@ -2021,16 +1993,6 @@ impl AppState {
                         }
                     }
                 }
-                AppMsg::TextProcessed {
-                    request_id,
-                    session,
-                    preview_only,
-                } => {
-                    if request_id != self.active_request_id {
-                        continue;
-                    }
-                    self.handle_transcription_session(session, true, preview_only, !preview_only);
-                }
                 AppMsg::SceneRebuilt {
                     request_id,
                     session_id,
@@ -2072,13 +2034,14 @@ impl AppState {
                             cur_cached != next.cached_llm_polish || cur_rejected != next.polish_rejected;
                         if polish_changed {
                             let ext = if cur_rejected { None } else { cur_cached.as_deref() };
-                            let formatted = ChineseFormatter::format_for_action(
+                            let formatted = ChineseFormatter::format_with_context(
                                 &cur_raw,
                                 next.scene,
                                 &self.settings,
-                                &self.entries,
+                                &qingyu_core::with_word_pack(&self.entries, &self.settings),
                                 ext,
                                 next.action,
+                                &next.context_for(&self.settings),
                             );
                             let assoc = if self.settings.enable_associations {
                                 self.pipeline
@@ -2146,62 +2109,42 @@ impl AppState {
                         self.pending_direct_polish = None;
                         match result {
                             Ok(Some(res)) if !res.text.trim().is_empty() && !res.bypassed_for_privacy => {
-                                let formatted = ChineseFormatter::format_for_action(
+                                let formatted = ChineseFormatter::format_with_context(
                                     &session.raw_text,
                                     session.scene,
                                     &self.settings,
-                                    &self.entries,
+                                    &qingyu_core::with_word_pack(&self.entries, &self.settings),
                                     Some(&res.text),
                                     session.action,
+                                    &session.context_for(&self.settings),
                                 );
-                                if let Some(action) = session.action.filter(|_| formatted.primary_style != CandidateStyle::AiPolished) {
-                                    self.last_polish_failed = true;
-                                    self.last_polish_status = Some(action_text(action, "译文语种不对", "AI 改动较大"));
-                                    let mut session = session;
-                                    session.cached_llm_polish = Some(res.text);
-                                    session.llm_latency_ms = Some(res.latency_ms);
-                                    session.rewrite_engine_label = res.engine_label;
-                                    show_formatted(&mut session, formatted, Vec::new());
-                                    self.insert_unpolished(session, in_sandbox, rejected_note(Some(action)));
-                                    continue;
-                                }
-                                let rejected_styled = if formatted.primary_style != CandidateStyle::AiPolished {
-                                    formatted
-                                        .edits
-                                        .iter()
-                                        .find(|e| {
-                                            e.kind == EditKind::LlmRewrite
-                                                && !e.applied
-                                                && e.protection_note.is_some()
-                                        })
-                                        .map(|e| {
-                                            let eff_punct = self.settings.effective_punctuation_style(session.scene);
-                                            if eff_punct == qingyu_core::PunctuationStyle::Standard {
-                                                e.replacement.clone()
-                                            } else {
-                                                ChineseFormatter::apply_punctuation_style(&e.replacement, eff_punct)
-                                            }
-                                        })
-                                } else {
-                                    None
-                                };
-                                let engine_label = res.engine_label.clone();
-                                if formatted.primary_style == CandidateStyle::AiPolished {
+                                let accepted = formatted.primary_style == CandidateStyle::AiPolished;
+                                if accepted {
                                     self.record_polish_success(&res);
                                 } else {
+                                    let note = polish_issue(&formatted, session.action);
                                     self.last_polish_failed = true;
-                                    self.last_polish_status = Some(ui_text("AI 改动较大，已用规则版"));
+                                    self.last_polish_status = Some(note.clone());
+                                    if session.action.is_some() {
+                                        let mut session = session;
+                                        session.cached_llm_polish = Some(res.text);
+                                        session.llm_latency_ms = Some(res.latency_ms);
+                                        session.rewrite_engine_label = res.engine_label;
+                                        show_formatted(&mut session, formatted, Vec::new());
+                                        self.insert_unpolished(session, in_sandbox, note);
+                                        continue;
+                                    }
                                 }
                                 let text = formatted.primary_text.clone();
                                 let style = formatted.primary_style;
                                 let raw = session.raw_text.clone();
                                 self.perform_commit(session, text, raw, style, in_sandbox, false);
-                                if let Some(styled) = rejected_styled {
+                                if !accepted {
                                     if let HUDMode::Committed(ref mut toast) = self.hud_mode {
-                                        if styled != toast.text {
-                                            toast.outcome_note = ui_text("AI 改动较大，已用规则版");
-                                            toast.late_polished_text = Some(styled);
-                                            toast.late_polish_label = Some(engine_label);
+                                        if let Some(text) = alternate_polish(&formatted).filter(|&t| t != toast.text) {
+                                            toast.outcome_note = self.last_polish_status.clone().unwrap_or_default();
+                                            toast.late_polished_text = Some(text.to_owned());
+                                            toast.late_polish_label = Some(res.engine_label);
                                         }
                                     }
                                 }
@@ -2221,19 +2164,21 @@ impl AppState {
                         toast.committed_at = Instant::now();
                         match result {
                             Ok(Some(res)) if !res.text.trim().is_empty() && !res.bypassed_for_privacy => {
-                                let formatted = ChineseFormatter::format(
+                                let formatted = ChineseFormatter::format_with_context(
                                     &session.raw_text,
                                     session.scene,
                                     &self.settings,
-                                    &self.entries,
+                                    &qingyu_core::with_word_pack(&self.entries, &self.settings),
                                     Some(&res.text),
+                                    session.action,
+                                    &session.context_for(&self.settings),
                                 );
                                 let accepted = formatted.primary_style == CandidateStyle::AiPolished;
-                                if accepted && formatted.primary_text != toast.text {
-                                    toast.late_polished_text = Some(formatted.primary_text);
-                                    toast.late_polish_label = Some(res.engine_label.clone());
-                                }
                                 if accepted {
+                                    if formatted.primary_text != toast.text {
+                                        toast.late_polished_text = Some(formatted.primary_text);
+                                        toast.late_polish_label = Some(res.engine_label.clone());
+                                    }
                                     let engine_label = res.engine_label;
                                     let latency_ms = res.latency_ms;
                                     self.last_polish_failed = false;
@@ -2243,23 +2188,12 @@ impl AppState {
                                     ));
                                 } else {
                                     self.last_polish_failed = true;
-                                    self.last_polish_status = Some(ui_text("AI 改动较大，已用规则版"));
-                                    if let Some(rejected) = formatted.edits.iter().find(|e| {
-                                        e.kind == EditKind::LlmRewrite
-                                            && !e.applied
-                                            && e.protection_note.is_some()
-                                    }) {
-                                        let eff_punct = self.settings.effective_punctuation_style(session.scene);
-                                        let styled = if eff_punct == qingyu_core::PunctuationStyle::Standard {
-                                            rejected.replacement.clone()
-                                        } else {
-                                            ChineseFormatter::apply_punctuation_style(&rejected.replacement, eff_punct)
-                                        };
-                                        if styled != toast.text {
-                                            toast.outcome_note = ui_text("AI 改动较大，已用规则版");
-                                            toast.late_polished_text = Some(styled);
-                                            toast.late_polish_label = Some(res.engine_label);
-                                        }
+                                    let note = polish_issue(&formatted, session.action);
+                                    self.last_polish_status = Some(note.clone());
+                                    if let Some(text) = alternate_polish(&formatted).filter(|&t| t != toast.text) {
+                                        toast.outcome_note = note;
+                                        toast.late_polished_text = Some(text.to_owned());
+                                        toast.late_polish_label = Some(res.engine_label);
                                     }
                                 }
                             }
@@ -2299,18 +2233,20 @@ impl AppState {
                                     session.scene,
                                     session.is_private_app,
                                     session.action,
+                                    session.context_for(&self.settings),
                                 ))
                             } else {
                                 None
                             };
-                            if let Some((has_edits, polish_rejected, raw, scene, is_private, action)) = formatted_res {
-                                let formatted = ChineseFormatter::format_for_action(
+                            if let Some((has_edits, polish_rejected, raw, scene, is_private, action, context)) = formatted_res {
+                                let formatted = ChineseFormatter::format_with_context(
                                     &raw,
                                     scene,
                                     &self.settings,
-                                    &self.entries,
+                                    &qingyu_core::with_word_pack(&self.entries, &self.settings),
                                     Some(&res.text),
                                     action,
+                                    &context,
                                 );
                                 let translated = action.and_then(DictationAction::language).is_some();
                                 if has_edits || polish_rejected {
@@ -2352,11 +2288,8 @@ impl AppState {
                                     } else {
                                         Vec::new()
                                     };
-                                    let downgraded = formatted.edits.iter().any(|e| {
-                                        e.kind == EditKind::LlmRewrite
-                                            && !e.applied
-                                            && e.protection_note.is_some()
-                                    });
+                                    let issue = (formatted.primary_style != CandidateStyle::AiPolished)
+                                        .then(|| polish_issue(&formatted, action));
                                     if let HUDMode::Candidates { ref mut session, .. } = self.hud_mode {
                                         show_formatted(session, formatted, assoc);
                                         session.rewrite_engine_label = res.engine_label.clone();
@@ -2365,11 +2298,10 @@ impl AppState {
                                         session.is_polishing = false;
                                         session.llm_status_note = None;
                                     }
-                                    if downgraded {
-                                        self.candidate_warning = Some((
-                                            rejected_note(action),
-                                            Instant::now(),
-                                        ));
+                                    if let Some(note) = issue {
+                                        self.last_polish_failed = true;
+                                        self.last_polish_status = Some(note.clone());
+                                        self.candidate_warning = Some((note, Instant::now()));
                                     }
                                     self.sync_pending_draft();
                                 }
@@ -2385,7 +2317,7 @@ impl AppState {
                                 action = session.action;
                             }
                             self.candidate_warning = Some((
-                                action.map_or_else(|| ui_text_fmt("AI 润色失败（{0}），已保留规则版", &[&short]),
+                                action.map_or_else(|| ui_text_fmt("AI 润色失败（{0}），已保留听写内容", &[&short]),
                                                    |a| showing_original(&action_failure(a, &err))),
                                 Instant::now(),
                             ));
@@ -2405,9 +2337,9 @@ impl AppState {
                     self.rewrite_test_task = None;
                     let name = self.settings.active_rewrite_preset().localized_short_title();
                     if outcome.ok {
-                        if outcome.quality_note.is_some() {
+                        if let Some(ref note) = outcome.quality_note {
                             self.last_polish_failed = true;
-                            self.last_polish_status = Some(ui_text("AI 改动较大，已用规则版"));
+                            self.last_polish_status = Some(note.clone());
                         } else {
                             self.last_polish_failed = false;
                             self.last_polish_status = Some(format!(
@@ -2711,6 +2643,7 @@ impl AppState {
     }
 
     fn begin_recording(&mut self, in_sandbox: bool, preferred_hwnd: Option<usize>, action: Option<DictationAction>) {
+        self.window_context.cancel();
         self.settle_edits();
         self.end_xasr_preview();
         self.draft_interrupted = false;
@@ -2766,7 +2699,7 @@ impl AppState {
         );
         let location = destination.location;
         let app_name = if in_sandbox {
-            ui_text("沙盒试写区")
+            ui_text("清语首页")
         } else {
             focus
                 .as_ref()
@@ -2775,7 +2708,7 @@ impl AppState {
                 .unwrap_or_else(|| ui_text("当前窗口"))
         };
         let scene = if in_sandbox {
-            self.sandbox_scene
+            SceneMode::General
         } else if self.settings.default_scene == SceneMode::Auto {
             let bid = focus.as_ref().map(|f| f.target.bundle_id.as_str()).unwrap_or("");
             qingyu_core::AppSceneDetector::detect(bid, &app_name)
@@ -2841,13 +2774,20 @@ impl AppState {
                     && (in_sandbox || (self.settings.commit_style == CommitStyle::DirectWithUndo
                         && !is_private_target && focus.is_some())) {
                     self.xasr_preview = Some(crate::xasr_preview::XasrPreview::start(
-                        &self.runtime, client, path, focus.clone(), in_sandbox.then(|| self.sandbox_raw_input.clone())));
+                        &self.runtime, client, path, focus.clone(), in_sandbox.then(String::new)));
                 } else {
                     self.runtime.spawn(async move { client.start_xasr_stream(&path).await });
                 }
             }
         }
 
+        if self.system_hooks_enabled && !is_private_target && self.settings.use_window_context
+            && self.settings.fix_sound_alikes && scene != SceneMode::Coding
+            && action.and_then(DictationAction::language).is_none() {
+            if let Some(snapshot) = focus.as_ref() {
+                self.window_context.start(snapshot.clone(), Arc::clone(&self.store));
+            }
+        }
         self.locked_focus = focus;
         self.recording_in_sandbox = in_sandbox;
         self.recording_commit_style = Some(self.settings.commit_style);
@@ -2879,7 +2819,7 @@ impl AppState {
 
     fn end_xasr_preview(&mut self) {
         if let Some(live) = self.xasr_preview.take() {
-            if !live.withdraw(&mut self.sandbox_raw_input) {
+            if !live.withdraw(&mut self.home_draft) {
                 self.draft_interrupted = true;
             }
         }
@@ -3045,12 +2985,13 @@ impl AppState {
         self.preserved_audio_destination = Some(destination.clone());
         self.preserved_audio_sandbox = audio.sandbox;
         if audio.sandbox {
-            self.selected_tab = AppTab::Sandbox;
+            self.selected_tab = AppTab::Home;
         }
         self.start_transcription(audio.path, audio.duration_ms, audio.sandbox, destination, true);
     }
 
     pub fn stop_recording_and_transcribe(&mut self) {
+        let spelling_context = self.window_context.take();
         if let Some(live) = &mut self.xasr_preview { live.freeze(); }
         if !self.recorder.is_recording() {
             return;
@@ -3092,7 +3033,7 @@ impl AppState {
         self.preserved_audio_duration_ms = duration_ms;
         self.preserved_audio_destination = Some(dest.clone());
         self.preserved_audio_sandbox = in_sandbox;
-        self.start_transcription(audio.path, duration_ms, in_sandbox, dest, true);
+        self.transcribe_captured(audio.path, duration_ms, in_sandbox, dest, true, spelling_context);
     }
 
     pub fn transcribe_local_audio_file(&mut self, path: PathBuf) {
@@ -3117,6 +3058,14 @@ impl AppState {
         in_sandbox: bool,
         dest: AudioDestination,
         delete_on_success: bool,
+    ) {
+        // A retry or a file never reuses another recording's window.
+        self.transcribe_captured(audio_path, duration_ms, in_sandbox, dest, delete_on_success, Default::default());
+    }
+
+    fn transcribe_captured(
+        &mut self, audio_path: PathBuf, duration_ms: i64, in_sandbox: bool, dest: AudioDestination,
+        delete_on_success: bool, spelling_context: qingyu_core::SpellingContext,
     ) {
         let current_dest = self.current_audio_destination(in_sandbox);
         if !dest.permits(&current_dest) {
@@ -3178,7 +3127,7 @@ impl AppState {
             self.locked_focus.as_ref().map(|f| f.target.clone())
         };
         let active_app_name = if in_sandbox {
-            ui_text("沙盒试写区")
+            ui_text("清语首页")
         } else {
             target
                 .as_ref()
@@ -3189,7 +3138,7 @@ impl AppState {
             .as_ref()
             .map(|t| t.bundle_id.clone())
             .unwrap_or_else(|| "local.qingyu.sandbox".to_string());
-        let scene_override = if in_sandbox { Some(self.sandbox_scene) } else { None };
+        let scene_override = in_sandbox.then_some(SceneMode::General);
         let action = self.recording_action;
 
         self.active_task = Some(self.runtime.spawn(async move {
@@ -3212,7 +3161,7 @@ impl AppState {
                                 scene_override,
                                 local_rules_only: true,
                             },
-                            RuleSessionOptions { action, ..Default::default() },
+                            RuleSessionOptions { action, spelling_context, ..Default::default() },
                         )
                         .await;
                     Ok((rule_session, asr_changed))
@@ -3263,72 +3212,12 @@ impl AppState {
         self.preserved_audio_destination = None;
     }
 
-    pub fn simulate_raw_text(&mut self, raw: &str, scene: SceneMode, preview_only: bool) {
-        let trimmed = raw.trim();
-        if trimmed.is_empty() || self.recorder.is_recording() {
-            return;
-        }
-        self.preserve_pending_direct_polish();
-        self.set_aside_unfinished();
-        self.detach_transcription();
-        let req_id = Uuid::new_v4();
-        self.active_request_id = req_id;
-        self.abort_active_task();
-        self.abort_polish_task();
-        self.recording_in_sandbox = true;
-        self.recording_action = None;
-        self.recording_commit_style = None;
-        self.locked_focus = None;
-        let pipeline = Arc::clone(&self.pipeline);
-        let tx = self.tx.clone();
-        let repaint = Arc::clone(&self.repaint_ctx);
-        let hwnd_shared = Arc::clone(&self.main_hwnd_shared);
-        let raw_owned = trimmed.to_string();
-        self.active_task = Some(self.runtime.spawn(async move {
-            let mut req = ProcessTextRequest::new(raw_owned);
-            req.scene_override = Some(scene);
-            req.local_rules_only = true;
-            let session = pipeline
-                .build_rule_session(req, RuleSessionOptions::default())
-                .await;
-            let _ = tx.send(AppMsg::TextProcessed {
-                request_id: req_id,
-                session,
-                preview_only,
-            });
-            if let Ok(g) = repaint.lock() {
-                if let Some(c) = g.as_ref() {
-                    c.request_repaint();
-                }
-            }
-            wake_window_paint(hwnd_shared.load(Ordering::SeqCst));
-        }));
-    }
-
-    pub fn load_demo_sample(&mut self, sample: &DemoSample) {
-        self.sandbox_raw_input = sample.raw_text.to_string();
-        self.sandbox_scene = sample.scene;
-        self.simulate_raw_text(sample.raw_text, sample.scene, false);
-    }
-
     fn handle_transcription_session(
         &mut self,
         mut session: CandidateSession,
         in_sandbox: bool,
-        preview_only: bool,
         allow_auto_polish: bool,
     ) {
-        if preview_only {
-            self.sandbox_text = session.edited_text.clone();
-            self.update_sandbox_live_associations();
-            self.hud_mode = HUDMode::Candidates {
-                session,
-                active_drawer: None,
-                committed_once: false,
-            };
-            return;
-        }
-
         let will_polish = allow_auto_polish
             && if session.action.is_some() {
                 self.pipeline.should_run_action(&session.raw_text, &session.active_bundle_id)
@@ -3457,7 +3346,7 @@ impl AppState {
         if let Some(item) = session.edits.iter_mut().find(|e| e.id == edit_id) {
             let new_applied = !item.applied;
             let kind = item.kind;
-            let should_learn = new_applied && item.learnable_pair && !session.is_private_app && self.settings.auto_learn_corrections;
+            let should_learn = new_applied && item.learnable_pair && !session.is_private_app && self.settings.learn_chosen_homophones;
             let orig = item.original.clone();
             let repl = item.replacement.clone();
             item.applied = new_applied;
@@ -3607,16 +3496,15 @@ impl AppState {
             return;
         }
         if in_sandbox {
-            let prev = self.sandbox_text.clone();
-            self.sandbox_text = append_sandbox_text(&prev, &text);
-            let committed_sandbox = self.sandbox_text.clone();
-            self.update_sandbox_live_associations();
+            let prev = self.home_text.clone();
+            self.home_text = append_home_text(&prev, &text);
+            let committed_sandbox = self.home_text.clone();
             self.record_commit_history(&session, &raw_text, &text, style);
             let hid = self.last_history_record_id;
             self.last_injection = Some(LastInjection {
                 inserted_into_sandbox: true,
-                previous_sandbox_text: Some(prev),
-                committed_sandbox_text: Some(committed_sandbox),
+                previous_home_text: Some(prev),
+                committed_home_text: Some(committed_sandbox),
                 raw_text: raw_text.clone(),
                 final_text: text.clone(),
                 target: None,
@@ -3631,7 +3519,7 @@ impl AppState {
                 raw_text,
                 inserted_into_sandbox: true,
                 outcome_title: ui_text("已上屏"),
-                outcome_note: ui_text("已填入试写结果"),
+                outcome_note: ui_text("已放到首页"),
                 is_clipboard_fallback: false,
                 can_undo: true,
                 polish_pending: false,
@@ -3782,8 +3670,8 @@ impl AppState {
                 }
                 self.last_injection = Some(LastInjection {
                     inserted_into_sandbox: false,
-                    previous_sandbox_text: None,
-                    committed_sandbox_text: None,
+                    previous_home_text: None,
+                    committed_home_text: None,
                     raw_text: raw_text.clone(),
                     final_text: text.clone(),
                     target: Some(target),
@@ -3971,9 +3859,9 @@ impl AppState {
     pub fn undo_last_commit(&mut self) {
         if let Some(ref last) = self.last_injection {
             if last.inserted_into_sandbox
-                && last.committed_sandbox_text.as_deref() != Some(self.sandbox_text.as_str())
+                && last.committed_home_text.as_deref() != Some(self.home_text.as_str())
             {
-                self.show_banner(ui_text("试写区已修改，未覆盖后续输入"), false);
+                self.show_banner(ui_text("首页的文字已经变了，没有改动它"), false);
                 return;
             }
         }
@@ -3981,9 +3869,8 @@ impl AppState {
             return;
         };
         if last.inserted_into_sandbox {
-            if let Some(prev) = last.previous_sandbox_text {
-                self.sandbox_text = prev;
-                self.update_sandbox_live_associations();
+            if let Some(prev) = last.previous_home_text {
+                self.home_text = prev;
             }
             self.dismiss_hud();
             return;
@@ -4075,19 +3962,18 @@ impl AppState {
         fallback_banner: &str,
     ) {
         if last.inserted_into_sandbox {
-            if last.committed_sandbox_text.as_deref() != Some(self.sandbox_text.as_str()) {
+            if last.committed_home_text.as_deref() != Some(self.home_text.as_str()) {
                 if history_style == CandidateStyle::AiPolished {
                     let _ = self.copy_text(replacement);
-                    self.show_banner(ui_text("试写区已修改，未覆盖后续输入（已复制到剪贴板）"), false);
+                    self.show_banner(ui_text("首页的文字已经变了，没有改动它（已复制到剪贴板）"), false);
                 } else {
-                    self.show_banner(ui_text("试写区已修改，未覆盖后续输入"), false);
+                    self.show_banner(ui_text("首页的文字已经变了，没有改动它"), false);
                 }
                 return;
             }
             self.abort_polish_task();
-            let prev = last.previous_sandbox_text.as_deref().unwrap_or("");
-            self.sandbox_text = append_sandbox_text(prev, replacement);
-            self.update_sandbox_live_associations();
+            let prev = last.previous_home_text.as_deref().unwrap_or("");
+            self.home_text = append_home_text(prev, replacement);
             if let Some(hid) = last.history_record_id {
                 self.update_history_record(hid, replacement, history_style);
             }
@@ -4186,7 +4072,7 @@ impl AppState {
         let style = session.primary_style;
         self.record_commit_history(&session, &raw, &text, style);
         let _ = self.copy_text(&text);
-        self.show_banner(ui_text("已保留上一段规则版到历史与剪贴板"), false);
+        self.show_banner(ui_text("上一段听写已保存到历史与剪贴板"), false);
     }
 
     pub fn can_cancel_dictation(&self) -> bool {
@@ -4249,6 +4135,7 @@ impl AppState {
     }
 
     pub fn dismiss_hud(&mut self) {
+        self.window_context.cancel();
         self.end_xasr_preview();
         if let Some((session, in_sandbox)) = self.pending_direct_polish.take() {
             self.direct_polish_committed = true;
@@ -4405,12 +4292,9 @@ impl AppState {
             guard.clear_pending_draft();
         }
         self.sync_from_store();
-        self.sandbox_raw_input = draft.raw_text;
-        self.sandbox_text = draft.text;
-        self.update_sandbox_live_associations();
-        self.sandbox_initialized = true;
+        self.home_text = draft.text;
         self.show_banner(
-            ui_text("已恢复上次中断前未上屏的听写内容，已保存到历史记录与试写区"),
+            ui_text("上次中断前没上屏的文字已经找回，在首页和历史记录里"),
             false,
         );
     }
@@ -4452,15 +4336,6 @@ impl AppState {
         }
         self.last_history_record_id = Some(rec_id);
         self.sync_from_store();
-    }
-
-    pub fn update_sandbox_live_associations(&mut self) {
-        self.sandbox_live_associations = self.pipeline.suggest_associations(&self.sandbox_text, false);
-    }
-
-    pub fn apply_sandbox_live_association(&mut self, item: &AssociationItem) {
-        self.sandbox_text = ChineseFormatter::apply_association(item, &self.sandbox_text);
-        self.update_sandbox_live_associations();
     }
 
     pub fn copy_text(&mut self, text: &str) -> bool {
@@ -4565,6 +4440,13 @@ impl AppState {
         self.sync_from_store();
     }
 
+    pub fn set_word_pack(&mut self, term: &str, on: bool) {
+        if let Ok(mut guard) = self.store.lock() {
+            guard.set_word_pack(term, on);
+        }
+        self.sync_from_store();
+    }
+
     pub fn toggle_entry_pinned(&mut self, id: Uuid) {
         self.push_undo_entries(ui_text("切换置顶状态"));
         if let Ok(mut guard) = self.store.lock() {
@@ -4647,7 +4529,6 @@ impl AppState {
         }
         self.history_draft = None;
         self.sync_from_store();
-        self.update_sandbox_live_associations();
         let message = if n < selected.len() { "修订已保存，重复或冲突项未学习" }
             else if n > 0 { "修订已保存并记入词库" } else { "修订已保存，词库未变" };
         self.show_banner(error.unwrap_or_else(||ui_text(message)), false);
@@ -5770,6 +5651,9 @@ impl AppState {
     }
 
     pub fn refresh_permissions(&mut self) {
+        if self.preview.is_some() {
+            return;
+        }
         self.mic_permission = AudioRecorder::check_permission();
         self.has_input_device = AudioRecorder::has_input_device();
         self.app_autostart_enabled = is_app_autostart_enabled();
@@ -6123,6 +6007,7 @@ impl AppState {
         if !self.launching_updater {
             self.cleanup_update_work_dir();
         }
+        self.window_context.cancel();
         // Quitting is not a decision to throw speech away: offer it again on the next start.
         if let Ok(Some(audio)) = self.recorder.stop() {
             self.in_flight_owned_audio.insert(audio.path);
@@ -6421,18 +6306,48 @@ mod tests {
         state.drain_messages(&egui::Context::default());
     }
 
-    /// Loopback server that answers every request with one fixed reply. The receiver gets each request.
-    fn service(status: u16, body: String, delay_ms: u64) -> (u16, std::sync::mpsc::Receiver<String>) {
+    struct MockService {
+        port: u16,
+        stop: std::sync::mpsc::Sender<()>,
+        task: Option<std::thread::JoinHandle<()>>,
+    }
+
+    impl Drop for MockService {
+        fn drop(&mut self) {
+            let _ = self.stop.send(());
+            // Join the listener and all in-flight replies, including cancelled requests.
+            if let Some(task) = self.task.take() {
+                let result = task.join();
+                if !std::thread::panicking() { result.unwrap(); }
+            }
+        }
+    }
+
+    /// The test owns the service separately from the optional log of requests.
+    fn service(status: u16, body: String, delay_ms: u64) -> (MockService, std::sync::mpsc::Receiver<String>) {
         use std::io::{Read, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
+        listener.set_nonblocking(true).unwrap();
+        let (stop, stopped) = std::sync::mpsc::channel();
         let (tx, rx) = std::sync::mpsc::channel();
         let kind = if body.starts_with('{') { "application/json" } else { "text/plain; charset=utf-8" };
         let reply = format!("HTTP/1.1 {status} X\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let (mut stream, reply, tx) = (stream.unwrap(), reply.clone(), tx.clone());
-                std::thread::spawn(move || {
+        let task = std::thread::spawn(move || {
+            std::thread::scope(|scope| loop {
+                let mut stream = match listener.accept() {
+                    Ok((stream, _)) => stream,
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        if stopped.recv_timeout(Duration::from_millis(2)).is_ok() { break; }
+                        continue;
+                    }
+                    Err(e) => panic!("loopback listener: {e}"),
+                };
+                let (reply, tx) = (&reply, &tx);
+                scope.spawn(move || {
+                    stream.set_nonblocking(false).unwrap();
+                    stream.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+                    stream.set_write_timeout(Some(Duration::from_secs(2))).unwrap();
                     let (mut request, mut buf) = (Vec::new(), [0u8; 65_536]);
                     loop {
                         let text = String::from_utf8_lossy(&request).into_owned();
@@ -6447,28 +6362,35 @@ mod tests {
                     std::thread::sleep(Duration::from_millis(delay_ms));
                     let _ = stream.write_all(reply.as_bytes());
                 });
-            }
+            });
         });
-        (port, rx)
+        (MockService { port, stop, task: Some(task) }, rx)
     }
 
-    fn chat(status: u16, text: &str, delay_ms: u64) -> (u16, std::sync::mpsc::Receiver<String>) {
+    #[test]
+    fn dropping_a_mock_service_closes_its_request_log() {
+        let (server, requests) = service(200, "ok".into(), 0);
+        drop(server);
+        assert_eq!(requests.try_recv(), Err(std::sync::mpsc::TryRecvError::Disconnected));
+    }
+
+    fn chat(status: u16, text: &str, delay_ms: u64) -> (MockService, std::sync::mpsc::Receiver<String>) {
         let body = serde_json::json!({ "choices": [{ "message": { "content": text }, "finish_reason": "stop" }] });
         service(status, body.to_string(), delay_ms)
     }
 
-    fn shortcut_state(speech: u16, language: Option<u16>) -> AppState {
+    fn shortcut_state(speech: &MockService, language: Option<&MockService>) -> AppState {
         let mut state = preview_state();
         state.history.clear();
         state.store.lock().unwrap().history.clear();
-        state.sandbox_text.clear();
+        state.home_text.clear();
         state.settings.asr_mode = ASREngineMode::LocalQwenHTTP;
-        state.settings.local_qwen_url = format!("http://127.0.0.1:{speech}");
+        state.settings.local_qwen_url = format!("http://127.0.0.1:{}", speech.port);
         state.settings.commit_style = CommitStyle::DirectWithUndo;
         state.settings.ai_polish_enabled = false;
         state.settings.select_rewrite_preset("custom");
         let mut config = state.settings.rewrite_config(Some("custom"));
-        config.endpoint = language.map(|p| format!("http://127.0.0.1:{p}/v1/chat/completions")).unwrap_or_default();
+        config.endpoint = language.map(|p| format!("http://127.0.0.1:{}/v1/chat/completions", p.port)).unwrap_or_default();
         config.model = "test".into();
         state.settings.set_rewrite_config(config, Some("custom"));
         state.persist_settings();
@@ -6507,21 +6429,66 @@ mod tests {
     const WARM: Option<DictationAction> = Some(DictationAction::Style(qingyu_core::RewriteToneStyle::Warm));
 
     #[test]
+    fn window_context_does_not_change_recognition_or_polish_requests() {
+        qingyu_core::CommonWords::install(include_bytes!("../../../../Sources/QingYuApp/Resources/common-words.txt"));
+        let raw = "请发给林晨宇。";
+        let (speech, audio) = service(200, raw.into(), 0);
+        let (language, requests) = chat(200, raw, 0);
+        let mut state = shortcut_state(&speech, Some(&language));
+        let entries: Vec<_> = ["林辰宇", "林晨雨"].iter().map(|&name| {
+            let mut e = LexiconEntry::new(name);
+            e.category = qingyu_core::LexiconCategory::Custom;
+            e
+        }).collect();
+        state.store.lock().unwrap().replace_entries(entries.clone());
+        state.entries = entries.clone();
+        state.settings.ai_polish_enabled = true;
+        state.settings.rewrite_trigger_mode = qingyu_core::RewriteTriggerMode::Always;
+        state.settings.rewrite_direct_timeout_seconds = 3.0;
+        let marker = "WindowTextMustNotLeave";
+        let mut messages = Vec::new();
+        for name in ["", "林辰宇", "林晨雨"] {
+            state.settings.use_window_context = !name.is_empty();
+            state.persist_settings();
+            state.home_text.clear();
+            let context = qingyu_core::SpellingContext::new(&entries, &format!("{marker}{name}"), "", "");
+            let path = std::env::temp_dir().join(format!("rec-{}.wav", Uuid::new_v4()));
+            std::fs::write(&path, vec![0u8; 32_044]).unwrap();
+            state.recording_in_sandbox = true;
+            state.recording_commit_style = Some(CommitStyle::DirectWithUndo);
+            let dest = AudioDestination::resolve(&state.settings, None);
+            state.transcribe_captured(path, 1000, true, dest, true, context);
+            wait(&mut state, |s| !s.home_text.is_empty());
+            assert_eq!(state.home_text, if name.is_empty() { raw.to_owned() } else { format!("请发给{name}。") });
+            assert!(!state.last_polish_failed);
+            assert!(!audio.try_recv().unwrap().contains(marker));
+            let request = requests.try_recv().unwrap();
+            assert!(!request.contains(marker));
+            let body: serde_json::Value = serde_json::from_str(request.split_once("\r\n\r\n").unwrap().1).unwrap();
+            assert!(body["messages"].is_array());
+            messages.push(body["messages"].clone());
+        }
+        assert!(messages.iter().all(|m| m == &messages[0]));
+        assert!(requests.try_recv().is_err() && audio.try_recv().is_err());
+    }
+
+    #[test]
     fn translation_is_inserted_and_the_ordinary_key_is_unchanged() {
         // Slower than the wait allowed for ordinary polish, which would have typed the original by then.
         let (language, requests) = chat(200, "See you on Monday.", 600);
-        let mut state = shortcut_state(service(200, "嗯，我们周一见。".into(), 0).0, Some(language));
+        let (speech, _) = service(200, "嗯，我们周一见。".into(), 0);
+        let mut state = shortcut_state(&speech, Some(&language));
         state.settings.rewrite_direct_timeout_seconds = 0.5;
         dictate(&mut state, None, None);
-        wait(&mut state, |s| !s.sandbox_text.is_empty());
-        assert_eq!(state.sandbox_text, "我们周一见。");
+        wait(&mut state, |s| !s.home_text.is_empty());
+        assert_eq!(state.home_text, "我们周一见。");
         assert!(requests.try_recv().is_err());
 
-        state.sandbox_text.clear();
+        state.home_text.clear();
         state.settings.rewrite_tone_style = qingyu_core::RewriteToneStyle::Warm; // For ordinary polish only.
         dictate(&mut state, ENGLISH, None);
-        wait(&mut state, |s| !s.sandbox_text.is_empty());
-        assert_eq!(state.sandbox_text, "See you on Monday.");
+        wait(&mut state, |s| !s.home_text.is_empty());
+        assert_eq!(state.home_text, "See you on Monday.");
         assert_eq!(state.history[0].final_text, "See you on Monday.");
         let sent = requests.try_recv().unwrap();
         assert!(sent.contains("翻译成英文") && !sent.contains("语气风格"));
@@ -6531,19 +6498,20 @@ mod tests {
     #[test]
     fn a_style_shortcut_uses_its_style_once() {
         let (language, requests) = chat(200, "我们周一见哦，路上慢点。", 600);
-        let mut state = shortcut_state(service(200, "嗯，我们周一见。".into(), 0).0, Some(language));
+        let (speech, _) = service(200, "嗯，我们周一见。".into(), 0);
+        let mut state = shortcut_state(&speech, Some(&language));
         state.settings.rewrite_direct_timeout_seconds = 0.5;
         dictate(&mut state, WARM, None);
-        wait(&mut state, |s| !s.sandbox_text.is_empty());
-        assert_eq!(state.sandbox_text, "我们周一见哦，路上慢点。");
+        wait(&mut state, |s| !s.home_text.is_empty());
+        assert_eq!(state.home_text, "我们周一见哦，路上慢点。");
         let sent = requests.try_recv().unwrap();
         assert!(sent.contains("温暖亲和") && !sent.contains("翻译成"));
         assert_eq!(state.settings.rewrite_tone_style, qingyu_core::RewriteToneStyle::None, "the style belongs to this shortcut only");
 
-        state.sandbox_text.clear();
+        state.home_text.clear();
         dictate(&mut state, None, None);
-        wait(&mut state, |s| !s.sandbox_text.is_empty());
-        assert_eq!(state.sandbox_text, "我们周一见。");
+        wait(&mut state, |s| !s.home_text.is_empty());
+        assert_eq!(state.home_text, "我们周一见。");
         assert!(requests.try_recv().is_err());
     }
 
@@ -6551,7 +6519,8 @@ mod tests {
     fn the_ordinary_key_translates_when_the_panel_says_so() {
         use qingyu_core::{DictationAction::{Translate, TranslateInStyle}, RewriteToneStyle::{self, Warm}, TranslationLanguage::English};
         let (language, requests) = chat(200, "See you on Monday, take care!", 600);
-        let mut state = shortcut_state(service(200, "嗯，我们周一见。".into(), 0).0, Some(language));
+        let (speech, _) = service(200, "嗯，我们周一见。".into(), 0);
+        let mut state = shortcut_state(&speech, Some(&language));
         state.settings.rewrite_direct_timeout_seconds = 0.5;
         assert!(!state.choose_everyday_translation(Some(English)));
         assert_eq!(state.everyday_action(""), Some(Translate(English)));
@@ -6560,8 +6529,8 @@ mod tests {
         let action = state.everyday_action("notepad.exe");
         assert_eq!(action, Some(TranslateInStyle(English, Warm)));
         dictate(&mut state, action, None);
-        wait(&mut state, |s| !s.sandbox_text.is_empty());
-        assert_eq!(state.sandbox_text, "See you on Monday, take care!");
+        wait(&mut state, |s| !s.home_text.is_empty());
+        assert_eq!(state.home_text, "See you on Monday, take care!");
         let sent = requests.try_recv().unwrap();
         assert!(sent.contains("英文") && sent.contains("温暖亲和"));
         assert!(requests.try_recv().is_err(), "one request does both");
@@ -6575,7 +6544,8 @@ mod tests {
     #[test]
     fn the_panel_changes_nothing_without_a_service() {
         use qingyu_core::{RewriteToneStyle, TranslationLanguage::English};
-        let mut state = shortcut_state(service(200, "x".into(), 0).0, None);
+        let (speech, _) = service(200, "x".into(), 0);
+        let mut state = shortcut_state(&speech, None);
         state.settings.rewrite_tone_style = RewriteToneStyle::None;
         assert!(state.choose_everyday_translation(Some(English)) && state.settings.dictation_translation.is_none());
         assert!(state.choose_everyday_tone(RewriteToneStyle::Warm) && !state.settings.ai_polish_enabled);
@@ -6588,39 +6558,64 @@ mod tests {
     }
 
     #[test]
+    fn substantial_polish_is_inserted_and_recorded_once() {
+        let raw = "嗯，周一九点见。";
+        let reply = "我们周一上午 9 点在楼下咖啡馆见吧。出门前记得带上资料，有变化随时联系。";
+        for action in [None, WARM] {
+            let (language, requests) = chat(200, reply, 0);
+            let (speech, _) = service(200, raw.into(), 0);
+            let mut state = shortcut_state(&speech, Some(&language));
+            state.settings.ai_polish_enabled = true;
+            state.settings.rewrite_trigger_mode = qingyu_core::RewriteTriggerMode::Always;
+            state.persist_settings();
+            dictate(&mut state, action, None);
+            wait(&mut state, |s| !s.home_text.is_empty());
+            assert_eq!(state.home_text, reply);
+            assert_eq!(state.history[0].raw_text, raw);
+            assert_eq!(state.history[0].final_text, reply);
+            assert!(!state.last_polish_failed && state.candidate_warning.is_none());
+            assert!(requests.try_recv().is_ok() && requests.try_recv().is_err());
+        }
+    }
+
+    #[test]
     fn a_failed_style_never_types_the_original() {
-        // The last reply changes the time, which the check for facts refuses.
-        for (status, text) in [(500, ""), (200, ""), (200, "我们8点见哦")] {
-            let mut state = shortcut_state(service(200, "我们周一9点见。".into(), 0).0, Some(chat(status, text, 0).0));
-            state.settings.rewrite_strict_guard = true;
+        for (status, text) in [(500, ""), (200, ""), (200, "。。。")] {
+            let (speech, _) = service(200, "我们周一9点见。".into(), 0);
+            let (language, _) = chat(status, text, 0);
+            let mut state = shortcut_state(&speech, Some(&language));
             dictate(&mut state, WARM, None);
             wait(&mut state, |s| candidate(s).is_some());
             assert_ne!(candidate(&state).unwrap().primary_style, CandidateStyle::AiPolished);
-            assert!(state.sandbox_text.is_empty() && state.history.is_empty() && state.candidate_warning.is_some());
+            assert!(state.home_text.is_empty() && state.history.is_empty() && state.candidate_warning.is_some());
         }
     }
 
     #[test]
     fn failed_translation_never_types_the_original() {
         for (status, text) in [(500, ""), (200, "我们周一见"), (200, "")] {
-            let mut state = shortcut_state(service(200, "我们周一见。".into(), 0).0, Some(chat(status, text, 0).0));
+            let (speech, _) = service(200, "我们周一见。".into(), 0);
+            let (language, _) = chat(status, text, 0);
+            let mut state = shortcut_state(&speech, Some(&language));
             dictate(&mut state, ENGLISH, None);
             wait(&mut state, |s| candidate(s).is_some());
             let session = candidate(&state).unwrap();
             assert_eq!(session.edited_text, "我们周一见。");
             assert_ne!(session.primary_style, CandidateStyle::AiPolished);
-            assert!(state.sandbox_text.is_empty() && state.history.is_empty() && state.candidate_warning.is_some());
+            assert!(state.home_text.is_empty() && state.history.is_empty() && state.candidate_warning.is_some());
         }
     }
 
     #[test]
     fn stopping_a_translation_shows_the_original_and_it_can_be_retried() {
-        let mut state = shortcut_state(service(200, "我们周一见。".into(), 0).0, Some(chat(200, "See you on Monday.", 400).0));
+        let (speech, _) = service(200, "我们周一见。".into(), 0);
+        let (language, _) = chat(200, "See you on Monday.", 400);
+        let mut state = shortcut_state(&speech, Some(&language));
         dictate(&mut state, ENGLISH, None);
         wait(&mut state, |s| matches!(s.hud_mode, HUDMode::Transcribing { is_polishing: true, .. }));
         state.cancel_transcription();
         assert_eq!(candidate(&state).unwrap().edited_text, "我们周一见。");
-        assert!(state.sandbox_text.is_empty());
+        assert!(state.home_text.is_empty());
         state.trigger_manual_polish();
         wait(&mut state, |s| candidate(s).is_some_and(|c| c.primary_style == CandidateStyle::AiPolished));
         assert_eq!(candidate(&state).unwrap().edited_text, "See you on Monday.");
@@ -6633,12 +6628,12 @@ mod tests {
     #[test]
     fn translation_that_cannot_work_is_refused_before_recording_and_private_text_stays_local() {
         let (speech, _) = service(200, "我们周一见。".into(), 0);
-        let mut state = shortcut_state(speech, None);
+        let mut state = shortcut_state(&speech, None);
         state.begin_recording(true, None, ENGLISH);
         assert!(matches!(state.hud_mode, HUDMode::Error(_)) && !state.recorder.is_recording());
 
         let (language, requests) = chat(200, "See you on Monday.", 0);
-        let mut state = shortcut_state(speech, Some(language));
+        let mut state = shortcut_state(&speech, Some(&language));
         dictate(&mut state, ENGLISH, Some(FocusSnapshot {
             target: FocusTarget::new(100, PRIVATE_APP, "KeePass"),
             is_password: false, element_runtime_id: None, caret: None, hwnd: 1, is_elevated: false,
@@ -6650,7 +6645,9 @@ mod tests {
 
     #[test]
     fn an_earlier_dictation_is_still_translated_for_history() {
-        let mut state = shortcut_state(service(200, "我们周一见。".into(), 200).0, Some(chat(200, "See you on Monday.", 0).0));
+        let (speech, _) = service(200, "我们周一见。".into(), 200);
+        let (language, _) = chat(200, "See you on Monday.", 0);
+        let mut state = shortcut_state(&speech, Some(&language));
         dictate(&mut state, ENGLISH, None);
         press_hotkey_again(&mut state);
         state.recording_action = None; // The next dictation is an ordinary one.
@@ -6796,7 +6793,7 @@ mod tests {
         state.recording_commit_style = Some(CommitStyle::CandidateBar);
         state.interruption_notice = Some("断开".into());
         let session = state.build_showcase_session("说到一半", SceneMode::General, "Demo", 1);
-        state.handle_transcription_session(session, false, false, false);
+        state.handle_transcription_session(session, false, false);
         assert!(matches!(state.hud_mode, HUDMode::Candidates { .. }));
         assert_eq!(state.candidate_warning.as_ref().map(|w| w.0.as_str()), Some("断开"));
 
@@ -6825,7 +6822,7 @@ mod tests {
         let id = state.active_request_id;
         let ctx = egui::Context::default();
         let count = state.history.len();
-        let before = state.sandbox_text.clone();
+        let before = state.home_text.clone();
         let polish_id = state.polish_request_id;
         state.tx.send(AppMsg::Hotkey(HotkeyEvent::CancelDictation(Uuid::new_v4()))).unwrap();
         state.drain_messages(&ctx);
@@ -6836,18 +6833,18 @@ mod tests {
         assert!(matches!(state.hud_mode, HUDMode::Hidden));
         assert_ne!(state.polish_request_id, polish_id);
         assert_eq!(state.history.len(), count);
-        assert_eq!(state.sandbox_text, before);
+        assert_eq!(state.home_text, before);
         assert!(!state.can_cancel_dictation());
     }
 
     #[test]
     fn private_edits_do_not_learn_and_candidate_preference_wins() {
         let mut state = preview_state();
-        state.settings.auto_learn_corrections = true;
+        state.settings.learn_chosen_homophones = true;
         state.recording_commit_style = Some(CommitStyle::DirectWithUndo);
         state.settings.commit_style = CommitStyle::CandidateBar;
         let ordinary = state.build_showcase_session("明天见", SceneMode::General, "Demo", 1);
-        state.handle_transcription_session(ordinary, true, false, false);
+        state.handle_transcription_session(ordinary, true, false);
         assert!(matches!(state.hud_mode, HUDMode::Candidates { .. }));
         let mut session = state.build_showcase_session("轻羽", SceneMode::General, "Demo", 1);
         session.is_private_app = true;
@@ -6856,15 +6853,11 @@ mod tests {
             qingyu_core::EditRisk::High, "轻羽", "晴宇", "", false, None, true)];
         session.edited_text = ChineseFormatter::recompute_text(
             &session.raw_text, &session.edits, &state.settings, session.scene);
-        state.handle_transcription_session(session, true, false, false);
+        state.handle_transcription_session(session, true, false);
         let before = state.store.lock().unwrap().entries.clone();
         state.toggle_edit("p");
         assert!(matches!(&state.hud_mode, HUDMode::Candidates { session, .. } if session.edits[0].applied));
         assert_eq!(state.store.lock().unwrap().entries, before);
-        state.recording_in_sandbox = false;
-        state.recording_commit_style = Some(CommitStyle::DirectWithUndo);
-        state.simulate_raw_text("试写", SceneMode::General, false);
-        assert!(state.recording_in_sandbox && state.recording_commit_style.is_none());
     }
 
     fn cloud_settings() -> AppSettings {

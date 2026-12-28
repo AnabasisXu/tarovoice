@@ -12,7 +12,7 @@ use crate::pearl::{ball, Ball, Voice};
 use crate::porcelain::{capsule, glow, mark_dot, porcelain};
 use crate::state::{AppState, HUDMode};
 use crate::theme::{with_alpha, FloatingChrome, Theme, TypeScale};
-use crate::widgets::{hairline_divider, icon_button, section_card, text_width, title_row, wrapped_height, HintExt};
+use crate::widgets::{icon_button, part_title, section_card, text_width, wrapped_height, HintExt};
 
 pub fn voice_of(state: &AppState) -> Voice {
     match state.hud_mode {
@@ -45,11 +45,11 @@ fn caption(state: &AppState, compact: bool) -> String {
     })
 }
 
-/// Nothing but the ball. It is the button: on the first page for the practice area, in the panel for every app.
+/// Nothing but the ball. It is the button: on the first page for that page, in the panel for every app.
 /// `bleed`: how far the waves may run beyond the space this takes.
 pub fn stage(ui: &mut Ui, theme: &Theme, state: &AppState, compact: bool, bleed: f32) -> Response {
     let (radius, y, reach, height, gap, bottom) =
-        if compact { (40.0, 48.0, 1.15, 164.0, 5.0, 6.0) } else { (58.0, 72.0, 2.1, 226.0, 8.0, 8.0) };
+        if compact { (40.0, 48.0, 1.15, 164.0, 5.0, 6.0) } else { (74.0, 88.0, 2.1, 260.0, 8.0, 8.0) };
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
     let around = rect.expand2(vec2(bleed, 0.0));
     // The ball and its words, not the empty space at their sides.
@@ -74,22 +74,17 @@ pub fn stage(ui: &mut Ui, theme: &Theme, state: &AppState, compact: bool, bleed:
         caption(state, compact),
         TextFormat { extra_letter_spacing: spread, ..TextFormat::simple(theme.font(if compact { TypeScale::Action } else { TypeScale::Body }), theme.ink_secondary) },
     ));
-    let key = p.layout_no_wrap(state.settings.hotkey_title(), theme.font(TypeScale::Caption), theme.ink_secondary);
-    let (note, note_ink) = if state.hotkey_registration_failed { ("快捷键不可用", theme.warning) } else { ("在别的应用里按这个键", theme.ink_tertiary) };
-    // The panel has a line of its own for a key that does not work.
-    let note = (!compact).then(|| p.layout_no_wrap(ui_text(note), theme.font(TypeScale::Caption), note_ink));
-
-    let key_size = vec2(key.size().x + 16.0, (key.size().y + 5.0).max(22.0));
-    let line_w = key_size.x + note.as_ref().map_or(0.0, |n| 7.0 + n.size().x);
-    let line = rect.bottom() - bottom - key_size.y * 0.5;
+    // Below them the panel shows the key. The first page has a card for the keys.
+    let (below, ink) = if compact { (state.settings.hotkey_title(), theme.ink_secondary) } else { (ui_text("说完留在这一页"), theme.ink_tertiary) };
+    let below = p.layout_no_wrap(below, theme.font(TypeScale::Caption), ink);
+    let size = vec2(below.size().x + 16.0, (below.size().y + 5.0).max(22.0));
+    let place = Rect::from_center_size(pos2(rect.center().x, rect.bottom() - bottom - size.y * 0.5), size);
     // The space after the last character is not part of the word.
-    p.galley(pos2(rect.center().x - (words.size().x - spread) * 0.5, line - key_size.y * 0.5 - gap - words.size().y), words, theme.ink_secondary);
-    let key_rect = Rect::from_min_size(pos2(rect.center().x - line_w * 0.5, line - key_size.y * 0.5), key_size);
-    p.add(porcelain(p, theme, key_rect, CornerRadius::same(6)));
-    p.galley(key_rect.center() - key.size() * 0.5, key, theme.ink_secondary);
-    if let Some(note) = note {
-        p.galley(pos2(key_rect.right() + 7.0, line - note.size().y * 0.5), note, note_ink);
+    p.galley(pos2(rect.center().x - (words.size().x - spread) * 0.5, place.top() - gap - words.size().y), words, theme.ink_secondary);
+    if compact {
+        p.add(porcelain(p, theme, place, CornerRadius::same(6)));
     }
+    p.galley(place.center() - below.size() * 0.5, below, ink);
     resp
 }
 
@@ -150,7 +145,7 @@ impl Recording<'_> {
     /// Where the voice goes, and the way out.
     fn tail(&self, ui: &mut Ui, theme: &Theme, gap: f32, cross: f32, actions: &mut Vec<HudAction>) {
         ui.add_space(gap);
-        let ink = if self.location == EngineLocation::Cloud { theme.warning } else { theme.ink_tertiary };
+        let ink = if self.location == EngineLocation::Cloud { theme.accent } else { theme.ink_tertiary };
         draw_icon(ui, icon_for_location(self.location), 13.0, ink).hint(self.hint);
         let hint = ui_text(if self.voice == Voice::Listening { "取消录音" } else { "取消" });
         let clicked = icon_button(ui, theme, Icon::X, cross, 13.0, theme.ink_tertiary, Color32::TRANSPARENT, true, &hint).clicked();
@@ -270,17 +265,11 @@ fn recording_ball(ui: &mut Ui, theme: &Theme, what: &Recording, actions: &mut Ve
 
 /// The eight pearls to choose from, and what they look like while somebody speaks.
 pub fn gallery(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
-    section_card(ui, theme, 18, |ui| {
+    part_title(ui, theme, None, &ui_text("颜色"), "", |_| {});
+    section_card(ui, theme, 14, |ui| {
         let width = ui.available_width();
-        ui.spacing_mut().item_spacing.y = 8.0;
-        let note = ui_text("和手机版同一颗珠，八种颜色");
-        let note_font = theme.font(TypeScale::Note);
-        let note_w = text_width(ui, &note, note_font.clone());
-        title_row(ui, theme, None, &ui_text("珠"), vec2(note_w, 18.0), |ui| {
-            ui.label(RichText::new(note).font(note_font).color(theme.ink_tertiary));
-        });
-
         const GAP: f32 = 4.0;
+        ui.spacing_mut().item_spacing.y = GAP;
         let columns = if width < 640.0 { 4 } else { 8 };
         let tile_w = ((width - GAP * (columns - 1) as f32) / columns as f32).floor();
         let chosen = (state.settings.palette == AppPalette::Pearl).then_some(state.settings.pearl);
@@ -300,15 +289,15 @@ pub fn gallery(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                 }
             });
         }
-        if !theme.is_pearl() {
-            return;
-        }
+    });
+    if !theme.is_pearl() {
+        return;
+    }
 
-        ui.add_space(4.0);
-        hairline_divider(ui, theme.border);
-        ui.add_space(2.0);
-        ui.label(RichText::new(ui_text("说话时桌面上显示")).font(theme.font_bold(TypeScale::Action)).color(theme.ink_secondary));
-        let tile_w = ((width - 8.0) * 0.5).floor();
+    ui.add_space(6.0);
+    part_title(ui, theme, None, &ui_text("说话时桌面上显示"), "", |_| {});
+    section_card(ui, theme, 14, |ui| {
+        let tile_w = ((ui.available_width() - 8.0) * 0.5).floor();
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             for look in RecordingLook::ALL {

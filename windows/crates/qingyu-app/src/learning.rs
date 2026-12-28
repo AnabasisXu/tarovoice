@@ -4,7 +4,7 @@
 use std::time::{Duration, Instant};
 
 use qingyu_core::{
-    edit_pairs, ui_text, ui_text_fmt, CommonWords, EditPair, EditResult, LearnedCorrection, LearnedState, LexiconDoubt,
+    edit_pairs, ui_text, ui_text_fmt, CommonWords, EditPair, EditResult, LearnedCorrection, LearnedState, LexiconDoubt, WordPack,
 };
 use qingyu_platform::{wake_window_paint, EditObserver, FocusSnapshot};
 
@@ -13,6 +13,7 @@ use crate::state::{AppMsg, AppState, AppTab, HUDMode};
 
 /// Shared with the Mac app.
 static COMMON_WORDS: &[u8] = include_bytes!("../../../../Sources/QingYuApp/Resources/common-words.txt");
+static WORD_PACK: &str = include_str!("../../../../Sources/QingYuApp/Resources/word-pack.txt");
 const NOTICE_TIME: Duration = Duration::from_secs(6);
 
 #[derive(Clone, Debug, PartialEq)]
@@ -71,6 +72,7 @@ impl LearningNotice {
 impl AppState {
     pub(crate) fn start_edit_observer(&mut self) {
         CommonWords::install(COMMON_WORDS);
+        WordPack::install(WORD_PACK);
         if let (Some(words), Ok(mut store)) = (CommonWords::shared(), self.store.lock()) {
             store.recover_repeated_spellings(words);
             self.entries.clone_from(&store.entries);
@@ -131,7 +133,7 @@ impl AppState {
         for result in results {
             let pairs = {
                 let Ok(store) = self.store.lock() else { return };
-                edit_pairs(&result.typed, &result.kept, &result.raw, &store.entries, words, asks)
+                edit_pairs(&result.typed, &result.kept, &result.raw, &store.words(), words, asks)
             };
             if !asks || pairs.iter().all(|p| p.reverts || p.replacing.is_some()) {
                 self.learn_pairs(&pairs, result.hasty, false);
@@ -256,6 +258,7 @@ impl AppState {
 impl AppState {
     pub(crate) fn seed_learning_preview(&mut self) {
         CommonWords::install(COMMON_WORDS);
+        WordPack::install(WORD_PACK);
         if let Ok(mut store) = self.store.lock() {
             if !store.learned.is_empty() {
                 return;
@@ -351,11 +354,15 @@ mod tests {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         let (tx, seen) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            for (stream, verdict) in listener.incoming().zip(["[\"时砚\"]", "[null]", "sorry"]) {
-                let (mut stream, mut body, mut chunk) = (stream.unwrap(), String::new(), [0u8; 8192]);
+        let server = std::thread::spawn(move || {
+            // Do not let incoming().zip(...) block waiting for a fourth connection.
+            for verdict in ["[\"时砚\"]", "[null]", "sorry"] {
+                let (mut stream, _) = listener.accept().unwrap();
+                stream.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+                let (mut body, mut chunk) = (String::new(), [0u8; 8192]);
                 while !body.contains("]}") && !body.ends_with("}") {
                     let n = stream.read(&mut chunk).unwrap();
+                    assert!(n > 0, "incomplete loopback request");
                     body.push_str(&String::from_utf8_lossy(&chunk[..n]));
                 }
                 let reply = serde_json::json!({"choices": [{"finish_reason": "stop", "message": {"content": verdict}}]}).to_string();
@@ -392,6 +399,7 @@ mod tests {
         let log = state.store.lock().unwrap().learned.clone();
         assert!(log.iter().any(|i| i.to.contains("大球") && i.declined && i.state == LearnedState::Waiting), "{log:?}");
         correct(&mut state, "上午看 gutuup 吧", "上午看 GitHub 吧");
+        server.join().unwrap();
         assert!(knows(&state, "gutuup", "GitHub"), "the rules decide when the model does not");
     }
 
@@ -477,7 +485,7 @@ mod tests {
         state.selected_tab = AppTab::Lexicon;
         state.doubts_found(0, doubts.clone());
         assert!(state.doubts.len() == 3 && state.waiting_notice.is_none());
-        state.selected_tab = AppTab::Sandbox;
+        state.selected_tab = AppTab::Home;
         state.doubts_found(0, doubts[..2].to_vec());
         assert!(state.waiting_notice.is_none());
         state.doubts_found(0, doubts.clone());

@@ -500,6 +500,13 @@ public final class LexiconStore {
             entries[idx] = normalized
         } else if let idx = entries.firstIndex(where: { $0.term.caseInsensitiveCompare(normalized.term) == .orderedSame }) {
             var existing = entries[idx]
+            // We had learned the word, and the owner writes it by hand now.
+            if existing.term != normalized.term, existing.wasTaught, !existing.pinned, existing.note.isEmpty,
+               Set(existing.aliases).isSubset(of: existing.historyAliases ?? []) {
+                for j in learned.indices where learned[j].entryID == existing.id && learned[j].to == existing.term { learned[j].to = normalized.term }
+                writeJSON(learned, to: learnedURL)
+                existing.term = normalized.term
+            }
             existing.category = normalized.category
             existing.aliases = Array(Set(existing.aliases + normalized.aliases)).sorted()
             existing.pinned = existing.pinned || normalized.pinned
@@ -507,12 +514,15 @@ public final class LexiconStore {
             if !normalized.note.isEmpty { existing.note = normalized.note }
             entries[idx] = existing
         } else {
+            normalized.lastUsedAt = normalized.lastUsedAt ?? LexiconEntry.now
             entries.insert(normalized, at: 0)
         }
         saveEntries()
     }
 
     public func deleteEntry(id: UUID) {
+        // The same word in the pack must not take its place.
+        if let term = entries.first(where: { $0.id == id })?.term, WordPack.shared?.entry(term) != nil { setWordPack(term, on: false) }
         entries.removeAll { $0.id == id }
         saveEntries()
     }
@@ -628,7 +638,8 @@ public final class LexiconStore {
     public func reviseHistory(id: UUID, text: String, selected: Set<HistoryCorrection>) -> Int? {
         guard let i = history.firstIndex(where: { $0.id == id }),
               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-        let pairs = HistoryCorrection.review(history[i], draft: text, entries: entries).filter(selected.contains)
+        let original = history[i]
+        let pairs = HistoryCorrection.review(original, draft: text, entries: entries, learned: learned).filter(selected.contains)
         let repair = EditLearning.repair(before: history[i].displayText, after: text, raw: history[i].rawText, entries: entries)
         var changed = history
         changed[i].revisedText = text == history[i].finalText ? nil : text
@@ -636,7 +647,13 @@ public final class LexiconStore {
         guard writeJSON(changed, to: historyURL) else { return nil }
         history = changed
         if let repair, !pairs.isEmpty { return learn([repair]).count }
-        let count = pairs.filter { $0.teach(&next) }.count
+        var count = 0
+        for pair in pairs {
+            let added = pair.teach(&next)
+            let ids = pair.fragmentIDs(of: original, draft: text, entries: next, learned: learned)
+            if !ids.isEmpty { next.removeAll { ids.contains($0.id) } }
+            if added || !ids.isEmpty { count += 1 }
+        }
         if count > 0 {
             guard writeJSON(next, to: entriesURL) else { return 0 }
             entries = next
@@ -673,7 +690,7 @@ public final class LexiconStore {
 
     // MARK: - Automatic learning
 
-    private static func same(_ a: String, _ b: String) -> Bool { a.caseInsensitiveCompare(b) == .orderedSame }
+    static func same(_ a: String, _ b: String) -> Bool { a.caseInsensitiveCompare(b) == .orderedSame }
 
     /// Applies what the owner just corrected. Returns only what changed the lexicon.
     /// A word that is ordinary, or was cut off by sending, needs the same correction twice.
@@ -684,6 +701,7 @@ public final class LexiconStore {
         var log = learned
         var news: [LearnedCorrection] = []
         for pair in pairs {
+            if pair.grammar, pair.replacing == nil, !pair.reverts { continue }
             if let wrong = pair.replacing {
                 // Stage both changes. Never drop the old alias if the new target conflicts.
                 var revised = next, revisedLog = log
@@ -700,6 +718,8 @@ public final class LexiconStore {
                 continue
             }
             if pair.reverts {
+                // A word of the pack becomes an entry of the owner, so that the refusal has a place.
+                if !next.contains(where: { Self.same($0.term, pair.from) }), let word = WordPack.shared?.entry(pair.from) { next.append(word) }
                 guard let i = next.firstIndex(where: { Self.same($0.term, pair.from) }),
                       next[i].rejectedAliases?.contains(where: { Self.same($0, pair.to) }) != true else { continue }
                 let term = next[i].term
@@ -725,7 +745,7 @@ public final class LexiconStore {
             if i != nil { item.count += 1 }
             item.lastSeen = now
             item.declined = pair.declined ? true : nil
-            if item.count > 1 || (pair.certain && (!hasty || target?.term == pair.to)) {
+            if item.count > 1 || (pair.certain && (!hasty || (target ?? WordPack.shared?.entry(pair.to))?.term == pair.to || EditLearning.completeNameChange(pair))) {
                 if Self.teach(&item, in: &next, contextual: pair.ordinary && withModel) { news.append(item) }
             }
             if let i { log.remove(at: i) }
@@ -745,7 +765,7 @@ public final class LexiconStore {
         for j in log.indices where same(log[j].from, alias) && same(log[j].to, term) { log[j].state = .undone }
         reject(alias, for: &entries[i])
         if owned && entry.category == .custom && !entry.pinned && entry.note.isEmpty
-            && entries[i].aliases.isEmpty && entry.heardAs?.isEmpty != false { entries.remove(at: i) }
+            && entries[i].aliases.isEmpty && entry.heardAs?.isEmpty != false && WordPack.shared?.entry(term) == nil { entries.remove(at: i) }
         return true
     }
 
@@ -780,6 +800,7 @@ public final class LexiconStore {
     /// Retry repeated edits stranded by the old case-sensitive teach path. Use the saved
     /// evidence as-is, never increment counts, mine dictation history or call the model.
     public func recoverRepeatedSpellings(words: CommonWords) {
+        respellKeptCapitals(words: words)
         guard settings.learnFromEdits else { return }
         var next = entries, log = learned
         let candidates = learned.indices.filter { i in
@@ -801,14 +822,52 @@ public final class LexiconStore {
         saveLearning(next, log)
     }
 
+    /// RUSt, and not RUST, which may well be meant.
+    private static func leftover(_ heard: String, _ term: String) -> Bool {
+        term.contains(where: \.isLowercase) && EditLearning.keptCapitals(heard, term) != nil
+    }
+
+    /// Whether `recoverRepeatedSpellings` has anything to look at. Cheap, and needs no word list.
+    public var needsRecovery: Bool {
+        learned.contains { $0.state == .waiting && ($0.count > 1 || Self.leftover($0.from, $0.to)) }
+            || entries.contains { entry in ((entry.historyAliases ?? []) + (entry.heardAs ?? [])).contains { Self.leftover($0, entry.term) } }
+    }
+
+    /// Earlier versions learned RUSt, because the owner had only added a letter to RUS. Words that were
+    /// added or changed by hand stay as they are.
+    private func respellKeptCapitals(words: CommonWords) {
+        var next = entries, log = learned
+        for i in next.indices where next[i].wasTaught && next[i].category == .custom && !next[i].pinned {
+            let (id, term) = (next[i].id, next[i].term)
+            guard let heard = ((next[i].historyAliases ?? []) + (next[i].heardAs ?? [])).first(where: { Self.leftover($0, term) }),
+                  words.contains(term) || log.contains(where: { $0.entryID == id && ($0.addedEntry || $0.previousTerm != nil) })
+            else { continue }
+            // The word may have been in the lexicon before, and only lost its spelling.
+            let before = log.first { $0.entryID == id && $0.to == term && $0.previousTerm.map { !Self.leftover(heard, $0) } == true }
+            guard let usual = before?.previousTerm ?? EditLearning.usualSpelling(of: term, heard: heard, next, words) else { continue }
+            next[i].term = usual
+            for j in log.indices where log[j].to == term {
+                log[j].to = usual
+                if log[j].previousTerm == usual { log[j].previousTerm = nil }
+            }
+        }
+        for j in log.indices.reversed() where log[j].state == .waiting && Self.leftover(log[j].from, log[j].to) {
+            guard let usual = EditLearning.usualSpelling(of: log[j].to, heard: log[j].from, next, words),
+                  usual == log[j].to || !log.contains(where: { $0.from == log[j].from && $0.to == usual }) else { log.remove(at: j); continue }
+            log[j].to = usual
+        }
+        saveLearning(next, log)
+    }
+
     /// Remembers the name and what it was heard as, without a rule that would replace the ordinary word.
     private static func note(_ pair: EditPair, in entries: inout [LexiconEntry]) -> Bool {
         if let i = entries.firstIndex(where: { same($0.term, pair.to) }) {
             guard entries[i].enabled, entries[i].heardAs?.contains(where: { same($0, pair.from) }) != true else { return false }
             entries[i].heardAs = (entries[i].heardAs ?? []) + [pair.from]
+            entries[i].lastUsedAt = LexiconEntry.now
         } else {
             guard !entries.contains(where: { $0.aliases.contains { same($0, pair.to) } }) else { return false }
-            var entry = LexiconEntry(term: pair.to, category: .custom)
+            var entry = LexiconEntry(term: pair.to, category: .custom, lastUsedAt: LexiconEntry.now)
             entry.heardAs = [pair.from]
             entries.insert(entry, at: 0)
         }
@@ -862,7 +921,9 @@ public final class LexiconStore {
             if let old = item.previousTerm, next[j].term == item.to, Self.same(old, item.to) {
                 next[j].term = old
             }
-            if item.addedEntry && item.entryID != nil && next[j].aliases.isEmpty && next[j].heardAs?.isEmpty != false { next.remove(at: j) }
+            if item.addedEntry && item.entryID != nil && next[j].aliases.isEmpty && next[j].heardAs?.isEmpty != false,
+               // The pack knows the word too, and would not know what was refused here.
+               WordPack.shared?.entry(item.to) == nil { next.remove(at: j) }
         }
         log[i].state = .undone
         saveLearning(next, log)
@@ -878,6 +939,7 @@ public final class LexiconStore {
                 // 大球不错 was no word to begin with. A name like TaroBird stays without the bad rule.
                 if next[j].category == .custom, next[j].aliases.isEmpty, next[j].heardAs?.isEmpty != false,
                    PinyinHelper.isPureCJK(to) { next.remove(at: j) }
+                for i in log.indices where Self.same(log[i].from, from) && Self.same(log[i].to, to) { log[i].state = .undone }
                 return saveLearning(next, log)
             }
             return false
@@ -923,6 +985,7 @@ public final class LexiconStore {
 
     /// Names for a recogniser on this computer that takes a word list. Only what the owner added or taught:
     /// every extra word also pulls ordinary speech towards it a little.
+    /// The latest come first. By total count, a name taught today would never get in among the old ones.
     public func recognitionWords(limit: Int = 24) -> [String] {
         Array(entries.filter { entry in
             entry.enabled && SoundAlike.owned(entry) && entry.category != .phrase
@@ -930,7 +993,7 @@ public final class LexiconStore {
                 && entry.term.allSatisfy { $0.isLetter || $0.isNumber || " -.+".contains($0) }
         }
         .sorted { a, b in
-            func rank(_ e: LexiconEntry) -> (Int, Int, Date) { (e.pinned ? 1 : 0, e.frequency, e.lastUsedAt ?? .distantPast) }
+            func rank(_ e: LexiconEntry) -> (Int, Date, Int) { (e.pinned ? 1 : 0, e.lastUsedAt ?? .distantPast, e.frequency) }
             return rank(a) > rank(b)
         }
         .prefix(limit).map(\.term))

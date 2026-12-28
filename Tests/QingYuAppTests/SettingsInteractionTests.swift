@@ -82,11 +82,19 @@ final class SettingsInteractionTests: XCTestCase {
             return try XCTUnwrap(matches(label).first?.frame)
         }
 
-        func click(_ label: String, inSidebar: Bool = false,
+        /// Where a line of text is, counted from the top of the screen downwards.
+        func lineOfText(_ text: String) throws -> CGFloat {
+            -(try XCTUnwrap(elements().first { $0.role == "AXStaticText" && $0.label == text && !$0.frame.isEmpty }, text).frame.midY)
+        }
+
+        /// Of several controls with this label, `beside` picks the one closest to the line with that text.
+        func click(_ label: String, beside text: String? = nil, inSidebar: Bool = false,
                    file: StaticString = #filePath, line: UInt = #line) async throws {
             let deadline = ContinuousClock.now + .seconds(5)
             while matches(label, inSidebar: inSidebar).isEmpty, ContinuousClock.now < deadline { try await settle() }
-            guard let target = matches(label, inSidebar: inSidebar).first else {
+            let height = try text.map { -(try lineOfText($0)) }
+            let found = matches(label, inSidebar: inSidebar)
+            guard let target = height.map({ y in found.min { abs($0.frame.midY - y) < abs($1.frame.midY - y) } }) ?? found.first else {
                 let shown = elements().filter { Self.controls.contains($0.role) }.map { "\($0.role) \($0.label)" }
                 XCTFail("No control “\(label)”. Shown: \(shown)", file: file, line: line)
                 return
@@ -164,7 +172,8 @@ final class SettingsInteractionTests: XCTestCase {
     @MainActor
     func testRecordSaveAndReapplyShortcut() async throws {
         try await withPage(.shortcuts) { page in
-            try await page.click(uiText("录制快捷键"))
+            // A native menu cannot be opened in a hidden window, so its commands are given directly.
+            page.vm.beginHotkeyCapture()
             XCTAssertTrue(page.vm.capturingHotkey)
             let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero,
                 modifierFlags: [.control, .shift], timestamp: 1, windowNumber: page.window.windowNumber,
@@ -173,11 +182,11 @@ final class SettingsInteractionTests: XCTestCase {
             try await page.click(uiText("按住说话"))
             try await page.click(uiText("保存"))
             XCTAssertEqual(saved(page).activeHotkey, CustomHotkey(key: 75, modifiers: 5, hold: true))
-            try await page.click(uiText("右 Ctrl × 2"))
+            page.vm.selectHotkeyPreset(.rightControlDoubleTap)
             XCTAssertNil(saved(page).activeHotkey)
-            try await page.click(uiText("录制快捷键"))
+            page.vm.beginHotkeyCapture()
             try await page.click(uiText("取消"))
-            try await page.click("⌃⇧K")
+            page.vm.chooseCustomHotkey(try XCTUnwrap(saved(page).customHotkey))
             XCTAssertEqual(saved(page).hotkeyMode, .pushToTalk)
             XCTAssertEqual(saved(page).activeHotkey?.title, "⌃⇧K")
         }
@@ -188,7 +197,7 @@ final class SettingsInteractionTests: XCTestCase {
         try await withPage(.shortcuts) { page in
             let original = saved(page).hotkeyTitle
             XCTAssertEqual(saved(page).activeCancelHotkey, .escape)
-            try await page.click(uiText("更改按键"))
+            page.vm.beginHotkeyCapture(for: .cancel)
             XCTAssertTrue(page.vm.capturingCancelKey)
             let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero,
                 modifierFlags: [.control, .shift], timestamp: 1, windowNumber: page.window.windowNumber,
@@ -196,29 +205,55 @@ final class SettingsInteractionTests: XCTestCase {
             page.vm.recordShortcut(event)
             try await page.click(uiText("保存"))
             XCTAssertEqual(saved(page).activeCancelHotkey, CustomHotkey(key: 75, modifiers: 5, hold: false))
-            try await page.click(uiText("更改按键"))
+            page.vm.beginHotkeyCapture(for: .cancel)
             try await page.click(uiText("取消"))
             XCTAssertEqual(saved(page).activeCancelHotkey.title, "⌃⇧K")
-            try await page.click(uiText("恢复 Esc"))
+            page.vm.chooseCancelHotkey(nil)
             XCTAssertEqual(saved(page).activeCancelHotkey, .escape)
             XCTAssertEqual(saved(page).hotkeyTitle, original)
         }
     }
 
     @MainActor
-    func testTranslationKeyCanBeRecordedOnTheFirstPage() async throws {
-        try await withPage(.sandbox) { page in
-            try await page.click(uiText("录制快捷键"))
+    func testEveryKeyCanBeSetOnTheFirstPage() async throws {
+        try await withPage(.home) { page in
+            @MainActor func press(_ letter: String, _ code: UInt16) throws {
+                page.vm.recordShortcut(try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero,
+                    modifierFlags: [.control, .shift], timestamp: 1, windowNumber: page.window.windowNumber,
+                    context: nil, characters: letter, charactersIgnoringModifiers: letter.lowercased(), isARepeat: false, keyCode: code)))
+            }
+            let lines = try ["说话", "风格", "翻译", "翻译＋风格"].map { try page.lineOfText(uiText($0)) }
+            XCTAssertEqual(lines, lines.sorted(), "talking first, and what leaves the language alone before what does not")
+            XCTAssertTrue(page.showsText(uiText("说什么写什么，口水词去掉")))
+
+            try await page.click(uiText("录制快捷键"), beside: uiText("翻译"))
             XCTAssertEqual(page.vm.capturingAction, .translate(.english))
-            let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero,
-                modifierFlags: [.control, .shift], timestamp: 1, windowNumber: page.window.windowNumber,
-                context: nil, characters: "K", charactersIgnoringModifiers: "k", isARepeat: false, keyCode: 40))
-            page.vm.recordShortcut(event)
+            try press("K", 40)
+            try await page.click(uiText("保存"))
+            try await page.click(uiText("录制快捷键"), beside: uiText("风格"))
+            XCTAssertEqual(page.vm.capturingAction, .style(.warm))
+            try await page.click(uiText("取消"))
+            XCTAssertFalse(page.vm.capturingHotkey)
+            try await page.click(uiText("录制快捷键"), beside: uiText("翻译＋风格"))
+            try press("L", 37)
+            try await page.click(uiText("按住说话"))
             try await page.click(uiText("保存"))
             XCTAssertEqual(saved(page).activeDictationShortcuts,
-                           [.init(action: .translate(.english), hotkey: .init(key: 75, modifiers: 5, hold: false))])
-            try await page.click(uiText("更多"))
-            XCTAssertEqual(page.vm.selectedSection, .shortcuts)
+                           [.init(action: .translate(.english), hotkey: .init(key: 75, modifiers: 5, hold: false)),
+                            .init(action: .translateInStyle(.english, .warm), hotkey: .init(key: 76, modifiers: 5, hold: true))])
+
+            // The menu of the key to talk with is native, so its command is given directly.
+            page.vm.beginHotkeyCapture()
+            try press("J", 38)
+            try await page.click(uiText("保存"))
+            XCTAssertEqual(saved(page).activeHotkey, CustomHotkey(key: 74, modifiers: 5, hold: false))
+
+            page.vm.settings.dictationTranslation = .japanese
+            try await page.settle()
+            XCTAssertTrue(page.showsText(DictationAction.translate(.japanese).title), "says so when talking translates as well")
+
+            try await page.click(uiText("去设置"))
+            XCTAssertEqual(page.vm.selectedSection, .engines)
         }
     }
 
@@ -231,6 +266,8 @@ final class SettingsInteractionTests: XCTestCase {
             vm.syncFromStore()
         }) { page in
             let previous = page.vm.entries
+            // The buttons come with the pointer. A click on the line keeps them there.
+            try await page.click("时机测试")
             try await page.click(uiText("修订"))
             for _ in 0..<25 where page.window.attachedSheet == nil { try await page.settle() }
             let sheet = try XCTUnwrap(page.window.attachedSheet)
@@ -249,7 +286,7 @@ final class SettingsInteractionTests: XCTestCase {
 
     @MainActor
     func testInsertionSwitchOnTheFirstPage() async throws {
-        try await withPage(.sandbox) { page in
+        try await withPage(.home) { page in
             for (label, style) in [(uiText("浮窗确认"), CommitStyle.candidateBar), (uiText("直接上屏"), .directWithUndo)] {
                 try await page.click(label)
                 XCTAssertEqual(page.vm.settings.commitStyle, style)
@@ -447,9 +484,9 @@ final class SettingsInteractionTests: XCTestCase {
             }
             try await page.click(uiText("展开"))
             XCTAssertTrue(vm.enginesUI.moreOpen)
-            let guarded = vm.settings.rewriteStrictGuard
-            try await page.click(uiText("防跑偏拦截"))
-            XCTAssertEqual(vm.settings.rewriteStrictGuard, !guarded)
+            try await page.settle()
+            XCTAssertTrue(page.showsText(uiText("补充要求")))
+            XCTAssertFalse(page.showsText("防跑偏拦截"))
 
             try await page.click(uiText("开关 AI 润色"))
             XCTAssertFalse(vm.settings.aiPolishEnabled)
@@ -615,6 +652,17 @@ final class SettingsInteractionTests: XCTestCase {
             XCTAssertEqual(vm.associations.first { $0.id == rule.id }?.enabled, !rule.enabled)
             try await page.click(uiText("收起\(rules)"))
             // How it learns and predicts is not folded.
+            let context = uiText("参考当前窗口")
+            XCTAssertTrue(vm.settings.useWindowContext)
+            try await page.click(context)
+            XCTAssertFalse(saved(page).useWindowContext)
+            try await page.click(uiText("读音很像的词直接改对"))
+            let hidden = try await page.isShown(context, expecting: false)
+            XCTAssertFalse(hidden)
+            try await page.click(uiText("读音很像的词直接改对"))
+            XCTAssertFalse(vm.settings.useWindowContext)
+            try await page.click(context)
+            XCTAssertTrue(saved(page).useWindowContext)
             let before = vm.settings.enableFuzzyPinyin
             try await page.click(uiText("模糊音匹配"))
             XCTAssertEqual(vm.settings.enableFuzzyPinyin, !before)
@@ -660,6 +708,42 @@ final class SettingsInteractionTests: XCTestCase {
 
 extension SettingsInteractionTests {
     @MainActor
+    private func relearn(_ page: Page) async throws {
+        try await page.click(try XCTUnwrap(page.vm.history.first?.displayText))
+        try await page.click(uiText("修订"))
+        let deadline = ContinuousClock.now + .seconds(5)
+        while page.window.attachedSheet == nil, ContinuousClock.now < deadline { try await page.settle() }
+        let editor = Page(vm: page.vm, directory: page.directory, window: try XCTUnwrap(page.window.attachedSheet))
+        try await editor.settle()
+        try await editor.click(uiText("记入词库"))
+        for _ in 0..<30 where page.vm.editingHistory { try await page.settle() }
+    }
+
+    @MainActor
+    func testReopenKnownNameWithShadowingFragments() async throws {
+        let legacy = [("发给时任", "发给方任"), ("任者", "任哲"), ("时任者", "方任哲")].map { old, new in
+            var entry = LexiconEntry(term: new, category: .custom, aliases: [old])
+            entry.historyAliases = entry.aliases
+            return entry
+        }
+        try await withPage(.history, prepare: { vm in
+            var record = HistoryRecord(activeAppName: "Notes", scene: .general, rawText: "发给时任者。",
+                finalText: "发给时任者。", selectedStyle: .raw, asrEngineLabel: "Test", asrLatencyMs: 1)
+            record.revisedText = "发给方任哲。"
+            vm.store.replaceEntries(legacy)
+            vm.store.appendHistory(record)
+            vm.syncFromStore()
+        }) { page in
+            try await relearn(page)
+            let saved = LexiconStore(dataDirectory: page.directory)
+            XCTAssertEqual(saved.entries, [legacy[2]])
+            try await page.click(uiText("撤销学习"))
+            XCTAssertEqual(page.vm.entries, legacy)
+            XCTAssertEqual(page.vm.history.first?.displayText, "发给方任哲。")
+        }
+    }
+
+    @MainActor
     func testReopenSavedCorrectionAndLearnWithoutRetyping() async throws {
         let revision = "我在 LinuxDo 讨论。"
         try await withPage(.history, prepare: { vm in
@@ -670,13 +754,7 @@ extension SettingsInteractionTests {
             vm.store.appendHistory(record)
             vm.syncFromStore()
         }) { page in
-            try await page.click(uiText("修订"))
-            let deadline = ContinuousClock.now + .seconds(5)
-            while page.window.attachedSheet == nil, ContinuousClock.now < deadline { try await page.settle() }
-            let editor = Page(vm: page.vm, directory: page.directory, window: try XCTUnwrap(page.window.attachedSheet))
-            try await editor.settle()
-            try await editor.click(uiText("记入词库"))
-            for _ in 0..<30 where page.vm.editingHistory { try await page.settle() }
+            try await relearn(page)
             let saved = LexiconStore(dataDirectory: page.directory)
             XCTAssertEqual(saved.history.first?.displayText, revision)
             let term = try XCTUnwrap(saved.entries.first { $0.term == "LinuxDo" })
