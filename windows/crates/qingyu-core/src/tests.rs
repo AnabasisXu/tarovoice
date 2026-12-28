@@ -198,8 +198,8 @@ async fn unused_loopback_url() -> String {
 
 #[test]
 fn test_i18n_counts_and_lookups() {
-    assert_eq!(translation_count(InterfaceLanguage::En), 1388);
-    assert_eq!(translation_count(InterfaceLanguage::Ja), 1388);
+    assert_eq!(translation_count(InterfaceLanguage::En), 1389);
+    assert_eq!(translation_count(InterfaceLanguage::Ja), 1389);
     assert_eq!(ui_text_for("参考当前窗口", InterfaceLanguage::En, false), "Use window context");
     assert_eq!(ui_text_for("参考当前窗口", InterfaceLanguage::Ja, false), "現在のウインドウを参照");
     assert_eq!(ui_text_for("服务与安装", InterfaceLanguage::En, false), "Service & setup");
@@ -1429,10 +1429,12 @@ async fn test_cloud_asr_providers_and_no_context_hint_leak() {
         true,
         10.0,
     )
-    .with_test_origin(&dg_url);
+    .with_test_origin(&dg_url)
+    .preferring_simplified(true);
     assert_eq!(dg.transcribe(&wav_path, &secret_hints, None).await.unwrap().text, "deepgram ok");
     assert_eq!(dg_reqs.lock().unwrap()[0].headers.get("authorization").map(String::as_str), Some("Token AIza-gem"));
     assert!(dg_reqs.lock().unwrap()[0].target.contains("smart_format=true"));
+    assert!(dg_reqs.lock().unwrap()[0].target.contains("language=multi&smart_format=true&language_hint=zh-CN&language_hint=en"));
 
     // 6. OpenAICompatibleCloud loopback without key or consent.
     let (oa_url, oa_reqs) = spawn_mock_server(|_| MockResponse::json(200, json!({"text": "本机兼容"}))).await;
@@ -2931,6 +2933,74 @@ fn test_japanese_spacing_and_english_sentence_endings() {
     let format = |raw| ChineseFormatter::format(raw, SceneMode::General, &AppSettings::default(), &[], None);
     assert!(format("Hello world.").candidates.iter().all(|c| !c.text.contains(".。")));
     assert!(format("Hello world").candidates.iter().any(|c| c.text == "Hello world."));
+}
+
+fn deepgram(model: &str, language: &str) -> DeepgramASRClient {
+    let creds = ResolvedCloudCredentials::new(Some("k".into()), None, None, None, "test", "");
+    DeepgramASRClient::new(ASREngineMode::Deepgram.default_config().endpoint, model, language, true, creds, true, 10.0)
+        .preferring_simplified(true)
+}
+
+#[test]
+fn deepgram_hints_simplified_chinese_only_for_mixed_nova_3() {
+    let hints = |c: DeepgramASRClient| -> Vec<String> {
+        c.resolved_url(None).unwrap().query_pairs().filter(|(k, _)| k == "language_hint").map(|(_, v)| v.into_owned()).collect()
+    };
+    assert_eq!(hints(deepgram("nova-3", "multi")), ["zh-CN", "en"]);
+    assert_eq!(hints(deepgram("", "")), ["zh-CN", "en"], "the defaults");
+    assert!(hints(deepgram("nova-3", "multi").preferring_simplified(false)).is_empty());
+    // The service ignores or refuses hints here, and a language the user picked stands as it is.
+    for (model, language) in [("nova-3", "zh-TW"), ("nova-3", "ja"), ("nova-2", "multi"), ("nova-3-medical", "multi")] {
+        assert!(hints(deepgram(model, language)).is_empty(), "{model} {language}");
+    }
+}
+
+#[test]
+fn simplified_chinese_gives_way_to_a_traditional_system() {
+    use crate::i18n::traditional_first;
+    for tags in [&["zh-Hans-CN", "en-US"][..], &["zh-CN"], &["en-US"], &["en-US", "zh-Hans-HK", "zh-Hant-TW"], &[]] {
+        assert!(!traditional_first(tags), "{tags:?}");
+    }
+    for tags in [&["zh-Hant-TW", "en-US"][..], &["zh-TW"], &["en-US", "zh-HK"], &["zh_MO"]] {
+        assert!(traditional_first(tags), "{tags:?}");
+    }
+}
+
+#[tokio::test]
+async fn deepgram_retries_without_a_refused_hint() {
+    let dir = TempDir::new("dg-hint");
+    let wav = dir.path().join("a.wav");
+    fs::write(&wav, make_pcm16_wav(16_000, 1, &[1u8, 2, 3, 4])).unwrap();
+    for (status, requests) in [(400, 2), (401, 1)] {
+        let (url, seen) = spawn_mock_server(move |r| {
+            if r.target.contains("language_hint") {
+                MockResponse::json(status, json!({"err_code": "INVALID_QUERY_PARAMETER"}))
+            } else {
+                MockResponse::json(200, json!({"results": {"channels": [{"alternatives": [{"transcript": "照常识别"}]}]}}))
+            }
+        })
+        .await;
+        let result = deepgram("nova-3", "multi").with_test_origin(&url).transcribe(&wav, &[], None).await;
+        match status {
+            400 => assert_eq!(result.unwrap().text, "照常识别"),
+            _ => assert!(matches!(result, Err(ASRError::ServerError(401, _)))),
+        }
+        assert_eq!(seen.lock().unwrap().len(), requests);
+    }
+}
+
+#[test]
+fn every_function_key_can_be_a_shortcut() {
+    for (key, name) in [(112, "F1"), (131, "F20"), (132, "F21"), (133, "F22"), (134, "F23"), (135, "F24")] {
+        let key = CustomHotkey { key, modifiers: 0, hold: false };
+        assert!(key.is_valid(), "{name}");
+        assert_eq!(key.title(), name);
+        let mut settings = AppSettings { custom_hotkey: Some(key), ..Default::default() };
+        settings.hotkey_mode = HotkeyTriggerMode::Toggle;
+        let reread: AppSettings = serde_json::from_value(serde_json::to_value(&settings).unwrap()).unwrap();
+        assert_eq!(reread.custom_hotkey, Some(key), "{name} survives a restart");
+    }
+    assert!(!CustomHotkey { key: 136, modifiers: 0, hold: false }.is_valid());
 }
 
 #[test]

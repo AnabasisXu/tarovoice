@@ -1163,6 +1163,7 @@ pub struct DeepgramASRClient {
     pub smart_format: bool,
     pub allow_external_upload: bool,
     pub timeout_seconds: f64,
+    prefers_simplified: bool,
     credentials: ResolvedCloudCredentials,
     #[cfg(test)]
     test_origin: Option<String>,
@@ -1198,6 +1199,7 @@ impl DeepgramASRClient {
             smart_format,
             allow_external_upload,
             timeout_seconds: timeout_seconds.max(5.0),
+            prefers_simplified: crate::i18n::prefers_simplified_chinese(),
             credentials,
             #[cfg(test)]
             test_origin: None,
@@ -1210,11 +1212,21 @@ impl DeepgramASRClient {
         self
     }
 
+    #[cfg(test)]
+    pub(crate) fn preferring_simplified(mut self, on: bool) -> Self {
+        self.prefers_simplified = on;
+        self
+    }
+
     pub fn display_name(&self) -> String {
         format!("Deepgram ({})", self.model)
     }
 
     pub fn resolved_url(&self, language: Option<&str>) -> Result<Url, ASRError> {
+        self.url(language, true)
+    }
+
+    fn url(&self, language: Option<&str>, hinted: bool) -> Result<Url, ASRError> {
         let mut url =
             CloudASRSupport::validated_https_url(&self.endpoint, ASREngineMode::Deepgram)?;
         let existing: std::collections::HashSet<String> =
@@ -1233,6 +1245,19 @@ impl DeepgramASRClient {
             if !existing.contains("smart_format") && self.smart_format {
                 pairs.append_pair("smart_format", "true");
             }
+        }
+        // `multi` alone may write Mandarin in Traditional characters. A hint steers it without shutting out
+        // other languages, which `language=zh-CN` would. Only the general Nova-3 model takes these hints.
+        let has = |name: &str, values: &[&str]| {
+            url.query_pairs().any(|(k, v)| k == name && values.iter().any(|x| v.eq_ignore_ascii_case(x)))
+        };
+        if hinted
+            && self.prefers_simplified
+            && !existing.contains("language_hint")
+            && has("language", &["multi"])
+            && has("model", &["nova-3", "nova-3-general"])
+        {
+            url.query_pairs_mut().append_pair("language_hint", "zh-CN").append_pair("language_hint", "en");
         }
         if !EngineEndpoint::allowed(&url) {
             return Err(ASRError::InvalidEndpoint(self.endpoint.clone()));
@@ -1290,10 +1315,12 @@ impl DeepgramASRClient {
         if !self.allow_external_upload {
             return Err(ASRError::ExternalUploadDisabled);
         }
-        let url = self.resolved_url(language)?;
+        let url = self.url(language, true)?;
+        let plain = self.url(language, false)?;
         #[cfg(test)]
-        let (url, no_proxy) = (
+        let (url, plain, no_proxy) = (
             rewrite_to_test_origin(url, self.test_origin.as_deref()),
+            rewrite_to_test_origin(plain, self.test_origin.as_deref()),
             self.test_origin.is_some(),
         );
         #[cfg(not(test))]
@@ -1311,16 +1338,26 @@ impl DeepgramASRClient {
         let secrets = [key.as_str()];
         let timeout = CloudASRSupport::effective_timeout(self.timeout_seconds, audio_data.len() as u64);
         let client = CloudASRSupport::shared_client(no_proxy)?;
-        let req = client
-            .post(url)
-            .header(
-                reqwest::header::AUTHORIZATION,
-                make_header_value(&format!("Token {key}"), &secrets)?,
-            )
-            .header(reqwest::header::CONTENT_TYPE, mime)
-            .body(audio_data);
+        let request = |url: Url, audio: Vec<u8>| -> Result<reqwest::RequestBuilder, ASRError> {
+            Ok(client
+                .post(url)
+                .header(
+                    reqwest::header::AUTHORIZATION,
+                    make_header_value(&format!("Token {key}"), &secrets)?,
+                )
+                .header(reqwest::header::CONTENT_TYPE, mime)
+                .body(audio))
+        };
 
-        let (data, _, latency) = CloudASRSupport::perform(req, timeout, &secrets).await?;
+        let sent = CloudASRSupport::perform(request(url.clone(), audio_data)?, timeout, &secrets).await;
+        let (data, _, latency) = match sent {
+            // A hint the service refuses must not cost the user the dictation.
+            Err(ASRError::ServerError(400, _)) if plain != url => {
+                let again = request(plain, CloudASRSupport::read_audio_data(audio_file)?)?;
+                CloudASRSupport::perform(again, timeout, &secrets).await?
+            }
+            other => other?,
+        };
         let root: Value = serde_json::from_slice(&data).map_err(|_| ASRError::InvalidResponse)?;
         let transcript = root
             .get("results")

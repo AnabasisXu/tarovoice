@@ -1634,7 +1634,7 @@ impl CustomHotkey {
             self.modifiers == 0
         } else {
             matches!(self.key, 8 | 9 | 13 | 32..=40 | 46 | 48..=57 | 65..=90 |
-                     96..=107 | 109..=131 | 186..=192 | 219..=222)
+                     96..=107 | 109..=135 | 186..=192 | 219..=222)
         }
     }
 
@@ -1659,7 +1659,7 @@ impl CustomHotkey {
             27 => "Esc".to_owned(),
             48..=57 | 65..=90 => (self.key as u8 as char).to_string(),
             96..=105 => format!("Num {}", self.key - 96),
-            112..=131 => format!("F{}", self.key - 111),
+            112..=135 => format!("F{}", self.key - 111),
             160 => ui_text("左 Shift"), 161 => ui_text("右 Shift"),
             162 => ui_text("左 Ctrl"), 163 => ui_text("右 Ctrl"),
             164 => ui_text("左 Option").replace("Option", "Alt"),

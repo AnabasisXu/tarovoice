@@ -18,6 +18,8 @@ static JA_WINDOWS: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new
 /// What "follow system" means on this machine, 0 until the platform layer has reported it.
 static SYSTEM_LANGUAGE: AtomicU8 = AtomicU8::new(0);
 static CURRENT_LANGUAGE: AtomicU8 = AtomicU8::new(0);
+/// The first Chinese among the system languages is Traditional.
+static SYSTEM_TRADITIONAL: AtomicBool = AtomicBool::new(false);
 static WINDOWS_TERMINOLOGY: AtomicBool = AtomicBool::new(true);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -156,6 +158,24 @@ pub fn set_system_languages(preferences: &[String]) {
     let refs: Vec<&str> = preferences.iter().map(String::as_str).collect();
     let lang = InterfaceLanguage::System.resolved_with(&refs);
     SYSTEM_LANGUAGE.store(lang.to_u8(), Ordering::Relaxed);
+    SYSTEM_TRADITIONAL.store(traditional_first(&refs), Ordering::Relaxed);
+}
+
+/// Whether the most preferred Chinese tag is Traditional: `zh-Hant-*`, or a region that writes it.
+pub(crate) fn traditional_first(preferences: &[&str]) -> bool {
+    preferences
+        .iter()
+        .map(|tag| tag.to_ascii_lowercase().replace('_', "-"))
+        .find(|tag| tag.split('-').next() == Some("zh"))
+        .is_some_and(|tag| {
+            let has = |part: &str| tag.split('-').any(|p| p == part);
+            has("hant") || !has("hans") && (has("tw") || has("hk") || has("mo"))
+        })
+}
+
+/// The interface is in Simplified Chinese, and the system does not ask for Traditional.
+pub fn prefers_simplified_chinese() -> bool {
+    resolved_interface_language() == InterfaceLanguage::ZhHans && !SYSTEM_TRADITIONAL.load(Ordering::Relaxed)
 }
 
 pub fn translation_count(lang: InterfaceLanguage) -> usize {

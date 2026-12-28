@@ -603,6 +603,7 @@ public final class DeepgramASRClient: ASRTranscribing {
     public let smartFormat: Bool
     public let allowExternalUpload: Bool
     public let timeoutSeconds: Double
+    private let prefersSimplified: Bool
     private let credentials: ResolvedCloudCredentials
     private let session: URLSession
 
@@ -614,6 +615,7 @@ public final class DeepgramASRClient: ASRTranscribing {
         model: String = "nova-3",
         language: String = "multi",
         smartFormat: Bool = true,
+        prefersSimplified: Bool = InterfaceLocalization.prefersSimplifiedChinese(),
         credentials: ResolvedCloudCredentials,
         allowExternalUpload: Bool,
         timeoutSeconds: Double = 25,
@@ -625,13 +627,14 @@ public final class DeepgramASRClient: ASRTranscribing {
         let l = language.trimmingCharacters(in: .whitespacesAndNewlines)
         self.defaultLanguage = l.isEmpty ? "multi" : l
         self.smartFormat = smartFormat
+        self.prefersSimplified = prefersSimplified
         self.credentials = credentials
         self.allowExternalUpload = allowExternalUpload
         self.timeoutSeconds = max(5, timeoutSeconds)
         self.session = session
     }
 
-    private func resolvedURL(language: String?) throws -> URL {
+    func resolvedURL(language: String?, hinted: Bool = true) throws -> URL {
         let base = try CloudASRSupport.validatedHTTPSURL(endpoint, for: .deepgram)
         guard var comps = URLComponents(url: base, resolvingAgainstBaseURL: false) else {
             throw ASRError.invalidEndpoint(endpoint)
@@ -647,6 +650,13 @@ public final class DeepgramASRClient: ASRTranscribing {
         }
         if !existing.contains("smart_format") && smartFormat {
             items.append(URLQueryItem(name: "smart_format", value: "true"))
+        }
+        // `multi` alone may write Mandarin in Traditional characters. A hint steers it without shutting out
+        // other languages, which `language=zh-CN` would. Only the general Nova-3 model takes these hints.
+        if hinted, prefersSimplified, !existing.contains("language_hint"),
+           items.contains(where: { $0.name == "language" && $0.value?.lowercased() == "multi" }),
+           items.contains(where: { $0.name == "model" && ["nova-3", "nova-3-general"].contains($0.value?.lowercased()) }) {
+            items += ["zh-CN", "en"].map { URLQueryItem(name: "language_hint", value: $0) }
         }
         comps.queryItems = items.isEmpty ? nil : items
         guard let finalURL = comps.url, EngineEndpoint.allowed(finalURL) else {
@@ -684,7 +694,16 @@ public final class DeepgramASRClient: ASRTranscribing {
         req.setValue(mime, forHTTPHeaderField: "Content-Type")
         req.httpBody = audioData
 
-        let (data, _, latency) = try await CloudASRSupport.perform(req, session: session, timeoutSeconds: timeoutSeconds, secrets: [key])
+        let (data, latency): (Data, Int)
+        do {
+            (data, _, latency) = try await CloudASRSupport.perform(req, session: session, timeoutSeconds: timeoutSeconds, secrets: [key])
+        } catch ASRError.serverError(400, let message) {
+            // A hint the service refuses must not cost the user the dictation.
+            let plain = try resolvedURL(language: language, hinted: false)
+            guard plain != url else { throw ASRError.serverError(400, message) }
+            req.url = plain
+            (data, _, latency) = try await CloudASRSupport.perform(req, session: session, timeoutSeconds: timeoutSeconds, secrets: [key])
+        }
         if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            let results = json["results"] as? [String: Any],
            let channels = results["channels"] as? [[String: Any]],

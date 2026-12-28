@@ -683,10 +683,10 @@ fn render_cloud_config_panel(
                 });
                 ui.vertical(|ui| {
                     ui.set_max_width(half_w);
-                    let language_label = if matches!(mode, ASREngineMode::GoogleCloudSTT | ASREngineMode::Deepgram) {
-                        "识别语言（如 zh / cmn-Hans-CN / multi）"
-                    } else {
-                        "识别语言（留空自动）"
+                    let language_label = match mode {
+                        ASREngineMode::GoogleCloudSTT => "识别语言（如 cmn-Hans-CN）",
+                        ASREngineMode::Deepgram => "识别语言（multi / zh-CN / zh-TW）",
+                        _ => "识别语言（留空自动）",
                     };
                     ui.label(RichText::new(ui_text(language_label)).font(theme.font(TypeScale::Note)).color(theme.ink_secondary));
                     let hint = mode.default_config().language;

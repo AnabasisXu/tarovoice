@@ -149,7 +149,8 @@
 "接口地址无效，请恢复默认参数" = "URL が無効です。初期値に戻してください。";
 "Resource ID（如 volc.bigasr.auc_turbo）" = "リソース ID（例：volc.bigasr.auc_turbo）";
 "模型名" = "モデル名";
-"识别语言（如 zh / cmn-Hans-CN / multi）" = "認識言語（例：zh、cmn-Hans-CN、multi）";
+"识别语言（如 cmn-Hans-CN）" = "認識言語（例：ja-JP）";
+"识别语言（multi / zh-CN / zh-TW）" = "認識言語（multi / ja / zh-CN）";
 "常用模型：" = "モデル候補";
 "常用资源 ID：" = "リソース ID 候補";
 "启用智能格式与标点（smart_format）" = "書式と句読点を自動調整（smart_format）";

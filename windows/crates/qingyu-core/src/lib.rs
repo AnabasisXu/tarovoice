@@ -44,7 +44,7 @@ pub use formatter::{
 };
 pub use hud_position::{HUDPosition, ScreenRect, DEFAULT_HUD_BOTTOM_MARGIN};
 pub use i18n::{
-    apply_windows_terminology, current_interface_language, resolved_interface_language,
+    apply_windows_terminology, current_interface_language, prefers_simplified_chinese, resolved_interface_language,
     set_interface_language, set_system_languages, set_windows_terminology, translation_count, ui_text, ui_text_fmt,
     ui_text_fmt_for, ui_text_for, windows_terminology_enabled, InterfaceLanguage,
 };
