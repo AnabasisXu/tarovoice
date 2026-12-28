@@ -994,6 +994,7 @@ impl LexiconStore {
         if normalized.term.is_empty() {
             return;
         }
+        let mut renamed = false;
         if let Some(idx) = self.entries.iter().position(|e| e.id == normalized.id) {
             if let Some(target) = self.entries.iter().position(|e| e.id != normalized.id && eq_ignore_case(&e.term, &normalized.term)) {
                 let old = self.entries[idx].clone();
@@ -1017,6 +1018,15 @@ impl LexiconStore {
             .position(|e| eq_ignore_case(&e.term, &normalized.term))
         {
             let existing = &mut self.entries[idx];
+            // We had learned the word, and the owner writes it by hand now.
+            if existing.term != normalized.term && crate::edit_learning::was_taught(existing) && !existing.pinned && existing.note.is_empty()
+                && existing.aliases.iter().all(|a| existing.history_aliases.contains(a)) {
+                for item in self.learned.iter_mut().filter(|i| i.entry_id == Some(existing.id) && i.to == existing.term) {
+                    item.to.clone_from(&normalized.term);
+                }
+                existing.term.clone_from(&normalized.term);
+                renamed = true;
+            }
             existing.category = normalized.category;
             let mut combined: Vec<String> = existing
                 .aliases
@@ -1034,7 +1044,11 @@ impl LexiconStore {
                 existing.note = normalized.note;
             }
         } else {
+            normalized.last_used_at = normalized.last_used_at.or_else(|| Some(Utc::now()));
             self.entries.insert(0, normalized);
+        }
+        if renamed {
+            self.write_json(&self.learned.clone(), LEARNED_FILE);
         }
         self.save_entries();
     }
@@ -1265,6 +1279,7 @@ impl LexiconStore {
     }
 
     pub fn recover_repeated_spellings(&mut self, words: &crate::CommonWords) {
+        self.change_learning(|l| l.respell_kept_capitals(words));
         if self.settings.learn_from_edits && self.learned.iter().any(|i| i.state == LearnedState::Waiting && i.count >= 2) {
             self.change_learning(|l| l.recover_repeated_spellings(words));
         }
@@ -1359,6 +1374,7 @@ impl LexiconStore {
 
     /// Names for a recogniser on this computer that takes a word list. Only what the owner added or taught:
     /// every extra word also pulls ordinary speech towards it a little.
+    /// The latest come first. By total count, a name taught today would never get in among the old ones.
     pub fn recognition_words(&self) -> Vec<String> {
         let mut own: Vec<&LexiconEntry> = self
             .entries
@@ -1370,7 +1386,7 @@ impl LexiconStore {
                     && e.term.chars().all(|c| c.is_alphanumeric() || " -.+".contains(c))
             })
             .collect();
-        own.sort_by_key(|e| std::cmp::Reverse((e.pinned, e.frequency, e.last_used_at)));
+        own.sort_by_key(|e| std::cmp::Reverse((e.pinned, e.last_used_at, e.frequency)));
         own.into_iter().take(24).map(|e| e.term.clone()).collect()
     }
 

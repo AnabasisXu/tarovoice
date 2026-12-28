@@ -466,12 +466,13 @@ public final class DictationPipeline {
             && store.settings.rewriteTriggerMode == .always && isRewriteConfigured()
     }
 
-    /// Sends the corrected words and nothing around them. Unchanged when the model does not answer.
+    /// Sends the corrected words and nothing around them.
     public func judge(_ pairs: [EditPair]) async -> [EditPair] {
         let open = pairs.filter { !$0.reverts }
         guard modelReadsDictations, !open.isEmpty, let words = CommonWords.shared else { return pairs }
-        guard let reply = try? await makeOpenAIRewriter().answer(WordJudge.messages(for: open), timeout: 10) else { return pairs }
-        return WordJudge.apply(reply, to: pairs, words: words) ?? pairs
+        let reply = try? await makeOpenAIRewriter().answer(WordJudge.messages(for: open), timeout: 10)
+        return reply.flatMap { WordJudge.apply($0, to: pairs, words: words) }
+            ?? WordJudge.unanswered(pairs, entries: store.entries)
     }
 
     /// Builds a formatted session using only local rules (plus an optional precomputed LLM text).

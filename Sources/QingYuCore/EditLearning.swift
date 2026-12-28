@@ -14,11 +14,20 @@ public struct EditPair: Hashable, Sendable {
     public let declined: Bool
     /// The user corrected a previous learned substitution of this very source.
     public internal(set) var replacing: String?
+    /// 的, 在 or 看 changed, or a single character. That is this sentence's grammar, and a rule for every other
+    /// sentence would do harm. However often it is repeated, only the model can say that it is a name.
+    public let grammar: Bool
 
-    public init(from: String, to: String, certain: Bool, reverts: Bool = false, ordinary: Bool = false, declined: Bool = false) {
+    public init(from: String, to: String, certain: Bool, reverts: Bool = false, ordinary: Bool = false,
+                declined: Bool = false, grammar: Bool = false) {
         (self.from, self.to, self.certain, self.reverts) = (from, to, certain, reverts)
-        (self.ordinary, self.declined) = (ordinary, declined)
+        (self.ordinary, self.declined, self.grammar) = (ordinary, declined, grammar)
     }
+}
+
+extension LexiconEntry {
+    /// The owner has corrected something into this word. It may also have been added by hand before that.
+    var wasTaught: Bool { historyAliases?.isEmpty == false || heardAs?.isEmpty == false }
 }
 
 /// Reads corrections out of “what was typed” and “what the owner left in the field”.
@@ -29,6 +38,8 @@ public enum EditLearning {
         var new: String
         var left: String
         var right: String
+        /// Nothing stands before it, or the end of a sentence.
+        var opens: Bool
     }
 
     /// `withModel`: a polish model reads every sentence, so ordinary words that were meant as a name are worth knowing.
@@ -37,7 +48,8 @@ public enum EditLearning {
         if let raw, let repair = repair(before: before, after: after, raw: raw, entries: entries) { return [repair] }
         var found = extract(before, after, entries, words)
             .filter { pair in
-                withModel || !pair.ordinary || !PinyinHelper.isPureCJK(pair.from) || entries.contains { $0.term == pair.to }
+                withModel || !pair.grammar
+                    && (!pair.ordinary || !PinyinHelper.isPureCJK(pair.from) || entries.contains { $0.term == pair.to })
             }
         // An earlier settle can have learned A → B while the user is still
         // editing A in the very same field. Their last edit of A wins.
@@ -134,7 +146,8 @@ public enum EditLearning {
     private static func split(_ before: String, _ after: String, _ words: CommonWords) -> [Hunk] {
         let parts = TextDiff.diff(from: before, to: after)
         var hunks: [Hunk] = []
-        var old = "", new = "", left = ""
+        var old = "", new = "", left = "", seen = ""
+        func hunk(_ right: String) -> Hunk { Hunk(old: old, new: new, left: left, right: right, opens: SentenceStart.follows(seen[...])) }
         for (i, part) in parts.enumerated() {
             switch part.kind {
             case .deleted: old += part.text
@@ -152,12 +165,13 @@ public enum EditLearning {
                     continue
                 }
                 if !old.isEmpty || !new.isEmpty {
-                    hunks.append(Hunk(old: old, new: new, left: left, right: part.text))
+                    hunks.append(hunk(part.text))
                 }
+                seen += new + part.text
                 (old, new, left) = ("", "", part.text)
             }
         }
-        if !old.isEmpty || !new.isEmpty { hunks.append(Hunk(old: old, new: new, left: left, right: "")) }
+        if !old.isEmpty || !new.isEmpty { hunks.append(hunk("")) }
         return hunks
     }
 
@@ -235,6 +249,8 @@ public enum EditLearning {
             let other = entries.contains { $0.term.caseInsensitiveCompare(new) == .orderedSame }
             return ours && !other ? EditPair(from: entry.term, to: new, certain: true, reverts: true) : nil
         }
+        guard let written = usualSpelling(of: new, heard: old, starts: startsSentence(oldText, hunk), entries, words) else { return nil }
+        new = written
         // “Taro Bert” to “Taro Bird”: the changed half alone would rewrite every Bert.
         if words.contains(old), new.first?.isUppercase == true, !new.contains(" "), !old.contains(" ") {
             if hunk.left.hasSuffix(" "), let word = hunk.left.split(separator: " ").last.map(String.init),
@@ -273,11 +289,16 @@ public enum EditLearning {
         if spelling {
             // A capital at the start of a sentence is not a name.
             let camel = new.dropFirst().contains(where: \.isUppercase)
-            guard camel || !newParts.allSatisfy({ words.kind(of: $0) == .word }) else { return nil }
-            return EditPair(from: old, to: new, certain: camel)
+            // We had learned rust or RUSt, and the owner writes it another way now. That settles it.
+            let ours = (camel || !startsSentence(oldText, hunk) || new.first?.isLowercase == true)
+                && entries.contains { $0.term == old && $0.wasTaught }
+            guard camel || ours || !newParts.allSatisfy({ words.kind(of: $0) == .word }) else { return nil }
+            return EditPair(from: old, to: new, certain: camel || ours)
         }
         guard familiar(oldParts) else {
-            if PinyinHelper.containsCJK(old), old.count < 3 { return EditPair(from: old, to: new, certain: false) }
+            if PinyinHelper.containsCJK(old), old.count < 3 {
+                return EditPair(from: old, to: new, certain: false, grammar: isGrammar(old, new, words))
+            }
             let ordinary = ordinary(old, words)
             return EditPair(from: old, to: new, certain: named && !ordinary, ordinary: ordinary)
         }
@@ -285,7 +306,89 @@ public enum EditLearning {
         if oldParts.count == 1, newParts.allSatisfy({ words.kind(of: $0) == .word }),
            !new.dropFirst().contains(where: \.isUppercase), !crosses { return nil }
         let ordinary = ordinary(old, words)
-        return EditPair(from: old, to: new, certain: oldParts.count > 1 && !ordinary && !crosses, ordinary: ordinary)
+        return EditPair(from: old, to: new, certain: oldParts.count > 1 && !ordinary && !crosses, ordinary: ordinary,
+                        grammar: isGrammar(old, new, words))
+    }
+
+    /// RUS became RUSt, RUSK became RUSt: the owner typed small letters, or only took some away, and the capitals
+    /// are left from what was heard. Nil when the owner typed a capital, or when only the first letter has one.
+    static func keptCapitals(_ old: String, _ new: String) -> (kept: Int, small: Int)? {
+        guard isLatinWord(old), isLatinWord(new), old.lowercased() != new.lowercased() else { return nil }
+        let a = Array(old), b = Array(new), n = min(a.count, b.count)
+        var head = 0, tail = 0
+        while head < n, a[head] == b[head] { head += 1 }
+        while tail < n - head, a[a.count - 1 - tail] == b[b.count - 1 - tail] { tail += 1 }
+        let kept = b.filter(\.isUppercase).count
+        guard kept > 1, !b[head..<b.count - tail].contains(where: \.isUppercase),
+              !a.contains(where: \.isLowercase) || head == a.count && a.suffix(2).allSatisfy(\.isUppercase) else { return nil }
+        return (kept, b.filter(\.isLowercase).count)
+    }
+
+    private enum Capitals: Equatable { case none, first, all, mixed(String) }
+    private static func capitals(_ s: String) -> Capitals {
+        let upper = s.filter(\.isUppercase)
+        if upper.isEmpty { return .none }
+        if upper.count == 1, s.first?.isUppercase == true { return .first }
+        return s.contains(where: \.isLowercase) ? .mixed(upper) : .all
+    }
+
+    /// Only capitals the owner typed say how a word is written. Those left from what was heard (RUS and RUSt,
+    /// Githu and Github), and the one at the start of a sentence, do not: then it is written as in the lexicon,
+    /// or else as it usually is: rust, London, GitHub.
+    /// Nil for a word that was heard correctly: API and APIs, LLM and vLLM.
+    static func usualSpelling(of new: String, heard old: String, starts: Bool = false,
+                              _ entries: [LexiconEntry], _ words: CommonWords) -> String? {
+        let heard = old.split(separator: " ").map(String.init), typed = new.split(separator: " ").map(String.init)
+        let parts = typed.indices.map { (heard.count == typed.count ? heard[$0] : heard.joined(), typed[$0]) }
+        let opening = starts && parts.count == 1
+        func chosen(_ a: String, _ b: String) -> Bool {
+            if !isLatinWord(b) || a.lowercased() == b.lowercased() { return true }
+            if keptCapitals(a, b) != nil || capitals(a) == capitals(b) { return false }
+            return !(opening && capitals(b) == .first && words.kind(of: b) == .word)
+        }
+        // A spelling with small letters and leftover capitals that we learned ourselves proves nothing.
+        func known(_ text: String) -> String? {
+            entries.first {
+                $0.term.caseInsensitiveCompare(text) == .orderedSame
+                    && !($0.term == text && $0.wasTaught && text.dropFirst().contains(where: \.isUppercase) && text.contains(where: \.isLowercase))
+            }?.term
+        }
+        func usual(_ a: String, _ b: String) -> String? {
+            if let term = known(b) { return term }
+            let listed = words.spelling(of: b)
+            if let (kept, small) = keptCapitals(a, b), small > 0 {
+                // LLM was heard correctly, and vLLM is something else.
+                if b.hasSuffix(a), words.contains(a) { return nil }
+                if let listed { return listed }
+                if small >= kept || b.hasSuffix(a) { return b }
+                if words.contains(a) || b.hasPrefix(a) && ["s", "es", "ed", "er", "ing"].contains(b.dropFirst(a.count)) { return nil }
+                return b.prefix(1) + b.dropFirst().lowercased()
+            }
+            guard let listed else { return b }
+            // RAG and SAM are abbreviations, whatever else they are. A name may stand anywhere,
+            // but an ordinary word has its capital from the start of the sentence.
+            switch (capitals(b), capitals(listed)) {
+            case (.all, .none), (.all, .first): return b.count <= 3 ? b : listed
+            case (.first, .none): return opening ? listed : b
+            default: return listed
+            }
+        }
+        if parts.count == 1, parts[0].1 == parts[0].0 + "s", capitals(parts[0].0) == .all, words.contains(parts[0].0) { return nil }
+        let open = parts.filter { $0 != $1 && !chosen($0, $1) }
+        if open.isEmpty { return new }
+        if open.count == parts.filter({ $0 != $1 }).count, let term = known(new) { return term }
+        var out: [String] = []
+        for (a, b) in parts {
+            guard let word = a == b || chosen(a, b) ? b : usual(a, b) else { return nil }
+            out.append(word)
+        }
+        return out.joined(separator: " ")
+    }
+
+    private static func startsSentence(_ old: String, _ hunk: Hunk) -> Bool {
+        // “Taro Bird” is a name wherever it stands.
+        if hunk.right.hasPrefix(" "), hunk.right.dropFirst().first?.isUppercase == true { return false }
+        return hunk.opens && hunk.old.hasPrefix(old)
     }
 
     /// “skills” and “skill”, “Linux” and “LinuxDo”: longer, not misheard.
@@ -309,9 +412,23 @@ public enum EditLearning {
         "今天", "明天", "昨天", "后天", "上午", "下午", "晚上", "早上", "刚才", "刚刚"
     ]
 
+    /// 在深圳 to 来深圳, 哪里看 to 哪里开, 去 to G: true of one sentence, wrong in the next.
+    /// 王以安 to 王亦安 and 将寻 to 江寻 are people, so a surname in front makes the difference.
+    static func isGrammar(_ from: String, _ to: String, _ words: CommonWords) -> Bool {
+        if from.count == 1 || to.count == 1 { return true }
+        guard PinyinHelper.isPureCJK(from), PinyinHelper.isPureCJK(to), from.count == to.count else { return false }
+        if to.count <= 3, let first = to.first, ChineseFormatter.commonSurnames.contains(first),
+           !particles.contains(first), !words.contains(from), !words.contains(to) { return false }
+        // 商会 to 尚绘 changes more than its 会.
+        return zip(from, to).allSatisfy { a, b in
+            a == b || [a, b].contains { particles.contains($0) || $0 == "地" || $0 == "得" }
+        }
+    }
+
     /// Whether a rule from earlier would not be learned like this today: 际测试之 was cut out of the middle of a sentence,
     /// 大球不错 took a remark along, and GUI means something else to most people.
     static func looksOdd(_ alias: String, _ term: String, _ words: CommonWords) -> Bool {
+        if isGrammar(alias, term, words) { return true }
         guard PinyinHelper.isPureCJK(alias), PinyinHelper.isPureCJK(term), alias.count == term.count else {
             return isAbbreviation(alias) || words.contains(alias) && !SoundAlike.plausible(alias, term)
         }
@@ -422,7 +539,7 @@ public enum EditLearning {
         guard from.count >= 2, !toParts.allSatisfy({ $0.count > 1 }),
               SoundAlike.plausible(from, to), !risky(from, to) else { return nil }
         return EditPair(from: from, to: to, certain: from.count >= 3 && !fromParts.allSatisfy { $0.count > 1 },
-                        ordinary: words.contains(from))
+                        ordinary: words.contains(from), grammar: isGrammar(from, to, words))
     }
 
     private static func risky(_ a: String, _ b: String) -> Bool {
@@ -570,5 +687,12 @@ public struct EditTracker: Sendable {
             regions[i].settled = Array(value[regions[i].range])
         }
         return out
+    }
+}
+
+enum SentenceStart {
+    /// Whether what comes after this text begins a sentence, and has its capital for that alone.
+    static func follows(_ text: Substring) -> Bool {
+        text.last { !" \"“‘".contains($0) }.map { ".!?。！？\n".contains($0) } ?? true
     }
 }

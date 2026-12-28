@@ -85,6 +85,9 @@ impl Learning {
     pub fn learn(&mut self, pairs: &[EditPair], hasty: bool, with_model: bool) -> Vec<LearnedCorrection> {
         let mut news = Vec::new();
         for pair in pairs {
+            if pair.grammar && pair.replacing.is_none() && !pair.reverts {
+                continue;
+            }
             if let Some(wrong) = &pair.replacing {
                 // Stage both changes so a conflict cannot erase the old rule.
                 let mut revised = self.clone();
@@ -192,6 +195,38 @@ impl Learning {
         taught
     }
 
+    /// Earlier versions learned RUSt, because the owner had only added a letter to RUS. Words that were
+    /// added or changed by hand stay as they are.
+    pub(crate) fn respell_kept_capitals(&mut self, words: &CommonWords) {
+        use crate::edit_learning::{kept_capitals, usual_spelling, was_taught};
+        // RUSt, and not RUST, which may well be meant.
+        let leftover = |heard: &str, term: &str| term.chars().any(char::is_lowercase) && kept_capitals(heard, term).is_some();
+        for i in 0..self.entries.len() {
+            let e = &self.entries[i];
+            if !was_taught(e) || e.category != LexiconCategory::Custom || e.pinned { continue; }
+            let (id, term) = (Some(e.id), e.term.clone());
+            let Some(heard) = e.history_aliases.iter().chain(&e.heard_as).find(|a| leftover(a, &term)) else { continue };
+            if !words.contains(&term) && !self.log.iter().any(|l| l.entry_id == id && (l.added_entry || l.previous_term.is_some())) { continue; }
+            // The word may have been in the lexicon before, and only lost its spelling.
+            let before = self.log.iter().filter(|l| l.entry_id == id && l.to == term)
+                .find_map(|l| l.previous_term.clone().filter(|t| !leftover(heard, t)));
+            let Some(usual) = before.or_else(|| usual_spelling(&term, heard, false, &self.entries, words)) else { continue };
+            for l in self.log.iter_mut().filter(|l| l.to == term) {
+                l.to.clone_from(&usual);
+                l.previous_term = l.previous_term.take().filter(|t| *t != usual);
+            }
+            self.entries[i].term = usual;
+        }
+        for j in (0..self.log.len()).rev() {
+            let l = &self.log[j];
+            if l.state != LearnedState::Waiting || !leftover(&l.from, &l.to) { continue; }
+            match usual_spelling(&l.to, &l.from, false, &self.entries, words) {
+                Some(usual) if usual == l.to || !self.log.iter().any(|o| o.from == l.from && o.to == usual) => self.log[j].to = usual,
+                _ => { self.log.remove(j); }
+            }
+        }
+    }
+
     /// Repair repeated edits blocked by an older spelling. Do not invent a new
     /// observation, use dictation history or ask the model again.
     pub(crate) fn recover_repeated_spellings(&mut self, words: &CommonWords) {
@@ -220,6 +255,7 @@ impl Learning {
             let fresh = entry.enabled && !entry.heard_as.iter().any(|a| same(a, from));
             if fresh {
                 entry.heard_as.push(from.into());
+                entry.last_used_at = Some(Utc::now());
             }
             return fresh;
         }
@@ -228,6 +264,7 @@ impl Learning {
         }
         let mut entry = LexiconEntry::new(to);
         entry.category = LexiconCategory::Custom;
+        entry.last_used_at = Some(Utc::now());
         entry.heard_as.push(from.into());
         self.entries.insert(0, entry);
         true
@@ -266,6 +303,9 @@ impl Learning {
                 {
                     self.entries.remove(at);
                 }
+            }
+            for item in self.log.iter_mut().filter(|i| i.is(from, to)) {
+                item.state = LearnedState::Undone;
             }
             return;
         }
@@ -309,10 +349,18 @@ impl LexiconDoubt {
         fixes_sound_alikes: bool,
     ) -> Vec<Self> {
         let settled = |from: &str, to: &str| learned.iter().any(|i| i.state != LearnedState::Waiting && i.is(from, to));
+        // Learned from a single correction is not the owner's word on it yet.
+        let insisted = |from: &str, to: &str| {
+            learned.iter().any(|i| i.is(from, to) && match i.state {
+                LearnedState::Waiting => false,
+                LearnedState::Learned => i.count > 1,
+                _ => true,
+            })
+        };
         let mut out: Vec<Self> = Vec::new();
         for entry in entries.iter().filter(|e| e.enabled) {
             for alias in &entry.history_aliases {
-                if !settled(alias, &entry.term) && looks_odd(alias, &entry.term, words) {
+                if !insisted(alias, &entry.term) && looks_odd(alias, &entry.term, words) {
                     out.push(Self { from: alias.clone(), to: entry.term.clone(), odd_rule: true, count: 1 });
                 }
             }

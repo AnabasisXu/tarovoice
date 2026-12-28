@@ -54,9 +54,11 @@ public struct LexiconDoubt: Identifiable, Equatable, Sendable {
                             words: CommonWords, fixesSoundAlikes: Bool = true) -> [LexiconDoubt] {
         func key(_ a: String, _ b: String) -> String { a.lowercased() + "\u{1f}" + b.lowercased() }
         let settled = Set(learned.filter { $0.state != .waiting }.map { key($0.from, $0.to) })
+        // Learned from a single correction is not the owner's word on it yet.
+        let insisted = Set(learned.filter { $0.state != .waiting && ($0.state != .learned || $0.count > 1) }.map { key($0.from, $0.to) })
         var out: [LexiconDoubt] = []
         for entry in entries where entry.enabled {
-            for alias in entry.historyAliases ?? [] where !settled.contains(key(alias, entry.term))
+            for alias in entry.historyAliases ?? [] where !insisted.contains(key(alias, entry.term))
                 && EditLearning.looksOdd(alias, entry.term, words) {
                 out.append(LexiconDoubt(kind: .oddRule(from: alias, to: entry.term), count: 1))
             }

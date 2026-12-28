@@ -41,6 +41,11 @@ public struct HistoryCorrection: Hashable, Sendable {
                 if !pairs.contains(where: { $0.from.lowercased() == pair.from.lowercased() }) { pairs.append(pair) }
             }
         }
+        if let words = CommonWords.shared {
+            pairs = pairs.compactMap { pair in
+                EditLearning.usualSpelling(of: pair.to, heard: pair.from, entries, words).map { Self(from: pair.from, to: $0) }
+            }
+        }
         if replay {
             // A complete alias can coexist with a longer, obsolete fragment that wins at
             // insertion time. Keep the correction available until the fragments are gone.
@@ -182,7 +187,10 @@ public struct HistoryCorrection: Hashable, Sendable {
     /// It can still acquire the spelling the owner consistently types.
     static func canRefine(_ entry: LexiconEntry) -> Bool {
         guard entry.category == .custom else { return false }
-        if entry.aliases.isEmpty { return !entry.pinned && entry.note.isEmpty && entry.heardAs?.isEmpty != false }
+        if entry.aliases.isEmpty {
+            return !entry.pinned && entry.note.isEmpty
+                && (entry.heardAs ?? []).allSatisfy { EditLearning.keptCapitals($0, entry.term) != nil }
+        }
         return Set(entry.historyAliases ?? []) == Set(entry.aliases)
     }
 
@@ -209,8 +217,9 @@ public struct HistoryCorrection: Hashable, Sendable {
             if entries[i].historyAliases?.contains(alias) == true || alias == to { return renamed }
             if !entries[i].aliases.contains(alias) { entries[i].aliases.append(alias) }
             entries[i].historyAliases = (entries[i].historyAliases ?? []) + [alias]
+            entries[i].lastUsedAt = LexiconEntry.now
         } else {
-            var entry = LexiconEntry(term: to, category: .custom, aliases: [from])
+            var entry = LexiconEntry(term: to, category: .custom, aliases: [from], lastUsedAt: LexiconEntry.now)
             entry.historyAliases = [from]
             entries.insert(entry, at: 0)
         }

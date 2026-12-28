@@ -4,8 +4,10 @@
 use serde_json::{json, Value};
 
 use crate::common_words::CommonWords;
-use crate::edit_learning::{ordinary, EditPair};
+use crate::edit_learning::{complete_name_change, ordinary, EditPair};
+use crate::models::LexiconEntry;
 use crate::pinyin::PinyinHelper;
+use crate::sound_alike::same;
 
 const INSTRUCTIONS: &str = "你帮语音输入法判断要不要记住用户刚改的词。每行是一次修改：左边是听写写出来的，右边是用户改成的。
 只记用户自己的专有名词和固定叫法：人名、产品、项目、公司、工具、行业术语。
@@ -29,7 +31,7 @@ pub(crate) fn messages(pairs: &[EditPair]) -> Value {
     ])
 }
 
-/// None when the reply cannot be used. Then the rules decide alone, as they do without a model.
+/// None when the reply cannot be used.
 fn parse(reply: &str, count: usize) -> Option<Vec<Option<String>>> {
     let (open, close) = (reply.find('[')?, reply.rfind(']')?);
     let list: Vec<Option<String>> = serde_json::from_str(reply.get(open..=close)?).ok()?;
@@ -43,12 +45,22 @@ pub(crate) fn apply(reply: &str, pairs: &[EditPair], words: &CommonWords) -> Opt
     Some(pairs.iter().map(|p| if p.reverts { p.clone() } else { judged(p, verdicts.next().flatten(), words) }).collect())
 }
 
+/// The model was asked and did not answer. terroberg is no word, so a rule for it cannot spoil another sentence,
+/// and neither can one for a whole name or a word the owner has. Any other Chinese may be half a phrase:
+/// it waits until they make the same correction again.
+pub(crate) fn unanswered(mut pairs: Vec<EditPair>, entries: &[LexiconEntry]) -> Vec<EditPair> {
+    for pair in pairs.iter_mut().filter(|p| !p.reverts && p.replacing.is_none() && PinyinHelper::contains_cjk(&p.from)) {
+        pair.certain &= complete_name_change(pair) || entries.iter().any(|e| e.enabled && same(&e.term, &pair.to));
+    }
+    pairs
+}
+
 fn judged(pair: &EditPair, word: Option<String>, words: &CommonWords) -> EditPair {
     let declined = || EditPair { certain: false, declined: true, ..pair.clone() };
     let Some(word) = word else { return declined() };
     let size = word.chars().count();
     if word == pair.to || size < 2 {
-        return EditPair { certain: pair.certain || word == pair.to, ..pair.clone() };
+        return EditPair { certain: pair.certain || word == pair.to, grammar: pair.grammar && size < 2, ..pair.clone() };
     }
     // Only the name inside the phrase: 实验负责 and 时砚负责 leave 实验 and 时砚.
     let Some(at) = pair.to.find(&word) else { return pair.clone() };
