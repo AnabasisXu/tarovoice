@@ -36,6 +36,7 @@ def pages() -> dict[Path, str]:
             "lang": lang, "short": lang[:2], "path": path, "up": up, "-lang": end, "site": SITE, "repo": REPO, "bird": bird,
             "version": version, "dmg": f"{files}/QingYu-v{version}-arm64.dmg", "exe": f"{files}/QingYu-v{version}-win-x64-setup.exe",
             "zip": f"{files}/QingYu-v{version}-win-x64.zip", "sums": f"{files}/SHA256SUMS.txt",
+            "linux": f"{files}/QingYu-CLI-v{version}-linux",
             "notes": f"{REPO}/releases/tag/v{version}", "guide": f"{REPO}/blob/main/docs/LOCAL_ASR.md",
             "alt": '<i class="on-mac">⌥</i><i class="on-win">Alt</i>',
             "languages": "\n    ".join(f'<a href="{up or "./"}{to}" lang="{other}" hreflang="{other}">{NAMES[other]}</a>'
