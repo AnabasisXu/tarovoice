@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-VERSION="${1:-0.12.1}"
+VERSION="${1:-0.13.0}"
 ARCH="$(uname -m)"
 APP_PATH="dist/QingYu.app"
 SIGN_IDENTITY="${SIGN_IDENTITY:--}"
