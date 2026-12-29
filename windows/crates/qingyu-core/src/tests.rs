@@ -198,8 +198,8 @@ async fn unused_loopback_url() -> String {
 
 #[test]
 fn test_i18n_counts_and_lookups() {
-    assert_eq!(translation_count(InterfaceLanguage::En), 1389);
-    assert_eq!(translation_count(InterfaceLanguage::Ja), 1389);
+    assert_eq!(translation_count(InterfaceLanguage::En), 1394);
+    assert_eq!(translation_count(InterfaceLanguage::Ja), 1394);
     assert_eq!(ui_text_for("参考当前窗口", InterfaceLanguage::En, false), "Use window context");
     assert_eq!(ui_text_for("参考当前窗口", InterfaceLanguage::Ja, false), "現在のウインドウを参照");
     assert_eq!(ui_text_for("服务与安装", InterfaceLanguage::En, false), "Service & setup");
@@ -2325,6 +2325,7 @@ async fn ai_polish_mock_server_retry_errors_probe_and_ddc() {
         "/trunc" => MockResponse::json(200, json!({"choices": [{"finish_reason": "length", "message": {"content": "半截"}}]})),
         "/401" => MockResponse::json(401, json!({"error": "bad key"})),
         "/404" => MockResponse::json(404, json!({"error": "missing model"})),
+        "/405" => MockResponse::text(405, "Method Not Allowed"),
         "/api/tags" => MockResponse::json(200, json!({"models": [{"name": "qwen3:8b"}, {"name": "qwen3:4b"}]})),
         _ => MockResponse::text(404, "nope"),
     })
@@ -2334,6 +2335,8 @@ async fn ai_polish_mock_server_retry_errors_probe_and_ddc() {
         ("/trunc", RewriteError::Truncated),
         ("/401", RewriteError::Unauthorized),
         ("/404", RewriteError::ModelNotFound("m".to_string())),
+        ("/405", RewriteError::EndpointNotFound(format!("{err_url}/405"))),
+        ("/elsewhere", RewriteError::EndpointNotFound(format!("{err_url}/elsewhere"))),
     ] {
         let mut c = custom.default_config();
         c.endpoint = format!("{err_url}{path}");
@@ -3476,4 +3479,81 @@ fn the_pearl_is_all_there_is_and_takes_the_nearest_of_its_colours() {
     // The names the Mac writes.
     let written = serde_json::to_value(AppSettings { pearl: PearlColour::Smoke, recording_look: RecordingLook::Bar, ..AppSettings::default() }).unwrap();
     assert_eq!((&written["palette"], &written["pearl"], &written["recordingLook"], &written["showPasteNotice"]), (&json!("pearl"), &json!("smoke"), &json!("bar"), &json!(false)));
+}
+
+#[test]
+fn a_base_address_becomes_the_chat_address() {
+    for (typed, sent) in [
+        ("http://127.0.0.1:3425/v1", "http://127.0.0.1:3425/v1/chat/completions"),
+        (" http://127.0.0.1:3425/v1/ ", "http://127.0.0.1:3425/v1/chat/completions"),
+        ("http://localhost:3425", "http://localhost:3425/v1/chat/completions"),
+        ("http://[::1]:3425/", "http://[::1]:3425/v1/chat/completions"),
+        ("https://openrouter.ai/api/v1", "https://openrouter.ai/api/v1/chat/completions"),
+        ("https://ark.cn-beijing.volces.com/api/v3", "https://ark.cn-beijing.volces.com/api/v3/chat/completions"),
+        (
+            "https://generativelanguage.googleapis.com/v1beta/openai/",
+            "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+        ),
+        ("https://api.example.com/v1/chat/completions", "https://api.example.com/v1/chat/completions"),
+        ("https://my.example.com/polish", "https://my.example.com/polish"),
+        ("https://my.example.com/voice", "https://my.example.com/voice"),
+        ("", ""),
+        ("127.0.0.1:3425/v1", "127.0.0.1:3425/v1"),
+    ] {
+        assert_eq!(EngineEndpoint::chat_completions(typed), sent, "{typed}");
+    }
+    for preset in &RewritePresetCatalog::shared().presets {
+        assert_eq!(EngineEndpoint::chat_completions(&preset.endpoint), preset.endpoint, "{}", preset.id);
+    }
+}
+
+/// A relay on this computer: filled in up to /v1, and it asks for a key.
+#[tokio::test]
+async fn a_local_relay_gets_its_own_key_and_never_another_one() {
+    let (url, requests) = spawn_mock_server(|req| match (req.target.as_str(), req.headers.get("authorization").map(String::as_str)) {
+        ("/v1/chat/completions", Some("Bearer sk-relay")) => {
+            MockResponse::json(200, json!({"choices": [{"message": {"content": "我们四点见。"}}]}))
+        }
+        ("/v1/chat/completions", _) => MockResponse::json(401, json!({"error": "missing key"})),
+        _ => MockResponse::text(404, "404 page not found"),
+    })
+    .await;
+    let dir = TempDir::new("local-relay");
+    let store = Arc::new(Mutex::new(LexiconStore::open(Some(dir.path().to_path_buf()), true)));
+    let keychain = Arc::new(InMemorySecretStore::new());
+    let address = format!("{url}/v1");
+    let set = |change: &dyn Fn(&mut RewriteProviderConfig)| {
+        let settings = &mut store.lock().unwrap().settings;
+        let mut cfg = settings.rewrite_config(Some("custom"));
+        change(&mut cfg);
+        settings.set_rewrite_config(cfg, Some("custom"));
+    };
+    store.lock().unwrap().settings.select_rewrite_preset("custom");
+    // What an older build may have left behind: keys of online services under the plain name and in the environment.
+    keychain.set_llm("custom", "sk-online").unwrap();
+    set(&|c| (c.endpoint, c.model) = (address.clone(), "openai/gpt-6-luna".into()));
+    let pipeline = DictationPipeline::new(Arc::clone(&store), Some(keychain.clone() as Arc<dyn SecretStore>));
+    let send = || async {
+        let writer = pipeline.make_openai_rewriter(None, None, std::time::Duration::from_secs(5));
+        writer.rewrite("我们三点，不对，四点见", SceneMode::General, &[], "app").await
+    };
+
+    assert!(pipeline.is_rewrite_configured(None, None));
+    assert!(matches!(send().await, Err(RewriteError::MissingAPIKey(_))));
+    assert!(requests.lock().unwrap().iter().all(|r| !r.headers.contains_key("authorization")));
+
+    let account = store.lock().unwrap().settings.rewrite_config(Some("custom")).account("custom");
+    assert_eq!(account, format!("custom|{address}"));
+    keychain.set_llm(&account, "sk-relay").unwrap();
+    assert_eq!(send().await.unwrap().unwrap().text, "我们四点见。");
+
+    // Another address on this computer does not get the key of this one.
+    set(&|c| c.endpoint = format!("{url}/other/v1"));
+    assert_eq!(pipeline.resolve_llm_credentials(None, None, false).api_key, None);
+
+    // A variable that belongs to an online service stays out too; one of the user's own is read.
+    set(&|c| (c.credential_mode, c.api_key_env_var) = (CredentialStorageMode::Environment, "OPENAI_API_KEY".into()));
+    assert_eq!(store.lock().unwrap().settings.rewrite_config(Some("custom")).key_variable(), "");
+    set(&|c| c.api_key_env_var = "PATH".into());
+    assert_eq!(pipeline.resolve_llm_credentials(None, None, false).api_key, std::env::var("PATH").ok());
 }

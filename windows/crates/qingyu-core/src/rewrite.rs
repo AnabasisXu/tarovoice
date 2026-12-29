@@ -69,6 +69,8 @@ pub enum RewriteError {
     Unauthorized,
     #[error("{}", ui_text_fmt("模型不存在或未开通：{0}", &[.0.as_str()]))]
     ModelNotFound(String),
+    #[error("{}", ui_text_fmt("接口地址不对，服务器上没有 {0}", &[.0.as_str()]))]
+    EndpointNotFound(String),
     #[error("{}", ui_text_fmt("本地润色服务未开启（{0}）", &[.0.as_str()]))]
     LocalServiceOffline(String),
     #[error("{}", ui_text("润色输出被截断，已回退本地规则"))]
@@ -85,6 +87,7 @@ impl RewriteError {
             Self::Timeout => ui_text("超时"),
             Self::Unauthorized => ui_text("Key 无效"),
             Self::ModelNotFound(_) => ui_text("模型不存在"),
+            Self::EndpointNotFound(_) => ui_text("地址不对"),
             Self::LocalServiceOffline(_) => ui_text("本地服务未开"),
             Self::MissingAPIKey(_) | Self::MissingAPIKeyEnv(_) => ui_text("缺少 Key"),
             Self::MissingModel => ui_text("未填模型"),
@@ -463,7 +466,7 @@ impl OpenAICompatibleLLMRewriteProvider {
             cfg.api_key_env_var = settings.remote_llm_key_env_var.clone();
             cfg.credential_mode = CredentialStorageMode::Environment;
         }
-        let env_name = cfg.api_key_env_var.trim().to_string();
+        let env_name = cfg.key_variable().to_string();
         let key = if cfg.credential_mode == CredentialStorageMode::Environment && !env_name.is_empty() {
             std::env::var(&env_name)
                 .ok()
@@ -537,13 +540,9 @@ impl OpenAICompatibleLLMRewriteProvider {
             .any(|b| b.eq_ignore_ascii_case(bundle_id))
     }
 
-    pub fn effective_endpoint(&self) -> &str {
+    pub fn effective_endpoint(&self) -> String {
         let raw = self.config.endpoint.trim();
-        if raw.is_empty() {
-            self.preset.endpoint.trim()
-        } else {
-            raw
-        }
+        EngineEndpoint::chat_completions(if raw.is_empty() { &self.preset.endpoint } else { raw })
     }
 
     pub fn build_request_body(
@@ -672,7 +671,7 @@ impl OpenAICompatibleLLMRewriteProvider {
         timeout_override: Option<Duration>,
         build: impl Fn(bool, bool, bool) -> Result<(Value, bool, bool), RewriteError>,
     ) -> Result<RewriteResult, RewriteError> {
-        let endpoint = self.effective_endpoint();
+        let endpoint = &self.effective_endpoint();
         let Some(url) = EngineEndpoint::parse_allowed(endpoint) else {
             return Err(RewriteError::InvalidEndpoint(endpoint.to_string()));
         };
@@ -788,7 +787,7 @@ impl OpenAICompatibleLLMRewriteProvider {
             .timeout(timeout)
             .header(reqwest::header::CONTENT_TYPE, "application/json")
             .json(body);
-        if !is_loopback && !key.is_empty() {
+        if !key.is_empty() {
             let auth = HeaderValue::from_str(&format!("Bearer {key}"))
                 .map_err(|_| (RewriteError::MissingAPIKey(ui_text("API Key 包含非法字符")), false))?;
             req = req.header(reqwest::header::AUTHORIZATION, auth);
@@ -818,8 +817,18 @@ impl OpenAICompatibleLLMRewriteProvider {
 
         match status {
             200..=299 => {}
+            401 | 403 if is_loopback && key.is_empty() => {
+                return Err((RewriteError::MissingAPIKey(ui_text("这个本机服务需要 API Key，请在「识别与润色」填写")), false));
+            }
             401 | 403 => return Err((RewriteError::Unauthorized, false)),
-            404 => return Err((RewriteError::ModelNotFound(model.to_string()), false)),
+            405 => return Err((RewriteError::EndpointNotFound(endpoint.into()), false)),
+            404 => {
+                // A wrong address and an unknown model look the same, but only the second answer talks about a model.
+                let answer = String::from_utf8_lossy(&bytes[..bytes.len().min(4096)]).to_lowercase();
+                let names_model = ["model", "模型", &model.to_lowercase()].iter().any(|m| answer.contains(m));
+                let error = if names_model { RewriteError::ModelNotFound(model.into()) } else { RewriteError::EndpointNotFound(endpoint.into()) };
+                return Err((error, false));
+            }
             408 | 504 => return Err((RewriteError::Timeout, false)),
             _ => {
                 let raw_msg = String::from_utf8_lossy(&bytes);

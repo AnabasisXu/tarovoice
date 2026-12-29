@@ -212,7 +212,11 @@ public final class DictationPipeline {
         let ep = s.effectiveRewriteEndpoint(for: id, config: cfg)
         let isEffectiveLoopback = URL(string: ep).map(EngineEndpoint.loopback) ?? cfg.isLoopbackEndpoint
         if isEffectiveLoopback {
-            return ResolvedLLMCredentials(apiKey: nil, hasKey: true, sourceLabel: uiText("本机免密钥"))
+            // Most servers on this computer need no key. A relay may, and gets the one saved for exactly this address.
+            let key = metadataOnly || preset.isLocal ? nil
+                : cfg.credentialMode == .environment ? ProcessInfo.processInfo.environment[cfg.keyVariable]
+                : llmSecretResolver?(cfg.account(id), cfg.credentialMode)
+            return ResolvedLLMCredentials(apiKey: key, hasKey: true, sourceLabel: uiText("本机免密钥"))
         }
 
         if cfg.reuseASRKey, let asrMode = preset.reusableASR, s.canReuseSpeechKey(for: id, config: cfg) {

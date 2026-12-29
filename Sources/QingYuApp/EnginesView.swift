@@ -942,11 +942,30 @@ struct EnginesView: View {
     }
 
     @ViewBuilder
+    private func chatAddressField(_ presetID: String, _ endpoint: String) -> some View {
+        let sent = EngineEndpoint.chatCompletions(endpoint)
+        VStack(alignment: .leading, spacing: 5) {
+            labeledField(uiText("Chat Completions 接口地址"), text: Binding(
+                get: { endpoint },
+                set: { val in viewModel.updateRewriteConfig(for: presetID) { $0.endpoint = val } }
+            ))
+            if sent != endpoint.trimmingCharacters(in: .whitespacesAndNewlines) {
+                Text(uiText("实际请求 \(sent)"))
+                    .font(.qingYu(.caption))
+                    .foregroundStyle(QingYuTheme.inkTertiary)
+                    .textSelection(.enabled)
+            }
+        }
+    }
+
+    @ViewBuilder
     private func rewriteConfigPanel(for preset: RewritePreset, config cfg: RewriteProviderConfig, isConfigured: Bool) -> some View {
         let effectiveEP = viewModel.settings.effectiveRewriteEndpoint(for: preset.id, config: cfg)
         let isLocal = URL(string: effectiveEP).map(EngineEndpoint.loopback)
             ?? (preset.isLocal && cfg.endpoint.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         let hasOwnKey = viewModel.hasConfiguredLLMSecret(for: preset.id)
+        // A relay on this computer may ask for a key. Ollama and the other local presets do not.
+        let takesKey = !isLocal || !preset.isLocal
         let active = viewModel.settings.rewritePresetID == preset.id
         VStack(alignment: .leading, spacing: 13) {
             HStack(spacing: 8) {
@@ -1041,8 +1060,7 @@ struct EnginesView: View {
                 )
             }
 
-            // Credentials for online / non-loopback custom
-            if !isLocal {
+            if takesKey {
                 let canReuse = viewModel.settings.canReuseSpeechKey(for: preset.id, config: cfg)
                 if canReuse, let asrMode = preset.reusableASR {
                     let asrHasKey = viewModel.pipeline.resolveCredentials(for: asrMode, metadataOnly: true).hasPrimary
@@ -1067,7 +1085,7 @@ struct EnginesView: View {
                     } else {
                         secretRow(
                             label: "API Key",
-                            placeholder: hasOwnKey ? uiText("已保存，输入可替换") : uiText("粘贴 \(preset.localizedShortTitle) API Key"),
+                            placeholder: hasOwnKey ? uiText("已保存，输入可替换") : isLocal ? uiText("可选，服务要密钥时再填") : uiText("粘贴 \(preset.localizedShortTitle) API Key"),
                             isSaved: hasOwnKey,
                             draft: $llmKeyDraft,
                             onSave: {
@@ -1085,16 +1103,11 @@ struct EnginesView: View {
             }
 
             // Endpoint + advanced
-            if preset.id == "custom" {
-                labeledField(uiText("Chat Completions 接口地址"), text: Binding(
-                    get: { cfg.endpoint },
-                    set: { val in viewModel.updateRewriteConfig(for: preset.id) { $0.endpoint = val } }
-                ))
-            }
+            if preset.id == "custom" { chatAddressField(preset.id, cfg.endpoint) }
 
             DisclosureGroup(uiText("高级参数"), isExpanded: $showRewriteAdvanced) {
                 VStack(alignment: .leading, spacing: 8) {
-                    if !isLocal, !(cfg.reuseASRKey && preset.reusableASR != nil) {
+                    if takesKey, !(cfg.reuseASRKey && preset.reusableASR != nil) {
                         HStack(spacing: 10) {
                             Text(uiText("密钥存放方式"))
                                 .font(.qingYu(.action, weight: .medium))
@@ -1117,12 +1130,7 @@ struct EnginesView: View {
                             Spacer()
                         }
                     }
-                    if preset.id != "custom" {
-                        labeledField(uiText("Chat Completions 接口地址"), text: Binding(
-                            get: { cfg.endpoint },
-                            set: { val in viewModel.updateRewriteConfig(for: preset.id) { $0.endpoint = val } }
-                        ))
-                    }
+                    if preset.id != "custom" { chatAddressField(preset.id, cfg.endpoint) }
                     labeledField(uiText("额外请求体 JSON（可选，例如 {\"top_p\": 0.9}）"), text: Binding(
                         get: { cfg.extraBodyJSON },
                         set: { val in viewModel.updateRewriteConfig(for: preset.id) { $0.extraBodyJSON = val } }

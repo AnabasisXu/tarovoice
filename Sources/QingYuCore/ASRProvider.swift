@@ -32,6 +32,19 @@ public enum EngineEndpoint {
         return url.scheme?.lowercased() == "https"
     }
 
+    /// Most apps ask for a base address such as `http://127.0.0.1:3425/v1`, so that is what people paste. Fills in the
+    /// rest of the address that chat requests go to. An address with any other ending is used as it is.
+    public static func chatCompletions(_ raw: String) -> String {
+        let raw = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        var base = raw
+        while base.hasSuffix("/") { base.removeLast() }
+        guard let url = URL(string: base), url.host != nil else { return raw }
+        let last = url.path.split(separator: "/").last.map { $0.lowercased() }
+        guard let last else { return base + "/v1/chat/completions" }
+        let isVersion = last.first == "v" && last.dropFirst().first?.isNumber == true
+        return isVersion || last == "openai" ? base + "/chat/completions" : raw
+    }
+
     /// Opens the connection while the user is still speaking, so that the upload does not wait for DNS and TLS.
     /// The request carries no audio, text, key or cookie. A failure only means the usual connection setup later.
     static func preconnect(_ endpoint: String, session: URLSession) async {

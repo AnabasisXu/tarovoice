@@ -626,6 +626,7 @@ impl PreviewRunner {
             "engines_polish_more",
             "engines_counseling",
             "engines_model",
+            "engines_relay",
             "lexicon",
             "lexicon_learning",
             "onboarding",
@@ -1475,7 +1476,7 @@ impl AppState {
                     Some(qingyu_core::LocalServiceState::Shared),
                 );
             }
-            "engines_polish" | "engines_polish_off" | "engines_polish_more" | "engines_counseling" | "engines_model" => {
+            "engines_polish" | "engines_polish_off" | "engines_polish_more" | "engines_counseling" | "engines_model" | "engines_relay" => {
                 self.selected_tab = AppTab::Engines;
                 self.settings.asr_mode = ASREngineMode::LocalQwenHTTP;
                 self.settings.ai_polish_enabled = screen != "engines_polish_off";
@@ -1503,6 +1504,12 @@ impl AppState {
                     more_open: more,
                     ..Default::default()
                 };
+                if screen == "engines_relay" {
+                    self.settings.select_rewrite_preset("custom");
+                    let mut relay = self.settings.rewrite_config(Some("custom"));
+                    (relay.endpoint, relay.model) = ("http://127.0.0.1:3425/v1".into(), "gpt-6-luna".into());
+                    self.settings.set_rewrite_config(relay, Some("custom"));
+                }
             }
             "engines_sensevoice" | "engines_service" | "engines_paraformer" | "engines_xasr" => {
                 self.selected_tab = AppTab::Engines;
@@ -4734,7 +4741,7 @@ impl AppState {
         let cfg = self.settings.rewrite_config(Some(preset_id));
         match cfg.credential_mode {
             CredentialStorageMode::Environment => {
-                let var = cfg.api_key_env_var.trim();
+                let var = cfg.key_variable();
                 !var.is_empty() && std::env::var(var).ok().is_some_and(|v| !v.trim().is_empty())
             }
             CredentialStorageMode::SessionOnly => self.pipeline.session_store().has_llm(&cfg.account(preset_id)),
@@ -4924,7 +4931,7 @@ impl AppState {
         }
         match cfg.credential_mode {
             CredentialStorageMode::Environment => {
-                let var = cfg.api_key_env_var.trim();
+                let var = cfg.key_variable();
                 !var.is_empty() && std::env::var(var).ok().is_some_and(|v| !v.trim().is_empty())
             }
             CredentialStorageMode::SessionOnly => self.pipeline.session_store().has_llm(&cfg.account(id)),

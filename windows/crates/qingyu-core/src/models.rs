@@ -3215,6 +3215,22 @@ impl EngineEndpoint {
         url.scheme() == "https"
     }
 
+    /// Most apps ask for a base address such as `http://127.0.0.1:3425/v1`, so that is what people paste. Fills in the
+    /// rest of the address that chat requests go to. An address with any other ending is used as it is.
+    pub fn chat_completions(raw: &str) -> String {
+        let raw = raw.trim();
+        let base = raw.trim_end_matches('/');
+        let Some((_, path)) = Url::parse(base).ok().filter(|u| u.has_host()).and_then(|_| base.split_once("://")) else {
+            return raw.to_owned();
+        };
+        let Some((_, last)) = path.rsplit_once('/') else {
+            return format!("{base}/v1/chat/completions");
+        };
+        let last = last.to_ascii_lowercase();
+        let is_version = last.strip_prefix('v').is_some_and(|n| n.starts_with(|c: char| c.is_ascii_digit()));
+        if is_version || last == "openai" { format!("{base}/chat/completions") } else { raw.to_owned() }
+    }
+
     /// Parses and validates a raw URL string, additionally rejecting empty `@` userinfo
     /// and non-literal loopback spellings that `url::Url` would otherwise canonicalize
     /// (such as `http://127.1`, `http://2130706433`, `http://0x7f000001`, `http://[0::1]`).

@@ -337,8 +337,16 @@ impl DictationPipeline {
                 .map(|u| EngineEndpoint::loopback(&u))
                 .unwrap_or_else(|| cfg.is_loopback_endpoint())
         } {
+            // Most servers on this computer need no key. A relay may, and gets the one saved for exactly this address.
+            let account = cfg.account(&id);
+            let api_key = match cfg.credential_mode {
+                _ if metadata_only || preset.is_local => None,
+                CredentialStorageMode::Environment => std::env::var(cfg.key_variable()).ok(),
+                CredentialStorageMode::SessionOnly => self.session_store.get_llm(&account),
+                CredentialStorageMode::Keychain => self.keychain_store.as_ref().and_then(|s| s.get_llm(&account)),
+            };
             return ResolvedLLMCredentials {
-                api_key: None,
+                api_key,
                 has_key: true,
                 source_label: ui_text("本机免密钥"),
                 missing_hint: String::new(),
