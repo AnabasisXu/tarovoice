@@ -258,9 +258,17 @@ impl RewriteProviderConfig {
         let endpoint = if self.endpoint.trim().is_empty() {
             RewritePresetCatalog::shared().preset(id).endpoint.trim()
         } else { self.endpoint.trim() };
-        if self.legacy_endpoint.as_deref().is_some_and(|old| old != endpoint) {
+        // A key saved for an online service must never reach a server on this computer.
+        let on_this_computer = EngineEndpoint::parse_allowed(endpoint).is_some_and(|u| EngineEndpoint::loopback(&u));
+        if on_this_computer || self.legacy_endpoint.as_deref().is_some_and(|old| old != endpoint) {
             format!("{id}|{endpoint}")
         } else { id.to_owned() }
+    }
+    /// The variable that holds the key. One that belongs to an online service is not read for a server on this computer.
+    pub fn key_variable(&self) -> &str {
+        let name = self.api_key_env_var.trim();
+        let belongs_online = || RewritePresetCatalog::shared().presets.iter().any(|p| p.env_var == name);
+        if self.is_loopback_endpoint() && belongs_online() { "" } else { name }
     }
     pub fn is_loopback_endpoint(&self) -> bool {
         EngineEndpoint::parse_allowed(self.endpoint.trim())

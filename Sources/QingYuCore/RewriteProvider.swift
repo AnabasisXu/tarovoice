@@ -35,6 +35,7 @@ public enum RewriteError: LocalizedError, Equatable, Sendable {
     case timeout
     case unauthorized
     case modelNotFound(String)
+    case endpointNotFound(String)
     case localServiceOffline(String)
     case truncated
     case serverError(Int, String)
@@ -45,6 +46,7 @@ public enum RewriteError: LocalizedError, Equatable, Sendable {
         case .timeout: return uiText("超时")
         case .unauthorized: return uiText("Key 无效")
         case .modelNotFound: return uiText("模型不存在")
+        case .endpointNotFound: return uiText("地址不对")
         case .localServiceOffline: return uiText("本地服务未开")
         case .missingAPIKey, .missingAPIKeyEnv: return uiText("缺少 Key")
         case .missingModel: return uiText("未填模型")
@@ -77,6 +79,8 @@ public enum RewriteError: LocalizedError, Equatable, Sendable {
             return uiText("API Key 无效或无权限，请检查密钥与额度")
         case .modelNotFound(let model):
             return uiText("模型不存在或未开通：\(model)")
+        case .endpointNotFound(let url):
+            return uiText("接口地址不对，服务器上没有 \(url)")
         case .localServiceOffline(let endpoint):
             return uiText("本地润色服务未开启（\(endpoint)）")
         case .truncated:
@@ -351,7 +355,7 @@ public final class OpenAICompatibleRewriter: TextRewriting {
             cfg.apiKeyEnvVar = settings.remoteLLMKeyEnvVar
             cfg.credentialMode = .environment
         }
-        let envName = cfg.apiKeyEnvVar.trimmingCharacters(in: .whitespacesAndNewlines)
+        let envName = cfg.keyVariable
         let envKey = (cfg.credentialMode == .environment && !envName.isEmpty)
             ? ProcessInfo.processInfo.environment[envName]?.trimmingCharacters(in: .whitespacesAndNewlines)
             : nil
@@ -413,7 +417,7 @@ public final class OpenAICompatibleRewriter: TextRewriting {
 
     public var effectiveEndpoint: String {
         let raw = config.endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
-        return raw.isEmpty ? preset.endpoint.trimmingCharacters(in: .whitespacesAndNewlines) : raw
+        return EngineEndpoint.chatCompletions(raw.isEmpty ? preset.endpoint : raw)
     }
 
     public func buildRequestBody(
@@ -613,7 +617,7 @@ public final class OpenAICompatibleRewriter: TextRewriting {
         req.httpMethod = "POST"
         req.timeoutInterval = max(0.2, timeout)
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        if !isLoopback && !apiKey.isEmpty {
+        if !apiKey.isEmpty {
             req.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         }
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
@@ -667,9 +671,16 @@ public final class OpenAICompatibleRewriter: TextRewriting {
         case 200...299:
             break
         case 401, 403:
-            throw RewriteError.unauthorized
+            throw isLoopback && apiKey.isEmpty
+                ? RewriteError.missingAPIKey(uiText("这个本机服务需要 API Key，请在「识别与润色」填写"))
+                : RewriteError.unauthorized
+        case 405:
+            throw RewriteError.endpointNotFound(endpoint)
         case 404:
-            throw RewriteError.modelNotFound(model)
+            // A wrong address and an unknown model look the same, but only the second answer talks about a model.
+            let answer = String(decoding: data.prefix(4096), as: UTF8.self).lowercased()
+            throw ["model", "模型", model.lowercased()].contains(where: answer.contains)
+                ? RewriteError.modelNotFound(model) : RewriteError.endpointNotFound(endpoint)
         case 408, 504:
             throw RewriteError.timeout
         default:

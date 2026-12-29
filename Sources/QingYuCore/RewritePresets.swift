@@ -184,6 +184,8 @@ public struct RewriteProviderConfig: Codable, Equatable, Sendable {
     public func account(_ id: String) -> String {
         let address = endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
         let effective = address.isEmpty ? RewritePresetCatalog.shared.preset(id: id).endpoint : address
+        // A key saved for an online service must never reach a server on this computer.
+        if URL(string: effective).map(EngineEndpoint.loopback) == true { return id + "|" + effective }
         return legacyEndpoint == nil || legacyEndpoint == effective ? id : id + "|" + effective
     }
     public var endpoint: String
@@ -222,6 +224,12 @@ public struct RewriteProviderConfig: Codable, Equatable, Sendable {
         reuseASRKey = (try? c.decodeIfPresent(Bool.self, forKey: .reuseASRKey)) ?? false
         extraBodyJSON = (try? c.decodeIfPresent(String.self, forKey: .extraBodyJSON)) ?? ""
         disableThinking = (try? c.decodeIfPresent(Bool.self, forKey: .disableThinking)) ?? true
+    }
+
+    /// The variable that holds the key. One that belongs to an online service is not read for a server on this computer.
+    public var keyVariable: String {
+        let name = apiKeyEnvVar.trimmingCharacters(in: .whitespacesAndNewlines)
+        return isLoopbackEndpoint && RewritePresetCatalog.shared.presets.contains { $0.envVar == name } ? "" : name
     }
 
     public var isLoopbackEndpoint: Bool {

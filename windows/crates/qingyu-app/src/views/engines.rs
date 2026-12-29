@@ -1101,6 +1101,23 @@ fn render_rewrite_rail(ui: &mut Ui, theme: &Theme, state: &mut AppState, row_w: 
     }
 }
 
+fn chat_address_field(ui: &mut Ui, theme: &Theme, state: &mut AppState, preset_id: &str, endpoint: &str, hint: &str, width: f32) {
+    ui.label(
+        RichText::new(ui_text("Chat Completions 接口地址"))
+            .font(theme.font(TypeScale::Note))
+            .color(theme.ink_secondary),
+    );
+    let mut typed = endpoint.to_owned();
+    if styled_text_edit(ui, theme, &mut typed, hint, false, width, None).changed() {
+        state.update_rewrite_config(preset_id, |c| c.endpoint = typed);
+    }
+    let sent = qingyu_core::EngineEndpoint::chat_completions(endpoint);
+    if sent != endpoint.trim() {
+        let note = RichText::new(ui_text_fmt("实际请求 {0}", &[&sent]));
+        ui.add(egui::Label::new(note.font(theme.font(TypeScale::Caption)).color(theme.ink_tertiary)).wrap());
+    }
+}
+
 fn render_rewrite_config_panel(
     ui: &mut Ui,
     theme: &Theme,
@@ -1116,6 +1133,8 @@ fn render_rewrite_config_panel(
         .map(|u| qingyu_core::EngineEndpoint::loopback(&u))
         .unwrap_or_else(|| preset.is_local && cfg.endpoint.trim().is_empty());
     let has_own_key = state.has_configured_llm_secret(&pid);
+    // A relay on this computer may ask for a key. Ollama and the other local presets do not.
+    let takes_key = !is_local || !preset.is_local;
     let active = state.settings.rewrite_preset_id == pid;
     let can_reuse_key = state.settings.can_reuse_speech_key(Some(&pid), Some(cfg));
     let reuses_key = cfg.reuse_asr_key && can_reuse_key;
@@ -1228,8 +1247,7 @@ fn render_rewrite_config_panel(
                     });
             }
 
-            // Online credentials
-            if !is_local {
+            if takes_key {
                 if let Some(asr_mode) = preset.reusable_asr().filter(|_| can_reuse_key) {
                     let asr_has = state
                         .pipeline
@@ -1261,6 +1279,8 @@ fn render_rewrite_config_panel(
                     } else {
                         let placeholder = if has_own_key {
                             ui_text("已保存，输入可替换")
+                        } else if is_local {
+                            ui_text("可选，服务要密钥时再填")
                         } else {
                             ui_text_fmt("粘贴 {0} API Key", &[&preset.localized_short_title()])
                         };
@@ -1291,15 +1311,7 @@ fn render_rewrite_config_panel(
             }
 
             if pid == "custom" {
-                ui.label(
-                    RichText::new(ui_text("Chat Completions 接口地址"))
-                        .font(theme.font(TypeScale::Note))
-                        .color(theme.ink_secondary),
-                );
-                let mut ep = cfg.endpoint.clone();
-                if styled_text_edit(ui, theme, &mut ep, "https://...", false, iw, None).changed() {
-                    state.update_rewrite_config(&pid, |c| c.endpoint = ep);
-                }
+                chat_address_field(ui, theme, state, &pid, &cfg.endpoint, "https://...", iw);
             }
 
             disclosure_header(
@@ -1309,7 +1321,7 @@ fn render_rewrite_config_panel(
                 &ui_text("高级参数"),
             );
             if state.rewrite_show_advanced {
-                if !is_local && !reuses_key {
+                if takes_key && !reuses_key {
                     if let Some(storage) = credential_storage_row(ui, theme, cfg.credential_mode, iw) {
                         state.llm_key_draft.clear();
                         state.update_rewrite_config(&pid, |c| c.credential_mode = storage);
@@ -1317,15 +1329,7 @@ fn render_rewrite_config_panel(
                     }
                 }
                 if pid != "custom" {
-                    ui.label(
-                        RichText::new(ui_text("Chat Completions 接口地址"))
-                            .font(theme.font(TypeScale::Note))
-                            .color(theme.ink_secondary),
-                    );
-                    let mut ep = cfg.endpoint.clone();
-                    if styled_text_edit(ui, theme, &mut ep, &preset.endpoint, false, iw, None).changed() {
-                        state.update_rewrite_config(&pid, |c| c.endpoint = ep);
-                    }
+                    chat_address_field(ui, theme, state, &pid, &cfg.endpoint, &preset.endpoint, iw);
                 }
                 ui.label(
                     RichText::new(ui_text("额外请求体 JSON（可选，例如 {\"top_p\": 0.9}）"))

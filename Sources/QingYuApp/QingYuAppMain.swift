@@ -340,6 +340,14 @@ private enum PreviewSnapshotRenderer {
                   showPolish($0)
                   $0.enginesUI.viewedPresetID = "googleGemini"
               }),
+              settingsShot("engines-relay", section: .engines, {
+                  showPolish($0)
+                  $0.settings.selectRewritePreset("custom")
+                  var relay = $0.settings.rewriteConfig(for: "custom")
+                  relay.endpoint = "http://127.0.0.1:3425/v1"
+                  relay.model = "gpt-6-luna"
+                  $0.settings.setRewriteConfig(relay, for: "custom")
+              }),
               settingsShot("engines-polish-more", section: .engines, height: 900, {
                   showPolish($0)
                   $0.settings.rewriteToneStyle = .warm

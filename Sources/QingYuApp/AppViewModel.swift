@@ -743,7 +743,7 @@ final class AppViewModel: ObservableObject {
         let cfg = settings.rewriteConfig(for: presetID)
         switch cfg.credentialMode {
         case .environment:
-            let envName = cfg.apiKeyEnvVar.trimmingCharacters(in: .whitespacesAndNewlines)
+            let envName = cfg.keyVariable
             guard !envName.isEmpty else { return false }
             return !(ProcessInfo.processInfo.environment[envName]?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
         case .sessionOnly:
@@ -881,7 +881,7 @@ final class AppViewModel: ObservableObject {
         }
         switch cfg.credentialMode {
         case .environment:
-            let envName = cfg.apiKeyEnvVar.trimmingCharacters(in: .whitespacesAndNewlines)
+            let envName = cfg.keyVariable
             guard !envName.isEmpty else { return false }
             return !(ProcessInfo.processInfo.environment[envName]?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
         case .sessionOnly:

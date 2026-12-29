@@ -533,6 +533,7 @@
 "常驻可用 · 8412 冲突" = "Using 18412";
 "8412 接口不兼容，已使用清语常驻服务 18412。" = "Port 8412 is incompatible. Using QingYu on 18412.";
 "地址无效" = "Invalid URL";
+"地址不对" = "Wrong address";
 "无法连接 {0}，请确认本机 Qwen3-ASR 服务正在运行" = "Can’t connect to {0}. Check that Qwen3-ASR is running.";
 "电脑算力已就绪" = "Desktop ASR ready";
 "电脑语音服务未启动" = "Desktop ASR offline";
@@ -756,6 +757,10 @@
 "安全保护已生效：尚未开启「允许外部 LLM 文本润色」" = "External text cleanup is off.";
 "未检测到润色 API 环境变量：{0}" = "Missing API variable {0}";
 "无效的润色接口地址：{0}" = "Invalid cleanup endpoint: {0}";
+"实际请求 {0}" = "Requests go to {0}";
+"可选，服务要密钥时再填" = "Optional. Only if the server asks for one";
+"这个本机服务需要 API Key，请在「识别与润色」填写" = "This local server needs an API key. Add it in Speech & Style";
+"接口地址不对，服务器上没有 {0}" = "Wrong address: the server has nothing at {0}";
 "润色服务返回错误（HTTP {0}）：{1}" = "Cleanup error (HTTP {0}): {1}";
 "润色服务返回了无法解析的响应" = "Couldn’t read the cleanup service response.";
 "本地规则（隐私应用自动降级）" = "Local rules (private app)";
