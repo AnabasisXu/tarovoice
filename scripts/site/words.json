@@ -83,6 +83,8 @@
   "download.zip": ["免安装版", "Portable version", "インストール不要版"],
   "download.sums": ["校验文件", "Checksums", "チェックサム"],
   "download.notes": ["版本说明", "Release notes", "リリースノート"],
+  "download.linux": ["Linux 命令行版", "Linux command line", "Linux コマンド版"],
+  "download.linux.guide": ["怎么用", "How to use it (in Chinese)", "使い方（中国語）"],
   "step1": ["装好，给权限", "Install and allow", "入れて、許可する"],
   "step1.body": ["打开麦克风。Mac 上还要辅助功能权限，用来把字写进别的应用。", "Turn on the microphone. On a Mac it also needs Accessibility, to write into other apps.", "マイクをオンに。Mac では、ほかのアプリに書き込むためのアクセシビリティ権限も必要です。"],
   "step2": ["选一个识别引擎", "Choose an engine", "認識エンジンを選ぶ"],

@@ -8,21 +8,23 @@
 
 按住一个键说话，松开，整理好的文字就落在光标处。回消息、记想法、写代码都一样。**清语**会记住你改过的人名和术语，识别与整理都可以留在本机。
 
-**v0.12.1 更新** · [用 Deepgram 说普通话，直接出简体](https://github.com/cloveric/tarovoice/releases/tag/v0.12.1)。
+**v0.14.0 更新** · [有 Linux 版了，Mac 也能用 Homebrew 安装](https://github.com/cloveric/tarovoice/releases/tag/v0.14.0)。
 
-<a href="https://github.com/cloveric/tarovoice/releases/download/v0.12.1/QingYu-v0.12.1-arm64.dmg"><img src="docs/assets/badges/download-zh.svg" width="244" height="56" alt="下载 Mac 版 · Apple 芯片" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.12.1/QingYu-v0.12.1-win-x64-setup.exe"><img src="docs/assets/badges/download-win-zh.svg" width="244" height="56" alt="下载 Windows x64 安装包" /></a>
+<a href="https://github.com/cloveric/tarovoice/releases/download/v0.14.0/QingYu-v0.14.0-arm64.dmg"><img src="docs/assets/badges/download-zh.svg" width="244" height="56" alt="下载 Mac 版 · Apple 芯片" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.14.0/QingYu-v0.14.0-win-x64-setup.exe"><img src="docs/assets/badges/download-win-zh.svg" width="244" height="56" alt="下载 Windows x64 安装包" /></a>
 
-[Windows 免安装版](https://github.com/cloveric/tarovoice/releases/download/v0.12.1/QingYu-v0.12.1-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.12.1/QingYu-CLI-v0.12.1-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.12.1/SHA256SUMS.txt) &nbsp; · &nbsp; [版本说明](https://github.com/cloveric/tarovoice/releases/tag/v0.12.1)
+[Windows 免安装版](https://github.com/cloveric/tarovoice/releases/download/v0.14.0/QingYu-v0.14.0-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.14.0/QingYu-CLI-v0.14.0-macos-arm64.zip) &nbsp; · &nbsp; Linux 命令行版 [x64](https://github.com/cloveric/tarovoice/releases/download/v0.14.0/QingYu-CLI-v0.14.0-linux-x64.tar.gz) / [arm64](https://github.com/cloveric/tarovoice/releases/download/v0.14.0/QingYu-CLI-v0.14.0-linux-arm64.tar.gz) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.14.0/SHA256SUMS.txt) &nbsp; · &nbsp; [版本说明](https://github.com/cloveric/tarovoice/releases/tag/v0.14.0)
 
 Mac 版已签名并公证，适用于 macOS 14 及以上。Windows 版暂未签名。
 
-Mac 也可以用 Homebrew 安装：`brew install --cask cloveric/tap/tarovoice`
+Mac 用 Homebrew 安装：`brew install --cask cloveric/tap/tarovoice`
+
+Linux 用 Homebrew 安装：`brew install cloveric/tap/tarovoice-cli`。绑一个系统快捷键，说完就粘贴到当前窗口，见 [Linux 说明](docs/LINUX.md)
 
 <p>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.12.1"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.12.1" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.14.0"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.14.0" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14+" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/windows.svg" height="22" alt="Windows 10 / 11" /></a>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.12.1"><img src="docs/assets/badges/verified-zh.svg" height="22" alt="Apple 已公证" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.14.0"><img src="docs/assets/badges/verified-zh.svg" height="22" alt="Apple 已公证" /></a>
   <a href="LICENSE"><img src="docs/assets/badges/license.svg" height="22" alt="Apache 2.0" /></a>
 </p>
 
@@ -43,7 +45,7 @@ Mac 也可以用 Homebrew 安装：`brew install --cask cloveric/tap/tarovoice`
 
 ## 最近更新
 
-从 0.9 到 0.12，清语里里外外换了一遍。Mac 和 Windows 一起换的。
+从 0.9 到 0.14，清语里里外外换了一遍。Mac 和 Windows 一起换的。
 
 | | 以前 | 现在 |
 | --- | --- | --- |
@@ -54,6 +56,7 @@ Mac 也可以用 Homebrew 安装：`brew install --cask cloveric/tap/tarovoice`
 | **常见名字** | 要自己加进词库 | 自带官方词包，Ollama、硅基流动这类名字直接写对，跟着新版更新 |
 | **同音人名** | 只听读音 | 还会参考当前窗口里的前文，只在本机对照，可以关掉 |
 | **本机模型** | 三个 | 加了省内存的 Paraformer，旧电脑也能用 |
+| **平台** | Mac 和 Windows | 多了 Linux 命令行版，Mac 还能用 Homebrew 安装 |
 | **设置** | 一页堆着许多说明 | 一行一件事：左边是名字，右边是开关 |
 
 [完整更新日志](CHANGELOG.md)

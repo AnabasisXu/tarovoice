@@ -8,21 +8,23 @@
 
 キーを押して話し、放すだけ。返信もメモもコードも、整った文章がカーソルの位置に入ります。**清語**は直した人名や用語を覚えます。音声認識から文章の整形まで、パソコンの中で完結できます。
 
-**v0.12.1 の更新** · [Deepgram の中国語が簡体字で出るように](https://github.com/cloveric/tarovoice/releases/tag/v0.12.1)。
+**v0.14.0 の更新** · [Linux 版ができました。Mac は Homebrew にも対応](https://github.com/cloveric/tarovoice/releases/tag/v0.14.0)。
 
-<a href="https://github.com/cloveric/tarovoice/releases/download/v0.12.1/QingYu-v0.12.1-arm64.dmg"><img src="docs/assets/badges/download-ja.svg" width="244" height="56" alt="Mac 版 · Apple シリコン" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.12.1/QingYu-v0.12.1-win-x64-setup.exe"><img src="docs/assets/badges/download-win-ja.svg" width="244" height="56" alt="Windows x64 版" /></a>
+<a href="https://github.com/cloveric/tarovoice/releases/download/v0.14.0/QingYu-v0.14.0-arm64.dmg"><img src="docs/assets/badges/download-ja.svg" width="244" height="56" alt="Mac 版 · Apple シリコン" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.14.0/QingYu-v0.14.0-win-x64-setup.exe"><img src="docs/assets/badges/download-win-ja.svg" width="244" height="56" alt="Windows x64 版" /></a>
 
-[Windows ポータブル版](https://github.com/cloveric/tarovoice/releases/download/v0.12.1/QingYu-v0.12.1-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.12.1/QingYu-CLI-v0.12.1-macos-arm64.zip) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.12.1/SHA256SUMS.txt) &nbsp; · &nbsp; [リリースノート](https://github.com/cloveric/tarovoice/releases/tag/v0.12.1)
+[Windows ポータブル版](https://github.com/cloveric/tarovoice/releases/download/v0.14.0/QingYu-v0.14.0-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.14.0/QingYu-CLI-v0.14.0-macos-arm64.zip) &nbsp; · &nbsp; Linux コマンド版 [x64](https://github.com/cloveric/tarovoice/releases/download/v0.14.0/QingYu-CLI-v0.14.0-linux-x64.tar.gz) / [arm64](https://github.com/cloveric/tarovoice/releases/download/v0.14.0/QingYu-CLI-v0.14.0-linux-arm64.tar.gz) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.14.0/SHA256SUMS.txt) &nbsp; · &nbsp; [リリースノート](https://github.com/cloveric/tarovoice/releases/tag/v0.14.0)
 
 Mac 版は署名・公証済みです。Windows 版は未署名です。
 
 Mac は Homebrew でも入れられます：`brew install --cask cloveric/tap/tarovoice`
 
+Linux も Homebrew で入れられます：`brew install cloveric/tap/tarovoice-cli`。ショートカットに割り当てると、話した文章がいまのウィンドウに貼り付けられます。[設定のしかた](docs/LINUX.md)（中国語）
+
 <p>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.12.1"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.12.1" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.14.0"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.14.0" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14+" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/windows.svg" height="22" alt="Windows 10 / 11" /></a>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.12.1"><img src="docs/assets/badges/verified-ja.svg" height="22" alt="Apple 公証済み" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.14.0"><img src="docs/assets/badges/verified-ja.svg" height="22" alt="Apple 公証済み" /></a>
   <a href="LICENSE"><img src="docs/assets/badges/license.svg" height="22" alt="Apache 2.0" /></a>
 </p>
 
@@ -43,7 +45,7 @@ Mac は Homebrew でも入れられます：`brew install --cask cloveric/tap/ta
 
 ## 最近の更新
 
-0.9 から 0.12 にかけて、清語は中も外も新しくなりました。Mac 版も Windows 版も同じです。
+0.9 から 0.14 にかけて、清語は中も外も新しくなりました。Mac 版も Windows 版も同じです。
 
 | | これまで | いま |
 | --- | --- | --- |
@@ -54,6 +56,7 @@ Mac は Homebrew でも入れられます：`brew install --cask cloveric/tap/ta
 | **製品などの名前** | 自分で辞書に登録 | Ollama、Redis、Next.js など 342 語を最初から収録し、リリースごとに更新 |
 | **同じ読みの名前** | 音だけで判断 | 現在のウインドウの文も端末内で参照する（オフにもできる） |
 | **ローカルモデル** | 3 つ | 省メモリの Paraformer を追加。古いパソコンでも使える |
+| **対応環境** | Mac と Windows | Linux 用のコマンド版を追加。Mac は Homebrew でも入れられる |
 | **設定** | 説明の多いページ | 一行に一つ。左に名前、右にスイッチ |
 
 [すべての変更履歴](CHANGELOG.md)（中国語）
