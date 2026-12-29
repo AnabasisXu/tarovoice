@@ -2066,7 +2066,8 @@ impl Default for AppSettings {
             appearance_mode: AppearanceMode::System,
             asr_mode: ASREngineMode::LocalQwenHTTP,
             xasr_inline_preview: false,
-            local_qwen_url: "http://127.0.0.1:8412".to_string(),
+            // Nothing on Linux serves the shared Qwen port, and SenseVoice is what its guide installs.
+            local_qwen_url: if cfg!(target_os = "linux") { "http://127.0.0.1:18413" } else { "http://127.0.0.1:8412" }.to_string(),
             asr_timeout_seconds: 25.0,
 
             allow_external_audio_upload: false,

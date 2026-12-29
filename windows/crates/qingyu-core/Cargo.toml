@@ -17,8 +17,14 @@ regex.workspace = true
 fancy-regex.workspace = true
 pinyin.workspace = true
 tokio.workspace = true
-reqwest.workspace = true
 dirs.workspace = true
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+reqwest = { workspace = true, features = ["native-tls"] }
+
+# One static binary for every distribution, so no OpenSSL. Certificates still come from the system.
+[target.'cfg(target_os = "linux")'.dependencies]
+reqwest = { workspace = true, features = ["rustls-tls-native-roots"] }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["net", "io-util"] }

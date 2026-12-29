@@ -108,6 +108,28 @@ xcrun swiftc -parse-as-library -O -I "$bin" eval/benchmark_window_context.swift 
 
 ---
 
+## Linux 命令行版
+
+Linux 版只有 `qingyu-cli`，用法见 [Linux 说明](LINUX.md)。它和 Windows 版共用 Rust 代码，听写、设置和密钥命令在 `windows/crates/qingyu-cli/src/linux/`，录音和密钥环在 `windows/crates/qingyu-platform/src/linux_*.rs`。
+
+```bash
+# 在 Linux 上打包（需要 musl-tools 和对应的 Rust 目标），arm64 同理
+rustup target add x86_64-unknown-linux-musl
+./scripts/package-linux.sh x64
+# 在 Mac 上可以交叉编译（需要 zig 和 cargo-zigbuild）
+CARGO_BUILD="cargo zigbuild" ./scripts/package-linux.sh x64
+```
+
+`eval/linux_desktop.py` 用虚拟麦克风、模拟的识别服务和真实窗口，检查录音、快捷键、X11 与 Wayland 粘贴、密钥环和异常恢复。它会占用当前用户的声音服务和剪贴板，请在一次性的 Linux 机器上运行。所需软件见 [linux-ci.yml](../.github/workflows/linux-ci.yml)。
+
+```bash
+/usr/bin/python3 -B eval/linux_desktop.py /path/to/qingyu-cli
+```
+
+## Homebrew
+
+安装文件在 [cloveric/homebrew-tap](https://github.com/cloveric/homebrew-tap)。新版本在 Releases 公开后，在那个仓库运行 `./update.sh 版本号` 并推送。
+
 ## 评测基线与验证状态
 
 以下数据来自本机与持续集成测试。

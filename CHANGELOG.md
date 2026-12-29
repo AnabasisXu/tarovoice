@@ -2,6 +2,8 @@
 
 ## 未发布
 
+- **Linux 命令行版。** 按下快捷键说话，再按一次，整理好的文字粘贴到当前窗口。识别、词库、整理规则和大模型润色与 Mac、Windows 相同，支持 x64 和 arm64。安装和绑定快捷键见 [Linux 说明](docs/LINUX.md)。
+- **可以用 Homebrew 安装。** Mac 运行 `brew install --cask cloveric/tap/tarovoice`，Linux 运行 `brew install cloveric/tap/tarovoice-cli`。
 - **自定义润色接口填到 `/v1` 就能用。** 例如填 `http://127.0.0.1:3425/v1`，清语会自动补全，并在输入框下面写出实际请求的地址。
 - **地址错和模型错分开提示。** 以前地址不对也会说「模型不存在」。
 - **本机的中转服务也能填密钥。** 密钥只发给你填写时的那个地址，存给在线服务的密钥不会发到本机地址。

@@ -16,6 +16,8 @@
 
 Mac 版は署名・公証済みです。Windows 版は未署名です。
 
+Mac は Homebrew でも入れられます：`brew install --cask cloveric/tap/tarovoice`
+
 <p>
   <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.12.1"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.12.1" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14+" /></a>

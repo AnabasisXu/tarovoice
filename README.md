@@ -16,6 +16,8 @@ Hold a key, talk, let go. Your words land at the cursor, tidied up, whether it�
 
 Apple silicon · macOS 14+　/　Windows 10 or 11 · x64 · unsigned
 
+Mac with Homebrew: `brew install --cask cloveric/tap/tarovoice`
+
 <p>
   <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.12.1"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.12.1" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14+" /></a>

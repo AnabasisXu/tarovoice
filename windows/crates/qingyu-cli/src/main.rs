@@ -1,3 +1,6 @@
+#[cfg(unix)]
+mod linux;
+
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
@@ -23,6 +26,8 @@ enum Command {
     Conflicts,
     StopLocalService,
     Predict { text: String },
+    #[cfg(unix)]
+    Linux(linux::LinuxCommand),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -55,52 +60,28 @@ where
     S: Into<String>,
 {
     let raw: Vec<String> = iter.into_iter().map(Into::into).collect();
-    if raw.is_empty() {
-        return Ok(ParsedArgs {
-            command: Command::Help,
-            data_dir: None,
-            local_agent: false,
-            local_engine: None,
-            scene: SceneMode::General,
-            json: false,
-        });
-    }
-
-    let mut data_dir: Option<PathBuf> = None;
-    let mut local_agent = false;
-    let mut local_engine = None;
-    let mut scene = SceneMode::General;
-    let mut json = false;
+    let mut args = ParsedArgs {
+        command: Command::Help,
+        data_dir: None,
+        local_agent: false,
+        local_engine: None,
+        scene: SceneMode::General,
+        json: false,
+    };
     let mut positionals: Vec<String> = Vec::new();
+    #[cfg(unix)]
+    let mut options = linux::Options::default();
 
     let mut i = 0;
     while i < raw.len() {
         match raw[i].as_str() {
-            "--help" | "-h" => {
-                return Ok(ParsedArgs {
-                    command: Command::Help,
-                    data_dir,
-                    local_agent,
-                    local_engine,
-                    scene,
-                    json,
-                });
-            }
-            "--version" | "-V" => {
-                return Ok(ParsedArgs {
-                    command: Command::Version,
-                    data_dir,
-                    local_agent,
-                    local_engine,
-                    scene,
-                    json,
-                });
-            }
-            "--json" => json = true,
-            "--local-agent" => local_agent = true,
+            "--help" | "-h" => return Ok(ParsedArgs { command: Command::Help, ..args }),
+            "--version" | "-V" => return Ok(ParsedArgs { command: Command::Version, ..args }),
+            "--json" => args.json = true,
+            "--local-agent" => args.local_agent = true,
             "--local-engine" => {
                 i += 1;
-                local_engine = Some(match raw.get(i).map(|v| v.to_ascii_lowercase()).as_deref() {
+                args.local_engine = Some(match raw.get(i).map(|v| v.to_ascii_lowercase()).as_deref() {
                     Some("xasr") => LocalQwenASRClient::XASR_ADDRESS,
                     Some("sensevoice") => LocalQwenASRClient::SENSE_VOICE_ADDRESS,
                     Some("paraformer") => LocalQwenASRClient::PARAFORMER_ADDRESS,
@@ -113,25 +94,30 @@ where
                 let val = raw
                     .get(i)
                     .ok_or_else(|| "缺少 --data-dir 的目录参数".to_string())?;
-                data_dir = Some(PathBuf::from(val));
+                args.data_dir = Some(PathBuf::from(val));
             }
             "--scene" => {
                 i += 1;
                 let val = raw
                     .get(i)
                     .ok_or_else(|| "缺少 --scene 的场景参数".to_string())?;
-                scene = parse_scene(val)?;
+                args.scene = parse_scene(val)?;
             }
             "--" => {
                 positionals.extend(raw[i + 1..].iter().cloned());
                 break;
             }
             other if other.starts_with("--scene=") => {
-                scene = parse_scene(&other["--scene=".len()..])?;
+                args.scene = parse_scene(&other["--scene=".len()..])?;
             }
             other if other.starts_with("--data-dir=") => {
-                data_dir = Some(PathBuf::from(&other["--data-dir=".len()..]));
+                args.data_dir = Some(PathBuf::from(&other["--data-dir=".len()..]));
             }
+            #[cfg(unix)]
+            other if options.take(other, || {
+                i += 1;
+                raw.get(i)
+            })? => {}
             other if other.starts_with('-') => {
                 return Err(format!("未知参数: {other}"));
             }
@@ -140,15 +126,12 @@ where
         i += 1;
     }
 
+    #[cfg(unix)]
+    if let Some(command) = options.finish(&positionals)? {
+        return Ok(ParsedArgs { command: Command::Linux(command), ..args });
+    }
     let Some(cmd) = positionals.first().map(String::as_str) else {
-        return Ok(ParsedArgs {
-            command: Command::Help,
-            data_dir,
-            local_agent,
-            local_engine,
-            scene,
-            json,
-        });
+        return Ok(args);
     };
 
     let command = match cmd {
@@ -179,14 +162,7 @@ where
         other => return Err(format!("未知命令: {other}")),
     };
 
-    Ok(ParsedArgs {
-        command,
-        data_dir,
-        local_agent,
-        local_engine,
-        scene,
-        json,
-    })
+    Ok(ParsedArgs { command, ..args })
 }
 
 fn usage_text() -> &'static str {
@@ -343,6 +319,8 @@ async fn main() -> ExitCode {
     match parsed.command {
         Command::Help => {
             println!("{}", usage_text());
+            #[cfg(unix)]
+            println!("{}", linux::USAGE);
             return ExitCode::SUCCESS;
         }
         Command::Version => {
@@ -399,6 +377,17 @@ async fn main() -> ExitCode {
                 }
             }
             return ExitCode::SUCCESS;
+        }
+        #[cfg(unix)]
+        Command::Linux(command) => {
+            let context = linux::Context {
+                data_dir: parsed.data_dir,
+                local_engine: parsed.local_engine,
+                local_agent: parsed.local_agent,
+                scene: parsed.scene,
+                json: parsed.json,
+            };
+            return linux::run(command, context).await;
         }
         _ => {}
     }
@@ -544,7 +533,7 @@ async fn main() -> ExitCode {
             }
             ExitCode::SUCCESS
         }
-        Command::Help | Command::Version | Command::StopLocalService | Command::Providers => ExitCode::SUCCESS,
+        _ => ExitCode::SUCCESS,
     }
 }
 
