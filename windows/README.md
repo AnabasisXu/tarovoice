@@ -83,7 +83,7 @@ cd windows
 cargo run -p qingyu-app
 ```
 
-CLI 示例：
+CLI 示例（同一份代码也用于 [Linux 命令行版](../docs/LINUX.md)）：
 
 ```powershell
 cd windows

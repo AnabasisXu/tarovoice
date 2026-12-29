@@ -6,7 +6,9 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime};
 
+#[cfg(not(target_os = "linux"))]
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+#[cfg(not(target_os = "linux"))]
 use cpal::SampleFormat;
 use qingyu_core::ui_text;
 
@@ -132,8 +134,14 @@ impl AudioRecorder {
         }
     }
 
+    #[cfg(not(target_os = "linux"))]
     pub fn has_input_device() -> bool {
         cpal::default_host().default_input_device().is_some()
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn has_input_device() -> bool {
+        !crate::linux_capture::installed().is_empty()
     }
 
     /// `private` recordings get their own file prefix, so they are never kept past this run.
@@ -155,7 +163,7 @@ impl AudioRecorder {
             ));
         }
 
-        let temp_dir = std::env::temp_dir().join("qingyu-audio");
+        let temp_dir = Self::audio_temp_dir();
         create_private_dir(&temp_dir)?;
         let prefix = if private { PRIVATE_PREFIX } else { RECORDING_PREFIX };
         let path = temp_dir.join(format!("{prefix}{}.wav", uuid::Uuid::new_v4()));
@@ -298,8 +306,18 @@ impl AudioRecorder {
         let _ = std::fs::remove_file(path);
     }
 
+    #[cfg(not(target_os = "linux"))]
     pub fn audio_temp_dir() -> PathBuf {
         std::env::temp_dir().join("qingyu-audio")
+    }
+
+    /// `/tmp` is shared by everyone on the machine, and another user could own the folder first.
+    #[cfg(target_os = "linux")]
+    pub fn audio_temp_dir() -> PathBuf {
+        dirs::cache_dir()
+            .unwrap_or_else(std::env::temp_dir)
+            .join("QingYuIME")
+            .join("audio")
     }
 
     pub fn preserve_recording(path: &Path) -> Option<PathBuf> {
@@ -551,6 +569,73 @@ impl CaptureSink {
     }
 }
 
+/// The recording program writes 16 kHz mono PCM16 to its standard output, so nothing is resampled here.
+#[cfg(target_os = "linux")]
+fn run_capture_worker(
+    path: &Path,
+    ready_tx: mpsc::SyncSender<Result<(), String>>,
+    stop_rx: mpsc::Receiver<()>,
+    meter: Arc<Mutex<MeterState>>,
+    recording_flag: &AtomicBool,
+    failed: Arc<AtomicBool>,
+) -> Result<(PathBuf, f32), String> {
+    let opened = crate::linux_capture::open()
+        .and_then(|source| create_wav_writer(path).map(|writer| (source, writer)));
+    let (mut source, writer) = match opened {
+        Ok(ready) => ready,
+        Err(e) => {
+            let _ = ready_tx.send(Err(e.clone()));
+            return Err(e);
+        }
+    };
+    if let Ok(mut m) = meter.lock() {
+        m.bars = [ACTIVE_BAR_LEVEL; METER_BARS];
+        m.current_level = ACTIVE_BAR_LEVEL;
+        m.started_at = Some(Instant::now());
+    }
+    let mut sink = CaptureSink::new(writer, TARGET_SAMPLE_RATE, 1, meter, Arc::clone(&failed));
+    recording_flag.store(true, Ordering::Release);
+    let _ = ready_tx.send(Ok(()));
+
+    let mut ended = false;
+    loop {
+        // A dropped sender means the recorder is gone, which also ends the recording.
+        if !matches!(stop_rx.try_recv(), Err(mpsc::TryRecvError::Empty)) {
+            break;
+        }
+        if ended {
+            std::thread::sleep(Duration::from_millis(20));
+            continue;
+        }
+        match source.next(Duration::from_millis(40)) {
+            crate::linux_capture::Audio::Samples(samples) => sink.push_f32(&samples),
+            crate::linux_capture::Audio::Nothing => {}
+            crate::linux_capture::Audio::Ended => {
+                failed.store(true, Ordering::Release);
+                ended = true;
+            }
+        }
+    }
+    for samples in source.finish() {
+        sink.push_f32(&samples);
+    }
+
+    let samples = sink.samples_written;
+    let finalized = sink.writer.take().map_or(Ok(()), |writer| {
+        writer
+            .finalize()
+            .map_err(|e| qingyu_core::ui_text_fmt("完成 WAV 文件头写入失败：{0}", &[&e.to_string()]))
+    });
+    if let Some(err) = sink.write_error.take().or(finalized.err()) {
+        // The disk failed. Keep and transcribe whatever did reach it.
+        let _ = repair_wav_header(path);
+        let saved = AudioRecorder::duration_ms(path) as f32 / 1000.0;
+        return if saved < MIN_RECORDING_SECS { Err(err) } else { Ok((path.to_path_buf(), saved)) };
+    }
+    Ok((path.to_path_buf(), samples as f32 / TARGET_SAMPLE_RATE as f32))
+}
+
+#[cfg(not(target_os = "linux"))]
 fn run_capture_worker(
     path: &Path,
     ready_tx: mpsc::SyncSender<Result<(), String>>,

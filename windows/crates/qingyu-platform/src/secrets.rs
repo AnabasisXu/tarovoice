@@ -28,7 +28,7 @@ impl WindowsCredentialStore {
 }
 
 #[allow(dead_code)]
-fn target_name(provider: ASRProviderKind, secondary: bool) -> String {
+pub(crate) fn target_name(provider: ASRProviderKind, secondary: bool) -> String {
     format!(
         "QingYuIME:{}:{}",
         provider.as_str(),
@@ -37,7 +37,7 @@ fn target_name(provider: ASRProviderKind, secondary: bool) -> String {
 }
 
 #[allow(dead_code)]
-fn llm_target_name(preset_id: &str) -> String {
+pub(crate) fn llm_target_name(preset_id: &str) -> String {
     format!("QingYuIME:llm:{preset_id}:primary")
 }
 
@@ -288,10 +288,17 @@ impl SecretStore for WindowsCredentialStore {
 }
 
 pub fn default_secret_store() -> Arc<dyn SecretStore> {
+    #[cfg(target_os = "linux")]
+    if let Some(program) = crate::linux_capture::find_program("secret-tool") {
+        return Arc::new(crate::linux_secrets::SecretToolStore::new(program));
+    }
     Arc::new(WindowsCredentialStore::new())
 }
 
 pub fn is_persistent_store_available() -> bool {
+    #[cfg(target_os = "linux")]
+    return crate::linux_capture::find_program("secret-tool").is_some();
+    #[cfg(not(target_os = "linux"))]
     cfg!(windows)
 }
 
@@ -311,7 +318,7 @@ mod tests {
         );
     }
 
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "linux")))]
     #[test]
     fn non_windows_store_is_in_memory_and_never_persistent() {
         assert!(!is_persistent_store_available());

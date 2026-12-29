@@ -16,6 +16,8 @@
 
 Mac 版已签名并公证，适用于 macOS 14 及以上。Windows 版暂未签名。
 
+Mac 也可以用 Homebrew 安装：`brew install --cask cloveric/tap/tarovoice`
+
 <p>
   <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.12.1"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.12.1" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14+" /></a>

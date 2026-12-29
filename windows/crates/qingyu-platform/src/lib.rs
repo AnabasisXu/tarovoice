@@ -3,6 +3,10 @@ pub mod audio;
 pub mod edit_observer;
 pub mod hotkey;
 pub mod injector;
+#[cfg(unix)]
+pub mod linux_capture;
+#[cfg(unix)]
+pub mod linux_secrets;
 pub mod local_service;
 pub mod locale;
 pub mod secrets;
