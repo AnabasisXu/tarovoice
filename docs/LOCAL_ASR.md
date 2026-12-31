@@ -198,7 +198,7 @@ Paraformer 小模型出字快、占内存少，较旧或内存较小的电脑也
 在欢迎页或「识别与润色 → 本机识别」选「TinyASR」，点「复制安装提示词」后可把文字交给本机 AI 助手。助手只需执行本节，跳过其他引擎的安装步骤。
 
 1. **先复用。** 检测 `http://127.0.0.1:18416/health`。兼容服务返回 `ok=true`，模型名包含 TinyASR。端口被其他程序占用时，先告知用户，保留原服务，另选空闲的回环端口，并在本机识别设置中填入对应地址。
-2. **下载四个文件。** 放进同一个文件夹，不用解压。Windows 的 PowerShell 里请把 `curl` 写成 `curl.exe`，也可以直接在浏览器下载。
+2. **下载四个文件。** 放进同一个文件夹，不用解压。也可以直接在浏览器下载。Mac 和 Linux 用这一段：
 
 ~~~sh
 mkdir -p data/models/tinyasr && cd data/models/tinyasr
@@ -207,6 +207,18 @@ curl -fLO $base/web/tinyasr-mt-relaxed.wasm
 curl -fLO $base/web/tinyasr-mt.wasm
 curl -fLO $base/models/silero_vad.onnx.gz
 curl -fLO $base/models/zh.tzf.gz
+~~~
+
+Windows 在 PowerShell 里用这一段：
+
+~~~powershell
+mkdir data\models\tinyasr -Force
+cd data\models\tinyasr
+$base = 'https://raw.githubusercontent.com/dkaraush/tinyasr/c2e03f26442ab2e4b9e14c3919a85eede2f86d84'
+curl.exe -fLO "$base/web/tinyasr-mt-relaxed.wasm"
+curl.exe -fLO "$base/web/tinyasr-mt.wasm"
+curl.exe -fLO "$base/models/silero_vad.onnx.gz"
+curl.exe -fLO "$base/models/zh.tzf.gz"
 ~~~
 
 | 文件 | SHA-256 |
