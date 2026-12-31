@@ -198,8 +198,8 @@ async fn unused_loopback_url() -> String {
 
 #[test]
 fn test_i18n_counts_and_lookups() {
-    assert_eq!(translation_count(InterfaceLanguage::En), 1394);
-    assert_eq!(translation_count(InterfaceLanguage::Ja), 1394);
+    assert_eq!(translation_count(InterfaceLanguage::En), 1398);
+    assert_eq!(translation_count(InterfaceLanguage::Ja), 1398);
     assert_eq!(ui_text_for("参考当前窗口", InterfaceLanguage::En, false), "Use window context");
     assert_eq!(ui_text_for("参考当前窗口", InterfaceLanguage::Ja, false), "現在のウインドウを参照");
     assert_eq!(ui_text_for("服务与安装", InterfaceLanguage::En, false), "Service & setup");
@@ -1110,6 +1110,27 @@ async fn paraformer_is_shared_on_the_common_port_and_named_by_the_service() {
 }
 
 #[tokio::test]
+async fn tiny_asr_is_shared_on_the_common_port_and_named_by_the_service() {
+    let dir = TempDir::new("tinyasr");
+    let wav = dir.path().join("sample.wav");
+    fs::write(&wav, make_pcm16_wav(16_000, 1, &[0u8; 320])).unwrap();
+    let (backup, _) = spawn_mock_server(|_| MockResponse::text(503, "not ready")).await;
+    let (shared, seen) = spawn_mock_server(|req| match req.target.as_str() {
+        "/health" => MockResponse::json(200, json!({"ok": true, "model": "TinyASR-zh"})),
+        "/transcribe" => MockResponse::text(200, "语音测试"),
+        _ => MockResponse::text(404, "nope"),
+    }).await;
+    let c = LocalQwenASRClient::with_test_resident(&shared, &backup, 5.0, true, true);
+    let status = c.check_health().await;
+    assert_eq!(status.local_state, Some(LocalServiceState::Shared));
+    assert!(status.is_healthy && status.is_tiny_asr && !status.is_paraformer && !status.is_sense_voice && !status.is_xasr);
+    assert_eq!(c.transcribe(&wav, &["时砚".into()], None).await.unwrap().engine_label, "TinyASR");
+    assert!(!String::from_utf8_lossy(&seen.lock().unwrap().last().unwrap().body).contains("words"), "only Qwen reads a word list");
+    assert_eq!(LocalQwenASRClient::dedicated_name(" http://127.0.0.1:18416/ "), Some("TinyASR"));
+    assert_eq!(LocalQwenASRClient::new(LocalQwenASRClient::TINY_ASR_ADDRESS, 5.0, true).display_name(), "TinyASR");
+}
+
+#[tokio::test]
 async fn test_local_qwen_tarobird_and_agent_states() {
     let status_mode = Arc::new(Mutex::new("ready"));
     let sm = Arc::clone(&status_mode);
@@ -1683,6 +1704,15 @@ fn paraformer_setup_is_independent_of_other_models() {
     assert!(prompt.contains("Paraformer") && prompt.contains("18415"));
     assert!(!prompt.contains("SenseVoice") && !prompt.contains("qingyu_local_win.py") && !prompt.contains('\n'));
     assert!(PARAFORMER_MODEL_URL.contains("paraformer-zh-small"));
+}
+
+#[test]
+fn tiny_asr_setup_is_independent_of_other_models() {
+    let prompt = tiny_asr_setup_prompt();
+    assert!(prompt.contains(&format!("{LOCAL_ASR_GUIDE_URL}#tinyasr")));
+    assert!(prompt.contains("TinyASR") && prompt.contains("18416"));
+    assert!(!prompt.contains("SenseVoice") && !prompt.contains("qingyu_local_win.py") && !prompt.contains('\n'));
+    assert!(TINY_ASR_MODEL_URL.contains("TelegramMessenger/TinyASR"));
 }
 
 // MARK: - HUD Position & Update Check

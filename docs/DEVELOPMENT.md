@@ -88,7 +88,7 @@ xcrun swiftc -parse-as-library -O -I "$bin" eval/benchmark_window_context.swift 
 
 ---
 
-本机预设参数 `--local-engine qwen|sensevoice|paraformer|xasr` 只在本次 health 或 transcribe 命令中生效。[X-ASR 安装和流式回归测试](LOCAL_ASR.md#x-asr)使用单独的本机服务。
+本机预设参数 `--local-engine qwen|sensevoice|paraformer|xasr|tinyasr` 只在本次 health 或 transcribe 命令中生效。[X-ASR 安装和流式回归测试](LOCAL_ASR.md#x-asr)使用单独的本机服务。
 
 ## 词库更新（每次发版前）
 

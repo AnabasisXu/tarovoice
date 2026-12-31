@@ -41,6 +41,9 @@ jobs:
       - name: Run the X-ASR worker protocol test (mock recognizer)
         run: node eval/test_xasr.cjs
 
+      - name: Run the TinyASR worker protocol test (mock recognizer)
+        run: node eval/test_tinyasr.cjs
+
       - name: Build release app bundle & verify signature
         run: |
           ./scripts/build-app.sh release

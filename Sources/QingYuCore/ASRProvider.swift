@@ -198,7 +198,7 @@ public protocol ASRTranscribing: Sendable {
     func transcribe(audioFileURL: URL, contextHints: [String], language: String?) async throws -> ASRResult
 }
 
-/// Shared loopback transport for Qwen3-ASR, SenseVoice, Paraformer and X-ASR. Keep the original settings key.
+/// Shared loopback transport for Qwen3-ASR, SenseVoice, Paraformer, TinyASR and X-ASR. Keep the original settings key.
 /// Never modifies the server or sends audio outside localhost.
 public final class LocalQwenASRClient: ASRTranscribing {
     public let baseURLString: String
@@ -230,9 +230,15 @@ public final class LocalQwenASRClient: ASRTranscribing {
         return value == paraformerAddress || value == paraformerAddress + "/"
     }
 
+    public static let tinyASRAddress = "http://127.0.0.1:18416"
+    public static func isTinyASRAddress(_ address: String) -> Bool {
+        let value = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        return value == tinyASRAddress || value == tinyASRAddress + "/"
+    }
+
     /// The model that has this port to itself. Nil for the shared Qwen port and custom addresses.
     public static func dedicatedName(_ address: String) -> String? {
-        isXASRAddress(address) ? "X-ASR" : isParaformerAddress(address) ? "Paraformer" : isSenseVoiceAddress(address) ? "SenseVoice" : nil
+        isXASRAddress(address) ? "X-ASR" : isTinyASRAddress(address) ? "TinyASR" : isParaformerAddress(address) ? "Paraformer" : isSenseVoiceAddress(address) ? "SenseVoice" : nil
     }
 
     /// Optional head start. The normal /transcribe call still owns the result.
@@ -379,6 +385,7 @@ public final class LocalQwenASRClient: ASRTranscribing {
                         var health = result(.shared, uiText("电脑算力已就绪"), "\(modelName) · \(address)")
                         health.isSenseVoice = modelName.localizedCaseInsensitiveContains("sensevoice")
                         health.isParaformer = modelName.localizedCaseInsensitiveContains("paraformer")
+                        health.isTinyASR = modelName.localizedCaseInsensitiveContains("tinyasr")
                         return health
                     }
                     switch cap.state {
@@ -451,9 +458,10 @@ public final class LocalQwenASRClient: ASRTranscribing {
             let normalized = model.lowercased().filter { $0 != "-" && $0 != "_" }
             let isSenseVoice = normalized.contains("sensevoice")
             let isParaformer = normalized.contains("paraformer")
+            let isTinyASR = normalized.contains("tinyasr")
             let sharedQwen = model.localizedCaseInsensitiveContains("qwen") && model.localizedCaseInsensitiveContains("asr")
             let xasr = reply.service == "qingyu-xasr-v1" && normalized.hasPrefix("xasr")
-            let found = xasr ? "X-ASR" : isParaformer ? "Paraformer" : isSenseVoice ? "SenseVoice" : nil
+            let found = xasr ? "X-ASR" : isTinyASR ? "TinyASR" : isParaformer ? "Paraformer" : isSenseVoice ? "SenseVoice" : nil
             if (dedicated != nil && dedicated != found) ||
                 (Self.isDefaultAddress(base.absoluteString) && !isAgent && !sharedQwen && found == nil) {
                 return result(.conflict, uiText("服务待确认"), uiText("\(port) 返回了其他模型，请检查服务地址或模型名称。"))
@@ -462,6 +470,7 @@ public final class LocalQwenASRClient: ASRTranscribing {
             health.isSenseVoice = isSenseVoice
             health.isXASR = xasr
             health.isParaformer = isParaformer
+            health.isTinyASR = isTinyASR
             health.supportsXASRPreview = xasr && reply.preview == "ndjson-v1"
             return health
         } catch let err as URLError where [.cannotConnectToHost, .cannotFindHost].contains(err.code) {
@@ -515,7 +524,7 @@ public final class LocalQwenASRClient: ASRTranscribing {
             base = endpoint
             label = status.modelLabel ?? displayName
             // Only the Qwen model reads a word list.
-            if !status.isSenseVoice && !status.isXASR && !status.isParaformer { words = contextHints }
+            if status.modelLabel == nil { words = contextHints }
         }
         if shouldUseMultipartUpload(for: base) {
             return try await postMultipartWAV(audioFileURL: audioFileURL, to: base, label: label)
@@ -644,7 +653,7 @@ public final class LocalQwenASRClient: ASRTranscribing {
             }
             guard !body.isEmpty else { throw ASRError.emptyTranscript }
             let model = http.value(forHTTPHeaderField: "X-ASR-Model")
-            let name = ["SenseVoice", "X-ASR", "Paraformer"].contains(model) ? model : nil
+            let name = ["SenseVoice", "X-ASR", "Paraformer", "TinyASR"].contains(model) ? model : nil
             return ASRResult(text: body, latencyMs: latency, engineLabel: name ?? label, location: .local)
         }
 

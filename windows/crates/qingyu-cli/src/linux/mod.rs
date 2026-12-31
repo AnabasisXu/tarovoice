@@ -55,7 +55,7 @@ pub const USAGE: &str = "\
 设置（Linux）:
   qingyu-cli config               查看当前设置和可用的录音、粘贴工具
   qingyu-cli config set <名称> <值>
-    engine              sensevoice|paraformer|xasr|qwen，或 providers 列出的在线服务
+    engine              sensevoice|paraformer|xasr|tinyasr|qwen，或 providers 列出的在线服务
     engine-url engine-model engine-key-env    识别服务的地址、模型、密钥所在的环境变量
     upload              on|off，是否同意把录音发给所选的在线服务
     polish              on|off，是否用大模型润色

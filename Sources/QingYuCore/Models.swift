@@ -1693,9 +1693,10 @@ public struct EngineHealth: Equatable, Sendable {
     public var isSenseVoice: Bool = false
     public var isXASR: Bool = false
     public var isParaformer = false
+    public var isTinyASR = false
     public var supportsXASRPreview = false
     /// The name of a local model other than Qwen.
-    public var modelLabel: String? { isXASR ? "X-ASR" : isParaformer ? "Paraformer" : isSenseVoice ? "SenseVoice" : nil }
+    public var modelLabel: String? { isXASR ? "X-ASR" : isTinyASR ? "TinyASR" : isParaformer ? "Paraformer" : isSenseVoice ? "SenseVoice" : nil }
     public var isHealthy: Bool
     public var location: EngineLocation
     public var title: String

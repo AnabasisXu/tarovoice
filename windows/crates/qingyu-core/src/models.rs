@@ -2820,6 +2820,8 @@ pub struct EngineHealth {
     pub is_xasr: bool,
     #[serde(default)]
     pub is_paraformer: bool,
+    #[serde(default)]
+    pub is_tiny_asr: bool,
     #[serde(skip)]
     pub supports_xasr_preview: bool,
     pub is_healthy: bool,
@@ -2846,6 +2848,7 @@ impl EngineHealth {
             is_sense_voice: false,
             is_xasr: false,
             is_paraformer: false,
+            is_tiny_asr: false,
             supports_xasr_preview: false,
             is_healthy,
             location,
@@ -2860,6 +2863,8 @@ impl EngineHealth {
     pub fn model_label(&self) -> Option<&'static str> {
         if self.is_xasr {
             Some("X-ASR")
+        } else if self.is_tiny_asr {
+            Some("TinyASR")
         } else if self.is_paraformer {
             Some("Paraformer")
         } else if self.is_sense_voice {

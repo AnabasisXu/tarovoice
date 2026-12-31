@@ -1206,7 +1206,7 @@
 "中英混说 · 边说边识别，暂不支持日语。建议开启 AI 润色。" = "Streams Chinese and English, no Japanese. Best with AI polish.";
 "请按 {0} 配置本机 X-ASR 中英流式识别，先复用，默认 18414，冲突先告知，按需常驻，合成音验收。" = "Use {0} to set up local X-ASR for streaming Chinese and English. Reuse existing services, try port 18414, flag conflicts, offer login startup and verify with synthetic speech.";
 "轻量快速" = "Fast and light";
-"中英流式" = "ZH/EN streaming";
+"中英流式" = "ZH/EN live";
 "多语言" = "Multilingual";
 "共享服务" = "Shared service";
 "服务与安装" = "Service & setup";
@@ -1247,10 +1247,16 @@
 
 /* Paraformer */
 "省内存" = "Low memory";
-"建议开润色" = "Best with AI polish";
+"建议开润色" = "Use AI polish";
 "Paraformer · 省内存" = "Paraformer · Low memory";
 "出字快、省内存，以中文为主。不加标点，强烈建议开启 AI 润色。" = "Fast and light on memory. Mainly Chinese. No punctuation, so use AI polish.";
 "请按 {0} 配置本机 Paraformer，先复用，默认 18415，冲突先告知，按需常驻，合成音验收。" = "Use {0} to set up local Paraformer. Reuse services first, default to port 18415, flag conflicts, offer login startup and test with synthetic speech.";
+
+/* TinyASR */
+"体积最小" = "Smallest";
+"TinyASR · 体积最小" = "TinyASR · Smallest";
+"模型最小，自带标点。准确率稍低，建议开启 AI 润色，帮助纠错。" = "The smallest model, with punctuation. Use AI polish to fix mistakes.";
+"请按 {0} 配置本机 TinyASR，先复用，默认 18416，冲突先告知，按需常驻，合成音验收。" = "Use {0} to set up local TinyASR. Reuse services first, default to port 18416, flag conflicts, offer login startup and test with synthetic speech.";
 
 /* Translation and style shortcuts */
 "译文为空" = "The translation is empty";

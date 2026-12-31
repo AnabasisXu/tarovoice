@@ -577,9 +577,14 @@ final class AppViewModel: ObservableObject {
             (engineHealth.isHealthy && engineHealth.location == .local && engineHealth.isParaformer)
     }
 
+    var usesTinyASR: Bool {
+        LocalQwenASRClient.isTinyASRAddress(settings.localQwenURL) ||
+            (engineHealth.isHealthy && engineHealth.location == .local && engineHealth.isTinyASR)
+    }
+
     var canPreviewXASR: Bool { settings.asrMode == .localQwenHTTP && usesXASR }
 
-    var localASRLabel: String? { usesXASR ? "X-ASR" : usesParaformer ? "Paraformer" : usesSenseVoice ? "SenseVoice" : nil }
+    var localASRLabel: String? { usesXASR ? "X-ASR" : usesTinyASR ? "TinyASR" : usesParaformer ? "Paraformer" : usesSenseVoice ? "SenseVoice" : nil }
 
     var currentASRTitle: String {
         settings.asrMode == .localQwenHTTP ? localASRLabel ?? settings.asrMode.shortTitle : settings.asrMode.shortTitle

@@ -756,7 +756,7 @@ extension CloudASRProviderTests {
         }
         let qwen = try await sent(localClient(backup: agentReply))
         XCTAssertEqual(qwen, ["时砚"])
-        for model in ["SenseVoiceSmall", "Paraformer-zh-small-int8"] {
+        for model in ["SenseVoiceSmall", "Paraformer-zh-small-int8", "TinyASR-zh"] {
             let other = try await sent(localClient(primary: #"{"ok":true,"model":"\#(model)"}"#))
             XCTAssertNil(other, model)
         }
@@ -787,6 +787,26 @@ extension CloudASRProviderTests {
             } catch {
                 XCTAssertTrue(StubURLProtocol.captured.allSatisfy { $0.0.url?.path == "/health" })
             }
+        }
+    }
+
+    func testTinyASRIsSharedOnTheCommonPortAndAloneOnItsOwn() async throws {
+        let ready = #"{"ok":true,"model":"TinyASR-zh"}"#
+        for address in [LocalQwenASRClient.sharedAddress, LocalQwenASRClient.tinyASRAddress + "/"] {
+            let client = localClient(address: address, primary: ready, backup: agentReply)
+            let status = await client.checkHealth()
+            XCTAssertEqual(status.localState, .shared)
+            XCTAssertTrue(status.isHealthy && status.isTinyASR && !status.isParaformer && !status.isSenseVoice && !status.isXASR)
+            let result = try await client.transcribe(audioFileURL: wavURL, contextHints: [], language: nil)
+            XCTAssertEqual(result.engineLabel, "TinyASR")
+            XCTAssertTrue(StubURLProtocol.captured.allSatisfy { $0.0.url?.port == URL(string: address)?.port })
+        }
+        XCTAssertEqual(LocalQwenASRClient(baseURLString: LocalQwenASRClient.tinyASRAddress).displayName, "TinyASR")
+        for (address, reply) in [(LocalQwenASRClient.tinyASRAddress, sharedReply),
+                                 (LocalQwenASRClient.tinyASRAddress, #"{"ok":true,"model":"Paraformer-zh-small-int8"}"#),
+                                 (LocalQwenASRClient.paraformerAddress, ready)] {
+            let status = await localClient(address: address, primary: reply, backup: agentReply).checkHealth()
+            XCTAssertEqual(status.localState, .conflict, "\(address) \(reply)")
         }
     }
 

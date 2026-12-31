@@ -97,10 +97,10 @@ systemctl --user enable --now qingyu-asr
 
 停用：`systemctl --user disable --now qingyu-asr`。
 
-内存小的电脑可以换 Paraformer，中英混说较多可以换 X-ASR，模型下载和区别见[本机识别](https://github.com/cloveric/tarovoice/blob/main/docs/LOCAL_ASR.md)。装好后告诉清语：
+内存小的电脑可以换 Paraformer 或 TinyASR，中英混说较多可以换 X-ASR，模型下载和区别见[本机识别](https://github.com/cloveric/tarovoice/blob/main/docs/LOCAL_ASR.md)。装好后告诉清语：
 
 ~~~sh
-qingyu-cli config set engine paraformer   # 或 xasr、sensevoice
+qingyu-cli config set engine paraformer   # 或 xasr、tinyasr、sensevoice
 ~~~
 
 ### 用在线服务
