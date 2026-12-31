@@ -1327,6 +1327,7 @@
 "月白" = "Moon white";
 "墨晶" = "Smoky";
 "点一下说话" = "Tap to talk";
+"点一下开始说话，说完的文字打进当前窗口" = "Click to talk. Your words are typed into the current window.";
 "正在听，点一下结束" = "Listening. Tap to finish";
 "正在听" = "Listening";
 "说话时桌面上显示" = "On the desktop while you talk";
