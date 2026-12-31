@@ -1,8 +1,9 @@
 # 更新日志（Changelog）
 
-## 未发布
+## v0.15.0 — 2026-12-31
 
-- **新增本机引擎 TinyASR。** 来自 Telegram，中文模型只有 37 MB，内存占用在本机引擎里最小，自带标点，只需要 Node.js。Mac、Windows 和 Linux 都能用，换个模型还能听日语、英语、韩语、粤语等几十种语言。准确率比其他本机引擎稍低，建议开启 AI 润色。安装见[本机识别](docs/LOCAL_ASR.md#tinyasr)。
+- **新增本机引擎 TinyASR。** 来自 Telegram，全部文件约 40 MB，内存占用约 0.2 GB，自带标点，有 Node.js 就能用。Mac、Windows 和 Linux 都支持。换个模型还能听日语、英语、韩语、粤语等几十种语言。准确率比其他本机引擎稍低，建议开启 AI 润色。安装见[本机识别](docs/LOCAL_ASR.md#tinyasr)。
+- **官方词包新增 5 个名字。** TinyASR、GLM、Muse Spark、Wayland 和小象超市。
 
 ## v0.14.0 — 2026-12-29
 

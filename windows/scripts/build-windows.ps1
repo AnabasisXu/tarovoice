@@ -1,6 +1,6 @@
 #Requires -Version 5.1
 param(
-    [string]$Version = "0.14.0",
+    [string]$Version = "0.15.0",
     [switch]$SkipBuild,
     [switch]$SkipTests
 )

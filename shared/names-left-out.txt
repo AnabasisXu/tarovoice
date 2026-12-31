@@ -8,6 +8,7 @@ Android
 Antigravity
 App Store
 Apple Watch
+AstrBot
 AutoGPT
 AWS
 Azure
@@ -65,6 +66,7 @@ Lightroom
 Linear
 LinkedIn
 Linux
+LocalSend
 Logic Pro
 Lovable
 Lululemon
@@ -75,6 +77,7 @@ MacWhisper
 Markdown
 MCP
 Mermaid
+MiMo
 MiniMax
 MLX
 Netflix
@@ -178,6 +181,7 @@ Zoom
 二甲双胍
 云闪付
 亚马逊
+交管12123
 享界
 京东
 京东方
@@ -364,6 +368,7 @@ Zoom
 扣子
 扩散模型
 承诺
+抖省省
 抖音
 折旧摊销
 抵押权
