@@ -51,7 +51,8 @@ pub use i18n::{
 pub use learned::{LearnedCorrection, LearnedState, Learning, LexiconDoubt};
 pub use local_install::{
     is_valid_model_dir, sense_voice_setup_prompt, setup_prompt, SENSE_VOICE_MODEL_URL, LocalASRInstallation, LOCAL_ASR_GUIDE_URL,
-    MODEL_DOWNLOAD_URL, PARAFORMER_MODEL_URL, paraformer_setup_prompt, XASR_MODEL_URL, xasr_setup_prompt,
+    MODEL_DOWNLOAD_URL, PARAFORMER_MODEL_URL, paraformer_setup_prompt, tiny_asr_setup_prompt,
+    TINY_ASR_MODEL_URL, XASR_MODEL_URL, xasr_setup_prompt,
 };
 pub use models::{
     default_private_apps, has_query_or_userinfo, is_bundle_identifier, normalize_private_app_entry,

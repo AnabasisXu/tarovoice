@@ -3,7 +3,7 @@
 TaroVoice Mobile LAN Bridge (v1)
 Cross-platform (macOS + Windows) lightweight HTTP adapter that lets TaroVoice
 iOS / Android phones upload recorded WAV audio over LAN / Tailscale to the
-desktop's local Qwen3-ASR, SenseVoice, X-ASR or Paraformer service without modifying
+desktop's local Qwen3-ASR, SenseVoice, X-ASR, Paraformer or TinyASR service without modifying
 the desktop loopback path protocol.
 
 Anyone who can reach the port can submit audio, and it travels over plain HTTP. Run it on
@@ -64,7 +64,7 @@ def model_label(value: Any, upstream: str, *, fallback: bool = True) -> str:
         name = PureWindowsPath(name).name
     if name or not fallback:
         return name
-    presets = {18413: "SenseVoice", 18414: "X-ASR", 18415: "Paraformer"}
+    presets = {18413: "SenseVoice", 18414: "X-ASR", 18415: "Paraformer", 18416: "TinyASR"}
     return presets.get(urllib.parse.urlsplit(upstream).port, "Qwen3-ASR-0.6B")
 
 

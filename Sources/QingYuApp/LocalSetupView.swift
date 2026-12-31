@@ -19,6 +19,11 @@ enum LocalSetup {
     static var paraformerPrompt: String {
         uiText("请按 \(paraformerGuideURL.absoluteString) 配置本机 Paraformer，先复用，默认 18415，冲突先告知，按需常驻，合成音验收。")
     }
+    static let tinyASRModelURL = URL(string: "https://huggingface.co/TelegramMessenger/TinyASR/tree/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models")!
+    static let tinyASRGuideURL = URL(string: "#tinyasr", relativeTo: guideURL)!.absoluteURL
+    static var tinyASRPrompt: String {
+        uiText("请按 \(tinyASRGuideURL.absoluteString) 配置本机 TinyASR，先复用，默认 18416，冲突先告知，按需常驻，合成音验收。")
+    }
     static var prompt: String { uiText("请按 \(guideURL.absoluteString) 配置本机千问，先复用，冲突先告知，合成音验收。") }
 }
 
@@ -33,13 +38,14 @@ struct LocalSetupView: View {
     private var standard: Bool { LocalQwenASRClient.isDefaultAddress(viewModel.settings.localQwenURL) }
     private var xasr: Bool { LocalQwenASRClient.isXASRAddress(viewModel.settings.localQwenURL) }
     private var paraformer: Bool { LocalQwenASRClient.isParaformerAddress(viewModel.settings.localQwenURL) }
+    private var tinyASR: Bool { LocalQwenASRClient.isTinyASRAddress(viewModel.settings.localQwenURL) }
     private var dedicatedName: String? { LocalQwenASRClient.dedicatedName(viewModel.settings.localQwenURL) }
     private var dedicated: Bool { dedicatedName != nil }
     private var guide: URL {
-        viewModel.usesXASR ? LocalSetup.xasrGuideURL : viewModel.usesParaformer ? LocalSetup.paraformerGuideURL : viewModel.usesSenseVoice ? LocalSetup.senseVoiceGuideURL : LocalSetup.guideURL
+        viewModel.usesXASR ? LocalSetup.xasrGuideURL : viewModel.usesTinyASR ? LocalSetup.tinyASRGuideURL : viewModel.usesParaformer ? LocalSetup.paraformerGuideURL : viewModel.usesSenseVoice ? LocalSetup.senseVoiceGuideURL : LocalSetup.guideURL
     }
-    private var modelURL: URL { xasr ? LocalSetup.xasrModelURL : paraformer ? LocalSetup.paraformerModelURL : dedicated ? LocalSetup.senseVoiceModelURL : LocalSetup.modelURL }
-    private var setupPrompt: String { viewModel.usesXASR ? LocalSetup.xasrPrompt : viewModel.usesParaformer ? LocalSetup.paraformerPrompt : viewModel.usesSenseVoice ? LocalSetup.senseVoicePrompt : LocalSetup.prompt }
+    private var modelURL: URL { xasr ? LocalSetup.xasrModelURL : tinyASR ? LocalSetup.tinyASRModelURL : paraformer ? LocalSetup.paraformerModelURL : dedicated ? LocalSetup.senseVoiceModelURL : LocalSetup.modelURL }
+    private var setupPrompt: String { viewModel.usesXASR ? LocalSetup.xasrPrompt : viewModel.usesTinyASR ? LocalSetup.tinyASRPrompt : viewModel.usesParaformer ? LocalSetup.paraformerPrompt : viewModel.usesSenseVoice ? LocalSetup.senseVoicePrompt : LocalSetup.prompt }
     private var showDedicatedSetup: Bool {
         dedicated && (offline || health.localState == .failed || health.localState == .conflict)
     }
@@ -96,7 +102,7 @@ struct LocalSetupView: View {
 
     private var selection: Binding<String> {
         Binding(
-            get: { xasr ? LocalQwenASRClient.xasrAddress : paraformer ? LocalQwenASRClient.paraformerAddress : dedicated ? LocalQwenASRClient.senseVoiceAddress : LocalQwenASRClient.sharedAddress },
+            get: { xasr ? LocalQwenASRClient.xasrAddress : tinyASR ? LocalQwenASRClient.tinyASRAddress : paraformer ? LocalQwenASRClient.paraformerAddress : dedicated ? LocalQwenASRClient.senseVoiceAddress : LocalQwenASRClient.sharedAddress },
             set: { address in
                 // AppKit may deliver a segmented selection while SwiftUI is updating this view.
                 let previous = viewModel.settings.localQwenURL
@@ -148,7 +154,7 @@ struct LocalSetupView: View {
                 if selected {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(QingYuTheme.accent).padding(6)
+                        .foregroundStyle(QingYuTheme.accent).padding(4)
                 }
             }
             .contentShape(Rectangle())
@@ -170,15 +176,18 @@ struct LocalSetupView: View {
                             label: uiText("Paraformer · 省内存"))
                 modelOption("X-ASR", uiText("中英流式"), address: LocalQwenASRClient.xasrAddress,
                             label: uiText("X-ASR · 流式"))
+                modelOption("TinyASR", uiText("体积最小"), address: LocalQwenASRClient.tinyASRAddress,
+                            label: uiText("TinyASR · 体积最小"))
                 modelOption(shared ? uiText("共享服务") : "Qwen3-ASR", shared ? "8412" : uiText("多语言"),
                             address: LocalQwenASRClient.sharedAddress, label: sharedLabel, advisesPolish: false)
             }
         } else {
             Picker(uiText("本机识别"), selection: selection) {
-                // Names only. Four labels with notes are wider than the welcome card in English and Japanese.
+                // Names only. Five labels with notes are wider than the welcome card in English and Japanese.
                 Text("SenseVoice").tag(LocalQwenASRClient.senseVoiceAddress)
                 Text("Paraformer").tag(LocalQwenASRClient.paraformerAddress)
                 Text("X-ASR").tag(LocalQwenASRClient.xasrAddress)
+                Text("TinyASR").tag(LocalQwenASRClient.tinyASRAddress)
                 Text(sharedLabel).tag(LocalQwenASRClient.sharedAddress)
             }
             .pickerStyle(.segmented)
@@ -222,8 +231,10 @@ struct LocalSetupView: View {
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-            } else if (viewModel.usesSenseVoice || viewModel.usesParaformer) && !viewModel.settings.aiPolishEnabled && !warning && (!compact || !offline || paraformer) {
-                let tip = viewModel.usesParaformer
+            } else if viewModel.localASRLabel != nil && !viewModel.settings.aiPolishEnabled && !warning && (!compact || !offline || paraformer || tinyASR) {
+                let tip = viewModel.usesTinyASR
+                    ? uiText("模型最小，自带标点。准确率稍低，建议开启 AI 润色，帮助纠错。")
+                    : viewModel.usesParaformer
                     ? uiText("出字快、省内存，以中文为主。不加标点，强烈建议开启 AI 润色。")
                     : uiText("SenseVoice 出字快，建议开启 AI 润色，帮助纠错和断句。")
                 if compact {

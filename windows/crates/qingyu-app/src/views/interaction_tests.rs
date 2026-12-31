@@ -526,7 +526,8 @@ fn local_switch_persists_and_never_enables_uploads() {
     assert!(page.rect("SenseVoice").right() < page.rect("Paraformer").left());
     assert!(page.rect("Paraformer").right() < page.rect("X-ASR").left());
     assert!(page.shows("省内存") && page.shows("建议开润色") && !page.shows("推荐 · 省内存"));
-    assert!(page.rect("X-ASR").right() < page.rect("Qwen3-ASR").left());
+    assert!(page.rect("X-ASR").right() < page.rect("TinyASR").left());
+    assert!(page.rect("TinyASR").right() < page.rect("Qwen3-ASR").left());
     page.click("Paraformer");
     assert_eq!(page.stored().local_qwen_url, LocalQwenASRClient::PARAFORMER_ADDRESS);
     assert_eq!(page.state.current_asr_title(), "Paraformer");
@@ -546,6 +547,14 @@ fn local_switch_persists_and_never_enables_uploads() {
     assert_eq!(page.state.engines_ui.page, EnginesPage::Polish);
     assert!(!page.stored().ai_polish_enabled);
     page.click("语音识别");
+    page.click("TinyASR");
+    assert_eq!(page.stored().local_qwen_url, LocalQwenASRClient::TINY_ASR_ADDRESS);
+    assert_eq!(page.state.current_asr_title(), "TinyASR");
+    page.state.engine_health = qingyu_core::EngineHealth::new(false, qingyu_core::EngineLocation::Local,
+        "TinyASR", "127.0.0.1:18416", None, Some(qingyu_core::LocalServiceState::Offline));
+    page.frame(vec![]);
+    page.frame(vec![]);
+    assert!(page.shows("模型最小，自带标点。准确率稍低，建议开启 AI 润色，帮助纠错。") && page.shows("设置本机 TinyASR"));
     page.click("X-ASR");
     assert_eq!(page.stored().local_qwen_url, LocalQwenASRClient::XASR_ADDRESS);
     assert_eq!(page.state.current_asr_title(), "X-ASR");

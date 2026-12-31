@@ -466,6 +466,18 @@ private enum PreviewSnapshotRenderer {
         guard saveMainWindow(vmOnboard, width: 1220, height: 808,
                              to: dirURL.appendingPathComponent("engines-paraformer.png")) else { return false }
 
+        vmOnboard.settings.localQwenURL = LocalQwenASRClient.tinyASRAddress
+        vmOnboard.engineHealth = EngineHealth(isHealthy: false, title: uiText("服务未启动"),
+            detail: uiText("未连接到 \("127.0.0.1:18416")"), localState: .offline)
+        guard localWelcome("welcome-tinyasr-setup"),
+              saveMainWindow(vmOnboard, width: 1220, height: 808,
+                             to: dirURL.appendingPathComponent("engines-tinyasr-setup.png")) else { return false }
+        vmOnboard.engineHealth = EngineHealth(isHealthy: true, title: uiText("本机已就绪"),
+            detail: "TinyASR-zh · 127.0.0.1:18416", localState: .shared)
+        vmOnboard.engineHealth.isTinyASR = true
+        guard saveMainWindow(vmOnboard, width: 1220, height: 808,
+                             to: dirURL.appendingPathComponent("engines-tinyasr.png")) else { return false }
+
         vmOnboard.settings.localQwenURL = LocalQwenASRClient.senseVoiceAddress
         vmOnboard.engineHealth = EngineHealth(isHealthy: false, title: uiText("服务未启动"),
             detail: uiText("未连接到 \("127.0.0.1:18413")"), localState: .offline)

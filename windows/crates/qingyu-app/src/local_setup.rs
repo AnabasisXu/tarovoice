@@ -3,8 +3,8 @@ use std::time::Instant;
 use egui::{pos2, vec2, Align, Align2, Color32, CursorIcon, Layout, Rect, RichText, Sense, Stroke, StrokeKind, Ui};
 use qingyu_core::{
     paraformer_setup_prompt, setup_prompt, ui_text, ui_text_fmt, ASREngineMode, EngineLocation, LocalQwenASRClient,
-    LocalServiceState, LOCAL_ASR_GUIDE_URL, sense_voice_setup_prompt, xasr_setup_prompt, XASR_MODEL_URL,
-    MODEL_DOWNLOAD_URL, PARAFORMER_MODEL_URL, SENSE_VOICE_MODEL_URL,
+    LocalServiceState, LOCAL_ASR_GUIDE_URL, sense_voice_setup_prompt, tiny_asr_setup_prompt, xasr_setup_prompt, XASR_MODEL_URL,
+    MODEL_DOWNLOAD_URL, PARAFORMER_MODEL_URL, SENSE_VOICE_MODEL_URL, TINY_ASR_MODEL_URL,
 };
 
 use crate::icons::{draw_icon, paint_icon, Icon};
@@ -15,11 +15,21 @@ use crate::widgets::{
     setting_row, styled_button, ButtonLook, ButtonStyle,
 };
 
+/// Five cards are narrow in a small window. A smaller size keeps the whole name readable.
+fn fitted_galley(p: &egui::Painter, text: &str, font: egui::FontId, color: Color32, room: f32) -> std::sync::Arc<egui::Galley> {
+    let mut size = font.size;
+    while size > font.size * 0.8 && p.layout_no_wrap(text.to_owned(), egui::FontId::new(size, font.family.clone()), color).size().x > room {
+        size -= 0.5;
+    }
+    elided_galley(p, text, egui::FontId::new(size, font.family), color, room)
+}
+
 fn model_picker(ui: &mut Ui, theme: &Theme, selected: &mut &'static str, shared: bool) -> bool {
     let choices = [
         (LocalQwenASRClient::SENSE_VOICE_ADDRESS, "SenseVoice".to_owned(), ui_text("轻量快速")),
         (LocalQwenASRClient::PARAFORMER_ADDRESS, "Paraformer".to_owned(), ui_text("省内存")),
         (LocalQwenASRClient::XASR_ADDRESS, "X-ASR".to_owned(), ui_text("中英流式")),
+        (LocalQwenASRClient::TINY_ASR_ADDRESS, "TinyASR".to_owned(), ui_text("体积最小")),
         if shared {
             (LocalQwenASRClient::SHARED_ADDRESS, ui_text("共享服务"), "8412".to_owned())
         } else {
@@ -43,16 +53,16 @@ fn model_picker(ui: &mut Ui, theme: &Theme, selected: &mut &'static str, shared:
             } else { theme.surface_subtle };
             p.rect_filled(rect, 12, bg);
             let fg = if active { theme.accent } else { theme.ink };
-            let name = elided_galley(p, &name, theme.font_bold(TypeScale::Body), fg, width - 10.0);
-            let note = elided_galley(p, &note, theme.font(TypeScale::Caption), theme.ink_tertiary, width - 10.0);
+            let name = fitted_galley(p, &name, theme.font_bold(TypeScale::Body), fg, width - 8.0);
+            let note = fitted_galley(p, &note, theme.font(TypeScale::Caption), theme.ink_tertiary, width - 8.0);
             if active {
                 p.rect_stroke(rect, 12, Stroke::new(1.0_f32, theme.accent_border), StrokeKind::Inside);
-                let mark = Rect::from_center_size(rect.right_top() + vec2(-13.0, 12.0), vec2(15.0, 15.0));
+                let mark = Rect::from_center_size(rect.right_top() + vec2(-11.0, 11.0), vec2(14.0, 14.0));
                 paint_icon(p, mark, Icon::CheckCircle, theme.accent);
             }
             // Every local model but Qwen reads better after AI polish, so its card says so.
             let advice = (url != LocalQwenASRClient::SHARED_ADDRESS)
-                .then(|| elided_galley(p, &advice, theme.font(TypeScale::Caption), theme.accent, width - 10.0));
+                .then(|| fitted_galley(p, &advice, theme.font(TypeScale::Caption), theme.accent, width - 8.0));
             let lines = [Some((name, fg)), Some((note, theme.ink_tertiary)), advice.map(|text| (text, theme.accent))];
             let gap = 5.0;
             let block: f32 = lines.iter().flatten().map(|(text, _)| text.size().y + gap).sum::<f32>() - gap;
@@ -90,6 +100,7 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
     let standard = local_is_default_address(&state.settings.local_qwen_url);
     let xasr = LocalQwenASRClient::is_xasr_address(&state.settings.local_qwen_url);
     let paraformer = LocalQwenASRClient::is_paraformer_address(&state.settings.local_qwen_url);
+    let tiny_asr = LocalQwenASRClient::is_tiny_asr_address(&state.settings.local_qwen_url);
     let dedicated_name = LocalQwenASRClient::dedicated_name(&state.settings.local_qwen_url);
     let dedicated = dedicated_name.is_some();
     let running_name = state.local_asr_label(ASREngineMode::LocalQwenHTTP);
@@ -192,6 +203,8 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
                 LocalQwenASRClient::XASR_ADDRESS
             } else if paraformer {
                 LocalQwenASRClient::PARAFORMER_ADDRESS
+            } else if tiny_asr {
+                LocalQwenASRClient::TINY_ASR_ADDRESS
             } else if dedicated {
                 LocalQwenASRClient::SENSE_VOICE_ADDRESS
             } else {
@@ -206,6 +219,7 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
                     (LocalQwenASRClient::SENSE_VOICE_ADDRESS, "SenseVoice".to_owned()),
                     (LocalQwenASRClient::PARAFORMER_ADDRESS, "Paraformer".to_owned()),
                     (LocalQwenASRClient::XASR_ADDRESS, "X-ASR".to_owned()),
+                    (LocalQwenASRClient::TINY_ASR_ADDRESS, "TinyASR".to_owned()),
                     (LocalQwenASRClient::SHARED_ADDRESS, shared_name),
                 ];
                 segmented_control(ui, theme, &mut url, &choices, avail_w.min(490.0), 36.0)
@@ -257,9 +271,11 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
                 ui.label(RichText::new(note).font(theme.font(TypeScale::Note)).color(theme.ink_secondary));
             }
         } else if running_name.is_some() && !state.settings.ai_polish_enabled && !warning
-            && (!compact || !offline || paraformer)
+            && (!compact || !offline || paraformer || tiny_asr)
         {
-            let tip = if state.uses_paraformer() {
+            let tip = if state.uses_tiny_asr() {
+                ui_text("模型最小，自带标点。准确率稍低，建议开启 AI 润色，帮助纠错。")
+            } else if state.uses_paraformer() {
                 ui_text("出字快、省内存，以中文为主。不加标点，强烈建议开启 AI 润色。")
             } else {
                 ui_text("SenseVoice 出字快，建议开启 AI 润色，帮助纠错和断句。")
@@ -375,7 +391,7 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
                         if styled_button(ui, theme, &ui_text("模型下载页"), Some(Icon::ArrowUpRight), None, sstyle, true)
                             .clicked()
                         {
-                            state.open_external_url(if xasr { XASR_MODEL_URL } else if paraformer { PARAFORMER_MODEL_URL } else if dedicated { SENSE_VOICE_MODEL_URL } else { MODEL_DOWNLOAD_URL });
+                            state.open_external_url(if xasr { XASR_MODEL_URL } else if tiny_asr { TINY_ASR_MODEL_URL } else if paraformer { PARAFORMER_MODEL_URL } else if dedicated { SENSE_VOICE_MODEL_URL } else { MODEL_DOWNLOAD_URL });
                         }
                     }
                 },
@@ -501,6 +517,8 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
         if clicked_guide {
             if state.uses_xasr() {
                 state.open_external_url(&format!("{LOCAL_ASR_GUIDE_URL}#x-asr"));
+            } else if state.uses_tiny_asr() {
+                state.open_external_url(&format!("{LOCAL_ASR_GUIDE_URL}#tinyasr"));
             } else if state.uses_paraformer() {
                 state.open_external_url(&format!("{LOCAL_ASR_GUIDE_URL}#paraformer"));
             } else if state.uses_sense_voice() {
@@ -525,7 +543,7 @@ pub fn render_local_setup(ui: &mut Ui, theme: &Theme, state: &mut AppState, comp
 }
 
 fn copy_setup_prompt(state: &mut AppState, sense_voice: bool) {
-    let prompt = if state.uses_xasr() { xasr_setup_prompt() } else if state.uses_paraformer() { paraformer_setup_prompt() } else if sense_voice { sense_voice_setup_prompt() } else { setup_prompt() };
+    let prompt = if state.uses_xasr() { xasr_setup_prompt() } else if state.uses_tiny_asr() { tiny_asr_setup_prompt() } else if state.uses_paraformer() { paraformer_setup_prompt() } else if sense_voice { sense_voice_setup_prompt() } else { setup_prompt() };
     if state.copy_text(&prompt) {
         state.local_prompt_copied_at = Some(Instant::now());
         state.show_banner(ui_text("已复制安装提示词"), false);

@@ -140,7 +140,7 @@ impl ASRProvider for ASRClient {
     }
 }
 
-/// Shared local HTTP transport for Qwen3-ASR, SenseVoice, Paraformer and X-ASR (default `127.0.0.1:8412`,
+/// Shared local HTTP transport for Qwen3-ASR, SenseVoice, Paraformer, TinyASR and X-ASR (default `127.0.0.1:8412`,
 /// resident fallback `127.0.0.1:18412`). Never sends audio outside literal loopback.
 #[derive(Clone, Debug)]
 pub struct LocalQwenASRClient {
@@ -212,10 +212,19 @@ impl LocalQwenASRClient {
         address.strip_suffix('/').unwrap_or(address) == Self::PARAFORMER_ADDRESS
     }
 
+    pub const TINY_ASR_ADDRESS: &'static str = "http://127.0.0.1:18416";
+
+    pub fn is_tiny_asr_address(address: &str) -> bool {
+        let address = address.trim();
+        address.strip_suffix('/').unwrap_or(address) == Self::TINY_ASR_ADDRESS
+    }
+
     /// The model a preset port is reserved for. Another model there is a conflict, never a fallback.
     pub fn dedicated_name(address: &str) -> Option<&'static str> {
         if Self::is_xasr_address(address) {
             Some("X-ASR")
+        } else if Self::is_tiny_asr_address(address) {
+            Some("TinyASR")
         } else if Self::is_paraformer_address(address) {
             Some("Paraformer")
         } else if Self::is_sense_voice_address(address) {
@@ -495,6 +504,7 @@ impl LocalQwenASRClient {
                                     );
                                     health.is_sense_voice = model.to_ascii_lowercase().contains("sensevoice");
                                     health.is_paraformer = model.to_ascii_lowercase().contains("paraformer");
+                                    health.is_tiny_asr = model.to_ascii_lowercase().contains("tinyasr");
                                     return health;
                                 }
                                 let detail = cap.detail.unwrap_or_else(|| ui_text_fmt("{0} 暂未就绪。", &[&address]));
@@ -689,8 +699,11 @@ impl LocalQwenASRClient {
         let xasr = reply.service.as_deref() == Some("qingyu-xasr-v1")
             && model_lower.replace(['-', '_'], "").starts_with("xasr");
         let is_paraformer = model_lower.contains("paraformer");
+        let is_tiny_asr = model_lower.contains("tinyasr");
         let found = if xasr {
             Some("X-ASR")
+        } else if is_tiny_asr {
+            Some("TinyASR")
         } else if is_paraformer {
             Some("Paraformer")
         } else if is_sense_voice {
@@ -723,6 +736,7 @@ impl LocalQwenASRClient {
         health.is_sense_voice = is_sense_voice;
         health.is_xasr = xasr;
         health.is_paraformer = is_paraformer;
+        health.is_tiny_asr = is_tiny_asr;
         health.supports_xasr_preview = xasr && reply.preview.as_deref() == Some("ndjson-v1");
         health
     }
@@ -803,7 +817,7 @@ impl LocalQwenASRClient {
             if !status.is_healthy {
                 return Err(ASRError::ServiceUnavailable(status.detail));
             }
-            if !status.is_sense_voice && !status.is_xasr && !status.is_paraformer {
+            if status.model_label().is_none() {
                 words = context_hints;
             }
             (endpoint, is_res, status.model_label())
@@ -978,7 +992,7 @@ impl LocalQwenASRClient {
         let label = resp
             .headers()
             .get("X-ASR-Model")
-            .and_then(|v| ["X-ASR", "Paraformer", "SenseVoice"].into_iter().find(|name| v == *name))
+            .and_then(|v| ["X-ASR", "TinyASR", "Paraformer", "SenseVoice"].into_iter().find(|name| v == *name))
             .or(label)
             .or_else(|| Self::dedicated_name(base.as_str()));
         let content_type = resp

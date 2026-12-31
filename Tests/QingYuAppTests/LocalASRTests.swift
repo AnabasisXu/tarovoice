@@ -23,6 +23,14 @@ final class LocalASRTests: XCTestCase {
         XCTAssertTrue(LocalSetup.paraformerModelURL.absoluteString.contains("paraformer-zh-small"))
     }
 
+    func testTinyASRSetupIsIndependentOfOtherModels() {
+        let prompt = LocalSetup.tinyASRPrompt
+        XCTAssertTrue(prompt.contains(LocalSetup.guideURL.absoluteString + "#tinyasr"))
+        XCTAssertTrue(prompt.contains("TinyASR") && prompt.contains("18416"))
+        XCTAssertFalse(prompt.contains("千问") || prompt.contains("SenseVoice") || prompt.contains("\n"))
+        XCTAssertTrue(LocalSetup.tinyASRModelURL.absoluteString.contains("TelegramMessenger/TinyASR"))
+    }
+
     func testSeparateRuntimeAndWeightsDiscovery() throws {
         let fs = FileManager.default
         let home = fs.temporaryDirectory.appendingPathComponent(UUID().uuidString)

@@ -1,5 +1,9 @@
 # 更新日志（Changelog）
 
+## 未发布
+
+- **新增本机引擎 TinyASR。** 来自 Telegram，中文模型只有 37 MB，内存占用在本机引擎里最小，自带标点，只需要 Node.js。Mac、Windows 和 Linux 都能用，换个模型还能听日语、英语、韩语、粤语等几十种语言。准确率比其他本机引擎稍低，建议开启 AI 润色。安装见[本机识别](docs/LOCAL_ASR.md#tinyasr)。
+
 ## v0.14.0 — 2026-12-29
 
 - **Linux 命令行版。** 按下快捷键说话，再按一次，整理好的文字粘贴到当前窗口。识别、词库、整理规则和大模型润色与 Mac、Windows 相同，支持 x64 和 arm64。安装和绑定快捷键见 [Linux 说明](docs/LINUX.md)。

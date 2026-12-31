@@ -1,6 +1,6 @@
 # 本机语音识别
 
-在欢迎页或「识别与润色 → 本机识别」选择引擎。默认沿用 Qwen3-ASR。平时说中文、想省内存或电脑较旧时，可选 [Paraformer](#paraformer)。需要中英流式听写时，可选 [X-ASR](#x-asr)。需要在 CPU 上运行轻量模型时，可选 [SenseVoice](#sensevoice)。这三个模型都建议同时开启 AI 润色。切换只修改清语连接的本机地址，原来的服务和模型都会保留。
+在欢迎页或「识别与润色 → 本机识别」选择引擎。默认沿用 Qwen3-ASR。平时说中文、想省内存或电脑较旧时，可选 [Paraformer](#paraformer)。需要中英流式听写时，可选 [X-ASR](#x-asr)。需要在 CPU 上运行轻量模型时，可选 [SenseVoice](#sensevoice)。想要下载最小、最省内存，或 SenseVoice 不支持的语言，可选 [TinyASR](#tinyasr)。这四个模型都建议同时开启 AI 润色。切换只修改清语连接的本机地址，原来的服务和模型都会保留。
 
 服务就绪后，展开「服务与安装」可查看实际模型、端口和安装指南。未连接时，安装步骤会直接显示，地址可在「服务地址」中修改。使用自定义地址时，点「恢复默认地址」可回到预设选择。
 
@@ -173,6 +173,62 @@ Paraformer 小模型出字快、占内存少，较旧或内存较小的电脑也
 
 服务脚本最多使用 4 个线程，再多只会多占处理器，不会更快。一次听太长时，这个模型会漏掉整句。40 秒的朗读整段识别，错误率达到 72%。脚本会在 10 至 15 秒之间最安静的地方切开，错误率回到 5% 左右。自己写服务时请照此处理，并在最后一段后面补 0.4 秒静音，避免丢掉尾字。
 
+## TinyASR
+
+[TinyASR](https://github.com/dkaraush/tinyasr) 来自 Telegram，代码和模型都用 Apache-2.0 许可证。中文模型约 37 MB，自带标点和数字格式，Mac、Windows、Linux 都支持。服务只需要 Node.js 18 以上，**不用装 `sherpa-onnx-node`，也不用编译**。
+
+**建议同时开启 AI 润色**，尤其是中英混说和很短的句子。最看重准确率时，请选千问或 X-ASR。
+
+| 在一台 M5 Pro 的 Mac 上实测 | TinyASR | Paraformer | SenseVoice |
+| --- | --- | --- | --- |
+| 需要下载的模型 | 约 40 MB | 约 74 MB | 约 239 MB |
+| 服务占用的内存 | 约 0.2 GB | 约 0.22 GB | 约 0.63 GB |
+| 识别 3 秒的话 | 约 0.09 秒 | 约 0.02 秒 | 约 0.03 秒 |
+| 识别 13 秒的话 | 约 0.22 秒 | 约 0.04 秒 | 约 0.12 秒 |
+| 240 句真人录音的错误率 | 7.1% | 6.9% | 6.0% |
+| 其中中英混说的错误率 | 14.0% | 12.7% | 12.0% |
+| 标点 | 有 | 没有 | 有 |
+
+内存是服务用过一段时间后的占用，后两个服务已连续运行多时。
+
+### 配置与验收
+
+在欢迎页或「识别与润色 → 本机识别」选「TinyASR」，点「复制安装提示词」后可把文字交给本机 AI 助手。助手只需执行本节，跳过其他引擎的安装步骤。
+
+1. **先复用。** 检测 `http://127.0.0.1:18416/health`。兼容服务返回 `ok=true`，模型名包含 TinyASR。端口被其他程序占用时，先告知用户，保留原服务，另选空闲的回环端口，并在本机识别设置中填入对应地址。
+2. **下载三个文件。** 放进同一个文件夹，不用解压。Windows 的 PowerShell 里请把 `curl` 写成 `curl.exe`，也可以直接在浏览器下载。
+
+~~~sh
+mkdir -p data/models/tinyasr && cd data/models/tinyasr
+base=https://raw.githubusercontent.com/dkaraush/tinyasr/c2e03f26442ab2e4b9e14c3919a85eede2f86d84
+curl -fLO $base/web/tinyasr-mt.wasm
+curl -fLO $base/models/silero_vad.onnx.gz
+curl -fLO $base/models/zh.tzf.gz
+~~~
+
+| 文件 | SHA-256 |
+| --- | --- |
+| `tinyasr-mt.wasm`（识别引擎） | `80207fee72bef4b7302531f47707c33529e33c2d49f2e6cb9b9f227e8c91676e` |
+| `silero_vad.onnx.gz`（找出说话的部分） | `4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13` |
+| `zh.tzf.gz`（中文模型） | `5c381dab6ed388ac485c957835e3fe0d67edaebf00c98163b0666dabab478eea` |
+
+3. **启动服务。** 在仓库根目录执行 `node scripts/tinyasr-worker.cjs "模型文件夹" 18416`，看到 `TinyASR ready` 后保持终端运行，按 Ctrl+C 停止。只要有 [tinyasr-worker.cjs](../scripts/tinyasr-worker.cjs) 这一个文件就能运行，不必下载整个仓库。需要登录后常驻时，Mac 用当前用户的 LaunchAgent（[设置优先级](#mac-登录启动项的优先级)），Windows 用当前用户的登录任务，都使用绝对路径。清语自带的千问常驻开关不管理 TinyASR。
+4. **验收。** 点「重新检测」，确认显示 TinyASR。用一条合成音测试 `POST /transcribe`，做法同上文。最后告知实际端口、模型位置、启动方式和停用方法。
+
+### 换一种语言
+
+一个服务只听一种语言。中文模型能认夹在中文里的英文。说其他语言时，从[模型文件夹](https://huggingface.co/TelegramMessenger/TinyASR/tree/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models)下载对应的 `.tzf.gz`，放进同一个文件夹，启动时在最后写上语言代码。
+
+~~~sh
+node scripts/tinyasr-worker.cjs "模型文件夹" 18416 ja
+~~~
+
+文件名就是它支持的语言，例如 `ja.tzf.gz` 是日语，`en-es-it-pt.tzf.gz` 是英语、西班牙语、意大利语和葡萄牙语，粤语是 `yue`。想直接输出繁体中文，用 `zh.tzf.gz` 并写 `zh-Hant`。
+
+服务最多使用 4 个线程，空闲时不占处理器。没听出字时，会在前面补 0.3 秒静音再听一次，避免漏掉一开口就说的短句。只接受 16 kHz 单声道 PCM16 的 WAV，也就是清语录音的格式，其他录音请先转换。
+
+用 `node eval/test_tinyasr.cjs` 可离线验证接口。用 `node eval/test_tinyasr.cjs "模型文件夹" "sample.wav"` 可用真实模型测试。
+
 ## X-ASR
 
 X-ASR 480 ms INT8 支持中文、英文和中英混说，**暂不支持日语**。需要日语听写时请选择 SenseVoice 或 Qwen3-ASR。切换引擎不改变界面语言和润色设置。录音时本机服务会提前处理已经写入的音频。松手后，清语把完整结果交给原有词库和润色流程，最后只上屏一次。
@@ -194,7 +250,7 @@ X-ASR 480 ms INT8 支持中文、英文和中英混说，**暂不支持日语**�
 3. **启动服务。** [本机服务脚本](../scripts/xasr-worker.cjs) 需要 Node.js 和可加载 `OnlineRecognizer` 的 `sherpa-onnx-node`（实测 1.13.8）。模型和运行时单独准备。在仓库根目录执行 `node scripts/xasr-worker.cjs "模型目录" 18414`。服务只监听本机，手动启动时保持终端运行，按 Ctrl+C 停止。需要登录后常驻时，可用当前用户的 macOS LaunchAgent（[设置优先级](#mac-登录启动项的优先级)）或 Windows 登录任务启动同一个脚本，使用绝对路径并保留运行时所需的模块搜索路径。先停止手动启动的副本。清语自带的千问常驻开关不管理 X-ASR。
 4. **验收。** 点「重新检测」，确认显示 X-ASR。已连接时可展开「服务与安装」核对实际端口。用中英文合成 WAV 听写，核对句尾、取消后重录以及重复提交。若配置了常驻，重新启动该任务再验收一次，告诉用户服务位置和停用方式。
 
-Mac 和 Windows 的 CLI 可临时指定本机预设，Windows 上使用 `qingyu-cli.exe`。参数 `--local-engine qwen|sensevoice|paraformer|xasr` 仅影响本次 `health` 或 `transcribe`，不更改桌面端配置。Paraformer 预设对应 18415，X-ASR 预设对应 18414。
+Mac 和 Windows 的 CLI 可临时指定本机预设，Windows 上使用 `qingyu-cli.exe`。参数 `--local-engine qwen|sensevoice|paraformer|xasr|tinyasr` 仅影响本次 `health` 或 `transcribe`，不更改桌面端配置。Paraformer 预设对应 18415，X-ASR 预设对应 18414，TinyASR 预设对应 18416。
 
 ~~~sh
 qingyu-cli providers --json
@@ -213,6 +269,6 @@ qingyu-cli transcribe "sample.wav" --local-engine xasr --json
 ## 已有服务的接口约定
 
 - TaroBird 内置服务的 GET /health 返回 HTTP 200 和纯文本 `ok`。清语再读同一服务的 GET /status，检查 JSON 中的服务标识、协议版本和运行状态。重启中、请求超时或暂时繁忙时稍后复检。若 TaroBird 的标准登录项已登记，清语常驻会在连续两次无法连接时为它预留约 18 秒加载时间，期间一旦检测到就绪即可复用。
-- 兼容其他本机服务的 GET /health 返回 HTTP 200 和 JSON，示例为 {"ok":true,"model":"Qwen3-ASR-0.6B"}。加载时返回 {"ok":false,"state":"loading"}。模型名称可用完整路径。默认共享地址支持 Qwen ASR、SenseVoice、Paraformer 和带有上述服务标识的 X-ASR，单独的 ok 标记不能证明可以听写。
+- 兼容其他本机服务的 GET /health 返回 HTTP 200 和 JSON，示例为 {"ok":true,"model":"Qwen3-ASR-0.6B"}。加载时返回 {"ok":false,"state":"loading"}。模型名称可用完整路径。默认共享地址支持 Qwen ASR、SenseVoice、Paraformer、TinyASR 和带有上述服务标识的 X-ASR，单独的 ok 标记不能证明可以听写。
 - POST /transcribe 接收 application/json，请求体示例为 {"path":"/tmp/qingyu-recording.wav"}。文件是本机 WAV 绝对路径，录音格式为 16 kHz 单声道 PCM16。返回 HTTP 200 和 UTF-8 纯文本。无语音可返回空文本，或 4xx 及 empty transcript。
 - 服务只绑定本机回环地址。清语不会接受本机接口的 HTTP 重定向。使用 OpenAI multipart 上传协议的服务可在「自定义兼容」中配置。

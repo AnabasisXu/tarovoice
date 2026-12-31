@@ -619,6 +619,7 @@ impl PreviewRunner {
             "engines",
             "engines_sensevoice",
             "engines_paraformer",
+            "engines_tinyasr",
             "engines_xasr",
             "engines_service",
             "engines_polish",
@@ -1268,12 +1269,20 @@ impl AppState {
                 && self.engine_health.is_paraformer)
     }
 
+    pub fn uses_tiny_asr(&self) -> bool {
+        LocalQwenASRClient::is_tiny_asr_address(&self.settings.local_qwen_url)
+            || (self.engine_health.is_healthy && self.engine_health.location == EngineLocation::Local
+                && self.engine_health.is_tiny_asr)
+    }
+
     /// Product name of the local model behind `mode`. `None` for Qwen3-ASR and cloud services.
     pub fn local_asr_label(&self, mode: ASREngineMode) -> Option<&'static str> {
         if mode != ASREngineMode::LocalQwenHTTP {
             None
         } else if self.uses_xasr() {
             Some("X-ASR")
+        } else if self.uses_tiny_asr() {
+            Some("TinyASR")
         } else if self.uses_paraformer() {
             Some("Paraformer")
         } else if self.uses_sense_voice() {
@@ -1511,29 +1520,33 @@ impl AppState {
                     self.settings.set_rewrite_config(relay, Some("custom"));
                 }
             }
-            "engines_sensevoice" | "engines_service" | "engines_paraformer" | "engines_xasr" => {
+            "engines_sensevoice" | "engines_service" | "engines_paraformer" | "engines_tinyasr" | "engines_xasr" => {
                 self.selected_tab = AppTab::Engines;
                 self.engines_ui = EnginesUiState::default();
                 self.settings.asr_mode = ASREngineMode::LocalQwenHTTP;
                 let streaming = screen == "engines_xasr";
                 let small = screen == "engines_paraformer";
+                let tiny = screen == "engines_tinyasr";
                 let (address, detail) = if streaming {
                     (LocalQwenASRClient::XASR_ADDRESS, "X-ASR-zh-en-480ms-int8 · 127.0.0.1:18414")
                 } else if small {
                     (LocalQwenASRClient::PARAFORMER_ADDRESS, "Paraformer-zh-small-int8 · 127.0.0.1:18415")
+                } else if tiny {
+                    (LocalQwenASRClient::TINY_ASR_ADDRESS, "TinyASR-zh · 127.0.0.1:18416")
                 } else {
                     (LocalQwenASRClient::SENSE_VOICE_ADDRESS, "SenseVoiceSmall-int8 · 127.0.0.1:18413")
                 };
                 self.settings.local_qwen_url = address.to_owned();
-                self.settings.ai_polish_enabled = !small;
+                self.settings.ai_polish_enabled = !small && !tiny;
                 self.engine_show_local_advanced = screen == "engines_service";
                 self.engine_health = EngineHealth::new(
                     true, EngineLocation::Local, ui_text("本机已就绪"),
                     detail,
                     Some(2), Some(qingyu_core::LocalServiceState::Shared),
                 );
-                self.engine_health.is_sense_voice = !streaming && !small;
+                self.engine_health.is_sense_voice = !streaming && !small && !tiny;
                 self.engine_health.is_paraformer = small;
+                self.engine_health.is_tiny_asr = tiny;
                 self.engine_health.is_xasr = streaming;
                 self.engine_health.supports_xasr_preview = streaming;
             }
@@ -6192,7 +6205,7 @@ mod tests {
         assert!(!state.should_recover_resident());
         state.recheck_engine();
         assert!(state.should_recover_resident());
-        for address in [LocalQwenASRClient::SENSE_VOICE_ADDRESS, LocalQwenASRClient::PARAFORMER_ADDRESS, "http://127.0.0.1:9111"] {
+        for address in [LocalQwenASRClient::SENSE_VOICE_ADDRESS, LocalQwenASRClient::PARAFORMER_ADDRESS, LocalQwenASRClient::TINY_ASR_ADDRESS, "http://127.0.0.1:9111"] {
             state.settings.local_qwen_url = address.into();
             assert!(!state.should_recover_resident());
         }

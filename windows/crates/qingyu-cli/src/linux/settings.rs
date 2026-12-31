@@ -13,10 +13,11 @@ use super::{Context, KeySlot};
 
 type Said = Result<String, String>;
 
-const LOCAL_ENGINES: [(&str, &str); 4] = [
+const LOCAL_ENGINES: [(&str, &str); 5] = [
     ("sensevoice", LocalQwenASRClient::SENSE_VOICE_ADDRESS),
     ("paraformer", LocalQwenASRClient::PARAFORMER_ADDRESS),
     ("xasr", LocalQwenASRClient::XASR_ADDRESS),
+    ("tinyasr", LocalQwenASRClient::TINY_ASR_ADDRESS),
     ("qwen", LocalQwenASRClient::SHARED_ADDRESS),
 ];
 
@@ -82,7 +83,7 @@ fn change(store: &mut LexiconStore, name: &str, value: &str) -> Said {
                 return Ok(format!("识别改用本机的 {name}（{address}），录音不离开这台电脑"));
             }
             let mode = named(&ASREngineMode::CLOUD_PROVIDERS, value)
-                .ok_or_else(|| format!("不认识识别服务 {value}。可选 sensevoice|paraformer|xasr|qwen，或 qingyu-cli providers 列出的名称"))?;
+                .ok_or_else(|| format!("不认识识别服务 {value}。可选 sensevoice|paraformer|xasr|tinyasr|qwen，或 qingyu-cli providers 列出的名称"))?;
             settings.asr_mode = mode;
             let endpoint = settings.cloud_config(mode).endpoint;
             let next = if settings.is_upload_consented(mode) { String::new() } else { consent(online_host(&endpoint)) };
@@ -399,6 +400,8 @@ mod tests {
         change(&mut s, "engine", "paraformer").unwrap();
         assert_eq!(s.settings.asr_mode, ASREngineMode::LocalQwenHTTP);
         assert_eq!(s.settings.local_qwen_url, LocalQwenASRClient::PARAFORMER_ADDRESS);
+        change(&mut s, "engine", "TinyASR").unwrap();
+        assert_eq!(s.settings.local_qwen_url, LocalQwenASRClient::TINY_ASR_ADDRESS);
         assert!(change(&mut s, "upload", "on").is_err());
         assert!(change(&mut s, "engine-url", "http://192.168.1.5:18413").is_err());
         assert!(change(&mut s, "engine", "whisper").is_err());

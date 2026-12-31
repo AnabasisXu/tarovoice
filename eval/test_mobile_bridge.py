@@ -102,7 +102,7 @@ class BridgeTests(unittest.TestCase):
 
     def test_model_names_and_preset_fallbacks(self):
         self.assertEqual(bridge.model_label("org/model", self.upstream), "org/model")
-        for port, name in [(8412, "Qwen3-ASR-0.6B"), (18413, "SenseVoice"), (18414, "X-ASR"), (18415, "Paraformer")]:
+        for port, name in [(8412, "Qwen3-ASR-0.6B"), (18413, "SenseVoice"), (18414, "X-ASR"), (18415, "Paraformer"), (18416, "TinyASR")]:
             self.assertEqual(bridge.model_label(None, f"http://127.0.0.1:{port}"), name)
 
     def test_unexpected_health_json_is_not_a_service_crash(self):
