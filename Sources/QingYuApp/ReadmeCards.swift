@@ -278,9 +278,9 @@ struct ReadmeLocalCard: View {
 
     var body: some View {
         ReadmeCard(title: readmeText("声音留在你的电脑里", "Your voice stays on your computer", "声は、自分のパソコンの中だけ"),
-                   note: readmeText("四个本机模型随你选，不联网也能听写。\n想用在线服务，也有八种接口。",
-                                    "Four local models that work offline.\nPrefer the cloud? There are eight API options.",
-                                    "4 つのローカルモデルはオフラインでも使えます。\nオンラインなら 8 種類の API に対応。")) {
+                   note: readmeText("五个本机模型随你选，不联网也能听写。\n想用在线服务，也有八种接口。",
+                                    "Five local models that work offline.\nPrefer the cloud? There are eight API options.",
+                                    "5 つのローカルモデルはオフラインでも使えます。\nオンラインなら 8 種類の API に対応。")) {
             LocalSetupView(viewModel: viewModel)
                 .padding(.horizontal, 22).padding(.top, 24).padding(.bottom, 22)
                 .frame(width: 530)
