@@ -56,8 +56,19 @@ function languagePack(dir, language) {
   return path.join(dir, pack);
 }
 
-async function loadRecognizer(dir, language = 'zh', threads = Math.max(2, Math.min(4, Math.floor(os.cpus().length / 2)))) {
-  const module = new WebAssembly.Module(fs.readFileSync(modelFile(dir, 'tinyasr-mt.wasm')));
+// The first build is about a quarter faster, and Node.js 22 or later runs it.
+function engine(dir) {
+  const files = ['tinyasr-mt-relaxed.wasm', 'tinyasr-mt.wasm'].map(name => path.join(dir, name)).filter(file => fs.existsSync(file));
+  const code = files.map(file => fs.readFileSync(file)).find(bytes => WebAssembly.validate(bytes));
+  if (code) return new WebAssembly.Module(code);
+  throw Error(files.length ? 'This Node.js needs tinyasr-mt.wasm in ' + dir : 'Missing tinyasr-mt.wasm in ' + dir);
+}
+
+// Helpers make Node.js 18 on ARM several times slower instead of faster.
+const helpersPay = process.arch !== 'arm64' || parseInt(process.versions.node, 10) >= 20;
+
+async function loadRecognizer(dir, language = 'zh', threads = helpersPay ? Math.max(2, Math.min(4, os.cpus().length)) : 1) {
+  const module = engine(dir);
   // The engine asks for exactly these limits, in 64 KiB pages.
   const memory = new WebAssembly.Memory({initial: 1024, maximum: 16384, shared: true});
   const control = new Int32Array(new SharedArrayBuffer(32));
@@ -197,7 +208,10 @@ function createWorker(recognizer) {
       req.setEncoding('utf8');
       for await (const chunk of req) {
         body += chunk;
-        if (body.length > 65536) return reply(413, 'Invalid path');
+        if (body.length > 65536) {
+          res.setHeader('Connection', 'close'); // The rest of the body is never read.
+          return reply(413, 'Invalid path');
+        }
       }
       const file = JSON.parse(body).path;
       if (typeof file !== 'string' || !path.isAbsolute(file) || !/\.wav$/i.test(file)

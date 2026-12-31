@@ -191,16 +191,19 @@ Paraformer 小模型出字快、占内存少，较旧或内存较小的电脑也
 
 内存是服务用过一段时间后的占用，后两个服务已连续运行多时。
 
+配置较低的电脑会慢一些。在双核云电脑上（Windows 和 Linux），识别 6 秒的话，TinyASR 约 0.6 秒，SenseVoice 约 0.2 到 0.3 秒，Paraformer 约 0.1 秒。旧电脑最看重速度时，建议选 Paraformer。
+
 ### 配置与验收
 
 在欢迎页或「识别与润色 → 本机识别」选「TinyASR」，点「复制安装提示词」后可把文字交给本机 AI 助手。助手只需执行本节，跳过其他引擎的安装步骤。
 
 1. **先复用。** 检测 `http://127.0.0.1:18416/health`。兼容服务返回 `ok=true`，模型名包含 TinyASR。端口被其他程序占用时，先告知用户，保留原服务，另选空闲的回环端口，并在本机识别设置中填入对应地址。
-2. **下载三个文件。** 放进同一个文件夹，不用解压。Windows 的 PowerShell 里请把 `curl` 写成 `curl.exe`，也可以直接在浏览器下载。
+2. **下载四个文件。** 放进同一个文件夹，不用解压。Windows 的 PowerShell 里请把 `curl` 写成 `curl.exe`，也可以直接在浏览器下载。
 
 ~~~sh
 mkdir -p data/models/tinyasr && cd data/models/tinyasr
 base=https://raw.githubusercontent.com/dkaraush/tinyasr/c2e03f26442ab2e4b9e14c3919a85eede2f86d84
+curl -fLO $base/web/tinyasr-mt-relaxed.wasm
 curl -fLO $base/web/tinyasr-mt.wasm
 curl -fLO $base/models/silero_vad.onnx.gz
 curl -fLO $base/models/zh.tzf.gz
@@ -208,7 +211,8 @@ curl -fLO $base/models/zh.tzf.gz
 
 | 文件 | SHA-256 |
 | --- | --- |
-| `tinyasr-mt.wasm`（识别引擎） | `80207fee72bef4b7302531f47707c33529e33c2d49f2e6cb9b9f227e8c91676e` |
+| `tinyasr-mt-relaxed.wasm`（识别引擎，Node.js 22 以上用它，更快） | `a129bb4e1eb5beabd3bdf544fc0491c7d3231d2f01aad5d1273eeb960dc4923f` |
+| `tinyasr-mt.wasm`（识别引擎，Node.js 18 和 20 用它） | `80207fee72bef4b7302531f47707c33529e33c2d49f2e6cb9b9f227e8c91676e` |
 | `silero_vad.onnx.gz`（找出说话的部分） | `4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13` |
 | `zh.tzf.gz`（中文模型） | `5c381dab6ed388ac485c957835e3fe0d67edaebf00c98163b0666dabab478eea` |
 
@@ -225,7 +229,7 @@ node scripts/tinyasr-worker.cjs "模型文件夹" 18416 ja
 
 文件名就是它支持的语言，例如 `ja.tzf.gz` 是日语，`en-es-it-pt.tzf.gz` 是英语、西班牙语、意大利语和葡萄牙语，粤语是 `yue`。想直接输出繁体中文，用 `zh.tzf.gz` 并写 `zh-Hant`。
 
-服务最多使用 4 个线程，空闲时不占处理器。没听出字时，会在前面补 0.3 秒静音再听一次，避免漏掉一开口就说的短句。只接受 16 kHz 单声道 PCM16 的 WAV，也就是清语录音的格式，其他录音请先转换。
+服务最多使用 4 个线程，空闲时不占处理器。建议用 Node.js 22 以上，速度最快。Apple 芯片和其他 ARM 电脑上的 Node.js 18 只会用 1 个线程。没听出字时，会在前面补 0.3 秒静音再听一次，避免漏掉一开口就说的短句。只接受 16 kHz 单声道 PCM16 的 WAV，也就是清语录音的格式，其他录音请先转换。
 
 用 `node eval/test_tinyasr.cjs` 可离线验证接口。用 `node eval/test_tinyasr.cjs "模型文件夹" "sample.wav"` 可用真实模型测试。
 
