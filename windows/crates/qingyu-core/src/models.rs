@@ -2767,11 +2767,6 @@ impl<'de> Deserialize<'de> for AppSettings {
 pub struct UiPreferences {
     pub github_invitation_shown: bool,
     pub interface_language: InterfaceLanguage,
-    pub automatically_check_for_updates: bool,
-    #[serde(with = "iso8601_utc_opt", skip_serializing_if = "Option::is_none")]
-    pub last_release_check: Option<DateTime<Utc>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cached_release: Option<crate::update_check::ReleaseInfo>,
     /// When the owner was last asked about doubtful words.
     #[serde(with = "iso8601_utc_opt", skip_serializing_if = "Option::is_none")]
     pub learning_doubts_asked_at: Option<DateTime<Utc>>,
@@ -2782,9 +2777,6 @@ impl Default for UiPreferences {
         Self {
             interface_language: InterfaceLanguage::System,
             github_invitation_shown: false,
-            automatically_check_for_updates: true,
-            last_release_check: None,
-            cached_release: None,
             learning_doubts_asked_at: None,
         }
     }

@@ -1588,16 +1588,11 @@ async fn test_pipeline_privacy_and_rewrite() {
     let prefs = UiPreferences {
         github_invitation_shown: true,
         interface_language: InterfaceLanguage::Ja,
-        automatically_check_for_updates: false,
-        last_release_check: Some(Utc::now()),
-        cached_release: None,
         learning_doubts_asked_at: None,
     };
     let pj = serde_json::to_string(&prefs).unwrap();
     let pb: UiPreferences = serde_json::from_str(&pj).unwrap();
     assert_eq!(pb.interface_language, InterfaceLanguage::Ja);
-    assert!(!pb.automatically_check_for_updates);
-    assert!(pb.last_release_check.is_some());
 }
 
 // MARK: - Local Install
@@ -1717,154 +1712,6 @@ fn test_hud_position_default_roundtrip_and_clamp() {
     let tf = HUDPosition::frame_for(400.0, 100.0, tiny, None);
     assert_eq!(tf.x, 0.0);
     assert_eq!(tf.y, 0.0);
-}
-
-#[tokio::test]
-async fn test_update_check_semver_and_mock_api() {
-    assert!(SemVer::parse("v0.6.1").unwrap() > SemVer::parse("0.6.0").unwrap());
-    assert!(SemVer::parse("1.0.0").unwrap() > SemVer::parse("0.99.9").unwrap());
-    assert_eq!(SemVer::parse("v0.6"), None);
-    assert_eq!(SemVer::parse("v0.6.0-beta.1"), None);
-
-    let now = Utc::now();
-    assert!(should_auto_check(None, now));
-    assert!(!should_auto_check(Some(now - Duration::hours(12)), now));
-    assert!(should_auto_check(Some(now - Duration::hours(25)), now));
-
-    let mode = Arc::new(Mutex::new("ok"));
-    let m = Arc::clone(&mode);
-    let (api_url, _) = spawn_mock_server(move |_| match *m.lock().unwrap() {
-        "ok" => MockResponse::json(200, json!({
-            "tag_name": "v0.7.0",
-            "prerelease": false,
-            "draft": false,
-            "body": "Notes",
-            "assets": [
-                {"name": "QingYu-0.7.0.dmg", "browser_download_url": "https://example.com/a.dmg"},
-                {"name": "QingYu-0.7.0-win-x64.zip", "browser_download_url": "https://example.com/a.zip"},
-                {"name": "QingYu-0.7.0-setup.exe", "browser_download_url": "https://example.com/a.exe"}
-            ]
-        })),
-        "draft" => MockResponse::json(200, json!({"tag_name": "v0.8.0", "prerelease": false, "draft": true})),
-        "pre" => MockResponse::json(200, json!({"tag_name": "v0.8.0", "prerelease": true, "draft": false})),
-        _ => MockResponse::text(302, "").with_header("Location", "https://example.com/elsewhere"),
-    })
-    .await;
-
-    let rel = check_latest_release(Some(&api_url)).await.unwrap().unwrap();
-    assert!(rel.is_newer_than("0.6.0"));
-    assert!(!rel.is_newer_than("0.7.0"));
-    assert_eq!(rel.preferred_windows_asset().unwrap().name, "QingYu-0.7.0-setup.exe");
-
-    *mode.lock().unwrap() = "draft";
-    assert_eq!(check_latest_release(Some(&api_url)).await.unwrap(), None);
-    *mode.lock().unwrap() = "pre";
-    assert_eq!(check_latest_release(Some(&api_url)).await.unwrap(), None);
-    *mode.lock().unwrap() = "redir";
-    assert!(matches!(check_latest_release(Some(&api_url)).await, Err(UpdateCheckError::HttpStatus(302))));
-}
-
-#[test]
-fn test_sha256_and_checksums_parser() {
-    assert_eq!(
-        sha256_hex(b""),
-        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-    );
-    assert_eq!(
-        sha256_hex(b"abc"),
-        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-    );
-    let mut h = Sha256Hasher::new();
-    let msg = b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq";
-    h.update(&msg[..13]);
-    h.update(&msg[13..]);
-    assert_eq!(
-        h.finalize_hex(),
-        "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
-    );
-
-    let sums = "40ed1a77e2d818e54c5bed660dd444637af8d3fe034526b44a7fa81cecc2528d  QingYu-v0.6.2-arm64.dmg\n\
-                E6C8A7B5E8C1FF38DDE5ACFDB7BA733387552B1A1B453FFD314DF74D0DDA2291 *./QingYu-v0.6.2-win-x64-setup.exe\n\
-                short  bad.exe\n";
-    assert_eq!(
-        parse_sha256_sums(sums, "QingYu-v0.6.2-win-x64-setup.exe").as_deref(),
-        Some("e6c8a7b5e8c1ff38dde5acfdb7ba733387552b1a1b453ffd314df74d0dda2291")
-    );
-    assert_eq!(parse_sha256_sums(sums, "bad.exe"), None);
-    assert_eq!(parse_sha256_sums(sums, "missing.exe"), None);
-}
-
-#[tokio::test]
-async fn test_download_and_verify_asset_ok_and_mismatch() {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    let payload = vec![0x5Au8; 140_000];
-    let good_hash = sha256_hex(&payload);
-    let good_sums = format!("{good_hash}  QingYu-v0.7.0-win-x64-setup.exe\n");
-    let bad_sums = "0000000000000000000000000000000000000000000000000000000000000000  QingYu-v0.7.0-win-x64-setup.exe\n".to_string();
-
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let payload_srv = payload.clone();
-    let server = tokio::spawn(async move {
-        for _ in 0..4 {
-            let (mut sock, _) = listener.accept().await.unwrap();
-            let mut buf = [0u8; 2048];
-            let n = sock.read(&mut buf).await.unwrap();
-            let req = String::from_utf8_lossy(&buf[..n]);
-            let path = req.split_whitespace().nth(1).unwrap_or("/");
-            let body: Vec<u8> = match path {
-                "/good.txt" => good_sums.as_bytes().to_vec(),
-                "/bad.txt" => bad_sums.as_bytes().to_vec(),
-                "/setup.exe" => payload_srv.clone(),
-                _ => b"nope".to_vec(),
-            };
-            let status = if matches!(path, "/good.txt" | "/bad.txt" | "/setup.exe") {
-                "200 OK"
-            } else {
-                "404 Not Found"
-            };
-            let header = format!(
-                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                body.len()
-            );
-            sock.write_all(header.as_bytes()).await.unwrap();
-            sock.write_all(&body).await.unwrap();
-        }
-    });
-
-    let dir = std::env::temp_dir().join(format!("qy-upd-test-{}", Uuid::new_v4()));
-    let dest = dir.join("QingYu-v0.7.0-win-x64-setup.exe");
-    let mut progress_seen = 0usize;
-    download_and_verify_asset(
-        &format!("http://{addr}/setup.exe"),
-        "QingYu-v0.7.0-win-x64-setup.exe",
-        &format!("http://{addr}/good.txt"),
-        &dest,
-        true,
-        |_, _| progress_seen += 1,
-    )
-    .await
-    .unwrap();
-    assert_eq!(std::fs::read(&dest).unwrap(), payload);
-    assert!(progress_seen >= 2);
-
-    let dest2 = dir.join("bad-setup.exe");
-    let err = download_and_verify_asset(
-        &format!("http://{addr}/setup.exe"),
-        "QingYu-v0.7.0-win-x64-setup.exe",
-        &format!("http://{addr}/bad.txt"),
-        &dest2,
-        true,
-        |_, _| {},
-    )
-    .await
-    .unwrap_err();
-    assert!(matches!(err, UpdateCheckError::ChecksumMismatch));
-    assert!(!dest2.exists());
-    assert!(!dir.join("bad-setup.exe.part").exists());
-
-    server.await.unwrap();
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

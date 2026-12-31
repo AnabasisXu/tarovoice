@@ -43,7 +43,6 @@ use crate::state::{AppState, HUDMode, LauncherState, PreviewConfig, PreviewRunne
 use crate::theme::FloatingChrome;
 use crate::views::main_window::render_main_window;
 use crate::views::home::apply_hud_actions;
-use crate::views::showcase::{render_hud_showcase, render_learning_showcase, render_panels_showcase, render_recording_showcase, render_shortcuts_showcase};
 
 const MAIN_WINDOW_TITLE: &str = "清语输入法 — TaroVoice";
 const MAIN_WINDOW_TITLES: &[&str] = &[
@@ -728,16 +727,9 @@ impl eframe::App for QingYuEframeApp {
             }
         }
 
-        // Render main window or showcase frame
-        if let Some(screen) = self.state.preview.as_ref().map(|p| p.active_screen) {
-            match screen {
-                "hud_showcase" => render_hud_showcase(ctx, &theme, &self.state),
-                "panels_showcase" | "panels_translating" => render_panels_showcase(ctx, &theme, &self.state),
-                "hud_shortcuts" => render_shortcuts_showcase(ctx, &theme, &self.state),
-                "learning_notice" => render_learning_showcase(ctx, &theme, &self.state),
-                "recording_looks" => render_recording_showcase(ctx, &theme, &self.state),
-                _ => render_main_window(ctx, &theme, &mut self.state),
-            }
+        // Render the main window, or a screenshot frame of it.
+        if self.state.preview.is_some() {
+            render_main_window(ctx, &theme, &mut self.state);
             self.step_preview_runner(ctx);
             return;
         }

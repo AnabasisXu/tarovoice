@@ -7,7 +7,6 @@ pub mod main_window;
 pub mod modes;
 pub mod permissions;
 pub mod shortcuts;
-pub mod showcase;
 pub mod theme;
 
 #[cfg(test)]

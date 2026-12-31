@@ -54,7 +54,6 @@ pub fn render(ctx: &egui::Context, theme: &Theme, state: &mut AppState, sidebar:
         || !state.main_window_visible
         || !state.hud_mode.is_hidden()
         || state.show_onboarding
-        || state.show_update_dialog
         || state.status_banner.is_some()
         || state.lexicon_editor.is_some()
         || state.lexicon_import.is_some()

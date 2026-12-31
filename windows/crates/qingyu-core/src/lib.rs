@@ -23,7 +23,6 @@ mod sound_alike;
 mod spelling_context;
 pub use spelling_context::SpellingContext;
 pub mod store;
-pub mod update_check;
 mod word_judge;
 pub mod word_pack;
 
@@ -90,12 +89,6 @@ pub use store::{
 };
 pub use sound_alike::SoundHint;
 pub use dictation_action::{DictationAction, DictationShortcut, TranslationLanguage};
-pub use update_check::{
-    check_latest_release, download_and_verify_asset, env_update_api_base, format_byte_size,
-    is_loopback_http, parse_sha256_sums, sha256_hex, should_auto_check, ReleaseAsset, ReleaseInfo,
-    SemVer, Sha256Hasher, UpdateCheckError, AUTO_CHECK_INTERVAL_SECS, DEFAULT_GITHUB_API_BASE,
-    RELEASE_PAGE_URL, RELEASE_REPOSITORY,
-};
 
 #[cfg(test)]
 mod auto_learn_tests;

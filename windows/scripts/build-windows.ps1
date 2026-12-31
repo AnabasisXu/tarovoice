@@ -50,9 +50,7 @@ try {
     }
 
     $AppExe = Join-Path $WinRoot "target\release\QingYu.exe"
-    $CliExe = Join-Path $WinRoot "target\release\qingyu-cli.exe"
     if (-not (Test-Path $AppExe)) { throw "Missing $AppExe" }
-    if (-not (Test-Path $CliExe)) { throw "Missing $CliExe" }
 
     if (Test-Path $StageDir) { Remove-Item -Recurse -Force $StageDir }
     if (Test-Path $ZipPath) { Remove-Item -Force $ZipPath }
@@ -60,7 +58,6 @@ try {
     New-Item -ItemType Directory -Force -Path $StageDir | Out-Null
 
     Copy-Item $AppExe $StageDir
-    Copy-Item $CliExe $StageDir
     Copy-Item (Join-Path $WinRoot "assets\qingyu_local_win.py") $StageDir
     Copy-Item (Join-Path $WinRoot "assets\icons\qingyu.ico") $StageDir
     Copy-Item (Join-Path $WinRoot "README.md") (Join-Path $StageDir "README.md")

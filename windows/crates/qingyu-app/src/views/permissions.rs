@@ -6,10 +6,10 @@ use qingyu_core::{
 use qingyu_platform::MicPermissionStatus;
 
 use crate::icons::Icon;
-use crate::state::{mic_permission_label, AppState, UpdateDownloadState, APP_VERSION};
+use crate::state::{mic_permission_label, AppState, APP_VERSION};
 use crate::theme::Theme;
 use crate::widgets::{
-    fold_body, fold_row, line_row, page_title_bar, part_title, primary_button, removable_chip, row_divider, secondary_button,
+    fold_body, fold_row, line_row, page_title_bar, part_title, removable_chip, row_divider, secondary_button,
     secondary_button_width, section_card, status_label, status_label_width, styled_button, styled_text_edit, switch_row, ButtonStyle, HintExt,
     PAGE_MARGIN,
 };
@@ -58,11 +58,6 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
             section_card(ui, theme, 0, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 version_row(ui, theme, state);
-                row_divider(ui, theme);
-                let updates = &mut state.ui_preferences.automatically_check_for_updates;
-                if switch_row(ui, theme, "auto_updates", Icon::Refresh, &ui_text("自动检查 GitHub 新版本"), "", updates) {
-                    state.persist_ui_preferences();
-                }
                 row_divider(ui, theme);
                 let mut autostart = state.app_autostart_enabled;
                 if switch_row(ui, theme, "app_autostart_sw", Icon::Power, &ui_text("开机自启"), &ui_text("登录 Windows 后在托盘里等着"), &mut autostart) {
@@ -121,41 +116,8 @@ fn insertion_row(ui: &mut Ui, theme: &Theme, state: &AppState) {
     .hint(&ui_text("发出粘贴请求后，若目标窗口未收到文字，可在浮窗点「复制」后手动粘贴。密码框或管理员权限窗口只复制。"));
 }
 
-fn version_row(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
-    let tag = state.available_release.as_ref().map(|r| r.tag_name.clone());
-    let ready = state.update_state.is_ready();
-    let active = state.update_state.is_active();
-    let update = if ready {
-        Some(ui_text("立即重启安装"))
-    } else if active {
-        Some(match state.update_state {
-            UpdateDownloadState::Downloading { downloaded, total } if total > 0 => {
-                let percent = ((downloaded as f64 / total as f64) * 100.0).round().clamp(0.0, 100.0) as u64;
-                ui_text_fmt("更新中 {0}%", &[&percent.to_string()])
-            }
-            _ => ui_text("正在准备安装并重启…"),
-        })
-    } else {
-        tag.is_some().then(|| ui_text("立即更新"))
-    };
-    let check = (!ready && !active).then(|| ui_text(if state.checking_updates { "检查中…" } else { "检查更新" }));
-    let widths: Vec<f32> = [&update, &check].into_iter().flatten().map(|text| secondary_button_width(ui, theme, text)).collect();
-    let size = Vec2::new(widths.iter().sum::<f32>() + 8.0 * (widths.len() as f32 - 1.0), BUTTON_H);
-    let note = tag.map(|tag| ui_text_fmt("发现新版本 {0}", &[&tag])).unwrap_or_default();
-    let (mut show, mut look) = (false, false);
-    line_row(ui, theme, Icon::Download, &ui_text_fmt("清语 {0}", &[&format!("v{APP_VERSION}")]), &note, size, |ui| {
-        if let Some(text) = &check {
-            look = styled_button(ui, theme, text, None, None, ButtonStyle::secondary(theme), !state.checking_updates).clicked();
-        }
-        if let Some(text) = &update {
-            show = primary_button(ui, theme, text, None).clicked();
-        }
-    });
-    if show {
-        state.show_update_dialog = true;
-    } else if look {
-        state.check_updates(true);
-    }
+fn version_row(ui: &mut Ui, theme: &Theme, _state: &mut AppState) {
+    line_row(ui, theme, Icon::Download, &ui_text_fmt("清语 {0}", &[&format!("v{APP_VERSION}")]), "", Vec2::ZERO, |_| {});
 }
 
 fn private_apps(ui: &mut Ui, theme: &Theme, state: &mut AppState) {

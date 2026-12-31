@@ -3,7 +3,6 @@ resolver = "2"
 members = [
     "crates/qingyu-core",
     "crates/qingyu-platform",
-    "crates/qingyu-cli",
     "crates/qingyu-app",
 ]
 exclude = ["vendor"]

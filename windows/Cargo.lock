@@ -2811,20 +2811,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "qingyu-cli"
-version = "0.14.0"
-dependencies = [
- "libc",
- "qingyu-core",
- "qingyu-platform",
- "serde",
- "serde_json",
- "tokio",
- "wayland-client",
- "wayland-protocols-misc",
-]
-
-[[package]]
 name = "qingyu-core"
 version = "0.14.0"
 dependencies = [
@@ -3743,7 +3729,6 @@ dependencies = [
  "libc",
  "mio",
  "pin-project-lite",
- "signal-hook-registry",
  "socket2",
  "tokio-macros",
  "windows-sys 0.61.2",

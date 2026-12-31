@@ -11,7 +11,6 @@ pub mod local_service;
 pub mod locale;
 pub mod secrets;
 pub mod tray;
-pub mod updater;
 pub mod window_style;
 mod window_context;
 pub use window_context::WindowContextCapture;
@@ -30,7 +29,6 @@ pub use tray::{
     clear_tray_captured_window, last_external_foreground_window, take_tray_captured_window,
     SingleInstanceGuard, SystemTray, TrayEvent,
 };
-pub use updater::{current_process_id, detect_windows_install_dir, launch_windows_silent_installer};
 pub use window_style::{
     all_monitors, apply_hud_window_style, apply_native_rounded_corners,
     client_offset_physical, confirm_error_dialog, current_monitor_work_area, monitor_at,

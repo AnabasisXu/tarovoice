@@ -1,14 +1,13 @@
-use egui::{vec2, Align, Color32, CursorIcon, Frame, Id, Layout, Margin, RichText, ScrollArea, Sense, Ui};
+use egui::{vec2, Align, Frame, Id, Layout, Margin, ScrollArea, Sense, Ui};
 use qingyu_core::{ui_text, CommitStyle};
 
-use crate::hud::{clamp_physical_rect, render_hud_mode, HudAction};
+use crate::hud::{clamp_physical_rect, HudAction};
 use crate::icons::Icon;
-use crate::pearl::Voice;
-use crate::pearl_views::{stage, voice_of};
+use crate::pearl_views::stage;
 use crate::porcelain::porcelain_frame;
 use crate::state::{AppState, HUDMode};
-use crate::theme::{Theme, TypeScale};
-use crate::widgets::{ghost_button, page_title_bar, part_title, section_card, segmented_control, segmented_width, PAGE_MARGIN};
+use crate::theme::Theme;
+use crate::widgets::{ghost_button, page_title_bar, segmented_control, segmented_width, PAGE_MARGIN};
 
 pub fn title_bar(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
     page_title_bar(ui, theme, &ui_text("首页"), |ui| {
@@ -31,7 +30,7 @@ pub fn title_bar(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
     });
 }
 
-/// The first page: the pearl beside the keys, and under them what was said here.
+/// The first page: the pearl beside the keys.
 pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
     let page_h = ui.available_height();
     ScrollArea::vertical()
@@ -43,16 +42,8 @@ pub fn render(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
                 ui.set_width(content_w);
                 ui.spacing_mut().item_spacing.y = 16.0;
 
-                ui.add_space(air(state, page_h));
+                ui.add_space(air(page_h));
                 pearl_and_keys(ui, theme, state, content_w);
-
-                // Active candidate / dictation bar (hidden when idle)
-                if !state.hud_mode.is_hidden() && !state.is_quietly_done() {
-                    render_candidate_stage(ui, theme, state);
-                }
-                if !state.home_text.is_empty() || !state.home_draft.is_empty() {
-                    said(ui, theme, state);
-                }
             });
         });
 }
@@ -67,8 +58,8 @@ fn pearl_and_keys(ui: &mut Ui, theme: &Theme, state: &mut AppState, width: f32) 
     let place = egui::Rect::from_min_size(top + vec2(0.0, (last - STAGE_H) * 0.5), vec2(stage_w, STAGE_H));
     let mut left = ui.new_child(egui::UiBuilder::new().id_salt("home_pearl").max_rect(place).layout(Layout::top_down(Align::LEFT)));
     // Its waves run on into the margin and below the card, which is painted later.
-    if stage(&mut left, theme, state, false, PAGE_MARGIN.leftf()).on_hover_text(ui_text("说完的文字会出现在下面，不会打进别的应用")).clicked() {
-        state.toggle_recording(true);
+    if stage(&mut left, theme, state, false, PAGE_MARGIN.leftf()).on_hover_text(ui_text("点一下开始说话，说完的文字打进当前窗口")).clicked() {
+        state.toggle_recording(false);
     }
     let place = egui::Rect::from_min_size(top + vec2(stage_w + 18.0, 0.0), vec2(width - stage_w - 18.0, last));
     let mut right = ui.new_child(egui::UiBuilder::new().id_salt("home_keys").max_rect(place).layout(Layout::top_down(Align::LEFT)));
@@ -84,43 +75,9 @@ fn pearl_and_keys(ui: &mut Ui, theme: &Theme, state: &mut AppState, width: f32) 
     ui.allocate_rect(egui::Rect::from_min_size(top, vec2(width, height.max(STAGE_H))), Sense::hover());
 }
 
-/// The pearl does not hang at the top of an empty page, and keeps its place when words appear below it.
-/// Only in a low window it makes way for words to confirm, or the button for that would be out of sight.
-fn air(state: &AppState, height: f32) -> f32 {
-    let air = (height - 330.0) * 0.36;
-    let room = if matches!(state.hud_mode, HUDMode::Candidates { .. }) { height - 330.0 - 240.0 } else { f32::MAX };
-    air.min(room).max(0.0)
-}
-
-/// Only there once something was said.
-fn said(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
-    part_title(ui, theme, None, &ui_text("刚才说的"), "", |ui| {
-        if state.home_text.is_empty() {
-            return;
-        }
-        ui.spacing_mut().item_spacing.x = 14.0;
-        let link = |ui: &mut Ui, text: &str, ink: Color32| {
-            let words = RichText::new(ui_text(text)).font(theme.font_bold(TypeScale::Action)).color(ink);
-            ui.add(egui::Label::new(words).selectable(false).sense(Sense::click())).on_hover_cursor(CursorIcon::PointingHand).clicked()
-        };
-        if link(ui, "复制", theme.accent) {
-            let text = state.home_text.clone();
-            let copied = state.copy_text(&text);
-            state.show_banner(ui_text(if copied { "已复制到剪贴板" } else { "剪贴板写入失败，请重试" }), false);
-        }
-        if link(ui, "清空", theme.ink_secondary) {
-            state.home_text.clear();
-        }
-    });
-    section_card(ui, theme, 16, |ui| {
-        ui.set_width(ui.available_width());
-        ui.spacing_mut().item_spacing.y = 8.0;
-        for (text, ink) in [(&state.home_text, theme.ink), (&state.home_draft, theme.ink_tertiary)] {
-            if !text.is_empty() {
-                ui.add(egui::Label::new(RichText::new(text).font(theme.font(TypeScale::Editor)).color(ink)).wrap());
-            }
-        }
-    });
+/// The pearl does not hang at the top of an empty page.
+fn air(height: f32) -> f32 {
+    ((height - 330.0) * 0.36).max(0.0)
 }
 
 fn pick_audio_file(state: &mut AppState) {
@@ -131,49 +88,6 @@ fn pick_audio_file(state: &mut AppState) {
     {
         state.transcribe_local_audio_file(path);
     }
-}
-
-fn render_candidate_stage(ui: &mut Ui, theme: &Theme, state: &mut AppState) {
-    let mut actions = Vec::new();
-    let hud_w = theme.hud_width();
-    // While somebody speaks, the ball above says all there is to say.
-    let quiet = voice_of(state) == Voice::Quiet;
-    let avail = ui.available_width();
-    let pad_left = ((avail - hud_w) * 0.5).max(0.0);
-    if quiet {
-        ui.horizontal(|ui| {
-            if pad_left > 0.0 {
-                ui.add_space(pad_left);
-            }
-            let bars = state.recorder.meter_bars();
-            let elapsed = state.recorder.elapsed_secs();
-            let warning = state.candidate_warning.as_ref().map(|(s, _)| s.as_str());
-            actions = render_hud_mode(
-                ui,
-                theme,
-                state.logo_texture.as_ref(),
-                &state.hud_mode,
-                state.recording_action,
-                &bars,
-                elapsed,
-                warning,
-                false,
-                true,
-            );
-        });
-    }
-
-    if state.can_cancel_dictation()
-        && state.settings.active_cancel_hotkey() == qingyu_core::CustomHotkey::ESCAPE
-        && !state.show_onboarding
-        && !state.frame_had_popup
-        && !ui.memory(|m| m.any_popup_open())
-        && ui.input_mut(|i| i.modifiers.is_none() && i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
-        && !actions.iter().any(|a| matches!(a, HudAction::Cancel))
-    {
-        actions.push(HudAction::CancelByKey);
-    }
-    apply_hud_actions(state, actions, None);
 }
 
 pub fn apply_hud_actions(state: &mut AppState, actions: Vec<HudAction>, ctx: Option<&egui::Context>) {

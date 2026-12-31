@@ -104,10 +104,6 @@ Section "创建桌面快捷方式" SecDesktop
 SectionEnd
 
 Section "Uninstall"
-  ; Otherwise the speech service keeps its model in memory until sign-out.
-  nsExec::Exec '"$INSTDIR\qingyu-cli.exe" stop-local-service'
-  Pop $0
-
   ; Remove autostart entry if registered by user.
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "QingYuLocalASR"
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "QingYuIME"
@@ -116,7 +112,6 @@ Section "Uninstall"
   RMDir /r "$SMPROGRAMS\QingYu"
 
   Delete "$INSTDIR\QingYu.exe"
-  Delete "$INSTDIR\qingyu-cli.exe"
   Delete "$INSTDIR\qingyu_local_win.py"
   Delete "$INSTDIR\qingyu.ico"
   Delete "$INSTDIR\README.md"

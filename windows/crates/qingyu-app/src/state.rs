@@ -11,8 +11,8 @@ use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use uuid::Uuid;
 
 use qingyu_core::{
-    check_latest_release, download_and_verify_asset, env_update_api_base, has_query_or_userinfo, is_valid_model_dir,
-    set_interface_language, should_auto_check, ui_text,
+    has_query_or_userinfo, is_valid_model_dir,
+    set_interface_language, ui_text,
     ui_text_fmt, ASREngineMode, ASRError, AppPalette, AppSettings, AppearanceMode, AssociationItem,
     AssociationRule, CandidateItem, CandidateSession, CandidateStyle, ChineseFormatter,
     CloudASRConfig, CommitStyle, CredentialStorageMode, DictationAction, DictationPipeline, EditKind, EditPair, EditResult,
@@ -20,15 +20,15 @@ use qingyu_core::{
     HistoryRecord, CustomHotkey, HotkeyPreset, ImportPreviewResult, InsertionDecision, InterfaceLanguage,
     LearnedCorrection, LexiconCategory, LexiconDoubt, LexiconEntry, LexiconStore, LocalASRInstallation, LocalLLMProbeResult,
     LocalQwenASRClient, LocalServiceState, OpenAICompatibleLLMRewriteProvider, PearlColour, PendingDraft, ProcessTextRequest,
-    ReleaseInfo, RewriteError, RewritePresetCatalog, RewriteProviderConfig, RewriteResult,
+    RewriteError, RewritePresetCatalog, RewriteProviderConfig, RewriteResult,
     RewriteTestOutcome, RewriteTriggerMode, RuleSessionOptions, SceneMode, SecretSlot, SecretStore,
-    StoreSnapshot, TextDiff, UiPreferences, UpdateCheckError, VolcengineAuthMode, RELEASE_PAGE_URL,
+    StoreSnapshot, TextDiff, UiPreferences, VolcengineAuthMode,
 };
 use qingyu_platform::{
-    all_monitors, clear_tray_captured_window, current_monitor_work_area, current_process_id,
-    default_secret_store, detect_windows_install_dir, is_app_autostart_enabled,
+    all_monitors, clear_tray_captured_window, current_monitor_work_area,
+    default_secret_store, is_app_autostart_enabled,
     is_persistent_store_available, is_shell_taskbar_window, last_external_foreground_window,
-    launch_windows_silent_installer, open_folder, open_system_mic_settings, open_url,
+    open_folder, open_system_mic_settings, open_url,
     request_show_main_window, set_app_autostart, system_prefers_dark, take_tray_captured_window,
     wake_window_paint, AudioRecorder, CaretRange, EditObserver, FocusSnapshot, HotkeyEvent,
     HotkeyManager, InjectionOutcome, LocalServiceController, MicPermissionStatus, MonitorInfo,
@@ -448,27 +448,6 @@ impl Default for LexiconImportModal {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub enum UpdateDownloadState {
-    #[default]
-    Idle,
-    Downloading { downloaded: u64, total: u64 },
-    Verifying,
-    ReadyToInstall(PathBuf),
-    Installing,
-    Failed(String),
-}
-
-impl UpdateDownloadState {
-    pub fn is_active(&self) -> bool {
-        matches!(self, Self::Downloading { .. } | Self::Verifying | Self::Installing)
-    }
-
-    pub fn is_ready(&self) -> bool {
-        matches!(self, Self::ReadyToInstall(_))
-    }
-}
-
 #[derive(Clone, Debug)]
 pub struct LocalServiceViewStatus {
     pub running: bool,
@@ -533,20 +512,6 @@ pub enum AppMsg {
         enabled: bool,
         result: Result<(), String>,
     },
-    UpdateChecked {
-        manual: bool,
-        result: Result<Option<ReleaseInfo>, String>,
-    },
-    UpdateDownloadProgress {
-        id: Uuid,
-        downloaded: u64,
-        total: u64,
-    },
-    UpdateDownloadFinished {
-        id: Uuid,
-        installer_path: PathBuf,
-        result: Result<(), String>,
-    },
     /// What became of the text we typed, reported by the edit observer.
     Corrected(u64, Vec<EditResult>),
     /// The polish model has looked at these corrections. The flag is `EditResult::hasty`.
@@ -608,8 +573,6 @@ pub struct PreviewRunner {
     pub screenshot_sent: bool,
     pub saved_count: usize,
     pub active_screen: &'static str,
-    pub showcase_session: Option<CandidateSession>,
-    pub showcase_enum_session: Option<CandidateSession>,
 }
 
 impl PreviewRunner {
@@ -630,22 +593,16 @@ impl PreviewRunner {
             "lexicon",
             "lexicon_learning",
             "onboarding",
-            "hud_showcase",
-            "panels_showcase",
-            "panels_translating",
             "permissions",
             "modes",
             "theme",
             "lexicon_open",
             "history",
             "history_revision",
-            "hud_shortcuts",
             "shortcuts",
             "shortcuts_added",
             "home_translation",
-            "learning_notice",
             "home_listening",
-            "recording_looks",
         ];
         Self {
             output_dir,
@@ -656,18 +613,11 @@ impl PreviewRunner {
             screenshot_sent: false,
             saved_count: 0,
             active_screen: "home",
-            showcase_session: None,
-            showcase_enum_session: None,
         }
     }
 
     pub fn desired_size(screen: &str) -> egui::Vec2 {
         match screen {
-            "hud_showcase" => egui::vec2(1190.0, 1172.0),
-            "panels_showcase" | "panels_translating" => egui::vec2(960.0, 850.0),
-            "hud_shortcuts" => egui::vec2(1190.0, 560.0),
-            "learning_notice" => egui::vec2(520.0, 230.0),
-            "recording_looks" => egui::vec2(1190.0, 640.0),
             "shortcuts_added" => egui::vec2(1180.0, 1080.0),
             "onboarding" => egui::vec2(980.0, 740.0),
             "home" | "home_translation" | "home_listening" => crate::MAIN_WINDOW_SIZE,
@@ -678,7 +628,7 @@ impl PreviewRunner {
     pub fn size_of(&self, screen: &str) -> egui::Vec2 {
         let size = Self::desired_size(screen);
         match (screen, self.page_height) {
-            ("home" | "onboarding" | "hud_showcase" | "hud_shortcuts" | "learning_notice" | "recording_looks" | "panels_showcase" | "panels_translating", _) | (_, None) => size,
+            ("home" | "onboarding", _) | (_, None) => size,
             (_, Some(height)) => egui::vec2(size.x, height),
         }
     }
@@ -866,18 +816,6 @@ pub struct AppState {
     pub last_health_poll: Instant,
     hud_recheck_for: Option<Uuid>,
     resident_recovery_attempted: bool,
-
-    // Update check & in-app downloader
-    pub checking_updates: bool,
-    pub available_release: Option<ReleaseInfo>,
-    pub show_update_dialog: bool,
-    pub dismissed_update_tag: Option<String>,
-    pub update_state: UpdateDownloadState,
-    pub update_download_id: Uuid,
-    pub update_download_task: Option<tokio::task::JoinHandle<()>>,
-    pub update_work_dir: Option<PathBuf>,
-    pub windows_install_dir: Option<PathBuf>,
-    pub launching_updater: bool,
 
     // Floating status banner
     pub status_banner: Option<(String, bool, Instant)>,
@@ -1105,16 +1043,6 @@ impl AppState {
             last_health_poll: Instant::now().checked_sub(Duration::from_secs(60)).unwrap_or_else(Instant::now),
             hud_recheck_for: None,
             resident_recovery_attempted: false,
-            checking_updates: false,
-            available_release: None,
-            show_update_dialog: false,
-            dismissed_update_tag: None,
-            update_state: UpdateDownloadState::Idle,
-            update_download_id: Uuid::nil(),
-            update_download_task: None,
-            update_work_dir: None,
-            windows_install_dir: detect_windows_install_dir(),
-            launching_updater: false,
             status_banner: None,
             preview: preview_dir.map(|dir| {
                 let mut runner = PreviewRunner::new(dir);
@@ -1123,9 +1051,7 @@ impl AppState {
             }),
         };
 
-        if is_preview {
-            state.seed_preview_showcase();
-        } else {
+        if !is_preview {
             AudioRecorder::sweep_stale_temp_files();
             state.recovered_audio_files = AudioRecorder::list_recovered_files()
                 .into_iter()
@@ -1143,8 +1069,6 @@ impl AppState {
             state.refresh_all_llm_secret_presence();
             state.init_system_hooks();
             state.refresh_engine_health();
-            state.restore_cached_release();
-            state.maybe_auto_check_updates();
         }
 
         state
@@ -1372,42 +1296,6 @@ impl AppState {
         }
     }
 
-    pub fn seed_preview_showcase(&mut self) {
-        let raw = ui_text("嗯，产品评审会定在明天上午。不对，是明天下午三点半。我会提前把 A P I 文档发到群里。");
-        let session = self.build_showcase_session(&raw, SceneMode::General, &ui_text("微信"), 637);
-        let raw_enum = ui_text("第一，按住快捷键就能开始说话。第二，日常沟通还需要一层清亮的上下文润色。第三，本地完成识别更安心。");
-        let enum_session = self.build_showcase_session(&raw_enum, SceneMode::Notes, &ui_text("记事本"), 1120);
-
-        self.hud_mode = HUDMode::Candidates {
-            session: session.clone(),
-            active_drawer: None,
-            committed_once: false,
-        };
-        self.engine_health = EngineHealth::new(
-            true,
-            EngineLocation::Local,
-            ui_text("本机已就绪"),
-            "Qwen3-ASR-0.6B · 127.0.0.1:8412",
-            Some(2),
-            Some(qingyu_core::LocalServiceState::Shared),
-        );
-        self.mic_permission = MicPermissionStatus::Granted;
-        self.has_input_device = true;
-
-        self.history = Self::preview_history();
-        self.lexicon_undo_stack.push(StoreSnapshot::Entries {
-            label: ui_text("示例撤销"),
-            learned: self.learned.clone(),
-            after: Some((self.entries.clone(), self.learned.clone())),
-            entries: self.entries.clone(),
-        });
-
-        if let Some(ref mut pr) = self.preview {
-            pr.showcase_session = Some(session);
-            pr.showcase_enum_session = Some(enum_session);
-        }
-    }
-
     fn preview_history() -> Vec<HistoryRecord> {
         [
             (0, "明天下午三点半开产品评审会。", ui_text("记事本")),
@@ -1442,7 +1330,6 @@ impl AppState {
         self.show_onboarding = false;
         self.lexicon_editor = None;
         self.lexicon_import = None;
-        self.show_update_dialog = false;
         self.launcher = LauncherState::Closed;
         self.engine_show_local_advanced = false;
         self.settings.local_qwen_url = LocalQwenASRClient::SHARED_ADDRESS.to_owned();
@@ -1580,23 +1467,6 @@ impl AppState {
                     ui_text("未连接到 127.0.0.1:8412"),
                     None,
                     Some(qingyu_core::LocalServiceState::Offline),
-                );
-            }
-            "panels_showcase" | "panels_translating" | "hud_showcase" => {
-                let translating = screen == "panels_translating";
-                self.settings.dictation_translation = translating.then_some(qingyu_core::TranslationLanguage::English);
-                self.settings.ai_polish_enabled = translating;
-                self.settings.rewrite_tone_style = if translating { qingyu_core::RewriteToneStyle::Warm } else { qingyu_core::RewriteToneStyle::None };
-                self.settings.asr_mode = ASREngineMode::LocalQwenHTTP;
-                self.settings.commit_style = CommitStyle::DirectWithUndo;
-                self.launcher = LauncherState::Compact;
-                self.engine_health = EngineHealth::new(
-                    true,
-                    EngineLocation::Local,
-                    ui_text("本机已就绪"),
-                    "Qwen3-ASR-0.6B · 127.0.0.1:8412",
-                    Some(2),
-                    Some(qingyu_core::LocalServiceState::Shared),
                 );
             }
             "permissions" | "shortcuts" | "shortcuts_added" => {
@@ -2404,95 +2274,6 @@ impl AppState {
                         }
                     }
                     self.refresh_engine_health();
-                }
-                AppMsg::UpdateChecked { manual, result } => {
-                    self.checking_updates = false;
-                    let persist_cache = env_update_api_base().is_none();
-                    match result {
-                        Ok(Some(release)) if release.is_newer_than(APP_VERSION) => {
-                            if persist_cache {
-                                self.ui_preferences.last_release_check = Some(Utc::now());
-                                self.ui_preferences.cached_release = Some(release.clone());
-                                self.persist_ui_preferences();
-                            }
-                            let tag_changed = self
-                                .available_release
-                                .as_ref()
-                                .map(|r| r.tag_name.as_str())
-                                != Some(release.tag_name.as_str());
-                            let already_dismissed =
-                                self.dismissed_update_tag.as_deref() == Some(release.tag_name.as_str());
-                            if !self.update_state.is_active() && !self.update_state.is_ready() {
-                                if tag_changed {
-                                    self.update_state = UpdateDownloadState::Idle;
-                                }
-                                self.available_release = Some(release);
-                            }
-                            if manual || !already_dismissed {
-                                self.show_update_dialog = true;
-                            }
-                        }
-                        Ok(_) => {
-                            if persist_cache {
-                                self.ui_preferences.last_release_check = Some(Utc::now());
-                                self.ui_preferences.cached_release = None;
-                                self.persist_ui_preferences();
-                            }
-                            if !self.update_state.is_active() && !self.update_state.is_ready() {
-                                self.available_release = None;
-                            }
-                            if manual {
-                                self.show_banner(
-                                    ui_text_fmt("清语 {0} 已是最新正式版", &[APP_VERSION]),
-                                    false,
-                                );
-                            }
-                        }
-                        Err(_) => {
-                            if manual {
-                                self.show_banner(ui_text("暂时无法检查更新，请稍后重试"), false);
-                            }
-                        }
-                    }
-                }
-                AppMsg::UpdateDownloadProgress { id, downloaded, total } => {
-                    if id == self.update_download_id && self.update_state.is_active() {
-                        self.update_state = if total > 0 && downloaded >= total {
-                            UpdateDownloadState::Verifying
-                        } else {
-                            UpdateDownloadState::Downloading { downloaded, total }
-                        };
-                    }
-                }
-                AppMsg::UpdateDownloadFinished { id, installer_path, result } => {
-                    if id != self.update_download_id {
-                        continue;
-                    }
-                    self.update_download_task = None;
-                    match result {
-                        Ok(()) => {
-                            if self.windows_install_dir.is_none() {
-                                self.update_state = UpdateDownloadState::Failed(ui_text(
-                                    "当前为便携版，暂不支持自动覆盖升级。请前往 GitHub 页面下载新版压缩包并解压替换。",
-                                ));
-                                self.cleanup_update_work_dir();
-                                continue;
-                            }
-                            if self.is_dictation_busy() {
-                                self.update_state = UpdateDownloadState::ReadyToInstall(installer_path);
-                                continue;
-                            }
-                            self.install_downloaded_update(installer_path);
-                            if self.is_quitting {
-                                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                            }
-                        }
-                        Err(msg) => {
-                            self.update_state = UpdateDownloadState::Failed(msg);
-                            self.show_update_dialog = true;
-                            self.cleanup_update_work_dir();
-                        }
-                    }
                 }
                 AppMsg::Corrected(epoch, results) => {
                     if epoch == self.learning_epoch { self.learn_from(results); }
@@ -5726,15 +5507,6 @@ impl AppState {
         }
     }
 
-    pub fn open_release_page(&mut self) {
-        let url = self
-            .available_release
-            .as_ref()
-            .map(|r| r.page_url().to_string())
-            .unwrap_or_else(|| RELEASE_PAGE_URL.to_string());
-        self.open_external_url(&url);
-    }
-
     fn is_dictation_active(&self) -> bool {
         self.recorder.is_recording()
             || matches!(
@@ -5747,6 +5519,7 @@ impl AppState {
     }
 
     /// Restarting now would interrupt or lose something. Other recordings survive a restart.
+    #[cfg(test)]
     pub fn is_dictation_busy(&self) -> bool {
         self.is_dictation_active()
             || self.preserved_audio_path.is_some()
@@ -5754,216 +5527,6 @@ impl AppState {
             || !self.finishing.is_empty()
             || !self.unconfirmed_private_text.is_empty()
             || self.recovered_audio_files.iter().any(|a| AudioRecorder::is_private_recording(&a.path))
-    }
-
-    pub fn restore_cached_release(&mut self) {
-        if let Some(rel) = self.ui_preferences.cached_release.clone() {
-            if rel.is_newer_than(APP_VERSION) {
-                self.available_release = Some(rel);
-            } else {
-                self.ui_preferences.cached_release = None;
-                self.persist_ui_preferences();
-            }
-        }
-    }
-
-    pub fn apply_ready_update(&mut self) {
-        if self.is_dictation_busy() {
-            self.show_update_dialog = false;
-            self.show_banner(ui_text("请先完成当前听写或编辑，再重启安装"), false);
-            return;
-        }
-        if let UpdateDownloadState::ReadyToInstall(path) = self.update_state.clone() {
-            self.install_downloaded_update(path);
-        }
-    }
-
-    fn install_downloaded_update(&mut self, installer_path: PathBuf) {
-        let Some(install_dir) = self.windows_install_dir.clone() else {
-            self.update_state = UpdateDownloadState::Failed(ui_text(
-                "当前为便携版，暂不支持自动覆盖升级。请前往 GitHub 页面下载新版压缩包并解压替换。",
-            ));
-            self.cleanup_update_work_dir();
-            return;
-        };
-        if !installer_path.is_file() {
-            self.update_state = UpdateDownloadState::Idle;
-            self.start_update_download();
-            return;
-        }
-        self.update_state = UpdateDownloadState::Installing;
-        self.show_update_dialog = true;
-        match launch_windows_silent_installer(&installer_path, &install_dir, current_process_id()) {
-            Ok(()) => {
-                self.launching_updater = true;
-                self.is_quitting = true;
-            }
-            Err(err) => {
-                self.update_state =
-                    UpdateDownloadState::Failed(ui_text_fmt("无法启动更新程序：{0}", &[&err]));
-                self.cleanup_update_work_dir();
-            }
-        }
-    }
-
-    pub fn maybe_auto_check_updates(&mut self) {
-        if !self.system_hooks_enabled || !self.ui_preferences.automatically_check_for_updates {
-            return;
-        }
-        if should_auto_check(self.ui_preferences.last_release_check, Utc::now()) {
-            self.check_updates(false);
-        }
-    }
-
-    pub fn check_updates(&mut self, manual: bool) {
-        if self.update_state.is_active() || self.update_state.is_ready() {
-            if manual {
-                self.show_update_dialog = true;
-            }
-            return;
-        }
-        if self.checking_updates {
-            return;
-        }
-        self.checking_updates = true;
-        let api_base = env_update_api_base();
-        let tx = self.tx.clone();
-        let repaint = Arc::clone(&self.repaint_ctx);
-        let hwnd_shared = Arc::clone(&self.main_hwnd_shared);
-        self.runtime.spawn(async move {
-            let res = check_latest_release(api_base.as_deref())
-                .await
-                .map_err(|e| e.to_string());
-            let _ = tx.send(AppMsg::UpdateChecked { manual, result: res });
-            if let Ok(g) = repaint.lock() {
-                if let Some(c) = g.as_ref() {
-                    c.request_repaint();
-                }
-            }
-            wake_window_paint(hwnd_shared.load(Ordering::SeqCst));
-        });
-    }
-
-    pub fn dismiss_update_dialog(&mut self) {
-        if let Some(ref rel) = self.available_release {
-            self.dismissed_update_tag = Some(rel.tag_name.clone());
-        }
-        self.show_update_dialog = false;
-    }
-
-    pub fn start_update_download(&mut self) {
-        if self.update_state.is_active() {
-            return;
-        }
-        if self.update_state.is_ready() {
-            self.apply_ready_update();
-            return;
-        }
-        let Some(release) = self.available_release.clone() else {
-            return;
-        };
-        if self.windows_install_dir.is_none() {
-            self.update_state = UpdateDownloadState::Failed(ui_text(
-                "当前为便携版，暂不支持自动覆盖升级。请前往 GitHub 页面下载新版压缩包并解压替换。",
-            ));
-            return;
-        }
-        let Some(asset) = release.preferred_windows_setup_asset().cloned() else {
-            self.update_state = UpdateDownloadState::Failed(ui_text(
-                "未找到适用于当前系统的安装包，请前往 GitHub 页面手动下载。",
-            ));
-            return;
-        };
-        let Some(checksums) = release.checksums_asset().cloned() else {
-            self.update_state = UpdateDownloadState::Failed(ui_text(
-                "发布包缺少 SHA-256 校验文件，请前往 GitHub 页面手动下载。",
-            ));
-            return;
-        };
-
-        self.cleanup_update_work_dir();
-        let id = Uuid::new_v4();
-        let work_dir = std::env::temp_dir().join(format!("qingyu-update-{id}"));
-        let safe_name = Path::new(&asset.name)
-            .file_name()
-            .and_then(|n| n.to_str())
-            .filter(|n| !n.is_empty() && *n != "." && *n != "..")
-            .unwrap_or("QingYu-setup.exe")
-            .to_string();
-        let dest_path = work_dir.join(safe_name);
-        let allow_loopback = env_update_api_base().is_some();
-
-        self.update_download_id = id;
-        self.update_work_dir = Some(work_dir);
-        self.update_state = UpdateDownloadState::Downloading {
-            downloaded: 0,
-            total: asset.size,
-        };
-        self.show_update_dialog = true;
-
-        let tx = self.tx.clone();
-        let repaint = Arc::clone(&self.repaint_ctx);
-        let hwnd_shared = Arc::clone(&self.main_hwnd_shared);
-        let msg_missing = ui_text("发布包缺少 SHA-256 校验文件，请前往 GitHub 页面手动下载。");
-        let msg_mismatch = ui_text("安装包 SHA-256 校验失败，请重试或前往 GitHub 页面下载。");
-        let handle = self.runtime.spawn(async move {
-            let tx_p = tx.clone();
-            let repaint_p = Arc::clone(&repaint);
-            let hwnd_p = Arc::clone(&hwnd_shared);
-            let res = download_and_verify_asset(
-                &asset.browser_download_url,
-                &asset.name,
-                &checksums.browser_download_url,
-                &dest_path,
-                allow_loopback,
-                move |downloaded, total| {
-                    let _ = tx_p.send(AppMsg::UpdateDownloadProgress {
-                        id,
-                        downloaded,
-                        total: if total > 0 { total } else { asset.size },
-                    });
-                    if let Ok(g) = repaint_p.lock() {
-                        if let Some(c) = g.as_ref() {
-                            c.request_repaint();
-                        }
-                    }
-                    wake_window_paint(hwnd_p.load(Ordering::SeqCst));
-                },
-            )
-            .await
-            .map_err(|err| match err {
-                UpdateCheckError::MissingChecksum(_) => msg_missing,
-                UpdateCheckError::ChecksumMismatch => msg_mismatch,
-                other => ui_text_fmt("下载失败：{0}", &[&other.to_string()]),
-            });
-            let _ = tx.send(AppMsg::UpdateDownloadFinished {
-                id,
-                installer_path: dest_path,
-                result: res,
-            });
-            if let Ok(g) = repaint.lock() {
-                if let Some(c) = g.as_ref() {
-                    c.request_repaint();
-                }
-            }
-            wake_window_paint(hwnd_shared.load(Ordering::SeqCst));
-        });
-        self.update_download_task = Some(handle);
-    }
-
-    pub fn cancel_update_download(&mut self) {
-        self.update_download_id = Uuid::nil();
-        if let Some(h) = self.update_download_task.take() {
-            h.abort();
-        }
-        self.update_state = UpdateDownloadState::Idle;
-        self.cleanup_update_work_dir();
-    }
-
-    fn cleanup_update_work_dir(&mut self) {
-        if let Some(dir) = self.update_work_dir.take() {
-            let _ = std::fs::remove_dir_all(dir);
-        }
     }
 
     pub fn set_launcher(&mut self, next: LauncherState) {
@@ -6007,12 +5570,6 @@ impl AppState {
         }
         if let Some(h) = self.local_llm_probe_task.take() {
             h.abort();
-        }
-        if let Some(h) = self.update_download_task.take() {
-            h.abort();
-        }
-        if !self.launching_updater {
-            self.cleanup_update_work_dir();
         }
         self.window_context.cancel();
         // Quitting is not a decision to throw speech away: offer it again on the next start.

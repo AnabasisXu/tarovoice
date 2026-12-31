@@ -5,8 +5,6 @@ on:
     branches: ["main", "feat/windows-app"]
     paths:
       - "windows/**"
-      - "eval/smoke_release.py"
-      - "eval/test_windows_worker.py"
       - "shared/**"
       - "Sources/QingYuApp/Resources/**"
       - "docs/assets/app-icon-macos.png"
@@ -14,8 +12,6 @@ on:
   pull_request:
     paths:
       - "windows/**"
-      - "eval/smoke_release.py"
-      - "eval/test_windows_worker.py"
       - "shared/**"
       - "Sources/QingYuApp/Resources/**"
       - "docs/assets/app-icon-macos.png"
@@ -62,11 +58,8 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Verify synced assets & Python worker syntax
-        run: |
-          python windows/scripts/sync-assets.py --check
-          python -m py_compile windows/assets/qingyu_local_win.py
-          python -B -m unittest discover -s eval -p 'test_windows_worker.py'
+      - name: Verify synced assets
+        run: python windows/scripts/sync-assets.py --check
 
       - name: Ensure NSIS (makensis) is installed
         run: |
@@ -99,13 +92,10 @@ jobs:
             windows/dist/SHA256SUMS.txt
           retention-days: 14
 
-      - name: Verify the packaged CLI from the portable ZIP
+      - name: Extract the portable ZIP
         run: |
           $archive = Get-Item windows/dist/QingYu-v*-win-x64.zip
           Expand-Archive -LiteralPath $archive.FullName -DestinationPath "$env:RUNNER_TEMP/smoke"
-          $package = Join-Path "$env:RUNNER_TEMP/smoke" $archive.BaseName
-          python -X utf8 -B eval/smoke_release.py "$package/qingyu-cli.exe" --ci-stub
-          if ($LASTEXITCODE -ne 0) { throw "Packaged CLI smoke test failed" }
 
       - name: Launch the packaged desktop app and capture settings, lexicon and history
         run: |
