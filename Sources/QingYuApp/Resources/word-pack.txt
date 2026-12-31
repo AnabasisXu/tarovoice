@@ -11,6 +11,8 @@ Astra = astra
 Sora = sora
 DeepSeek
 Qwen = qwen | 酷en
+GLM = glm | g l m
+Muse Spark = muse spark | mus spark | mususe spark
 Gemini = gemini
 Gemma = gemma
 Nano Banana
@@ -48,6 +50,7 @@ Replit = replit ! replies | replica
 Browser Use
 SenseVoice
 Paraformer = paraformer
+TinyASR = tiny asr | tiny a s r | tinyasr | tennyasr | tiy asr
 Typeless = typeless | Tless | tpeless
 Wispr Flow = whisper flow
 Hermes Agent
@@ -176,6 +179,7 @@ Turborepo = turborepo
 Tampermonkey = tampermonkey
 ffmpeg
 Hyprland = hyprland
+Wayland = wayland | weland | weilland
 Tailscale = tailscale
 WireGuard
 Wireshark = wireshark
@@ -210,6 +214,7 @@ LeetCode
 # brand
 得物 ! 地物
 盒马 ! 荷马
+小象超市 = 小巷超市
 霸王茶姬
 茶百道
 古茗 ! 股民 | 顾命
