@@ -1069,6 +1069,8 @@ impl AppState {
             state.refresh_all_llm_secret_presence();
             state.init_system_hooks();
             state.refresh_engine_health();
+        } else {
+            state.history = Self::preview_history();
         }
 
         state

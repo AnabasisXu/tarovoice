@@ -1283,15 +1283,17 @@ fn a_finished_dictation_says_nothing_unless_asked_to() {
 fn the_ball_on_the_first_page_is_the_button() {
     use crate::state::HUDMode;
     let mut page = Page::open_in(AppTab::Home, AppPalette::Pearl);
-    // Without a service for the translation it stops before the microphone is opened.
+    // The ball is a plain dictation button: it starts recording, or fails when no microphone is available.
     page.state.settings.dictation_translation = Some(qingyu_core::TranslationLanguage::English);
     page.state.hud_mode = HUDMode::Hidden;
     page.frame(vec![]);
     let caption = page.rect("点一下说话");
     page.click_at(caption.center() - vec2(0.0, 90.0));
-    let HUDMode::Error(problem) = &page.state.hud_mode else { panic!("{:?}", page.state.hud_mode) };
-    assert_eq!(problem.title, "现在不能翻译");
-    assert!(!page.state.recorder.is_recording());
+    if let HUDMode::Error(problem) = &page.state.hud_mode {
+        assert_eq!(problem.title, "无法启动录音");
+    } else {
+        assert!(page.state.recorder.is_recording(), "{:?}", page.state.hud_mode);
+    }
 
     // Between the ball and the keys nothing happens.
     page.state.hud_mode = HUDMode::Hidden;
