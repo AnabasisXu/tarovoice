@@ -8,11 +8,11 @@
 
 按住一个键说话，松开，整理好的文字就落在光标处。回消息、记想法、写代码都一样。**清语**会记住你改过的人名和术语，识别与整理都可以留在本机。
 
-**v0.14.0 更新** · [有 Linux 版了，Mac 也能用 Homebrew 安装](https://github.com/cloveric/tarovoice/releases/tag/v0.14.0)。
+**v0.15.0 更新** · [新增本机引擎 TinyASR，只要下载 40 MB](https://github.com/cloveric/tarovoice/releases/tag/v0.15.0)。
 
-<a href="https://github.com/cloveric/tarovoice/releases/download/v0.14.0/QingYu-v0.14.0-arm64.dmg"><img src="docs/assets/badges/download-zh.svg" width="244" height="56" alt="下载 Mac 版 · Apple 芯片" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.14.0/QingYu-v0.14.0-win-x64-setup.exe"><img src="docs/assets/badges/download-win-zh.svg" width="244" height="56" alt="下载 Windows x64 安装包" /></a>
+<a href="https://github.com/cloveric/tarovoice/releases/download/v0.15.0/QingYu-v0.15.0-arm64.dmg"><img src="docs/assets/badges/download-zh.svg" width="244" height="56" alt="下载 Mac 版 · Apple 芯片" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.15.0/QingYu-v0.15.0-win-x64-setup.exe"><img src="docs/assets/badges/download-win-zh.svg" width="244" height="56" alt="下载 Windows x64 安装包" /></a>
 
-[Windows 免安装版](https://github.com/cloveric/tarovoice/releases/download/v0.14.0/QingYu-v0.14.0-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.14.0/QingYu-CLI-v0.14.0-macos-arm64.zip) &nbsp; · &nbsp; Linux 命令行版 [x64](https://github.com/cloveric/tarovoice/releases/download/v0.14.0/QingYu-CLI-v0.14.0-linux-x64.tar.gz) / [arm64](https://github.com/cloveric/tarovoice/releases/download/v0.14.0/QingYu-CLI-v0.14.0-linux-arm64.tar.gz) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.14.0/SHA256SUMS.txt) &nbsp; · &nbsp; [版本说明](https://github.com/cloveric/tarovoice/releases/tag/v0.14.0)
+[Windows 免安装版](https://github.com/cloveric/tarovoice/releases/download/v0.15.0/QingYu-v0.15.0-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.15.0/QingYu-CLI-v0.15.0-macos-arm64.zip) &nbsp; · &nbsp; Linux 命令行版 [x64](https://github.com/cloveric/tarovoice/releases/download/v0.15.0/QingYu-CLI-v0.15.0-linux-x64.tar.gz) / [arm64](https://github.com/cloveric/tarovoice/releases/download/v0.15.0/QingYu-CLI-v0.15.0-linux-arm64.tar.gz) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.15.0/SHA256SUMS.txt) &nbsp; · &nbsp; [版本说明](https://github.com/cloveric/tarovoice/releases/tag/v0.15.0)
 
 Mac 版已签名并公证，适用于 macOS 14 及以上。Windows 版暂未签名。
 
@@ -21,10 +21,10 @@ Mac 用 Homebrew 安装：`brew install --cask cloveric/tap/tarovoice`
 Linux 用 Homebrew 安装：`brew install cloveric/tap/tarovoice-cli`。绑一个系统快捷键，说完就粘贴到当前窗口，见 [Linux 说明](docs/LINUX.md)
 
 <p>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.14.0"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.14.0" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.15.0"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.15.0" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14+" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/windows.svg" height="22" alt="Windows 10 / 11" /></a>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.14.0"><img src="docs/assets/badges/verified-zh.svg" height="22" alt="Apple 已公证" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.15.0"><img src="docs/assets/badges/verified-zh.svg" height="22" alt="Apple 已公证" /></a>
   <a href="LICENSE"><img src="docs/assets/badges/license.svg" height="22" alt="Apache 2.0" /></a>
 </p>
 
@@ -38,14 +38,14 @@ Linux 用 Homebrew 安装：`brew install cloveric/tap/tarovoice-cli`。绑一�
   <a href="#教清语记住写法"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-learn-dark.webp"><img src="docs/assets/home/card-learn.webp" width="49%" alt="改过一次，它就记住。在输入框里把石燕改成时砚，之后听成这样会直接写对。"></picture></a>
   <a href="#ai-润色"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-polish-dark.webp"><img src="docs/assets/home/card-polish.webp" width="49%" alt="口语变成能发的字。去掉口水词，改口只留最后一句，三档整理程度。"></picture></a>
   <a href="#快捷键与上屏"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-tone-dark.webp"><img src="docs/assets/home/card-tone.webp" width="49%" alt="换个语气，换种语言。风格、翻译、翻译＋风格各配一个键，七种风格，四种语言。"></picture></a>
-  <a href="#选择识别引擎"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-local-dark.webp"><img src="docs/assets/home/card-local.webp" width="49%" alt="声音留在你的电脑里。四个本机模型不联网也能用，另有八种在线接口。"></picture></a>
+  <a href="#选择识别引擎"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-local-dark.webp"><img src="docs/assets/home/card-local.webp" width="49%" alt="声音留在你的电脑里。五个本机模型不联网也能用，另有八种在线接口。"></picture></a>
   <a href="#ai-润色"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-language-dark.webp"><img src="docs/assets/home/card-language.webp" width="49%" alt="说哪种语言，就写哪种语言。中英日可以混着说，开了 AI 润色也还是原来的语言。"></picture></a>
   <a href="#其他常用功能"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-history-dark.webp"><img src="docs/assets/home/card-history.webp" width="49%" alt="说过的话，不会丢。麦克风断开、睡眠或意外退出后，录音七天内都能重试。"></picture></a>
 </p>
 
 ## 最近更新
 
-从 0.9 到 0.14，清语里里外外换了一遍。Mac 和 Windows 一起换的。
+从 0.9 到 0.15，清语里里外外换了一遍。Mac 和 Windows 一起换的。
 
 | | 以前 | 现在 |
 | --- | --- | --- |
@@ -55,7 +55,7 @@ Linux 用 Homebrew 安装：`brew install cloveric/tap/tarovoice-cli`。绑一�
 | **记住写法** | 去历史记录里修订 | 在输入框里直接改，改过的词会记住，大小写按标准写法 |
 | **常见名字** | 要自己加进词库 | 自带官方词包，Ollama、硅基流动这类名字直接写对，跟着新版更新 |
 | **同音人名** | 只听读音 | 还会参考当前窗口里的前文，只在本机对照，可以关掉 |
-| **本机模型** | 三个 | 加了省内存的 Paraformer，旧电脑也能用 |
+| **本机模型** | 三个 | 五个。Paraformer 适合旧电脑，TinyASR 只要下载 40 MB |
 | **平台** | Mac 和 Windows | 多了 Linux 命令行版，Mac 还能用 Homebrew 安装 |
 | **设置** | 一页堆着许多说明 | 一行一件事：左边是名字，右边是开关 |
 
@@ -63,7 +63,7 @@ Linux 用 Homebrew 安装：`brew install cloveric/tap/tarovoice-cli`。绑一�
 
 ## 开始使用
 
-1. **选一个识别引擎。** 已在用 TaroBird 的本机服务，先点「重新检测」。新用户可选 SenseVoice、Paraformer、X-ASR 或千问，点「复制安装提示词」交给本机 AI 助手配置和测试。模型与运行环境需要单独安装。也可以照着[本机安装指南](docs/LOCAL_ASR.md)操作。
+1. **选一个识别引擎。** 已在用 TaroBird 的本机服务，先点「重新检测」。新用户可选 SenseVoice、Paraformer、X-ASR、TinyASR 或千问，点「复制安装提示词」交给本机 AI 助手配置和测试。模型与运行环境需要单独安装。也可以照着[本机安装指南](docs/LOCAL_ASR.md)操作。
 2. **打开麦克风权限。** Mac 跨应用上屏还需要辅助功能权限。在输入框里按 <kbd>Option</kbd> + <kbd>Space</kbd>，Windows 上按 <kbd>Alt</kbd> + <kbd>Space</kbd>。说完再按一次。
 3. **接着写就行。** 新安装默认直接上屏。需要先检查文字，在浮标弹出栏关掉「直接上屏」。浮窗挡住光标时，把它移到顺手的位置，本次使用期间会记住。
 
@@ -118,13 +118,14 @@ Linux 用 Homebrew 安装：`brew install cloveric/tap/tarovoice-cli`。绑一�
 
 ## 选择识别引擎
 
-常说日语，选 SenseVoice 或千问。中英文混说，想边说边看，选 X-ASR。平时说中文或电脑较旧，可选 Paraformer。SenseVoice、Paraformer 和 X-ASR 都建议开启 AI 润色。四个本机引擎都需要另行配置模型和服务。
+常说日语，选 SenseVoice 或千问。中英文混说，想边说边看，选 X-ASR。平时说中文或电脑较旧，可选 Paraformer。想下载得最少，选 TinyASR。除了千问，其他四个都建议开启 AI 润色。五个本机引擎都需要另行配置模型和服务。
 
 | 你想怎么用 | 建议选择 | 连接方式 |
 | --- | --- | --- |
 | 短消息快速出字 | [SenseVoice · 轻量](docs/LOCAL_ASR.md#sensevoice) | 可在 CPU 上运行，独立服务使用 `18413`，可与千问同时运行。 |
 | 平时说中文，或电脑较旧 | [Paraformer](docs/LOCAL_ASR.md#paraformer) | 内存占用不到 SenseVoice 的一半。以中文为主，不加标点，强烈建议开启 AI 润色。默认端口 `18415`。 |
 | 中英混说，边录边识别 | [X-ASR](docs/LOCAL_ASR.md#x-asr) | 可在光标处实时预览。默认端口 `18414`，暂不支持日语。 |
+| 下载最小 | [TinyASR](docs/LOCAL_ASR.md#tinyasr) | 全部文件约 40 MB，内存占用约 0.2 GB，自带标点，有 Node.js 就能用。准确率稍低，建议开启 AI 润色。默认端口 `18416`。 |
 | 复用 TaroBird 的服务 | [Qwen3-ASR](docs/LOCAL_ASR.md) | 默认检查 `8412`。清语可选的千问常驻服务使用 `18412`。 |
 | 已有云端 API Key | [八种在线接入方式](docs/PROVIDERS.md) | 阿里千问、豆包、Gemini、Google STT、OpenAI、Groq、Deepgram 或兼容接口，费用以服务商为准。 |
 

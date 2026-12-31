@@ -65,10 +65,11 @@
   "pearl.smoke": ["墨晶", "Smoky", "黒水晶"],
 
   "written.local.title": ["声音留在你的电脑里。", "Your voice stays on your computer.", "声は、あなたのパソコンの中に。"],
-  "local.body": ["四个本机模型，装好以后不联网也能用。前三个小模型建议开着 AI 润色。已有云端密钥，也能接八种在线识别。", "Four models run on your own machine and work offline once installed. The first three are small, so keep AI polish on with them. If you already have a cloud key, eight online services can be connected too.", "四つのモデルが手元のパソコンで動き、入れたあとはオフラインでも使えます。はじめの三つは小さなモデルなので、AI 整形との併用がおすすめです。クラウドのキーがあれば、八種類のオンライン認識にもつなげます。"],
+  "local.body": ["五个本机模型，装好以后不联网也能用。前四个小模型建议开着 AI 润色。已有云端密钥，也能接八种在线识别。", "Five models run on your own machine and work offline once installed. The first four are small, so keep AI polish on with them. If you already have a cloud key, eight online services can be connected too.", "五つのモデルが手元のパソコンで動き、入れたあとはオフラインでも使えます。はじめの四つは小さなモデルなので、AI 整形との併用がおすすめです。クラウドのキーがあれば、八種類のオンライン認識にもつなげます。"],
   "local.sense": ["短句出字快，普通电脑的 CPU 就能跑。日语也行。", "Fast on short messages, and an ordinary CPU is enough. Handles Japanese too.", "短い文がすばやく出ます。ふつうの CPU で動き、日本語にも対応。"],
-  "local.para": ["占内存最少，旧电脑也能用。以中文为主。", "Needs the least memory, so older computers are fine. Mainly for Chinese.", "メモリの使用が最も少なく、古いパソコンでも動きます。中国語向け。"],
+  "local.para": ["占内存少，出字最快，旧电脑也能用。以中文为主。", "The fastest, and light on memory, so older computers are fine. Mainly for Chinese.", "最も速く、メモリも少なめなので、古いパソコンでも動きます。中国語向け。"],
   "local.xasr": ["中英文混着说，边说边看见字。", "For Chinese and English mixed together, with words appearing as you speak.", "中国語と英語が混ざる話し方に。話しながら文字が見えます。"],
+  "local.tiny": ["下载最小，约 40 MB，自带标点。换个模型还能听几十种语言。", "The smallest download, about 40 MB, with punctuation. Other models cover dozens of languages.", "ダウンロードは約 40 MB で最小。句読点も付き、モデルを替えれば数十の言語に対応。"],
   "local.qwen": ["语言多，日语也行。能和 TaroBird 共用一个服务。", "Knows many languages, Japanese included. Can share one service with TaroBird.", "多くの言語に対応し、日本語も使えます。TaroBird と同じサービスを共用できます。"],
   "local.fact1": ["上云要你点头", "The cloud asks first", "クラウドは許可してから"],
   "local.fact1.body": ["在线识别要逐家授权才会用，请求里不带你的词库。", "Each online service needs your permission before it is used, and your word list is never sent along for recognition.", "オンライン認識は、サービスごとに許可したときだけ使います。認識のリクエストに辞書は含めません。"],

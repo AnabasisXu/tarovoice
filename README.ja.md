@@ -8,11 +8,11 @@
 
 キーを押して話し、放すだけ。返信もメモもコードも、整った文章がカーソルの位置に入ります。**清語**は直した人名や用語を覚えます。音声認識から文章の整形まで、パソコンの中で完結できます。
 
-**v0.14.0 の更新** · [Linux 版ができました。Mac は Homebrew にも対応](https://github.com/cloveric/tarovoice/releases/tag/v0.14.0)。
+**v0.15.0 の更新** · [ダウンロード 40 MB のローカルエンジン TinyASR を追加](https://github.com/cloveric/tarovoice/releases/tag/v0.15.0)。
 
-<a href="https://github.com/cloveric/tarovoice/releases/download/v0.14.0/QingYu-v0.14.0-arm64.dmg"><img src="docs/assets/badges/download-ja.svg" width="244" height="56" alt="Mac 版 · Apple シリコン" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.14.0/QingYu-v0.14.0-win-x64-setup.exe"><img src="docs/assets/badges/download-win-ja.svg" width="244" height="56" alt="Windows x64 版" /></a>
+<a href="https://github.com/cloveric/tarovoice/releases/download/v0.15.0/QingYu-v0.15.0-arm64.dmg"><img src="docs/assets/badges/download-ja.svg" width="244" height="56" alt="Mac 版 · Apple シリコン" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.15.0/QingYu-v0.15.0-win-x64-setup.exe"><img src="docs/assets/badges/download-win-ja.svg" width="244" height="56" alt="Windows x64 版" /></a>
 
-[Windows ポータブル版](https://github.com/cloveric/tarovoice/releases/download/v0.14.0/QingYu-v0.14.0-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.14.0/QingYu-CLI-v0.14.0-macos-arm64.zip) &nbsp; · &nbsp; Linux コマンド版 [x64](https://github.com/cloveric/tarovoice/releases/download/v0.14.0/QingYu-CLI-v0.14.0-linux-x64.tar.gz) / [arm64](https://github.com/cloveric/tarovoice/releases/download/v0.14.0/QingYu-CLI-v0.14.0-linux-arm64.tar.gz) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.14.0/SHA256SUMS.txt) &nbsp; · &nbsp; [リリースノート](https://github.com/cloveric/tarovoice/releases/tag/v0.14.0)
+[Windows ポータブル版](https://github.com/cloveric/tarovoice/releases/download/v0.15.0/QingYu-v0.15.0-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.15.0/QingYu-CLI-v0.15.0-macos-arm64.zip) &nbsp; · &nbsp; Linux コマンド版 [x64](https://github.com/cloveric/tarovoice/releases/download/v0.15.0/QingYu-CLI-v0.15.0-linux-x64.tar.gz) / [arm64](https://github.com/cloveric/tarovoice/releases/download/v0.15.0/QingYu-CLI-v0.15.0-linux-arm64.tar.gz) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.15.0/SHA256SUMS.txt) &nbsp; · &nbsp; [リリースノート](https://github.com/cloveric/tarovoice/releases/tag/v0.15.0)
 
 Mac 版は署名・公証済みです。Windows 版は未署名です。
 
@@ -21,10 +21,10 @@ Mac は Homebrew でも入れられます：`brew install --cask cloveric/tap/ta
 Linux も Homebrew で入れられます：`brew install cloveric/tap/tarovoice-cli`。ショートカットに割り当てると、話した文章がいまのウィンドウに貼り付けられます。[設定のしかた](docs/LINUX.md)（中国語）
 
 <p>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.14.0"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.14.0" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.15.0"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.15.0" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14+" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/windows.svg" height="22" alt="Windows 10 / 11" /></a>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.14.0"><img src="docs/assets/badges/verified-ja.svg" height="22" alt="Apple 公証済み" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.15.0"><img src="docs/assets/badges/verified-ja.svg" height="22" alt="Apple 公証済み" /></a>
   <a href="LICENSE"><img src="docs/assets/badges/license.svg" height="22" alt="Apache 2.0" /></a>
 </p>
 
@@ -38,14 +38,14 @@ Linux も Homebrew で入れられます：`brew install cloveric/tap/tarovoice-
   <a href="#表記を覚えさせる"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-learn-dark-ja.webp"><img src="docs/assets/home/card-learn-ja.webp" width="49%" alt="一度直せば、次から正しく。入力欄で美崎を美咲に直すと、次からは正しい書き方で入力します。"></picture></a>
   <a href="#ai-整形"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-polish-dark-ja.webp"><img src="docs/assets/home/card-polish-ja.webp" width="49%" alt="話し言葉を、送れる文章に。口ぐせを消し、言い直しは最後だけ残します。整え方は 3 段階。"></picture></a>
   <a href="#ショートカットと入力"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-tone-dark-ja.webp"><img src="docs/assets/home/card-tone-ja.webp" width="49%" alt="口調も、言語も切り替え。口調、翻訳、翻訳＋口調にそれぞれキーを。7 種類の口調と 4 言語。"></picture></a>
-  <a href="#エンジンを選ぶ"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-local-dark-ja.webp"><img src="docs/assets/home/card-local-ja.webp" width="49%" alt="声は、自分のパソコンの中だけ。4 つのローカルモデルはオフラインで動き、8 種類の API も選べます。"></picture></a>
+  <a href="#エンジンを選ぶ"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-local-dark-ja.webp"><img src="docs/assets/home/card-local-ja.webp" width="49%" alt="声は、自分のパソコンの中だけ。5 つのローカルモデルはオフラインで動き、8 種類の API も選べます。"></picture></a>
   <a href="#ai-整形"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-language-dark-ja.webp"><img src="docs/assets/home/card-language-ja.webp" width="49%" alt="話した言語のまま、文字に。日本語、英語、中国語を混ぜて話せ、AI 整形後も元の言語のままです。"></picture></a>
   <a href="#そのほかの機能"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-history-dark-ja.webp"><img src="docs/assets/home/card-history-ja.webp" width="49%" alt="話した言葉をなくさない。マイク切断、スリープ、強制終了のあとも、録音を 7 日間やり直せます。"></picture></a>
 </p>
 
 ## 最近の更新
 
-0.9 から 0.14 にかけて、清語は中も外も新しくなりました。Mac 版も Windows 版も同じです。
+0.9 から 0.15 にかけて、清語は中も外も新しくなりました。Mac 版も Windows 版も同じです。
 
 | | これまで | いま |
 | --- | --- | --- |
@@ -55,7 +55,7 @@ Linux も Homebrew で入れられます：`brew install cloveric/tap/tarovoice-
 | **表記の学習** | 履歴で修正 | 入力欄で直すだけ。大文字と小文字は標準の表記で覚える |
 | **製品などの名前** | 自分で辞書に登録 | Ollama、Redis、Next.js など 342 語を最初から収録し、リリースごとに更新 |
 | **同じ読みの名前** | 音だけで判断 | 現在のウインドウの文も端末内で参照する（オフにもできる） |
-| **ローカルモデル** | 3 つ | 省メモリの Paraformer を追加。古いパソコンでも使える |
+| **ローカルモデル** | 3 つ | 5 つ。Paraformer は古いパソコン向き、TinyASR はダウンロードが 40 MB だけ |
 | **対応環境** | Mac と Windows | Linux 用のコマンド版を追加。Mac は Homebrew でも入れられる |
 | **設定** | 説明の多いページ | 一行に一つ。左に名前、右にスイッチ |
 
@@ -63,7 +63,7 @@ Linux も Homebrew で入れられます：`brew install cloveric/tap/tarovoice-
 
 ## 使い始める
 
-1. **音声認識エンジンを選びます。** TaroBird のサービスを使っている場合は「再検出」をクリックします。初めてなら SenseVoice、Paraformer、X-ASR、Qwen3-ASR のいずれかを選び、「AI 用手順をコピー」でお使いの AI アシスタントに設定と動作確認を依頼できます。モデルと実行環境は別途必要です。[手動での設定方法](docs/LOCAL_ASR.md)
+1. **音声認識エンジンを選びます。** TaroBird のサービスを使っている場合は「再検出」をクリックします。初めてなら SenseVoice、Paraformer、X-ASR、TinyASR、Qwen3-ASR のいずれかを選び、「AI 用手順をコピー」でお使いの AI アシスタントに設定と動作確認を依頼できます。モデルと実行環境は別途必要です。[手動での設定方法](docs/LOCAL_ASR.md)
 2. **マイクの使用を許可します。** Mac でほかのアプリに入力するには、アクセシビリティの許可も必要です。入力欄にカーソルを置き、Mac は <kbd>Option</kbd> + <kbd>Space</kbd>、Windows は <kbd>Alt</kbd> + <kbd>Space</kbd> を押します。話し終えたらもう一度押します。
 3. **そのまま入力を続けられます。** 初期設定では文字がカーソル位置に入ります。先に文章を確認したいときは「自動入力」をオフにしてください。フローティングバーをドラッグすると、アプリを終了するまで位置を覚えます。
 
@@ -118,13 +118,14 @@ Linux も Homebrew で入れられます：`brew install cloveric/tap/tarovoice-
 
 ## エンジンを選ぶ
 
-日本語の音声入力には SenseVoice または Qwen3-ASR をお選びください。中国語と英語の入力中に下書きを確認するには X-ASR が使えます。ローカル認識にはモデルとサービスの設定が必要です。
+日本語の音声入力には SenseVoice または Qwen3-ASR をお選びください。中国語と英語の入力中に下書きを確認するには X-ASR が使えます。ダウンロードを小さくしたいときは TinyASR をどうぞ。ローカル認識にはモデルとサービスの設定が必要です。
 
 | 目的 | おすすめ | 接続方法 |
 | --- | --- | --- |
 | CPU で素早く入力 | [SenseVoice](docs/LOCAL_ASR.md#sensevoice) | 専用ポートは `18413`。Qwen と併用できます。 |
 | 中国語の入力、古いパソコン | [Paraformer](docs/LOCAL_ASR.md#paraformer) | メモリ使用量は SenseVoice の半分以下。日本語には対応せず、句読点も付かないため、AI 整形の併用を強くおすすめします。標準ポートは `18415`。 |
 | 中国語と英語のストリーミング認識 | [X-ASR](docs/LOCAL_ASR.md#x-asr) | 入力欄でプレビューできます。標準ポートは `18414`。日本語の音声認識には対応していません。 |
+| 最小のダウンロード | [TinyASR](docs/LOCAL_ASR.md#tinyasr) | ファイルは約 40 MB、メモリは約 0.2 GB。句読点付きで、Node.js があれば使えます。日本語には別のモデル（`ja.tzf.gz`）が必要です。精度は少し低めなので、AI 整形の併用をおすすめします。標準ポートは `18416`。 |
 | TaroBird の設定を活用 | [Qwen3-ASR](docs/LOCAL_ASR.md) | 最初に `8412` を確認します。清語専用の Qwen 常駐サービスは `18412` を使用します。 |
 | API キーを利用 | [8 種類の接続先](docs/PROVIDERS.md) | Alibaba Qwen、Doubao、Gemini、Google STT、OpenAI、Groq、Deepgram、互換 API。利用料がかかる場合があります。 |
 

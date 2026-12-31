@@ -8,11 +8,11 @@
 
 Hold a key, talk, let go. Your words land at the cursor, tidied up, whether it’s a reply, a note or a line of code. **QingYu** remembers the names you correct and can run entirely on your computer.
 
-**New in v0.14.0** · [QingYu for Linux, and Homebrew on the Mac](https://github.com/cloveric/tarovoice/releases/tag/v0.14.0).
+**New in v0.15.0** · [TinyASR, a new local engine that needs only a 40 MB download](https://github.com/cloveric/tarovoice/releases/tag/v0.15.0).
 
-<a href="https://github.com/cloveric/tarovoice/releases/download/v0.14.0/QingYu-v0.14.0-arm64.dmg"><img src="docs/assets/badges/download-en.svg" width="244" height="56" alt="Download for Mac · Apple silicon" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.14.0/QingYu-v0.14.0-win-x64-setup.exe"><img src="docs/assets/badges/download-win-en.svg" width="244" height="56" alt="Download for Windows x64" /></a>
+<a href="https://github.com/cloveric/tarovoice/releases/download/v0.15.0/QingYu-v0.15.0-arm64.dmg"><img src="docs/assets/badges/download-en.svg" width="244" height="56" alt="Download for Mac · Apple silicon" /></a> &nbsp; <a href="https://github.com/cloveric/tarovoice/releases/download/v0.15.0/QingYu-v0.15.0-win-x64-setup.exe"><img src="docs/assets/badges/download-win-en.svg" width="244" height="56" alt="Download for Windows x64" /></a>
 
-[Windows portable ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.14.0/QingYu-v0.14.0-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.14.0/QingYu-CLI-v0.14.0-macos-arm64.zip) &nbsp; · &nbsp; Linux command line [x64](https://github.com/cloveric/tarovoice/releases/download/v0.14.0/QingYu-CLI-v0.14.0-linux-x64.tar.gz) / [arm64](https://github.com/cloveric/tarovoice/releases/download/v0.14.0/QingYu-CLI-v0.14.0-linux-arm64.tar.gz) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.14.0/SHA256SUMS.txt) &nbsp; · &nbsp; [Release notes](https://github.com/cloveric/tarovoice/releases/tag/v0.14.0)
+[Windows portable ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.15.0/QingYu-v0.15.0-win-x64.zip) &nbsp; · &nbsp; [Mac CLI ZIP](https://github.com/cloveric/tarovoice/releases/download/v0.15.0/QingYu-CLI-v0.15.0-macos-arm64.zip) &nbsp; · &nbsp; Linux command line [x64](https://github.com/cloveric/tarovoice/releases/download/v0.15.0/QingYu-CLI-v0.15.0-linux-x64.tar.gz) / [arm64](https://github.com/cloveric/tarovoice/releases/download/v0.15.0/QingYu-CLI-v0.15.0-linux-arm64.tar.gz) &nbsp; · &nbsp; [SHA-256](https://github.com/cloveric/tarovoice/releases/download/v0.15.0/SHA256SUMS.txt) &nbsp; · &nbsp; [Release notes](https://github.com/cloveric/tarovoice/releases/tag/v0.15.0)
 
 Apple silicon · macOS 14+　/　Windows 10 or 11 · x64 · unsigned
 
@@ -21,10 +21,10 @@ Mac with Homebrew: `brew install --cask cloveric/tap/tarovoice`
 Linux with Homebrew: `brew install cloveric/tap/tarovoice-cli`. Bind it to a shortcut and it pastes into any window. [How to set it up](docs/LINUX.md) (in Chinese)
 
 <p>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.14.0"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.14.0" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.15.0"><img src="docs/assets/badges/tag.svg" height="22" alt="QingYu v0.15.0" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/mac.svg" height="22" alt="macOS 14+" /></a>
   <a href="https://github.com/cloveric/tarovoice/releases/latest"><img src="docs/assets/badges/windows.svg" height="22" alt="Windows 10 / 11" /></a>
-  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.14.0"><img src="docs/assets/badges/verified-en.svg" height="22" alt="Apple notarized" /></a>
+  <a href="https://github.com/cloveric/tarovoice/releases/tag/v0.15.0"><img src="docs/assets/badges/verified-en.svg" height="22" alt="Apple notarized" /></a>
   <a href="LICENSE"><img src="docs/assets/badges/license.svg" height="22" alt="Apache 2.0" /></a>
 </p>
 
@@ -38,14 +38,14 @@ Linux with Homebrew: `brew install cloveric/tap/tarovoice-cli`. Bind it to a sho
   <a href="#teach-a-spelling"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-learn-dark-en.webp"><img src="docs/assets/home/card-learn-en.webp" width="49%" alt="Fix it once and it sticks. Correct Prya to Priya where you type, and QingYu writes it your way next time."></picture></a>
   <a href="#ai-polish"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-polish-dark-en.webp"><img src="docs/assets/home/card-polish-en.webp" width="49%" alt="From spoken to ready to send. Fillers go, only your final word stays, and there are three levels."></picture></a>
   <a href="#shortcuts-and-insertion"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-tone-dark-en.webp"><img src="docs/assets/home/card-tone-en.webp" width="49%" alt="Another tone, another language. Give tone, translation or both a key each. Seven tones, four languages."></picture></a>
-  <a href="#pick-an-engine"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-local-dark-en.webp"><img src="docs/assets/home/card-local-en.webp" width="49%" alt="Your voice stays on your computer. Four local models work offline, and there are eight API options."></picture></a>
+  <a href="#pick-an-engine"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-local-dark-en.webp"><img src="docs/assets/home/card-local-en.webp" width="49%" alt="Your voice stays on your computer. Five local models work offline, and there are eight API options."></picture></a>
   <a href="#ai-polish"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-language-dark-en.webp"><img src="docs/assets/home/card-language-en.webp" width="49%" alt="Written in the language you spoke. Mix English, Chinese and Japanese, and AI polish keeps each one as you said it."></picture></a>
   <a href="#everyday-extras"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/home/card-history-dark-en.webp"><img src="docs/assets/home/card-history-en.webp" width="49%" alt="Nothing you say gets lost. Retry a recording for 7 days after a lost microphone, sleep or a crash."></picture></a>
 </p>
 
 ## What’s new
 
-QingYu has been rebuilt inside and out between 0.9 and 0.14, on Mac and Windows together.
+QingYu has been rebuilt inside and out between 0.9 and 0.15, on Mac and Windows together.
 
 | | Before | Now |
 | --- | --- | --- |
@@ -55,7 +55,7 @@ QingYu has been rebuilt inside and out between 0.9 and 0.14, on Mac and Windows 
 | **Learning** | Edit the entry in History | Correct the word right where you type. Capitals follow the usual spelling |
 | **Product names** | Add each one yourself | Ollama, Redis, Next.js and 339 more come built in, updated with every release |
 | **Names that sound alike** | Sound only | Also checks the text in the current window, on your device. You can turn it off |
-| **Local models** | Three | Plus Paraformer, which needs little memory and suits older computers |
+| **Local models** | Three | Five. Paraformer suits older computers, and TinyASR is only a 40 MB download |
 | **Platforms** | Mac and Windows | Plus a command line version for Linux, and Homebrew on the Mac |
 | **Settings** | Pages full of explanations | One thing per row: the name on the left, the switch on the right |
 
@@ -63,7 +63,7 @@ QingYu has been rebuilt inside and out between 0.9 and 0.14, on Mac and Windows 
 
 ## Get started
 
-1. **Choose your speech engine.** If TaroBird already runs a compatible service, click **Check again**. Otherwise, pick **SenseVoice**, **Paraformer**, **X-ASR** or **Qwen3-ASR** in setup. **Copy AI prompt** gives your local assistant instructions for installing and testing it. Models and runtimes are separate downloads. [Manual setup](docs/LOCAL_ASR.md)
+1. **Choose your speech engine.** If TaroBird already runs a compatible service, click **Check again**. Otherwise, pick **SenseVoice**, **Paraformer**, **X-ASR**, **TinyASR** or **Qwen3-ASR** in setup. **Copy AI prompt** gives your local assistant instructions for installing and testing it. Models and runtimes are separate downloads. [Manual setup](docs/LOCAL_ASR.md)
 2. **Allow the microphone.** On Mac, enable Accessibility to paste into other apps. Put the cursor in a text field. Press <kbd>Option</kbd> + <kbd>Space</kbd> on Mac or <kbd>Alt</kbd> + <kbd>Space</kbd> on Windows. Speak, then press the same shortcut to finish.
 3. **Keep typing.** Auto-insert is on for new installs. For a final look before pasting, turn it off in the floating panel. Drag the panel away from the text and it will stay there for this session.
 
@@ -118,13 +118,14 @@ QingYu stays quiet once the text is in. To see when it has sent the paste shortc
 
 ## Pick an engine
 
-For Japanese, choose SenseVoice or Qwen3-ASR. For a bilingual chat in Chinese and English, X-ASR can show a live draft. For Chinese or an older computer, try Paraformer. SenseVoice, Paraformer and X-ASR all work best with AI polish. Each local engine needs a separate model and service.
+For Japanese, choose SenseVoice or Qwen3-ASR. For a bilingual chat in Chinese and English, X-ASR can show a live draft. For Chinese or an older computer, try Paraformer. For the smallest download, take TinyASR. All of these except Qwen3-ASR work best with AI polish. Each local engine needs a separate model and service.
 
 | What you want | What to choose | How to connect |
 | --- | --- | --- |
 | Lightweight CPU dictation | [SenseVoice · Lite](docs/LOCAL_ASR.md#sensevoice) | Dedicated local service on `18413`. Can run alongside Qwen. |
 | Mostly Chinese, or an older computer | [Paraformer](docs/LOCAL_ASR.md#paraformer) | Uses less than half the memory of SenseVoice. Mainly Chinese, with no punctuation, so we strongly recommend AI polish. Uses port `18415` by default. |
 | Streaming in Chinese and English | [X-ASR](docs/LOCAL_ASR.md#x-asr) | Optional live preview at the caret. Uses port `18414` by default. No Japanese recognition. |
+| The smallest download | [TinyASR](docs/LOCAL_ASR.md#tinyasr) | About 40 MB of files and 0.2 GB of memory, with punctuation. Needs only Node.js. A little less accurate, so we recommend AI polish. Uses port `18416` by default. |
 | Reuse a TaroBird installation | [Qwen3-ASR](docs/LOCAL_ASR.md) | The default checks `8412` for a compatible service. QingYu’s optional local Qwen worker uses `18412`. |
 | Use an API key | [Eight API options](docs/PROVIDERS.md) | Alibaba Qwen, Doubao, Gemini, Google Cloud STT, OpenAI, Groq, Deepgram or a compatible endpoint. Provider fees may apply. |
 
