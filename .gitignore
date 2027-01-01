@@ -1,6 +1,8 @@
 .build/
 .swiftpm/
 dist/
+dist-ci/
+windows/dist-ci/
 data/
 eval/generated/
 eval/real_audio/
